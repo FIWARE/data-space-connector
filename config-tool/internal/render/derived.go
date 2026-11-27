@@ -49,7 +49,7 @@ func DerivedDiff(b model.Bundle, prev, next profile.Profile) (AnswerDiff, error)
 	}
 	for _, id := range b.FoundationOrder() {
 		f, _ := b.Foundation(id)
-		if model.IsInfraID(id) || f.DefaultTemplate() == nil || len(f.DefaultRefs()) == 0 {
+		if model.IsInfraID(id) || !f.HasDefault() || len(f.DefaultRefs()) == 0 {
 			continue
 		}
 		kept, given := next.Answers[id]
@@ -76,10 +76,11 @@ func DerivedDiff(b model.Bundle, prev, next profile.Profile) (AnswerDiff, error)
 
 // derived evaluates f's default over resolved answers; "" when the default does not apply or f's type refuses it.
 func derived(f model.CompiledFoundation, r resolution) (string, error) {
-	if !defaults(f, r) {
+	d, ok := activeDefault(f, r)
+	if !ok {
 		return "", nil
 	}
-	s, err := model.Execute(f.DefaultTemplate(), r.ns)
+	s, err := model.Execute(d.Template(), r.ns)
 	if err != nil {
 		return "", fmt.Errorf("render: default of %s: %w", f.ID, err)
 	}

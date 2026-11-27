@@ -109,6 +109,44 @@ func TestComponentDefaults(t *testing.T) {
 	}
 }
 
+func TestActiveDefault(t *testing.T) {
+	b := loadFixture(t, validComponents)
+	const sharedTpl = "{{ .infra.db.sharedDatabase }}"
+	external := map[string]any{dbMode: ModeExternal, dbLayout: "perComponent"}
+	shared := map[string]any{dbMode: ModeExternal, dbLayout: "shared"}
+	sharedSet := map[string]any{dbMode: ModeExternal, dbLayout: "shared", "infra.db.sharedDatabase": "common"}
+	tests := []struct {
+		name, id string
+		answers  map[string]any
+		reserved bool
+		want     string
+		ok       bool
+	}{
+		{"per component skips the unresolved shared entry", "infra.db.database.app", external, false, "appdb", true},
+		{"shared takes the shared database", "infra.db.database.app", sharedSet, false, sharedTpl, true},
+		{"shared without a shared database falls through", "infra.db.database.app", shared, false, "appdb", true},
+		{"fixed default ignores the layout", "infra.db.database.broker", sharedSet, false, "brokerdb", true},
+		{"another mode derives nothing", "infra.db.database.app", map[string]any{dbMode: ModeBundled}, false, "", false},
+		{"a reserved ref resolves", "infra.db.secret.app", external, true, "{{ .target.release }}-app-db", true},
+		{"an unresolved reserved ref derives nothing", "infra.db.secret.app", external, false, "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := b.Foundation(tc.id)
+			resolved := func(ids []string) bool {
+				return !slices.ContainsFunc(ids, func(id string) bool {
+					_, ok := tc.answers[id]
+					return !ok && !(tc.reserved && id == RefTargetRelease)
+				})
+			}
+			d, ok := f.ActiveDefault(tc.answers, resolved)
+			if ok != tc.ok || d.Source() != tc.want {
+				t.Errorf("ActiveDefault = %q, %v; want %q, %v", d.Source(), ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
 func TestComponentRequirements(t *testing.T) {
 	b := loadFixture(t, validComponents)
 	external := []TargetCondition{{ID: dbMode, Equals: ModeExternal}}

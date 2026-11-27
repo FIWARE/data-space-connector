@@ -49,8 +49,8 @@ func TestFoundationsCompile(t *testing.T) {
 	if !ok {
 		t.Fatal("Foundation(host.keycloak) not found")
 	}
-	if want := []string{"domain.base"}; !reflect.DeepEqual(host.Refs, want) || host.DefaultTemplate() == nil {
-		t.Errorf("host.keycloak refs = %v (default %v), want %v with a default", host.Refs, host.DefaultTemplate(), want)
+	if want := []string{"domain.base"}; !reflect.DeepEqual(host.Refs, want) || !host.HasDefault() {
+		t.Errorf("host.keycloak refs = %v (default %v), want %v with a default", host.Refs, firstDefault(host).Template(), want)
 	}
 	targets := []struct {
 		path  string
@@ -83,8 +83,8 @@ func TestFoundationsCompileChoiceAndDID(t *testing.T) {
 		t.Errorf("FoundationOrder = %v, want %v", got, want)
 	}
 	method, _ := b.Foundation("did.method")
-	if method.Refs != nil || method.DefaultTemplate() == nil || len(method.Options) != 2 {
-		t.Errorf("did.method = refs %v, default %v, %d options; want a constant default and 2 options", method.Refs, method.DefaultTemplate(), len(method.Options))
+	if method.Refs != nil || !method.HasDefault() || len(method.Options) != 2 {
+		t.Errorf("did.method = refs %v, default %v, %d options; want a constant default and 2 options", method.Refs, firstDefault(method).Template(), len(method.Options))
 	}
 	value, _ := b.Foundation("did.value")
 	if want := []string{"did.method", "domain.base"}; !reflect.DeepEqual(value.Refs, want) {
@@ -93,8 +93,8 @@ func TestFoundationsCompileChoiceAndDID(t *testing.T) {
 	if want := []string{"did.method", "domain.base"}; !reflect.DeepEqual(value.DefaultRefs(), want) {
 		t.Errorf("did.value default refs = %v, want %v", value.DefaultRefs(), want)
 	}
-	if want := (&Condition{ID: "did.method", Equals: "did:web"}); !reflect.DeepEqual(value.DefaultWhen(), want) {
-		t.Errorf("did.value defaultWhen = %+v, want %+v", value.DefaultWhen(), want)
+	if want := (&Condition{ID: "did.method", Equals: "did:web"}); !reflect.DeepEqual(firstDefault(value).When, want) {
+		t.Errorf("did.value defaultWhen = %+v, want %+v", firstDefault(value).When, want)
 	}
 	if want := []string{"did.method"}; value.PrefixTemplate() == nil || !reflect.DeepEqual(value.PrefixRefs(), want) {
 		t.Errorf("did.value prefix refs = %v, want %v with a template", value.PrefixRefs(), want)
@@ -569,4 +569,12 @@ func TestCheckTargetPathsOnly(t *testing.T) {
 			}
 		})
 	}
+}
+
+// firstDefault is f's first default; the zero entry when f has none.
+func firstDefault(f CompiledFoundation) CompiledDefault {
+	if ds := f.Defaults(); len(ds) > 0 {
+		return ds[0]
+	}
+	return CompiledDefault{}
 }

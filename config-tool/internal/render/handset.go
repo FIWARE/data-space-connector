@@ -27,7 +27,7 @@ func HandSet(b model.Bundle, p profile.Profile) ([]HandSetAnswer, error) {
 	for _, id := range b.FoundationOrder() {
 		v, ok := p.Answers[id]
 		f, _ := b.Foundation(id)
-		if !ok || model.IsInfraID(id) || f.DefaultTemplate() == nil || len(f.DefaultRefs()) == 0 {
+		if !ok || model.IsInfraID(id) || !f.HasDefault() || len(f.DefaultRefs()) == 0 {
 			continue
 		}
 		d, err := derived(f, r)

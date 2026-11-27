@@ -105,9 +105,14 @@ func newModeBody(b model.Bundle, dep string, m model.Mode) modeBody {
 			id := model.IngressQuestionID(q.ID, row.ID)
 			// A replacing question's default is the replaced target's, which only the compiled foundation knows.
 			c, _ := b.Foundation(model.InfraQuestionID(dep, id))
+			def := ""
+			// A per-ingress question has at most one default.
+			if ds := c.Defaults(); len(ds) > 0 {
+				def = ds[0].Source()
+			}
 			body.Questions = append(body.Questions, questionBody{
 				ID: id, Type: q.Type, Label: q.Label, Help: q.Help, Doc: q.Doc,
-				Options: []model.Option{}, Default: c.DefaultSource(), Ingress: &ingressBody{ID: row.ID, Label: row.Label, Owner: row.Owner},
+				Options: []model.Option{}, Default: def, Ingress: &ingressBody{ID: row.ID, Label: row.Label, Owner: row.Owner},
 			})
 		}
 	}

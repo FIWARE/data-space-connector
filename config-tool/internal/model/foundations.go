@@ -249,7 +249,7 @@ type CompiledFoundation struct {
 	Type  FoundationType
 	Group FoundationGroup
 	// Refs are the answer ids the defaults, their conditions, AskedWhen and Prefix reference, sorted; nil without
-	// any. They order the foundations and leave out reserved refs; DefaultRefs alone gates the default.
+	// any. They order the foundations and leave out reserved refs; ActiveDefault decides which default applies.
 	Refs []string
 	// AskedWhen are the conditions an infrastructure question is asked under; its default derives only while all
 	// hold. Nil for a declared foundation.
@@ -263,7 +263,7 @@ type CompiledFoundation struct {
 	prefix   *template.Template
 	// prefixRefs are the answer ids Prefix references, so a bad reference is reported where it is.
 	prefixRefs []string
-	// defaultGate is every default's gate plus the AskedWhen ids: what decides whether a default may derive.
+	// defaultGate is the union of every default's gate plus the AskedWhen ids; see DefaultRefs.
 	defaultGate []string
 }
 
@@ -297,28 +297,23 @@ func (f CompiledFoundation) Defaults() []CompiledDefault {
 	return slices.Clone(f.defaults)
 }
 
-// DefaultTemplate is the first default's template; nil when the foundation has none.
-func (f CompiledFoundation) DefaultTemplate() *template.Template {
-	if len(f.defaults) == 0 {
-		return nil
-	}
-	return f.defaults[0].tpl
+// HasDefault reports whether f declares any default.
+func (f CompiledFoundation) HasDefault() bool {
+	return len(f.defaults) > 0
 }
 
-// DefaultSource is the text DefaultTemplate was parsed from; empty when there is no default.
-func (f CompiledFoundation) DefaultSource() string {
-	if len(f.defaults) == 0 {
-		return ""
+// ActiveDefault is the default that derives f's answer: the first entry whose When holds over answers and whose
+// Refs resolve, while every AskedWhen holds. False when none applies. resolved decides how reserved refs count.
+func (f CompiledFoundation) ActiveDefault(answers map[string]any, resolved func(ids []string) bool) (CompiledDefault, bool) {
+	if slices.ContainsFunc(f.AskedWhen, func(c TargetCondition) bool { return !c.Holds(answers) }) {
+		return CompiledDefault{}, false
 	}
-	return f.defaults[0].source
-}
-
-// DefaultWhen is the condition of the first default; nil when it is ungated or there is none.
-func (f CompiledFoundation) DefaultWhen() *Condition {
-	if len(f.defaults) == 0 {
-		return nil
+	for _, d := range f.defaults {
+		if (d.When == nil || d.When.Holds(answers)) && resolved(d.gate) {
+			return d, true
+		}
 	}
-	return f.defaults[0].When
+	return CompiledDefault{}, false
 }
 
 // PrefixTemplate is the parsed Prefix; nil when the foundation has none.
@@ -326,8 +321,8 @@ func (f CompiledFoundation) PrefixTemplate() *template.Template {
 	return f.prefix
 }
 
-// DefaultRefs are the ids the defaults and their conditions reference, reserved refs and the AskedWhen ids included,
-// sorted; nil without any. Unlike Refs they leave out the prefix refs, which check a value but never gate its default.
+// DefaultRefs are the ids any default or its condition references, reserved refs and the AskedWhen ids included,
+// sorted; nil without any. It is a union for reachability, not a gate: each entry is gated by its own Refs.
 func (f CompiledFoundation) DefaultRefs() []string {
 	return f.defaultGate
 }

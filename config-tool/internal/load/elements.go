@@ -270,12 +270,10 @@ func resolvable(b model.Bundle, answers map[string]*Answer) map[string]any {
 	}
 	for _, id := range b.FoundationOrder() {
 		f, _ := b.Foundation(id)
-		if _, ok := out[id]; ok || f.DefaultTemplate() == nil {
+		if _, ok := out[id]; ok {
 			continue
 		}
-		if !slices.ContainsFunc(f.DefaultRefs(), unset) &&
-			(f.DefaultWhen() == nil || f.DefaultWhen().Holds(out)) &&
-			!slices.ContainsFunc(f.AskedWhen, func(c model.TargetCondition) bool { return !c.Holds(out) }) {
+		if _, ok := f.ActiveDefault(out, func(ids []string) bool { return !slices.ContainsFunc(ids, unset) }); ok {
 			out[id] = nil
 		}
 	}
