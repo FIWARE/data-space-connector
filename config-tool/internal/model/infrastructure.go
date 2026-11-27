@@ -514,6 +514,8 @@ func compileComponents(d Dependency, seen map[string]string, topLevelKeys []stri
 	var fs []CompiledFoundation
 	var ts []CompiledTarget
 	var rs []infraRequirement
+	// asked holds each expanded question's AskedWhen, which gates every row target and requirement that reads it.
+	asked := map[string][]TargetCondition{}
 	for i, r := range d.Components {
 		rw := fmt.Sprintf("components[%d] (%s)", i, r.ID)
 		if err := checkComponent(d.Components, i, m.PerComponent, gated); err != nil {
@@ -544,10 +546,11 @@ func compileComponents(d Dependency, seen map[string]string, topLevelKeys []stri
 				return nil, nil, nil, fmt.Errorf("%s: %s: %w", qw, r.ID, err)
 			}
 			fs = append(fs, c)
+			asked[c.ID] = c.AskedWhen
 			if q.Requirement != nil {
 				req := *q.Requirement
 				req.Name, req.Keys, req.Purpose = "{{ ."+c.ID+" }}", r.SecretKeys, r.Purpose
-				req.When = slices.Concat(when, req.When)
+				req.When = slices.Concat(c.AskedWhen, req.When)
 				rs = append(rs, infraRequirement{where: fmt.Sprintf("%s: %s: requirement", qw, r.ID), r: req})
 			}
 		}
@@ -559,10 +562,24 @@ func compileComponents(d Dependency, seen map[string]string, topLevelKeys []stri
 			if err != nil {
 				return nil, nil, nil, fmt.Errorf("%s: targets[%d]: %w", rw, j, err)
 			}
+			ct.When = gateOnAsked(ct.When, slices.Concat(ct.Refs, ct.Requires), asked)
 			ts = append(ts, ct)
 		}
 	}
 	return fs, ts, rs, nil
+}
+
+// gateOnAsked appends to when the conditions each answer in ids is asked under, once each and after when's own, so a
+// given answer whose question's when fails does not render (render resolves a given answer regardless).
+func gateOnAsked(when []TargetCondition, ids []string, asked map[string][]TargetCondition) []TargetCondition {
+	for _, id := range ids {
+		for _, c := range asked[id] {
+			if !slices.Contains(when, c) {
+				when = append(when, c)
+			}
+		}
+	}
+	return when
 }
 
 // checkComponentQuestion validates a perComponent question apart from its id and its gated defaults.
