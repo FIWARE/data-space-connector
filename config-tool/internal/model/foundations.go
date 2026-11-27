@@ -554,13 +554,10 @@ func checkCredentialTypes(v any) error {
 	return nil
 }
 
-// compileFoundations validates the foundations list against the lists and the resources table and returns the
-// list compiled with its topological order.
-func compileFoundations(fs []Foundation, lists []CompiledList, table *ResourceTable, topLevelKeys []string) ([]CompiledFoundation, []string, error) {
+// compileFoundations validates the foundations list against the resources table and returns the list compiled
+// with its topological order. Its elements are checked against the lists table with the infrastructure's.
+func compileFoundations(fs []Foundation, table *ResourceTable, topLevelKeys []string) ([]CompiledFoundation, []string, error) {
 	if len(fs) == 0 {
-		if err := checkElements(nil, lists); err != nil {
-			return nil, nil, err
-		}
 		return nil, nil, checkResources(table, nil, topLevelKeys)
 	}
 	compiled := make([]CompiledFoundation, len(fs))
@@ -587,9 +584,6 @@ func compileFoundations(fs []Foundation, lists []CompiledList, table *ResourceTa
 		return nil, nil, err
 	}
 	if err := checkTargetPaths(compiled); err != nil {
-		return nil, nil, err
-	}
-	if err := checkElements(compiled, lists); err != nil {
 		return nil, nil, err
 	}
 	order, err := topoOrder(compiled)

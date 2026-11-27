@@ -315,7 +315,7 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 	if b.noProxyServices, err = compileNoProxyServices(b.NoProxyServicesTable, b.TopLevelKeys); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
-	if b.foundations, b.order, err = compileFoundations(b.Foundations, b.lists, b.Resources, b.TopLevelKeys); err != nil {
+	if b.foundations, b.order, err = compileFoundations(b.Foundations, b.Resources, b.TopLevelKeys); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := compileInfrastructure(&b); err != nil {

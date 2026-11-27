@@ -98,8 +98,9 @@ func missingLeaf(doc *roundtrip.Document, elem roundtrip.Path, e *model.Compiled
 }
 
 // deactivate marks every active rule whose target the render would leave out under answers, as composeLists and
-// eachLeaves do: a ref or requires that does not resolve, also on another target of its mechanism. It reports
-// whether it marked one; the load then classifies again, as the marked rules' answers no longer count.
+// eachLeaves do: a ref or requires that does not resolve or a When that does not hold, also on another target of
+// its mechanism. It reports whether it marked one; the load then classifies again, as the marked rules' answers no
+// longer count.
 func deactivate(rules []elementRule, b model.Bundle, answers map[string]*Answer) bool {
 	resolved := resolvable(b, answers)
 	changed := false
@@ -116,7 +117,8 @@ func deactivate(rules []elementRule, b model.Bundle, answers map[string]*Answer)
 	return changed
 }
 
-// unresolved returns the first answer id t or a target of its mechanism needs that is not in resolved.
+// unresolved returns the first answer id t or a target of its mechanism needs that is not in resolved, or whose
+// When condition does not hold there.
 func unresolved(b model.Bundle, t model.CompiledTarget, resolved map[string]any) (string, bool) {
 	targets := []model.CompiledTarget{t}
 	if t.Mechanism != "" {
@@ -133,6 +135,12 @@ func unresolved(b model.Bundle, t model.CompiledTarget, resolved map[string]any)
 		for _, id := range slices.Concat(o.Refs, o.Requires) {
 			if _, ok := resolved[id]; !ok {
 				return id, true
+			}
+		}
+		// The load derives no mode (ADR 0026), so a mode-gated element only holds once its mode is answered.
+		for _, c := range o.When {
+			if !c.Holds(resolved) {
+				return c.ID, true
 			}
 		}
 	}

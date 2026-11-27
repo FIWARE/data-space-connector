@@ -1,6 +1,7 @@
 # A database asked per component over two rows: app, whose database follows the layout, and broker, which keeps its
 # own database in every layout. cache has no components. The rules exercise a distinct over dbName with a when,
-# componentUnset and notEquals; pair.* gives the distinct refusals a hostname and a dbName under one prefix.
+# componentUnset and notEquals; broker also writes a keyed element of its env list. pair.* gives the distinct
+# refusals a hostname and a dbName under one prefix.
 chart: data-space-connector
 version: 1.0.0
 revision: 1
@@ -8,6 +9,10 @@ topLevelKeys: [app, broker, postgres, redis]
 features:
   - {id: data.app, title: App, summary: An app, group: data, keys: [app]}
   - {id: data.broker, title: Broker, summary: A broker, group: data, keys: [broker]}
+lists:
+  - path: broker.env
+    key: name
+    base: [{name: LOG_LEVEL, value: info}]
 foundations:
   - {id: pair.db, stage: foundations, type: dbName, label: Pair database}
   - {id: pair.host, stage: foundations, type: hostname, label: Pair host}
@@ -41,6 +46,7 @@ infrastructure:
           - {path: broker.db.host, fn: copy, args: ["{{ .infra.db.host.broker }}"]}
           - {path: broker.db.name, fn: copy, args: ["{{ .infra.db.database.broker }}"]}
           - {path: broker.db.ssl, fn: copy, args: ["{{ .infra.db.ssl }}"]}
+          - {path: broker.env, element: {key: DBNAME, value: {value: "{{ .infra.db.database.broker }}"}}}
     modes:
       - id: bundled
         label: Install a database with the connector

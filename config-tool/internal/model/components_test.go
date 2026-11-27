@@ -50,7 +50,7 @@ func TestComponentsCompile(t *testing.T) {
 		}
 	}
 	wantPaths := []string{"postgres.enabled", "postgres.enabled", "app.db.url", "app.db.port", "app.db.user", "app.db.existingSecret",
-		"app.db.passwordKey", "broker.db.host", "broker.db.name", "broker.db.ssl"}
+		"app.db.passwordKey", "broker.db.host", "broker.db.name", "broker.db.ssl", "broker.env"}
 	if !reflect.DeepEqual(paths, wantPaths) {
 		t.Errorf("mode targets = %v, want %v: the rows' targets join the mode's", paths, wantPaths)
 	}
@@ -58,6 +58,13 @@ func TestComponentsCompile(t *testing.T) {
 		if !reflect.DeepEqual(ct.When, external) {
 			t.Errorf("%s: When = %v, want %v", ct.Path, ct.When, external)
 		}
+	}
+	env := mode.Targets[len(mode.Targets)-1]
+	if env.Element == nil || env.Element.Key != "DBNAME" || env.Element.KeyField != "name" {
+		t.Fatalf("broker.env: element = %+v, want key DBNAME under key field name", env.Element)
+	}
+	if want := []string{"infra.db.database.broker"}; !reflect.DeepEqual(env.Refs, want) {
+		t.Errorf("broker.env: refs = %v, want %v", env.Refs, want)
 	}
 }
 

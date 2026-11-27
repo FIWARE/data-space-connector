@@ -1,0 +1,25 @@
+# A components row that writes a keyed element of an env list, gated on the external mode.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [broker]
+lists:
+  - path: broker.env
+    key: name
+    base: [{name: LOG_LEVEL, value: info}]
+infrastructure:
+  - id: db
+    title: Database
+    components:
+      - id: broker
+        label: Broker
+        questions: [database]
+        defaults: {database: brokerdb}
+        targets:
+          - {path: broker.env, element: {key: DBNAME, value: {value: "{{ .infra.db.database.broker }}"}}}
+    modes:
+      - {id: bundled, label: Install a database with the connector}
+      - id: external
+        label: Use an existing database
+        perComponent:
+          - {id: database, type: dbName, label: Database}

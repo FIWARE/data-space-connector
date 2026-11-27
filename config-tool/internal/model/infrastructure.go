@@ -229,7 +229,7 @@ func compileInfrastructure(b *Bundle) error {
 		}
 	}
 	if len(b.Infrastructure) == 0 && len(b.Ingresses) == 0 {
-		return nil
+		return checkElements(b.foundations, b.lists)
 	}
 	rows, err := compileIngresses(b.Ingresses, b.foundations, b.TopLevelKeys)
 	if err != nil {
@@ -256,6 +256,10 @@ func compileInfrastructure(b *Bundle) error {
 		if err := check(all); err != nil {
 			return err
 		}
+	}
+	// Here, not with the declared foundations: a row's element may be the only one that writes a list.
+	if err := checkElements(all, b.lists); err != nil {
+		return err
 	}
 	order, err := topoOrder(all)
 	if err != nil {
@@ -548,7 +552,7 @@ func compileComponents(d Dependency, seen map[string]string, topLevelKeys []stri
 			}
 		}
 		for j, t := range r.Targets {
-			ct, err := compileInfraTarget(modeID, t, when, topLevelKeys)
+			ct, err := compileRowTarget(modeID, t, when, topLevelKeys)
 			if err == nil {
 				err = checkComponentRefs(d.ID, r, slices.Concat(ct.Refs, ct.Requires))
 			}
@@ -817,10 +821,23 @@ func replacedDefault(fs []CompiledFoundation, path string) (def string, isConst 
 	return "", false, fmt.Errorf("replaces: no unconditional foundation target writes %s", path)
 }
 
-// compileInfraTarget compiles a target of a synthetic foundation; list element and each targets stay Stage 3's.
+// compileInfraTarget compiles a target of a synthetic foundation; outside a components row, list element and each
+// targets stay Stage 3's.
 func compileInfraTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
 	if t.Element != nil || t.Each != "" {
 		return CompiledTarget{}, fmt.Errorf("element and each targets are not allowed on an infrastructure answer")
+	}
+	return compileTarget(id, t, when, topLevelKeys)
+}
+
+// compileRowTarget compiles a components row target. Unlike other infrastructure targets it may write a keyed
+// element, as a row's settings can sit in an env list (Scorpio's DBNAME); checkElements ties it to the lists table.
+func compileRowTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
+	switch {
+	case t.Each != "":
+		return CompiledTarget{}, fmt.Errorf("each targets are not allowed on a components row")
+	case t.Mechanism != "":
+		return CompiledTarget{}, fmt.Errorf("mechanism is not allowed on a components row")
 	}
 	return compileTarget(id, t, when, topLevelKeys)
 }

@@ -107,6 +107,52 @@
         title: DB
         components: [{id: app, label: App, questions: [host], targets: [{path: app.host, fn: copy, args: ["{{ .pair.host }}"]}]}]
         modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: row element in an undeclared list
+  err: 'element list "broker.extra" is not declared in the lists table'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components:
+          - id: broker
+            label: Broker
+            questions: [host]
+            targets:
+              - {path: broker.env, element: {key: DBHOST, value: {value: "{{ .infra.db.host.broker }}"}}}
+              - {path: broker.extra, element: {key: DBHOST, value: {value: "{{ .infra.db.host.broker }}"}}}
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: row element shadowing a base element
+  err: 'element LOG_LEVEL is base[0] of list "broker.env"'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components:
+          - id: broker
+            label: Broker
+            questions: [host]
+            targets: [{path: broker.env, element: {key: LOG_LEVEL, value: {value: "{{ .infra.db.host.broker }}"}}}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: row each target
+  err: 'components[0] (broker): targets[0]: each targets are not allowed on a components row'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components:
+          - id: broker
+            label: Broker
+            questions: [host]
+            targets: [{path: broker.routes, each: host, fn: copy, args: ["{{ .infra.db.host.broker }}"]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: list no element writes
+  err: 'lists[0] (broker.env): no element target writes it'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: broker, label: Broker, questions: [host], targets: [{path: broker.host, fn: copy, args: ["{{ .infra.db.host.broker }}"]}]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
 - name: perComponent id nests under a plain question
   err: 'modes[0] (external): perComponent[0] (host) shares its id with modes[0] (external): questions[0] (host)'
   override:
@@ -222,11 +268,13 @@
 - name: dependency feature not in the catalogue
   err: 'features[0]: "data.nope" names no feature of the catalogue'
   override:
+    lists: []
     infrastructure:
       - {id: db, title: DB, features: [data.nope], modes: [{id: external, label: E}]}
 - name: row feature not in the catalogue
   err: 'features[0]: "data.nope" names no feature of the catalogue'
   override:
+    lists: []
     infrastructure:
       - id: db
         title: DB
