@@ -22,7 +22,7 @@ All paths start at the root of the `data-space-connector` chart. The line number
 | TIL (`til`) | `decentralizedIam.vcAuthentication.trusted-issuers-list.database.{host,port(int),name,username}`, `.existingSecret.{enabled,name,key}` (L76-91) | `password` |
 | Verifier (`verifier`) | `decentralizedIam.vcAuthentication.vcverifier.deployment.database.{host,name}`, `.existingSecret.{name,usernameKey,passwordKey}` (L118-124); no user key, and the port key has to be verified in the subchart | `username`, `password` |
 | ODRL PAP (`pap`) | `decentralizedIam.odrlAuthorization.odrl-pap.database.url` (`jdbc:postgresql://<host>:<port>/<db>`), `.username`, `.existingSecret.{enabled,name,key}` (L246-253) | `password` |
-| Scorpio (`scorpio`) | `scorpio.db.{dbhost,user}`, `scorpio.db.existingSecret.{enabled,name,key}` (L304-310); the port and database-name keys have to be verified in subchart `scorpio-broker-aaio` 0.5.1 | `password` |
+| Scorpio (`scorpio`) | `scorpio.db.{dbhost,user}`, `scorpio.db.existingSecret.{enabled,name,key}` (L304-310). Verified: subchart `scorpio-broker-aaio` 0.5.1 has no port or database key, but the image the umbrella runs (`scorpiobroker/all-in-one-runner:java-4.1.10`, Quarkus) reads `DBPORT` (default `5432`) and `DBNAME` (default `ngb`). The tool sets both as keyed elements of `scorpio.additionalEnvVars` (key `name`, L355-369, base: the four `QUARKUS_OTEL_*` entries), with string values | `password` |
 | IdentityHub (`identityhub`) | `identityhub.postgresql.{host,port(string),database}`, `.auth.{username,existingSecret,existingSecretPasswordKey}` (L3493-3506) | `password` |
 | Status list (`statusList`) | `statusListServer.postgresql.{host,port(string),database}`, `.auth.{username,existingSecret,existingSecretPasswordKey}` (L1647-1668); `url` stays untouched | `password` |
 | BAE charging (`charging`) | `marketplace.bizEcosystemChargingBackend.existingSecret`, `.db.{host,database,user,secretKey}` (L2205-2241); no port key, so it has to be verified whether `host` takes `host:port` | `password` |
@@ -61,6 +61,15 @@ All paths start at the root of the `data-space-connector` chart. The line number
   equal users, every component writes into `public`, so the Flyway/Liquibase history tables and the EDC tables of the
   IdentityHub and the status list server collide. Of the components, only Keycloak exposes a schema key that was
   verified so far (`database.schema`). Step 1 checks the others.
+- **Scorpio pins `public` and creates databases** (verified in the `java-4.1.10` image):
+  - Its Flyway migrations qualify their DDL with `public.` (e.g. `CREATE TABLE public.subscriptions`,
+    `ALTER TABLE public.entity`), so a schema per role cannot separate it. It needs a database of its own in every
+    layout.
+  - `ClientManager` runs `create database "…"` once per NGSI-LD tenant, so its role needs `CREATEDB`.
+  - Each migration runs `CREATE EXTENSION IF NOT EXISTS postgis`. A tenant database is a copy of `template1`, and
+    PostGIS is not a trusted extension. So either PostGIS already exists in `template1`, or Scorpio's role must be a
+    superuser. This is why `k3s/provider.yaml` keeps Scorpio on the `postgres` superuser: `preparedDatabases` prepares
+    `ngb` only.
 - **Subchart keys to verify:** the subcharts are not vendored. To read them, run
   `helm dependency build` into a copy under `/tmp`, never into the repo. Step 1 verifies the keys marked "has to be
   verified" above and puts the final table into the ADR.
@@ -69,7 +78,7 @@ All paths start at the root of the `data-space-connector` chart. The line number
 
 1. **The `components:` table on a dependency and `perComponent:` questions on a mode.** They are the per-dependency
    counterpart of `ingresses:` / `perIngressQuestion`.
-   - **Row fields:** `{id, label, note, features, questions, defaults, secretKeys, purpose, targets}`.
+   - **Row fields:** `{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose, targets}`.
    - **Expansion:** each `perComponent` question expands per row as `infra.<dep>.<q>.<row>`, for example
      `infra.postgres.host.keycloak`.
    - **`questions`** is the subset of per-component questions the row asks. Keycloak and the verifier read the user
@@ -83,6 +92,8 @@ All paths start at the root of the `data-space-connector` chart. The line number
    the question's own `default`. This is how the layout drives the defaults:
    - `database.<row>` defaults to `{{ .infra.postgres.sharedDatabase }}` while `layout` is `shared`, and otherwise to
      the row's database (the chart's name: `keycloakdb`, `tildb`, `ccsdb`, `papdb`, `ngb`, `ih`, `statuslistdb`).
+   - **`fixedDefaults`** lists question ids whose gated defaults the row skips, so the row's own default applies in
+     every layout. Scorpio has `fixedDefaults: [database]` and keeps `ngb` in `shared` (decision 10).
    - `host.<row>` and `port.<row>` default to `server` and `serverPort`.
    - `user.<row>` defaults to the row's role, named as in the managed cluster: `til`, `pap`, `ngb` (Scorpio), `ih`
      (IdentityHub), `statuslist`. These defaults differ deliberately from the chart's `postgres`, so that the shared
@@ -120,9 +131,9 @@ All paths start at the root of the `data-space-connector` chart. The line number
      `statuslist.postgres.credentials.postgresql.acid.zalan.do`, as `k3s/provider.yaml` L1798-1806 does. It is a `const`,
      or a `tpl` if Step 1 finds the managed cluster's name is not fixed to `postgres`. The other `auth` leaves already
      match by default (`username: statuslist`, `existingSecretPasswordKey: password`). IdentityHub already defaults to
-     `ih.postgres.credentials…`. Scorpio stays on the chart's `postgres` superuser Secret, which reaches the `ngb`
-     database; `k3s/provider.yaml` does the same. Step 1 checks whether Scorpio has to switch to the `ngb` role, and the
-     ADR records the answer.
+     `ih.postgres.credentials…`. Scorpio stays on the chart's `postgres` superuser Secret, as `k3s/provider.yaml` does.
+     It cannot switch to the `ngb` role: that role only has `createdb`, so it could not create PostGIS in the tenant
+     databases Scorpio creates (see ground truth). The ADR records this.
    - These targets are gated on the mode only. Until US-5.3 gates render by feature, they are also written while Scorpio or the status list server
      is off, which leaves an empty, unused database. That is harmless, and the ADR names US-5.3 as the story that
      removes it.
@@ -139,8 +150,9 @@ All paths start at the root of the `data-space-connector` chart. The line number
      - `postgis-for-scorpio-cluster` fires while `data.scorpio` is on, the mode is `cluster`, and `clusterPostgis` is
        not `yes`;
      - `postgis-for-scorpio-external` fires while `data.scorpio` is on, the mode is `external`, and `postgis` is not
-       `yes`. In the `shared` layout the extension sits in the shared database's `public` schema, which every role's
-       default `search_path` reaches.
+       `yes`. The extension belongs in Scorpio's own database (`database.scorpio`, `ngb` by default) in both layouts,
+       and in `template1` for the tenant databases, unless Scorpio's role is a superuser. The `postgis` help and
+       the Scorpio row's `note` say so.
    - This needs `notEquals` in `RuleWhen`: the condition holds while the field is unset or resolves to another value.
    - A confirmation is required, because an unconditional error would make Scorpio on a non-bundled database
      impossible to generate.
@@ -159,6 +171,17 @@ All paths start at the root of the `data-space-connector` chart. The line number
       of the same name that the role owns (`CREATE SCHEMA <role> AUTHORIZATION <role>`). PostgreSQL's default
       `search_path` is `"$user", public`, so each component creates its tables in its own schema, without a schema
       key in the chart. The `layout` help and the README state this, including the DBA statement.
+    - **Exceptions get a database of their own.** The mechanism only holds for a component that does not pin its
+      schema: no `public.`-qualified DDL, no `currentSchema` in its JDBC URL, no Flyway/Liquibase `schemas` or
+      `defaultSchema`. Scorpio pins `public` (verified). The same fallback applies to every exception that Step 1 finds:
+      - If the component takes a database name, the row keeps `database` with `fixedDefaults: [database]`, so it keeps
+        its own default in `shared`. Scorpio keeps `ngb` through `DBNAME`.
+      - If it takes none, the row omits `database`, and its `purpose` names the fixed database.
+      - The row's `note` says that it needs its own database on the shared server. The `layout` help and the README
+        name every exception, because the DBA creates that database next to the shared one.
+    - **Privileges:** a row's `purpose` names the role and every privilege the component needs beyond owning its
+      schema or database. For Scorpio that is `CREATEDB`, plus PostGIS in `template1` or a superuser role (see ground
+      truth). Step 1 records the others.
     - **Defaults:** the per-row user defaults of decision 2 are distinct, so the default answers already separate the
       components.
     - **Keycloak** also exposes `database.schema`. In `shared` the row asks `schema` (default `keycloak`), so Keycloak
@@ -189,7 +212,8 @@ All paths start at the root of the `data-space-connector` chart. The line number
     - **Shared database, rule `postgres-shared-database-unset`** (error). It fires while the mode is `external`,
       `layout` is `shared`, and `sharedDatabase` is unset. Without it, decision 2's gated default for
       `database.<row>` would fall through to the row's own database name, and the components would silently not share
-      a database.
+      a database. Rows with `fixedDefaults: [database]` are meant to keep their own database, so the rule does not
+      concern them.
     - **MongoDB, rule `mongo-server-unset`** (error, a plain `when` rule). It fires while `market.local` is on, the
       mode is `external`, and `server` is unset. Both rows read `db.host` from `server`, so one condition covers them.
 
@@ -202,18 +226,24 @@ helm dependency build /tmp/dsc`) and read the subcharts' values and templates fo
 - the Keycloak keys, already verified while fixing the plan review (`cloudpirates/keycloak` 0.22.0: `database.port`
   is a string the template `toString`s, `database.schema` sets `KC_DB_SCHEMA`, and with `existingSecret` the user name
   comes from the Secret); record them;
+- the Scorpio findings, already verified while fixing the plan review (chart 0.5.1 and the image
+  `all-in-one-runner:java-4.1.10`): `DBPORT`/`DBNAME` through `additionalEnvVars`, `public.`-qualified migrations,
+  one `create database` per tenant, and `CREATE EXTENSION IF NOT EXISTS postgis` in every migration; record them;
 - the verifier's `database.port`;
-- a schema key in the TIL, verifier, PAP, Scorpio, IdentityHub and status list server charts (decision 10);
-- Scorpio's port and database-name keys, and whether Scorpio creates the PostGIS extension itself;
+- a schema key in the TIL, verifier, PAP, IdentityHub and status list server charts (decision 10);
+- whether the image of each of those five pins its schema: `public.`-qualified DDL in its migrations, `currentSchema`
+  in its JDBC URL, or Flyway/Liquibase `schemas`/`defaultSchema` (read the config files in the image, as was done for
+  Scorpio). Each one that does becomes an exception under decision 10, and the ADR lists it;
+- the privileges each component's role needs beyond owning its schema or database (for example `CREATEDB`), for the
+  rows' `purpose`;
 - whether the BAE `db.host` accepts `host:port`, and if not, the port key;
 - whether `templates/mongodb.yaml`'s generated passwords are gated on `managedMongo.enabled`;
 - the managed cluster's name in the Zalando CR (fixed `postgres`, or derived), which fixes the operator Secret names
-  `<role>.<cluster>.credentials.postgresql.acid.zalan.do` used in decision 6;
-- whether Scorpio in `bundled`/`cluster` should keep the `postgres` superuser Secret or switch `db.user`/`existingSecret`
-  to the `ngb` role (decision 6).
+  `<role>.<cluster>.credentials.postgresql.acid.zalan.do` used in decision 6.
 
 Put the final per-component key table, with the int-or-string type of each port, into the ADR. Where a key does not
-exist, the row omits that question and the ADR says why. No code changes.
+exist, the row omits that question and the ADR says why. A missing database key follows decision 10's fallback, so the
+component keeps its own database in both layouts. No code changes.
 **Acceptance:**
 - The ADR states every target path the later steps write, and each path is verified against the chart.
 - `.github/scripts/check-links.sh` passes on the new file, or at least every relative link resolves.
@@ -222,7 +252,8 @@ exist, the row omits that question and the ADR says why. No code changes.
 In `config-tool/internal/model`:
 - **`infrastructure.go`:**
   - Add `Dependency.Components []Component`, `Dependency.Features`, `Mode.PerComponent []Question` and `Question.Defaults []GatedDefault`.
-  - `Component` has the fields `{ID, Label, Note, Features, Questions, Defaults map[string]string, SecretKeys, Purpose, Targets}`.
+  - `Component` has the fields `{ID, Label, Note, Features, Questions, Defaults map[string]string, FixedDefaults, SecretKeys,
+    Purpose, Targets}`.
   - Add `Question.Features` and a nameless `Question.Requirement` (for `perComponent` questions only).
   - Add `compileComponents`, which expands each question per row (`InfraComponentQuestionID(dep, q, row)`). It reuses
     the per-ingress id and nesting checks.
@@ -230,6 +261,7 @@ In `config-tool/internal/model`:
   - The validations refuse:
     - an unknown question in a row's `questions`;
     - a `defaults` key that is no per-component question of the row;
+    - a `fixedDefaults` entry that the row does not ask, that has no gated `defaults`, or that has no row default;
     - `perComponent` questions without `components`;
     - a row target reading an answer that is not its own row's, its dependency's or a reserved one.
 - **`foundations.go`:**
@@ -252,7 +284,7 @@ In `config-tool/internal/model`:
 Tests are table-driven and use fixture bundles under `internal/model/testdata/`. They cover:
 - the expansion ids;
 - each refusal above, with the error naming the item;
-- gated-default order;
+- gated-default order, and a `fixedDefaults` row skipping the gated entries;
 - a constant default allowed on an infra question but refused on a Stage 3 foundation;
 - the `port` and `dbName` patterns;
 - that `notEquals` compiles;
@@ -266,7 +298,8 @@ ADR 0026 still passes. The bundle data is untouched and the revision stays the s
 
 ### Step 3: Render, check and requirements engine support
 - **`internal/render`:**
-  - Derive defaults from the ordered list: the first entry whose condition holds and whose refs resolve.
+  - Derive defaults from the ordered list: the first entry whose condition holds and whose refs resolve. A row's
+    `fixedDefaults` compile its expanded question without the gated entries.
   - Implement `fn: int`. It errors at render time when the result is not an integer, so a bundle bug surfaces in tests.
   - Make sure topological order includes the refs of all gated defaults.
 - **`internal/check`:**
@@ -280,7 +313,7 @@ ADR 0026 still passes. The bundle data is untouched and the revision stays the s
   `Bundle.InfraFieldAnswer`, which splits at the first dot).
 
 Tests are table-driven over a fixture bundle with one dependency, two rows and a layout question. They cover:
-- the layout switching the derived `database.<row>`;
+- the layout switching the derived `database.<row>`, except on a row with `fixedDefaults: [database]`;
 - a given row answer overriding every default;
 - `int` against `tpl` port output types;
 - a requirement appearing only in its mode and only while the Secret answer resolves;
@@ -305,7 +338,7 @@ Update the header comment block to document `components`, `perComponent`, `defau
   Question: `clusterPostgis` (choice `yes`/`no`, no default, `features: [data.scorpio]`), with decision 6's help.
 - **`external`:** operator `false`, managed `false`.
   - Questions: `layout` (choice `perComponent` | `shared`, default `perComponent`; the help states decision 10's
-    role-and-schema mechanism), `server` (hostname), `serverPort`
+    role-and-schema mechanism and names Scorpio as the exception that needs its own database), `server` (hostname), `serverPort`
     (port, default `5432`), `sharedDatabase` (dbName, `when: {question: layout, equals: shared}`) and `postgis`
     (choice `yes`/`no`, no default, `features: [data.scorpio]`).
   - `perComponent`: `host`, `port`, `database`, `user` (dbName), `schema` (dbName, `when: {question: layout, equals:
@@ -314,7 +347,13 @@ Update the header comment block to document `components`, `perComponent`, `defau
 - **`components`:** the 7 rows of the ground-truth table, with each row's `features` (Keycloak `identity.issuer`, TIL
   and verifier `access.verification`, PAP `access.policies`, Scorpio `data.scorpio`, IdentityHub `dsp.edc`, status list
   `identity.statuslist`), its `defaults`, `secretKeys`, `purpose` and targets, exactly as verified in Step 1. The
-  Scorpio row gets a `note` that states PostGIS. The verifier row gets a `note` that states the role it needs in `shared`.
+  verifier row gets a `note` that states the role it needs in `shared`.
+  - **Scorpio row:** `fixedDefaults: [database]` (default `ngb`). Targets: `scorpio.db.{dbhost,user}`,
+    `scorpio.db.existingSecret.{enabled,name,key}`, and keyed elements `DBNAME` and `DBPORT` (both `tpl`, string values)
+    of `scorpio.additionalEnvVars`. Add that list to `lists:` with key `name` and the four `QUARKUS_OTEL_*` entries of
+    `values.yaml` as `base`, which the existing base pin test then checks. Its `note` says that Scorpio needs a database
+    of its own in both layouts, with PostGIS in it, and its `purpose` names `CREATEDB`, plus PostGIS in `template1`
+    or a superuser role (decision 10).
 - **Rules:** `postgis-for-scorpio-cluster` and `postgis-for-scorpio-external` (decision 6), `distinct-db-users`
   (decision 10), `postgres-host-unresolved` (`componentUnset: {dependency: postgres, question: host}`) and
   `postgres-shared-database-unset` (decision 11), all with stage `infrastructure` and doc `PREREQUISITES.md#databases`.
@@ -327,7 +366,8 @@ Update the header comment block to document `components`, `perComponent`, `defau
 - **Tests:**
   - `internal/render/postgres_test.go`, table-driven over mode × layout. Each mode renders exactly its declared keys
     (the switch values, the managed-cluster entries and the status list `auth.existingSecret` for `bundled`/`cluster`;
-    for `external`, every row's paths with the derived values, and Keycloak's `database.schema` in `shared` only) and
+    for `external`, every row's paths with the derived values, Keycloak's `database.schema` in `shared` only, and
+    Scorpio's `DBNAME` staying `ngb` in `shared` while the other rows take `sharedDatabase`) and
     writes none of the other modes' keys. An unset mode writes nothing.
   - `internal/check/postgres_test.go`:
     - the failure the PostGIS rules were written for: Scorpio on, `cluster` with `clusterPostgis` unset or `no`, and
