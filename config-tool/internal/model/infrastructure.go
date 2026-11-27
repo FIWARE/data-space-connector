@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -35,8 +36,12 @@ type Dependency struct {
 	Help  string `yaml:"help"`
 	Doc   string `yaml:"doc"`
 	// ClusterWide marks a dependency a cluster runs once; its bundled mode must then carry Warning and Doc.
-	ClusterWide bool   `yaml:"clusterWide"`
-	Modes       []Mode `yaml:"modes"`
+	ClusterWide bool `yaml:"clusterWide"`
+	// Features gate the dependency's display only; its questions inherit them.
+	Features []string `yaml:"features"`
+	// Components are the rows the perComponent questions of a mode are asked for.
+	Components []Component `yaml:"components"`
+	Modes      []Mode      `yaml:"modes"`
 }
 
 // Mode is one way to meet a dependency; its targets render only while it is the chosen mode.
@@ -55,6 +60,9 @@ type Mode struct {
 	PerIngress []IngressTarget `yaml:"perIngress"`
 	// PerIngressQuestion is asked once per ingresses row, as <id>.<ingress id>.
 	PerIngressQuestion *IngressQuestion `yaml:"perIngressQuestion"`
+	// PerComponent questions are asked once per components row that lists them, as <id>.<component id>; only one
+	// mode of a dependency may declare them.
+	PerComponent []Question `yaml:"perComponent"`
 	// Requirements apply only while the mode is chosen.
 	Requirements []Requirement `yaml:"requirements"`
 }
@@ -68,8 +76,15 @@ type Question struct {
 	Help    string         `yaml:"help"`
 	Doc     string         `yaml:"doc"`
 	Options []Option       `yaml:"options"`
-	// Default is a template as on a foundation; only a choice may have a constant one.
+	// Default is a template as on a foundation, or a constant, since the mode gates every target of the answer.
 	Default string `yaml:"default"`
+	// Defaults, on a perComponent question only, are tried in order before the row's default and Default.
+	Defaults []GatedDefault `yaml:"defaults"`
+	// Features gate the question's display only; it also inherits its dependency's and its row's.
+	Features []string `yaml:"features"`
+	// Requirement, on a perComponent secretName question only, is listed per row with the row's secretKeys and
+	// purpose while the mode is chosen and the answer resolves; the answer is its name.
+	Requirement *Requirement `yaml:"requirement"`
 	// When asks the question, and renders its targets, only while another question of the mode has a value.
 	When *QuestionWhen `yaml:"when"`
 	// ReadOnly shows the derived value without letting the user change it.
@@ -81,6 +96,33 @@ type Question struct {
 type QuestionWhen struct {
 	Question string `yaml:"question"`
 	Equals   string `yaml:"equals"`
+}
+
+// GatedDefault applies Value while the mode's question When.Question resolves to When.Equals.
+type GatedDefault struct {
+	When  QuestionWhen `yaml:"when"`
+	Value string       `yaml:"value"`
+}
+
+// Component is one row of a dependency's components table: it is asked the perComponent questions it lists and
+// writes Targets over its expanded answers.
+type Component struct {
+	ID       string   `yaml:"id"`
+	Label    string   `yaml:"label"`
+	Note     string   `yaml:"note"`
+	Features []string `yaml:"features"`
+	// Questions are the ids of the perComponent questions the row asks.
+	Questions []string `yaml:"questions"`
+	// Defaults maps a question id to the row's default, tried after the question's gated defaults.
+	Defaults map[string]string `yaml:"defaults"`
+	// FixedDefaults are question ids whose gated defaults the row skips, so its own default always applies.
+	FixedDefaults []string `yaml:"fixedDefaults"`
+	// SecretKeys and Purpose complete the perComponent requirement for the row.
+	SecretKeys []string `yaml:"secretKeys"`
+	Purpose    string   `yaml:"purpose"`
+	// Targets render while the mode with the perComponent questions is chosen; they read only the row's own
+	// answers and its dependency's.
+	Targets []Target `yaml:"targets"`
 }
 
 // IngressTarget is a target below every ingress block; Key is relative to the row's path.
@@ -153,6 +195,11 @@ func IngressQuestionID(question, ingress string) string {
 	return question + idSeparator + ingress
 }
 
+// InfraComponentQuestionID is the synthetic answer id of perComponent question question of dependency dep for row.
+func InfraComponentQuestionID(dep, question, row string) string {
+	return InfraQuestionID(dep, IngressQuestionID(question, row))
+}
+
 // IsInfraID reports whether id is, or lies under, the reserved infra namespace of the synthetic foundations.
 func IsInfraID(id string) bool {
 	return id == strings.TrimSuffix(InfraIDPrefix, idSeparator) || strings.HasPrefix(id, InfraIDPrefix)
@@ -182,7 +229,7 @@ func compileInfrastructure(b *Bundle) error {
 		}
 	}
 	if len(b.Infrastructure) == 0 && len(b.Ingresses) == 0 {
-		return nil
+		return checkElements(b.foundations, b.lists)
 	}
 	rows, err := compileIngresses(b.Ingresses, b.foundations, b.TopLevelKeys)
 	if err != nil {
@@ -209,6 +256,10 @@ func compileInfrastructure(b *Bundle) error {
 		if err := check(all); err != nil {
 			return err
 		}
+	}
+	// Here, not with the declared foundations: a row's element may be the only one that writes a list.
+	if err := checkElements(all, b.lists); err != nil {
+		return err
 	}
 	order, err := topoOrder(all)
 	if err != nil {
@@ -319,7 +370,7 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 	if err != nil {
 		return nil, nil, err
 	}
-	mode.Group = ""
+	mode.Group, mode.Features = "", mergeFeatures(d.Features)
 	// seen maps every local question id, per-ingress ones expanded, to where it is declared.
 	seen := map[string]string{}
 	var questions []CompiledFoundation
@@ -357,7 +408,11 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 				return nil, nil, fmt.Errorf("%s: %w", qw, err)
 			}
 			seen[q.ID] = qw
-			c, err := compileQuestion(d.ID, m, q, when, topLevelKeys)
+			if len(q.Defaults) > 0 || q.Requirement != nil {
+				return nil, nil, fmt.Errorf("%s: defaults and requirement are only allowed on a perComponent question", qw)
+			}
+			q.Features = mergeFeatures(d.Features, q.Features)
+			c, err := compileQuestion(d.ID, m, q, plainDefault(q), when, topLevelKeys)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", qw, err)
 			}
@@ -388,6 +443,7 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %s: %w", qw, r.ID, err)
 			}
+			c.Features = mergeFeatures(d.Features)
 			questions = append(questions, c)
 			if q.Requirement != nil {
 				if q.Requirement.Name != "" {
@@ -399,7 +455,231 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			}
 		}
 	}
-	return append([]CompiledFoundation{mode}, questions...), requirements, nil
+	// Per-component questions come after the per-ingress ones, for the same reason.
+	cs, ts, rs, err := compileComponents(d, questions, seen, topLevelKeys)
+	if err != nil {
+		return nil, nil, err
+	}
+	mode.Targets = append(mode.Targets, ts...)
+	return append(append([]CompiledFoundation{mode}, questions...), cs...), append(requirements, rs...), nil
+}
+
+// compileComponents expands the perComponent questions of d over its components rows and compiles the rows'
+// targets and requirements, all gated on the one mode that declares perComponent questions; questions are d's other
+// questions, compiled.
+func compileComponents(d Dependency, questions []CompiledFoundation, seen map[string]string, topLevelKeys []string) ([]CompiledFoundation, []CompiledTarget, []infraRequirement, error) {
+	mi := -1
+	for i, m := range d.Modes {
+		if len(m.PerComponent) == 0 {
+			continue
+		}
+		if mi >= 0 {
+			return nil, nil, nil, fmt.Errorf("modes[%d] (%s): perComponent: modes[%d] (%s) already asks per component; only one mode may", i, m.ID, mi, d.Modes[mi].ID)
+		}
+		mi = i
+	}
+	switch {
+	case mi < 0 && len(d.Components) > 0:
+		return nil, nil, nil, fmt.Errorf("components need a mode with perComponent questions")
+	case mi < 0:
+		return nil, nil, nil, nil
+	case len(d.Components) == 0:
+		return nil, nil, nil, fmt.Errorf("modes[%d] (%s): perComponent needs the components table", mi, d.Modes[mi].ID)
+	}
+	m := d.Modes[mi]
+	where := fmt.Sprintf("modes[%d] (%s)", mi, m.ID)
+	modeID := InfraModeID(d.ID)
+	when := []TargetCondition{{ID: modeID, Equals: m.ID}}
+	// gated are each question's gated defaults and qws where it is declared, both by question id.
+	gated, qws := map[string][]defaultEntry{}, map[string]string{}
+	for j, q := range m.PerComponent {
+		qw := fmt.Sprintf("%s: perComponent[%d] (%s)", where, j, q.ID)
+		if other, ok := seen[q.ID]; ok {
+			return nil, nil, nil, fmt.Errorf("%s shares its id with %s; it expands to %s.<component id>, which nests under it", qw, other, q.ID)
+		}
+		if err := checkQuestionID(q.ID, qws); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: %w", qw, err)
+		}
+		qws[q.ID] = qw
+		if err := checkComponentQuestion(q); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: %w", qw, err)
+		}
+		for k, g := range q.Defaults {
+			c, err := questionWhen(d.ID, m, g.When, "")
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("%s: defaults[%d]: when: %w", qw, k, err)
+			}
+			gated[q.ID] = append(gated[q.ID], defaultEntry{name: fmt.Sprintf("defaults[%d]", k), value: g.Value, when: &Condition{ID: c.ID, Equals: c.Equals}})
+		}
+	}
+	var fs []CompiledFoundation
+	var ts []CompiledTarget
+	var rs []infraRequirement
+	// asked holds the AskedWhen of each question, expanded or not, which gates every row target and requirement that
+	// reads it.
+	asked := map[string][]TargetCondition{}
+	for _, q := range questions {
+		asked[q.ID] = q.AskedWhen
+	}
+	for i, r := range d.Components {
+		rw := fmt.Sprintf("components[%d] (%s)", i, r.ID)
+		if err := checkComponent(d.Components, i, m.PerComponent, gated); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: %w", rw, err)
+		}
+		for _, q := range m.PerComponent {
+			if !slices.Contains(r.Questions, q.ID) {
+				continue
+			}
+			qw := qws[q.ID]
+			local := IngressQuestionID(q.ID, r.ID)
+			if other, ok := seen[local]; ok {
+				return nil, nil, nil, fmt.Errorf("%s: id %q is already declared by %s", qw, local, other)
+			}
+			seen[local] = qw
+			var entries []defaultEntry
+			if !slices.Contains(r.FixedDefaults, q.ID) {
+				entries = slices.Clone(gated[q.ID])
+			}
+			if v, ok := r.Defaults[q.ID]; ok {
+				entries = append(entries, defaultEntry{name: "the row's default", value: v})
+			}
+			entries = append(entries, plainDefault(q)...)
+			eq := q
+			eq.ID, eq.Features = local, mergeFeatures(d.Features, r.Features, q.Features)
+			c, err := compileQuestion(d.ID, m, eq, entries, when, topLevelKeys)
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("%s: %s: %w", qw, r.ID, err)
+			}
+			fs = append(fs, c)
+			asked[c.ID] = c.AskedWhen
+			if q.Requirement != nil {
+				req := *q.Requirement
+				req.Name, req.Keys, req.Purpose = "{{ ."+c.ID+" }}", r.SecretKeys, r.Purpose
+				req.When = slices.Concat(c.AskedWhen, req.When)
+				rs = append(rs, infraRequirement{where: fmt.Sprintf("%s: %s: requirement", qw, r.ID), r: req})
+			}
+		}
+		for j, t := range r.Targets {
+			ct, err := compileRowTarget(modeID, t, when, topLevelKeys)
+			if err == nil {
+				err = checkComponentRefs(d.ID, r, slices.Concat(ct.Refs, ct.Requires))
+			}
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("%s: targets[%d]: %w", rw, j, err)
+			}
+			ct.When = gateOnAsked(ct.When, slices.Concat(ct.Refs, ct.Requires), asked)
+			ts = append(ts, ct)
+		}
+	}
+	return fs, ts, rs, nil
+}
+
+// gateOnAsked appends to when the conditions each answer in ids is asked under, once each and after when's own, so a
+// given answer whose question's when fails does not render (render resolves a given answer regardless).
+func gateOnAsked(when []TargetCondition, ids []string, asked map[string][]TargetCondition) []TargetCondition {
+	for _, id := range ids {
+		for _, c := range asked[id] {
+			if !slices.Contains(when, c) {
+				when = append(when, c)
+			}
+		}
+	}
+	return when
+}
+
+// checkComponentQuestion validates a perComponent question apart from its id and its gated defaults.
+func checkComponentQuestion(q Question) error {
+	switch r := q.Requirement; {
+	case len(q.Targets) > 0:
+		return fmt.Errorf("targets are written by the components rows")
+	case r == nil:
+	case q.Type != TypeSecretName:
+		return fmt.Errorf("requirement: only a %s question names a Secret", TypeSecretName)
+	case r.Name != "":
+		return fmt.Errorf("requirement: name is the answer, so it is not declared")
+	case r.Key != "" || len(r.Keys) > 0 || r.Purpose != "":
+		return fmt.Errorf("requirement: key, keys and purpose come from each row's secretKeys and purpose")
+	}
+	return nil
+}
+
+// checkComponent validates row i of rows against the perComponent questions qs; gated holds their gated defaults.
+func checkComponent(rows []Component, i int, qs []Question, gated map[string][]defaultEntry) error {
+	r := rows[i]
+	switch {
+	case !idSegment.MatchString(r.ID):
+		return fmt.Errorf("id %q is not a letter or '_' followed by letters, digits and '_'", r.ID)
+	case slices.ContainsFunc(rows[:i], func(o Component) bool { return o.ID == r.ID }):
+		return fmt.Errorf("id %q is already declared", r.ID)
+	case r.Label == "":
+		return fmt.Errorf("label is missing")
+	}
+	needsSecret := false
+	for j, id := range r.Questions {
+		k := slices.IndexFunc(qs, func(q Question) bool { return q.ID == id })
+		switch {
+		case k < 0:
+			return fmt.Errorf("questions[%d]: %q is no perComponent question", j, id)
+		case slices.Index(r.Questions, id) < j:
+			return fmt.Errorf("questions[%d]: %q is already listed", j, id)
+		}
+		needsSecret = needsSecret || qs[k].Requirement != nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(r.Defaults)) {
+		if !slices.Contains(r.Questions, id) {
+			return fmt.Errorf("defaults: %q is no perComponent question the row asks", id)
+		}
+	}
+	for j, id := range r.FixedDefaults {
+		switch _, ok := r.Defaults[id]; {
+		case !slices.Contains(r.Questions, id):
+			return fmt.Errorf("fixedDefaults[%d]: %q is no perComponent question the row asks", j, id)
+		case len(gated[id]) == 0:
+			return fmt.Errorf("fixedDefaults[%d]: %s has no gated defaults to skip", j, id)
+		case !ok:
+			return fmt.Errorf("fixedDefaults[%d]: the row has no default of its own for %s", j, id)
+		}
+	}
+	switch {
+	case needsSecret && (len(r.SecretKeys) == 0 || strings.TrimSpace(r.Purpose) == ""):
+		return fmt.Errorf("it asks for a Secret, so it needs secretKeys and a purpose")
+	case !needsSecret && (len(r.SecretKeys) > 0 || r.Purpose != ""):
+		return fmt.Errorf("secretKeys and purpose need a question with a requirement")
+	}
+	return nil
+}
+
+// checkComponentRefs refuses a ref of a row target that is no answer of row r or of dependency dep itself.
+func checkComponentRefs(dep string, r Component, refs []string) error {
+	for _, ref := range refs {
+		local, ok := strings.CutPrefix(ref, InfraQuestionID(dep, ""))
+		q, row, expanded := strings.Cut(local, idSeparator)
+		if !ok || (expanded && (row != r.ID || !slices.Contains(r.Questions, q))) {
+			return fmt.Errorf("%s is not an answer of this row or of its dependency", ref)
+		}
+	}
+	return nil
+}
+
+// plainDefault is q's own default as the only, ungated entry; nil without one.
+func plainDefault(q Question) []defaultEntry {
+	if q.Default == "" {
+		return nil
+	}
+	return []defaultEntry{{name: "default", value: q.Default}}
+}
+
+// mergeFeatures concatenates feature lists, keeping the first of each id; nil without any.
+func mergeFeatures(lists ...[]string) []string {
+	var out []string
+	for _, l := range lists {
+		for _, id := range l {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 // checkMode validates mode i of d apart from its targets and questions.
@@ -439,37 +719,30 @@ func checkQuestionID(id string, seen map[string]string) error {
 	return nil
 }
 
-// compileQuestion compiles q of mode m of dependency dep; its targets render while when and q's own when hold.
-func compileQuestion(dep string, m Mode, q Question, when []TargetCondition, topLevelKeys []string) (CompiledFoundation, error) {
+// compileQuestion compiles q of mode m of dependency dep with defaults, tried in order; its targets render while
+// when and q's own when hold. q.ID is local, a perComponent one expanded.
+func compileQuestion(dep string, m Mode, q Question, defaults []defaultEntry, when []TargetCondition, topLevelKeys []string) (CompiledFoundation, error) {
 	if err := checkOptionalDoc("doc", q.Doc); err != nil {
 		return CompiledFoundation{}, err
 	}
 	id := InfraQuestionID(dep, q.ID)
-	c, err := compileFoundation(Foundation{ID: id, Stage: StageInfrastructure, Type: q.Type, Label: q.Label, Options: q.Options, Default: q.Default}, topLevelKeys)
+	c, err := compileFoundation(Foundation{ID: id, Stage: StageInfrastructure, Type: q.Type, Label: q.Label, Options: q.Options}, topLevelKeys)
 	if err != nil {
 		return CompiledFoundation{}, err
 	}
-	c.Group = ""
-	if q.ReadOnly && q.Default == "" {
+	c.Group, c.Features = "", q.Features
+	if err := c.setDefaults(defaults, true); err != nil {
+		return CompiledFoundation{}, err
+	}
+	if q.ReadOnly && len(defaults) == 0 {
 		return CompiledFoundation{}, fmt.Errorf("a readOnly question needs a default")
 	}
 	if w := q.When; w != nil {
-		k := slices.IndexFunc(m.Questions, func(o Question) bool { return o.ID == w.Question })
-		switch {
-		case k < 0:
-			return CompiledFoundation{}, fmt.Errorf("when: %q is no question of mode %s", w.Question, m.ID)
-		case w.Question == q.ID:
-			return CompiledFoundation{}, fmt.Errorf("when: a question cannot depend on itself")
-		case w.Equals == "":
-			return CompiledFoundation{}, fmt.Errorf("when: equals is missing")
-		case m.Questions[k].When != nil:
-			return CompiledFoundation{}, fmt.Errorf("when: %s has a when of its own; conditions do not chain", w.Question)
-		case !m.Questions[k].Type.IsString():
-			return CompiledFoundation{}, fmt.Errorf("when: %s is a %s; a condition compares a string answer", w.Question, m.Questions[k].Type)
-		case m.Questions[k].Type == TypeChoice && !slices.ContainsFunc(m.Questions[k].Options, func(o Option) bool { return o.Value == w.Equals }):
-			return CompiledFoundation{}, fmt.Errorf("when: %q is not an option of %s", w.Equals, w.Question)
+		cond, err := questionWhen(dep, m, *w, q.ID)
+		if err != nil {
+			return CompiledFoundation{}, fmt.Errorf("when: %w", err)
 		}
-		when = append(slices.Clone(when), TargetCondition{ID: InfraQuestionID(dep, w.Question), Equals: w.Equals})
+		when = append(slices.Clone(when), cond)
 	}
 	c.askedWhen(when)
 	for i, t := range q.Targets {
@@ -480,6 +753,26 @@ func compileQuestion(dep string, m Mode, q Question, when []TargetCondition, top
 		c.Targets = append(c.Targets, ct)
 	}
 	return c, nil
+}
+
+// questionWhen compiles w, a condition on question w.Question of mode m of dependency dep, for the question self.
+func questionWhen(dep string, m Mode, w QuestionWhen, self string) (TargetCondition, error) {
+	k := slices.IndexFunc(m.Questions, func(o Question) bool { return o.ID == w.Question })
+	switch {
+	case k < 0:
+		return TargetCondition{}, fmt.Errorf("%q is no question of mode %s", w.Question, m.ID)
+	case w.Question == self:
+		return TargetCondition{}, fmt.Errorf("a question cannot depend on itself")
+	case w.Equals == "":
+		return TargetCondition{}, fmt.Errorf("equals is missing")
+	case m.Questions[k].When != nil:
+		return TargetCondition{}, fmt.Errorf("%s has a when of its own; conditions do not chain", w.Question)
+	case !m.Questions[k].Type.IsString():
+		return TargetCondition{}, fmt.Errorf("%s is a %s; a condition compares a string answer", w.Question, m.Questions[k].Type)
+	case m.Questions[k].Type == TypeChoice && !slices.ContainsFunc(m.Questions[k].Options, func(o Option) bool { return o.Value == w.Equals }):
+		return TargetCondition{}, fmt.Errorf("%q is not an option of %s", w.Equals, w.Question)
+	}
+	return TargetCondition{ID: InfraQuestionID(dep, w.Question), Equals: w.Equals}, nil
 }
 
 // compileIngressQuestion compiles q for row r into infra.<dep>.<q.ID>.<r.ID>, copied to q.Key below the row's path.
@@ -493,32 +786,24 @@ func compileIngressQuestion(dep string, q IngressQuestion, r ingressRow, fs []Co
 	}
 	id := InfraQuestionID(dep, IngressQuestionID(q.ID, r.ID))
 	path := r.Path + idSeparator + q.Key
-	f := Foundation{ID: id, Stage: StageInfrastructure, Type: q.Type, Label: q.Label}
-	var constant *string
+	c, err := compileFoundation(Foundation{ID: id, Stage: StageInfrastructure, Type: q.Type, Label: q.Label}, topLevelKeys)
+	if err != nil {
+		return CompiledFoundation{}, err
+	}
+	c.Group = ""
 	if q.Replaces {
 		def, isConst, err := replacedDefault(fs, path)
 		if err != nil {
 			return CompiledFoundation{}, err
 		}
 		if isConst {
-			constant = &def
-		} else {
-			f.Default = def
+			if err := c.Check(def); err != nil {
+				return CompiledFoundation{}, fmt.Errorf("replaces: the replaced constant %w", err)
+			}
 		}
-	}
-	c, err := compileFoundation(f, topLevelKeys)
-	if err != nil {
-		return CompiledFoundation{}, err
-	}
-	c.Group = ""
-	if constant != nil {
-		if err := c.Check(*constant); err != nil {
-			return CompiledFoundation{}, fmt.Errorf("replaces: the replaced constant %w", err)
+		if err := c.setDefaults([]defaultEntry{{name: "replaces", value: def}}, isConst); err != nil {
+			return CompiledFoundation{}, err
 		}
-		if c.deflt, _, err = parseTemplate(id, *constant); err != nil {
-			return CompiledFoundation{}, fmt.Errorf("replaces: %w", err)
-		}
-		c.defaultSource = *constant
 	}
 	c.askedWhen(when)
 	t := Target{Path: path, Fn: FnCopy, Args: []any{"{{ ." + id + " }}"}, Requires: r.requires}
@@ -558,10 +843,23 @@ func replacedDefault(fs []CompiledFoundation, path string) (def string, isConst 
 	return "", false, fmt.Errorf("replaces: no unconditional foundation target writes %s", path)
 }
 
-// compileInfraTarget compiles a target of a synthetic foundation; list element and each targets stay Stage 3's.
+// compileInfraTarget compiles a target of a synthetic foundation; outside a components row, list element and each
+// targets stay Stage 3's.
 func compileInfraTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
 	if t.Element != nil || t.Each != "" {
 		return CompiledTarget{}, fmt.Errorf("element and each targets are not allowed on an infrastructure answer")
+	}
+	return compileTarget(id, t, when, topLevelKeys)
+}
+
+// compileRowTarget compiles a components row target. Unlike other infrastructure targets it may write a keyed
+// element, as a row's settings can sit in an env list (Scorpio's DBNAME); checkElements ties it to the lists table.
+func compileRowTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
+	switch {
+	case t.Each != "":
+		return CompiledTarget{}, fmt.Errorf("each targets are not allowed on a components row")
+	case t.Mechanism != "":
+		return CompiledTarget{}, fmt.Errorf("mechanism is not allowed on a components row")
 	}
 	return compileTarget(id, t, when, topLevelKeys)
 }
@@ -580,15 +878,5 @@ func checkOptionalDoc(name, doc string) error {
 // askedWhen gates f's default on when; the condition ids join its refs, so they resolve before f does.
 func (f *CompiledFoundation) askedWhen(when []TargetCondition) {
 	f.AskedWhen = slices.Clone(when)
-	refs, gate := map[string]bool{}, map[string]bool{}
-	for _, r := range f.Refs {
-		refs[r] = true
-	}
-	for _, r := range f.defaultGate {
-		gate[r] = true
-	}
-	for _, c := range when {
-		refs[c.ID], gate[c.ID] = true, true
-	}
-	f.Refs, f.defaultGate = sortedSet(refs), sortedSet(gate)
+	f.updateRefs()
 }

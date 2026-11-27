@@ -1,0 +1,117 @@
+# A database asked per component over two rows: app, whose database follows the layout, and broker, which keeps its
+# own database in every layout. cache has no components. The rules exercise a distinct over dbName with a when,
+# componentUnset and notEquals; broker also writes a keyed element of its env list. pair.* gives the distinct
+# refusals a hostname and a dbName under one prefix.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [app, broker, postgres, redis]
+features:
+  - {id: data.app, title: App, summary: An app, group: data, keys: [app]}
+  - {id: data.broker, title: Broker, summary: A broker, group: data, keys: [broker]}
+lists:
+  - path: broker.env
+    key: name
+    base: [{name: LOG_LEVEL, value: info}]
+foundations:
+  - {id: pair.db, stage: foundations, type: dbName, label: Pair database}
+  - {id: pair.host, stage: foundations, type: hostname, label: Pair host}
+infrastructure:
+  - id: db
+    title: Database
+    features: [data.app]
+    components:
+      - id: app
+        label: App
+        questions: [host, port, database, user, secret]
+        defaults: {database: appdb, user: app, secret: "{{ .target.release }}-app-db"}
+        secretKeys: [password]
+        purpose: The password of the app's role.
+        targets:
+          - {path: app.db.url, fn: tpl, args: ["jdbc:postgresql://{{ .infra.db.host.app }}:{{ .infra.db.port.app }}/{{ .infra.db.database.app }}"]}
+          - {path: app.db.port, fn: int, args: ["{{ .infra.db.port.app }}"]}
+          - {path: app.db.user, fn: copy, args: ["{{ .infra.db.user.app }}"]}
+          - {path: app.db.existingSecret, fn: copy, args: ["{{ .infra.db.secret.app }}"]}
+          - {path: app.db.passwordKey, fn: const, args: [password]}
+      - id: broker
+        label: Broker
+        note: Needs a database of its own.
+        features: [data.broker]
+        questions: [host, database, user, secret]
+        defaults: {database: brokerdb, user: broker, secret: "{{ .target.release }}-broker-db"}
+        fixedDefaults: [database]
+        secretKeys: [username, password]
+        purpose: The broker's role and its password.
+        targets:
+          - {path: broker.db.host, fn: copy, args: ["{{ .infra.db.host.broker }}"]}
+          - {path: broker.db.name, fn: copy, args: ["{{ .infra.db.database.broker }}"]}
+          - {path: broker.db.ssl, fn: copy, args: ["{{ .infra.db.ssl }}"]}
+          - {path: broker.env, element: {key: DBNAME, value: {value: "{{ .infra.db.database.broker }}"}}}
+    modes:
+      - id: bundled
+        label: Install a database with the connector
+        targets: [{path: postgres.enabled, fn: const, args: [true]}]
+      - id: external
+        label: Use an existing database
+        targets: [{path: postgres.enabled, fn: const, args: [false]}]
+        questions:
+          - {id: server, type: hostname, label: Server}
+          - {id: serverPort, type: port, label: Port, default: "5432"}
+          - {id: ssl, type: choice, label: TLS, default: require, options: [{value: require, label: Require}, {value: disable, label: Disable}]}
+          - id: layout
+            type: choice
+            label: Layout
+            default: perComponent
+            options:
+              - {value: perComponent, label: One database per component}
+              - {value: shared, label: One shared database}
+          - {id: sharedDatabase, type: dbName, label: Shared database, when: {question: layout, equals: shared}}
+          - id: postgis
+            type: choice
+            label: PostGIS
+            features: [data.broker]
+            options: [{value: "yes", label: Installed}, {value: "no", label: Not installed}]
+        perComponent:
+          - {id: host, type: hostname, label: Host, default: "{{ .infra.db.server }}"}
+          - {id: port, type: port, label: Port, default: "{{ .infra.db.serverPort }}"}
+          - id: database
+            type: dbName
+            label: Database
+            defaults:
+              - {when: {question: layout, equals: shared}, value: "{{ .infra.db.sharedDatabase }}"}
+          - {id: user, type: dbName, label: User}
+          - {id: secret, type: secretName, label: Secret, requirement: {kind: secret}}
+  - id: cache
+    title: Cache
+    modes:
+      - id: bundled
+        label: Install a cache
+        targets: [{path: redis.enabled, fn: const, args: [true]}]
+rules:
+  - id: distinct-db-users
+    severity: error
+    stage: infrastructure
+    when:
+      - {field: infrastructure.db, equals: external}
+      - {field: infrastructure.db.layout, equals: shared}
+    distinct: {prefix: infra.db.user.}
+    message: "{{ .first }} and {{ .second }} share the user {{ .value }}."
+    doc: doc/a.md
+  - id: db-host-unresolved
+    severity: error
+    stage: infrastructure
+    field: infrastructure.db.server
+    when: [{field: infrastructure.db, equals: external}]
+    componentUnset: {dependency: db, question: host}
+    message: "{{ .component }} has no host: answer {{ .field }}."
+    doc: doc/a.md
+  - id: postgis-for-broker
+    severity: error
+    stage: infrastructure
+    field: infrastructure.db.postgis
+    when:
+      - {field: features.data.broker, equals: "on"}
+      - {field: infrastructure.db, equals: external}
+      - {field: infrastructure.db.postgis, notEquals: "yes"}
+    message: Confirm that PostGIS is installed.
+    doc: doc/a.md

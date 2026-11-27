@@ -101,6 +101,10 @@ func composeLists(b model.Bundle, r resolution, opts Options) ([]Leaf, []Withhel
 			if t.Element == nil {
 				continue
 			}
+			// A components row's element is gated on its mode; another mode's element is not owned, so not unready.
+			if !holdAll(t.When, r.answers) {
+				continue
+			}
 			g := group{mechanism: t.Mechanism}
 			if g.mechanism == "" {
 				g = group{foundation: f.ID, target: i}

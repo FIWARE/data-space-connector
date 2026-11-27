@@ -50,7 +50,7 @@ func TestElementsCompile(t *testing.T) {
 		t.Errorf("each = %s", each)
 	}
 	no, _ := b.Foundation("proxy.no")
-	if w := no.DefaultWhen; w == nil || !w.Set || w.ID != "proxy.https" {
+	if w := firstDefault(no).When; w == nil || !w.Set || w.ID != "proxy.https" {
 		t.Errorf("proxy.no defaultWhen = %+v", w)
 	}
 	if got, want := no.DefaultRefs(), []string{"proxy.https", RefTargetNamespace, RefTargetRelease}; !reflect.DeepEqual(got, want) {

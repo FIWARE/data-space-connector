@@ -79,7 +79,7 @@ func shippedHosts(t *testing.T, b model.Bundle) []model.CompiledFoundation {
 	var hosts []model.CompiledFoundation
 	for _, id := range b.FoundationOrder() {
 		f, _ := b.Foundation(id)
-		if strings.HasPrefix(id, hostPrefix) && f.DefaultTemplate() != nil && len(f.DefaultRefs()) > 0 {
+		if strings.HasPrefix(id, hostPrefix) && f.HasDefault() && len(f.DefaultRefs()) > 0 {
 			hosts = append(hosts, f)
 		}
 	}
@@ -128,7 +128,7 @@ func TestDerivedDiffPinsEachHost(t *testing.T) {
 				case id == didValueID && pin.ID != hostDIDID:
 					want.Rederived = append(want.Rederived, DerivedChange{ID: id,
 						Before: didWebMethod + ":" + referenceDomain, After: didWebMethod + ":" + otherDomain})
-				case strings.HasPrefix(id, hostPrefix) && f.DefaultTemplate() != nil:
+				case strings.HasPrefix(id, hostPrefix) && f.HasDefault():
 					want.Rederived = append(want.Rederived, DerivedChange{ID: id,
 						Before: hostOn(t, b, f, referenceDomain), After: hostOn(t, b, f, otherDomain)})
 				}

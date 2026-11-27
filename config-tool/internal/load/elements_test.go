@@ -230,3 +230,32 @@ func TestLoadElements(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadComponentElementWithoutMode pins that a row's element is foreign while its mode is not answered, as the
+// load derives no mode (ADR 0026).
+func TestLoadComponentElementWithoutMode(t *testing.T) {
+	data, err := os.ReadFile("../render/testdata/components-element.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs, err := model.Versions(fstest.MapFS{fixtureVersion + "/bundle.yaml": {Data: data}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, root := bs[0], roundtrip.Path{}
+	r, err := Load([]byte("broker:\n  env:\n    - {name: DBNAME, value: other}\n"), "values.yaml", bs, Options{Root: &root, Bundle: &b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown := map[string]string{}
+	for _, e := range r.Report.Unknown {
+		unknown[e.Path] = e.Note
+	}
+	want := map[string]string{
+		"broker.env[0].name":  "written only while infra.db.mode is external",
+		"broker.env[0].value": "",
+	}
+	if len(r.Report.Owned) > 0 || len(r.Report.Answers) > 0 || !reflect.DeepEqual(unknown, want) {
+		t.Errorf("owned = %v, answers = %v, unknown = %v; want only unknown = %v", r.Report.Owned, r.Report.Answers, unknown, want)
+	}
+}
