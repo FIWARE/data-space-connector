@@ -234,11 +234,14 @@ pom.xml                       # drives local-deploy + integration tests
   base elements), `each` targets (APISIX `proxy_opts` in existing routes only), `requires` and the reserved refs
   `target.release`/`target.namespace`. One PEM Secret, key `ca.crt`. Keycloak trusts it via `truststore-paths` (not
   `tls.truststore*`, which is inbound mTLS only). No option ever disables TLS verification.
-- US-4.1 (#131, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0026): Stage 4's `infrastructure:` (dependency, three modes
+- US-4.1 (#131, shipped, ADR 0026): Stage 4's `infrastructure:` (dependency, three modes
   `bundled`/`cluster`/`external`, per-mode questions and targets) plus an `ingresses:` table, compiled into synthetic
   foundations `infra.<dep>.mode` / `infra.<dep>.<q>` with `When`-gated targets; `external` per-host Secret names
   `replaces` the host foundations' `tls[0].secretName`. Profile: `infrastructure: {<dep>: {mode, answers}}`.
   Synthetic foundations are in `CompiledFoundations()`, never in the Stage 3 `b.Foundations` list.
+- US-4.2 (#132, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0027): `postgres`/`mongo` infrastructure deps. A dependency's
+  `components:` table plus a mode's `perComponent:` questions expand to `infra.<dep>.<q>.<row>`; `external` asks host,
+  port, database, user and an existing Secret name per component, never a password. Layout (per-component/shared), PostGIS rule.
 
 ## Documentation
 
