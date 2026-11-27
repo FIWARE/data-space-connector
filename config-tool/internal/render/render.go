@@ -175,7 +175,7 @@ func defaults(f model.CompiledFoundation, r resolution) bool {
 	if f.DefaultTemplate() == nil || !r.resolved(f.DefaultRefs()) || !holdAll(f.AskedWhen, r.answers) {
 		return false
 	}
-	return f.DefaultWhen == nil || f.DefaultWhen.Holds(r.answers)
+	return f.DefaultWhen() == nil || f.DefaultWhen().Holds(r.answers)
 }
 
 // checkPrefix refuses v when it does not start with f's prefix; a prefix over unresolved answers is not checked.

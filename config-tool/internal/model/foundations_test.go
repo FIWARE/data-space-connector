@@ -93,8 +93,8 @@ func TestFoundationsCompileChoiceAndDID(t *testing.T) {
 	if want := []string{"did.method", "domain.base"}; !reflect.DeepEqual(value.DefaultRefs(), want) {
 		t.Errorf("did.value default refs = %v, want %v", value.DefaultRefs(), want)
 	}
-	if want := (&Condition{ID: "did.method", Equals: "did:web"}); !reflect.DeepEqual(value.DefaultWhen, want) {
-		t.Errorf("did.value defaultWhen = %+v, want %+v", value.DefaultWhen, want)
+	if want := (&Condition{ID: "did.method", Equals: "did:web"}); !reflect.DeepEqual(value.DefaultWhen(), want) {
+		t.Errorf("did.value defaultWhen = %+v, want %+v", value.DefaultWhen(), want)
 	}
 	if want := []string{"did.method"}; value.PrefixTemplate() == nil || !reflect.DeepEqual(value.PrefixRefs(), want) {
 		t.Errorf("did.value prefix refs = %v, want %v with a template", value.PrefixRefs(), want)
