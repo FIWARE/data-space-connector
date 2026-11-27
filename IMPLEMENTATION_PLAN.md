@@ -104,8 +104,18 @@ All paths start at the root of the `data-space-connector` chart. The line number
      whether PostGIS exists. It writes, under `decentralizedIam.vcAuthentication.managedPostgres.config`,
      `users.ngb` and `users.statuslist` (owned one-element lists `[createdb]`, a `const` under index 0, because the chart
      declares neither list), `databases.ngb: ngb`, `databases.statuslistdb: statuslist` and
-     `preparedDatabases.ngb.extensions.postgis: public`, exactly as `k3s/provider.yaml` does. These targets are gated on
-     the mode only. Until US-5.3 gates render by feature, they are also written while Scorpio or the status list server
+     `preparedDatabases.ngb.extensions.postgis: public`, exactly as `k3s/provider.yaml` does.
+   - **Credentials in `bundled`/`cluster`:** creating the `statuslist` role is not enough. The status list server only
+     reads a password when `statusListServer.postgresql.auth.existingSecret` is set (chart default `""`,
+     `status-list-server-deployment.yaml` L50/L62), so it would connect as `statuslist` with an empty password. The tool
+     therefore also writes `statusListServer.postgresql.auth.existingSecret` as the operator's Secret for that role,
+     `statuslist.postgres.credentials.postgresql.acid.zalan.do`, as `k3s/provider.yaml` L1798-1806 does. It is a `const`,
+     or a `tpl` if Step 1 finds the managed cluster's name is not fixed to `postgres`. The other `auth` leaves already
+     match by default (`username: statuslist`, `existingSecretPasswordKey: password`). IdentityHub already defaults to
+     `ih.postgres.credentials…`. Scorpio stays on the chart's `postgres` superuser Secret, which reaches the `ngb`
+     database; `k3s/provider.yaml` does the same. Step 1 checks whether Scorpio has to switch to the `ngb` role, and the
+     ADR records the answer.
+   - These targets are gated on the mode only. Until US-5.3 gates render by feature, they are also written while Scorpio or the status list server
      is off, which leaves an empty, unused database. That is harmless, and the ADR names US-5.3 as the story that
      removes it. Spilo, the operator's image, ships PostGIS. A cluster that runs another image is out of scope.
    - **`external`:** one choice question `postgis` with options `yes`/`no` and no default. The help states the
@@ -161,7 +171,11 @@ helm dependency build /tmp/dsc`) and read the subcharts' values and templates fo
 - a schema key in the TIL, verifier, PAP, Scorpio, IdentityHub and status list server charts (decision 10);
 - Scorpio's port and database-name keys, and whether Scorpio creates the PostGIS extension itself;
 - whether the BAE `db.host` accepts `host:port`, and if not, the port key;
-- whether `templates/mongodb.yaml`'s generated passwords are gated on `managedMongo.enabled`.
+- whether `templates/mongodb.yaml`'s generated passwords are gated on `managedMongo.enabled`;
+- the managed cluster's name in the Zalando CR (fixed `postgres`, or derived), which fixes the operator Secret names
+  `<role>.<cluster>.credentials.postgresql.acid.zalan.do` used in decision 6;
+- whether Scorpio in `bundled`/`cluster` should keep the `postgres` superuser Secret or switch `db.user`/`existingSecret`
+  to the `ngb` role (decision 6).
 
 Put the final per-component key table, with the int-or-string type of each port, into the ADR. Where a key does not
 exist, the row omits that question and the ADR says why. No code changes.
@@ -242,8 +256,9 @@ Update the header comment block to document `components`, `perComponent`, `defau
 - **The dependency:** title `PostgreSQL`, `clusterWide: true`, doc `PREREQUISITES.md#databases`.
 - **`bundled`:** `development: true`, with `productionDoc: doc/deployment-integration/roles/provider/README.md#databases`,
   plus `warning` and `doc` `PREREQUISITES.md#installing-the-operators-once`. Targets: operator `true`, managed `true`,
-  and the managed cluster's Scorpio and status list entries with PostGIS (decision 6).
-- **`cluster`:** operator `false`, managed `true`, and the same managed-cluster entries. No question.
+  the managed cluster's Scorpio and status list entries with PostGIS, and the status list server's
+  `auth.existingSecret` for the operator's `statuslist` Secret (decision 6).
+- **`cluster`:** operator `false`, managed `true`, and the same managed-cluster entries and status list Secret. No question.
 - **`external`:** operator `false`, managed `false`.
   - Questions: `layout` (choice `perComponent` | `shared`, default `perComponent`; the help states decision 10's
     role-and-schema mechanism), `server` (hostname), `serverPort`
@@ -260,14 +275,15 @@ Update the header comment block to document `components`, `perComponent`, `defau
   `infrastructure` and doc `PREREQUISITES.md#databases`.
 - **Provider profile:** add `postgres: {mode: cluster}` to `internal/render/testdata/provider.dscprofile.yaml` and bump its
   `revision`. Assert that the rendered switches and the managed cluster's `users.{ngb,statuslist}`,
-  `databases.{ngb,statuslistdb}` and `preparedDatabases.ngb.extensions.postgis` equal `k3s/provider.yaml`'s. These
-  leaves become owned, so drop any exclusion row in `internal/render/provider_test.go` that covered them. Add new rows
-  only if `checkKeySet` reports new carriers (`volume.storageClass` stays unowned).
+  `databases.{ngb,statuslistdb}`, `preparedDatabases.ngb.extensions.postgis` and
+  `statusListServer.postgresql.auth.existingSecret` equal `k3s/provider.yaml`'s. These leaves become owned, so drop any
+  exclusion row in `internal/render/provider_test.go` that covered them. Add new rows only if
+  `checkKeySet` reports new carriers (`volume.storageClass` stays unowned).
 - **Tests:**
   - `internal/render/postgres_test.go`, table-driven over mode × layout. Each mode renders exactly its declared keys
-    (the switch values and the managed-cluster entries for `bundled`/`cluster`; for `external`, every row's paths with
-    the derived values, and Keycloak's `database.schema` in `shared` only) and writes none of the other modes' keys. An
-    unset mode writes nothing.
+    (the switch values, the managed-cluster entries and the status list `auth.existingSecret` for `bundled`/`cluster`;
+    for `external`, every row's paths with the derived values, and Keycloak's `database.schema` in `shared` only) and
+    writes none of the other modes' keys. An unset mode writes nothing.
   - `internal/check/postgres_test.go`:
     - the failure the PostGIS rule was written for: Scorpio on, `external`, `postgis` unset or `no`, gives an error
       that blocks generate. The `yes` case, Scorpio off, `bundled` and `cluster` give no finding;
