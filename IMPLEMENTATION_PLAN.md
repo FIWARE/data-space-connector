@@ -20,13 +20,13 @@ All paths start at the root of the `data-space-connector` chart. The line number
 |---|---|---|
 | Keycloak (`keycloak`) | `keycloak.database.{host,port(string),name,existingSecret,schema}`, `keycloak.database.secretKeys.{usernameKey,passwordKey}` (L476-488; `port` and `schema` verified in subchart `cloudpirates/keycloak` 0.22.0, where `schema` sets `KC_DB_SCHEMA`). No user key: with `existingSecret` set, the subchart reads `KC_DB_USERNAME` from the Secret, and `database.username` only fills the Secret the subchart generates when `existingSecret` is empty | `username`, `password` |
 | TIL (`til`) | `decentralizedIam.vcAuthentication.trusted-issuers-list.database.{host,port(int),name,username}`, `.existingSecret.{enabled,name,key}` (L76-91) | `password` |
-| Verifier (`verifier`) | `decentralizedIam.vcAuthentication.vcverifier.deployment.database.{host,name}`, `.existingSecret.{name,usernameKey,passwordKey}` (L118-124); no user key, and the port key has to be verified in the subchart | `username`, `password` |
+| Verifier (`verifier`) | `decentralizedIam.vcAuthentication.vcverifier.deployment.database.{host,name}`, `.existingSecret.{name,usernameKey,passwordKey}` (L118-124); no user key. Verified in Step 1: `.port` is an int (the image's `Port int`, written to its YAML config) | `username`, `password` |
 | ODRL PAP (`pap`) | `decentralizedIam.odrlAuthorization.odrl-pap.database.url` (`jdbc:postgresql://<host>:<port>/<db>`), `.username`, `.existingSecret.{enabled,name,key}` (L246-253) | `password` |
 | Scorpio (`scorpio`) | `scorpio.db.{dbhost,user}`, `scorpio.db.existingSecret.{enabled,name,key}` (L304-310). Verified: subchart `scorpio-broker-aaio` 0.5.1 has no port or database key, but the image the umbrella runs (`scorpiobroker/all-in-one-runner:java-4.1.10`, Quarkus) reads `DBPORT` (default `5432`) and `DBNAME` (default `ngb`). The tool sets both as keyed elements of `scorpio.additionalEnvVars` (key `name`, L355-369, base: the four `QUARKUS_OTEL_*` entries), with string values | `password` |
-| IdentityHub (`identityhub`) | `identityhub.postgresql.{host,port(string),database}`, `.auth.{username,existingSecret,existingSecretPasswordKey}` (L3493-3506) | `password` |
+| IdentityHub (`identityhub`) | `identityhub.postgresql.{host,port(string),database}`, `.auth.{username,existingSecret,existingSecretPasswordKey}` (L3493-3506). Verified in Step 1: the image pins schema `public` (Flyway `defaultSchema`) | `password` |
 | Status list (`statusList`) | `statusListServer.postgresql.{host,port(string),database}`, `.auth.{username,existingSecret,existingSecretPasswordKey}` (L1647-1668); `url` stays untouched | `password` |
-| BAE charging (`charging`) | `marketplace.bizEcosystemChargingBackend.existingSecret`, `.db.{host,database,user,secretKey}` (L2205-2241); no port key, so it has to be verified whether `host` takes `host:port` | `password` |
-| BAE logic proxy (`logicProxy`) | `marketplace.bizEcosystemLogicProxy.existingSecret`, `.db.{host,database,user,secretKey}` (L2293-2303) | `password` |
+| BAE charging (`charging`) | `marketplace.bizEcosystemChargingBackend.existingSecret`, `.db.{host,database,user,secretKey}` (L2205-2241). Verified in Step 1: the subchart has `.db.port` (int, default `27017`) | `password` |
+| BAE logic proxy (`logicProxy`) | `marketplace.bizEcosystemLogicProxy.existingSecret`, `.db.{host,port(int),database,user,secretKey}` (L2293-2303) | `password` |
 
 - **PostgreSQL switches:**
   - `decentralizedIam.vcAuthentication.postgres-operator.enabled`. The umbrella chart has no top-level `postgres-operator` key, and the umbrella values do not set this one, so the subchart default applies.
@@ -59,8 +59,8 @@ All paths start at the root of the `data-space-connector` chart. The line number
   already guards this kind of gap with an error rule (`acme-email-for-prod-issuer`: mode plus `unset`).
 - **Shared database:** the chart's external defaults use the user `postgres` for every component. With one database and
   equal users, every component writes into `public`, so the Flyway/Liquibase history tables and the EDC tables of the
-  IdentityHub and the status list server collide. Of the components, only Keycloak exposes a schema key that was
-  verified so far (`database.schema`). Step 1 checks the others.
+  IdentityHub and the status list server collide. Of the components, only Keycloak exposes a schema key
+  (`database.schema`, verified in Step 1).
 - **Scorpio pins `public` and creates databases** (verified in the `java-4.1.10` image):
   - Its Flyway migrations qualify their DDL with `public.` (e.g. `CREATE TABLE public.subscriptions`,
     `ALTER TABLE public.entity`), so a schema per role cannot separate it. It needs a database of its own in every
@@ -93,7 +93,7 @@ All paths start at the root of the `data-space-connector` chart. The line number
    - `database.<row>` defaults to `{{ .infra.postgres.sharedDatabase }}` while `layout` is `shared`, and otherwise to
      the row's database (the chart's name: `keycloakdb`, `tildb`, `ccsdb`, `papdb`, `ngb`, `ih`, `statuslistdb`).
    - **`fixedDefaults`** lists question ids whose gated defaults the row skips, so the row's own default applies in
-     every layout. Scorpio has `fixedDefaults: [database]` and keeps `ngb` in `shared` (decision 10).
+     every layout. Scorpio and IdentityHub have `fixedDefaults: [database]` and keep `ngb`/`ih` in `shared` (decision 10).
    - `host.<row>` and `port.<row>` default to `server` and `serverPort`.
    - `user.<row>` defaults to the row's role, named as in the managed cluster: `til`, `pap`, `ngb` (Scorpio), `ih`
      (IdentityHub), `statuslist`. These defaults differ deliberately from the chart's `postgres`, so that the shared
@@ -111,8 +111,8 @@ All paths start at the root of the `data-space-connector` chart. The line number
    - `port`: a string answer of 1–65535, so templates and conditions keep working.
    - `dbName`: a PostgreSQL/MongoDB identifier, `^[A-Za-z_][A-Za-z0-9_]{0,62}$`.
    - `fn: int` renders one template and writes it as a YAML integer. It is used wherever the chart's default port is
-     an int (TIL, and possibly Keycloak, the verifier and Scorpio). Ports the chart keeps as strings
-     (IdentityHub, status list) use `tpl`.
+     an int (TIL, verifier, both BAE components; verified in Step 1). Ports kept as strings (Keycloak, whose subchart
+     schema types it `string`, Scorpio's `DBPORT`, IdentityHub, status list) use `tpl`.
 5. **Display-only `features:`** on a dependency, a row and a question. This mirrors US-3.4: Stage 4 hides the item
    while any of its features is off, and a hidden question is not open. Render and rules stay ungated until US-5.3.
    Two uses:
@@ -128,8 +128,8 @@ All paths start at the root of the `data-space-connector` chart. The line number
      reads a password when `statusListServer.postgresql.auth.existingSecret` is set (chart default `""`,
      `status-list-server-deployment.yaml` L50/L62), so it would connect as `statuslist` with an empty password. The tool
      therefore also writes `statusListServer.postgresql.auth.existingSecret` as the operator's Secret for that role,
-     `statuslist.postgres.credentials.postgresql.acid.zalan.do`, as `k3s/provider.yaml` L1798-1806 does. It is a `const`,
-     or a `tpl` if Step 1 finds the managed cluster's name is not fixed to `postgres`. The other `auth` leaves already
+     `statuslist.postgres.credentials.postgresql.acid.zalan.do`, as `k3s/provider.yaml` L1798-1806 does. It is a `const`:
+     Step 1 verified that the managed cluster's name is fixed to `postgres`. The other `auth` leaves already
      match by default (`username: statuslist`, `existingSecretPasswordKey: password`). IdentityHub already defaults to
      `ih.postgres.credentials…`. Scorpio stays on the chart's `postgres` superuser Secret, as `k3s/provider.yaml` does.
      It cannot switch to the `ngb` role: that role only has `createdb`, so it could not create PostGIS in the tenant
@@ -173,9 +173,9 @@ All paths start at the root of the `data-space-connector` chart. The line number
       key in the chart. The `layout` help and the README state this, including the DBA statement.
     - **Exceptions get a database of their own.** The mechanism only holds for a component that does not pin its
       schema: no `public.`-qualified DDL, no `currentSchema` in its JDBC URL, no Flyway/Liquibase `schemas` or
-      `defaultSchema`. Scorpio pins `public` (verified). The same fallback applies to every exception that Step 1 finds:
+      `defaultSchema`. Scorpio and IdentityHub pin `public` (verified in Step 1; the other five images do not):
       - If the component takes a database name, the row keeps `database` with `fixedDefaults: [database]`, so it keeps
-        its own default in `shared`. Scorpio keeps `ngb` through `DBNAME`.
+        its own default in `shared`. Scorpio keeps `ngb` through `DBNAME`, IdentityHub keeps `ih`.
       - If it takes none, the row omits `database`, and its `purpose` names the fixed database.
       - The row's `note` says that it needs its own database on the shared server. The `layout` help and the README
         name every exception, because the DBA creates that database next to the shared one.
@@ -338,12 +338,12 @@ Update the header comment block to document `components`, `perComponent`, `defau
   Question: `clusterPostgis` (choice `yes`/`no`, no default, `features: [data.scorpio]`), with decision 6's help.
 - **`external`:** operator `false`, managed `false`.
   - Questions: `layout` (choice `perComponent` | `shared`, default `perComponent`; the help states decision 10's
-    role-and-schema mechanism and names Scorpio as the exception that needs its own database), `server` (hostname), `serverPort`
+    role-and-schema mechanism and names Scorpio and IdentityHub as the exceptions that need their own database), `server` (hostname), `serverPort`
     (port, default `5432`), `sharedDatabase` (dbName, `when: {question: layout, equals: shared}`) and `postgis`
     (choice `yes`/`no`, no default, `features: [data.scorpio]`).
   - `perComponent`: `host`, `port`, `database`, `user` (dbName), `schema` (dbName, `when: {question: layout, equals:
     shared}`) and `secret`. `secret` is of type `secretName` and carries `requirement: {kind: secret}`. Only rows with a
-    schema key (Keycloak, plus what Step 1 finds) list `schema`. Keycloak and the verifier do not list `user`.
+    schema key (Keycloak only, per Step 1) list `schema`. Keycloak and the verifier do not list `user`.
 - **`components`:** the 7 rows of the ground-truth table, with each row's `features` (Keycloak `identity.issuer`, TIL
   and verifier `access.verification`, PAP `access.policies`, Scorpio `data.scorpio`, IdentityHub `dsp.edc`, status list
   `identity.statuslist`), its `defaults`, `secretKeys`, `purpose` and targets, exactly as verified in Step 1. The
@@ -354,6 +354,9 @@ Update the header comment block to document `components`, `perComponent`, `defau
     `values.yaml` as `base`, which the existing base pin test then checks. Its `note` says that Scorpio needs a database
     of its own in both layouts, with PostGIS in it, and its `purpose` names `CREATEDB`, plus PostGIS in `template1`
     or a superuser role (decision 10).
+  - **IdentityHub row:** `fixedDefaults: [database]` (default `ih`). Its `note` says that it needs a database of its
+    own in both layouts, and its `purpose` that the role owns that database (Flyway creates its tables in `public`).
+  - **Other rows' `purpose`:** the per-row privileges table of ADR 0027.
 - **Rules:** `postgis-for-scorpio-cluster` and `postgis-for-scorpio-external` (decision 6), `distinct-db-users`
   (decision 10), `postgres-host-unresolved` (`componentUnset: {dependency: postgres, question: host}`) and
   `postgres-shared-database-unset` (decision 11), all with stage `infrastructure` and doc `PREREQUISITES.md#databases`.
@@ -367,7 +370,7 @@ Update the header comment block to document `components`, `perComponent`, `defau
   - `internal/render/postgres_test.go`, table-driven over mode × layout. Each mode renders exactly its declared keys
     (the switch values, the managed-cluster entries and the status list `auth.existingSecret` for `bundled`/`cluster`;
     for `external`, every row's paths with the derived values, Keycloak's `database.schema` in `shared` only, and
-    Scorpio's `DBNAME` staying `ngb` in `shared` while the other rows take `sharedDatabase`) and
+    Scorpio's `DBNAME` and IdentityHub's `database` staying `ngb`/`ih` in `shared` while the other rows take `sharedDatabase`) and
     writes none of the other modes' keys. An unset mode writes nothing.
   - `internal/check/postgres_test.go`:
     - the failure the PostGIS rules were written for: Scorpio on, `cluster` with `clusterPostgis` unset or `no`, and
@@ -390,12 +393,13 @@ Append dependency `mongo` (title `MongoDB`, `clusterWide: true`, `features: [mar
 - **`bundled`:** `mongo-operator.enabled: true`, `managedMongo.enabled: true`, with `development`, `productionDoc`
   (`LOCAL_MARKETPLACE.md#using-an-existing-mongodb`), `warning` and `doc`.
 - **`cluster`:** operator `false`, managed `true`.
-- **`external`:** operator `false`, managed `false`, `marketplace.generatePasswords: false` (if Step 1 confirmed it is
-  needed).
+- **`external`:** operator `false`, managed `false`. Not `marketplace.generatePasswords`: Step 1 found the generated
+  Secrets gated on `managedMongo.enabled`, so the key has no effect here.
   - Questions: `server` (hostname) and `serverPort` (port, default `27017`).
   - `perComponent`: `database`, `user` and `secret` (with a requirement).
   - Rows `charging` (`charging_db`/`charging`) and `logicProxy` (`belp_db`/`belp`), with targets per Step 1. That is
-    `db.host` as `{{ server }}:{{ serverPort }}` when there is no port key, `existingSecret`, and `db.secretKey: password`.
+    `db.host` from `server`, `db.port` from `serverPort` (`fn: int`), `existingSecret`, and `db.secretKey: password`.
+    The `serverPort` help says that the BAE's `wait-for-mongodb` init container ignores the port (ADR 0027).
 - **Rules:** `mongo-for-local-marketplace` (decision 7) and `mongo-server-unset` (decision 11).
 - **Provider profile:** add `mongo: {mode: cluster}` and assert the switches against `k3s/provider.yaml`.
 - **Tests:**
