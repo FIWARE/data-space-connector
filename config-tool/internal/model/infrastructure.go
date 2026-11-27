@@ -456,7 +456,7 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 		}
 	}
 	// Per-component questions come after the per-ingress ones, for the same reason.
-	cs, ts, rs, err := compileComponents(d, seen, topLevelKeys)
+	cs, ts, rs, err := compileComponents(d, questions, seen, topLevelKeys)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -465,8 +465,9 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 }
 
 // compileComponents expands the perComponent questions of d over its components rows and compiles the rows'
-// targets and requirements, all gated on the one mode that declares perComponent questions.
-func compileComponents(d Dependency, seen map[string]string, topLevelKeys []string) ([]CompiledFoundation, []CompiledTarget, []infraRequirement, error) {
+// targets and requirements, all gated on the one mode that declares perComponent questions; questions are d's other
+// questions, compiled.
+func compileComponents(d Dependency, questions []CompiledFoundation, seen map[string]string, topLevelKeys []string) ([]CompiledFoundation, []CompiledTarget, []infraRequirement, error) {
 	mi := -1
 	for i, m := range d.Modes {
 		if len(m.PerComponent) == 0 {
@@ -514,8 +515,12 @@ func compileComponents(d Dependency, seen map[string]string, topLevelKeys []stri
 	var fs []CompiledFoundation
 	var ts []CompiledTarget
 	var rs []infraRequirement
-	// asked holds each expanded question's AskedWhen, which gates every row target and requirement that reads it.
+	// asked holds the AskedWhen of each question, expanded or not, which gates every row target and requirement that
+	// reads it.
 	asked := map[string][]TargetCondition{}
+	for _, q := range questions {
+		asked[q.ID] = q.AskedWhen
+	}
 	for i, r := range d.Components {
 		rw := fmt.Sprintf("components[%d] (%s)", i, r.ID)
 		if err := checkComponent(d.Components, i, m.PerComponent, gated); err != nil {

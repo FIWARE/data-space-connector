@@ -28,6 +28,10 @@ func TestRenderComponentElementFollowsMode(t *testing.T) {
 		// A stale answer of a question whose when fails: render resolves it, so only the target's When drops it.
 		{name: "schema answer outside shared", mode: model.ModeExternal, answers: map[string]any{"schema.broker": "mine"},
 			want: map[string]any{"broker.env[1].name": "DBNAME", "broker.env[1].value": "brokerdb"}},
+		{name: "shared database in shared", mode: model.ModeExternal, answers: map[string]any{"layout": "shared", "sharedDatabase": "all"},
+			want: map[string]any{"broker.env[1].name": "DBNAME", "broker.env[1].value": "brokerdb", "broker.shared": "all"}},
+		{name: "shared database answer outside shared", mode: model.ModeExternal, answers: map[string]any{"sharedDatabase": "all"},
+			want: map[string]any{"broker.env[1].name": "DBNAME", "broker.env[1].value": "brokerdb"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
