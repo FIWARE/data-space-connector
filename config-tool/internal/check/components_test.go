@@ -13,7 +13,7 @@ import (
 
 const (
 	// componentsFixture declares dependency db with rows app and broker and the rules distinct-db-users,
-	// db-host-unresolved and postgis-for-broker.
+	// db-host-unresolved, db-schema-unset and postgis-for-broker.
 	componentsFixture = "../model/testdata/infrastructure/components.yaml"
 	dbField           = model.InfrastructureFieldPrefix + "db"
 	featureApp        = "data.app"
@@ -65,18 +65,22 @@ func TestComponentRules(t *testing.T) {
 		{name: "postgis confirmed", mode: model.ModeExternal, answers: map[string]any{"server": "db", "postgis": "yes"}},
 		{name: "postgis denied", mode: model.ModeExternal, answers: map[string]any{"server": "db", "postgis": "no"},
 			want: []ruleField{postgis}},
+		// schema is asked only in shared, so the perComponent cases above report no schema finding.
+		{name: "shared, schema unset", mode: model.ModeExternal,
+			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "sharedDatabase": "all"},
+			want:    []ruleField{{"db-schema-unset", dbField + ".schema.app", "App has no schema: answer Schema."}}},
 		{name: "shared, distinct default users", mode: model.ModeExternal,
-			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "sharedDatabase": "all"}},
+			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "sharedDatabase": "all", "schema.app": "app"}},
 		{name: "shared, equal users", mode: model.ModeExternal,
-			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "user.app": sharedUser, "user.broker": sharedUser},
+			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "schema.app": "app", "user.app": sharedUser, "user.broker": sharedUser},
 			want:    []ruleField{{"distinct-db-users", dbField + ".user.broker", "App and Broker share the user dsc."}}},
 		// The given one of the pair is the one to change.
 		{name: "shared, one user given", mode: model.ModeExternal,
-			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "user.app": "broker"},
+			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "schema.app": "app", "user.app": "broker"},
 			want:    []ruleField{{"distinct-db-users", dbField + ".user.app", "App and Broker share the user broker."}}},
 		// Quoted role names are case-sensitive, so dbName values compare exactly.
 		{name: "shared, users differ in case", mode: model.ModeExternal,
-			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "user.app": sharedUser, "user.broker": "DSC"}},
+			answers: map[string]any{"server": "db", "postgis": "yes", "layout": "shared", "schema.app": "app", "user.app": sharedUser, "user.broker": "DSC"}},
 		{name: "per component, equal users", mode: model.ModeExternal,
 			answers: map[string]any{"server": "db", "postgis": "yes", "user.app": sharedUser, "user.broker": sharedUser}},
 	}

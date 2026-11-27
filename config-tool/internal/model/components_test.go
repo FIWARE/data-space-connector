@@ -25,7 +25,7 @@ func TestComponentsCompile(t *testing.T) {
 	want := []string{
 		"pair.db", "pair.host",
 		dbMode, "infra.db.server", "infra.db.serverPort", "infra.db.ssl", dbLayout, "infra.db.sharedDatabase", "infra.db.postgis",
-		"infra.db.host.app", "infra.db.port.app", "infra.db.database.app", "infra.db.user.app", "infra.db.secret.app",
+		"infra.db.host.app", "infra.db.port.app", "infra.db.database.app", "infra.db.user.app", "infra.db.schema.app", "infra.db.secret.app",
 		"infra.db.host.broker", "infra.db.database.broker", "infra.db.user.broker", "infra.db.secret.broker",
 		"infra.cache.mode",
 	}
@@ -36,9 +36,14 @@ func TestComponentsCompile(t *testing.T) {
 		t.Errorf("InfraComponentQuestionID = %q, want infra.db.host.app", got)
 	}
 	external := []TargetCondition{{ID: dbMode, Equals: ModeExternal}}
-	for _, id := range want[3:18] {
-		if f, _ := b.Foundation(id); !reflect.DeepEqual(f.AskedWhen, external) && id != "infra.db.sharedDatabase" {
-			t.Errorf("%s: AskedWhen = %v, want %v", id, f.AskedWhen, external)
+	shared := append(slices.Clone(external), TargetCondition{ID: dbLayout, Equals: "shared"})
+	for _, id := range want[3 : len(want)-1] {
+		wantAsked := external
+		if id == "infra.db.sharedDatabase" || id == "infra.db.schema.app" {
+			wantAsked = shared
+		}
+		if f, _ := b.Foundation(id); !reflect.DeepEqual(f.AskedWhen, wantAsked) {
+			t.Errorf("%s: AskedWhen = %v, want %v", id, f.AskedWhen, wantAsked)
 		}
 	}
 	mode, _ := b.Foundation(dbMode)

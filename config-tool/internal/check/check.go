@@ -146,7 +146,7 @@ func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[
 }
 
 // componentUnset returns one finding per components row of r's dependency that asks r's question, whose features
-// are all on, and whose expanded answer does not resolve. It points at that row's field.
+// are all on, whose question's when holds, and whose expanded answer does not resolve. It points at that row's field.
 func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any) ([]Finding, error) {
 	cu := r.ComponentUnset
 	d, _ := b.Dependency(cu.Dependency)
@@ -157,7 +157,7 @@ func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answer
 		}
 		id := model.InfraComponentQuestionID(d.ID, cu.Question, row.ID)
 		f, _ := b.Foundation(id)
-		if _, ok := answers[id]; ok || !featuresOn(p, f.Features) {
+		if _, ok := answers[id]; ok || !featuresOn(p, f.Features) || !conditionsHold(f.AskedWhen, answers) {
 			continue
 		}
 		msg, err := r.RenderMessage(map[string]string{
@@ -169,6 +169,11 @@ func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answer
 		out = append(out, finding(r, fieldOf(id), "", msg))
 	}
 	return out, nil
+}
+
+// conditionsHold reports whether every condition holds over the resolved answers.
+func conditionsHold(cs []model.TargetCondition, answers map[string]any) bool {
+	return !slices.ContainsFunc(cs, func(c model.TargetCondition) bool { return !c.Holds(answers) })
 }
 
 // featuresOn reports whether every feature of ids is enabled in p.
