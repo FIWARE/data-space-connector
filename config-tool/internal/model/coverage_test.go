@@ -25,7 +25,7 @@ func TestCoverageRulesValidation(t *testing.T) {
 		{"set on a feature", "- {field: answers.ca.privateSecret, set: true}",
 			"- {field: features.access.verification, set: true}", "unset and set apply to answers.<foundation id> and infrastructure.<dependency>[.<question>] only"},
 		{"set with equals", "- {field: answers.ca.privateSecret, set: true}",
-			"- {field: answers.ca.privateSecret, set: true, equals: x}", "has more than one of equals, unset and set"},
+			"- {field: answers.ca.privateSecret, set: true, equals: x}", "has more than one of equals, notEquals, unset and set"},
 		{"caCoverage without when", "    when:\n      - {field: answers.ca.privateSecret, set: true}\n", "",
 			"caCoverage needs when"},
 		{"unknown mechanism", "mechanism: keycloak-ca, enabledKeys", "mechanism: nope, enabledKeys",

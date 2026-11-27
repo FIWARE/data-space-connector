@@ -52,7 +52,7 @@ const (
 	MessageFirst = "first"
 	// MessageSecond is the label of the later foundation of the pair.
 	MessageSecond = "second"
-	// MessageHost is the host both resolve to.
+	// MessageHost is the host both resolve to; a distinct rule over dbName foundations uses MessageValue instead.
 	MessageHost = "host"
 )
 
@@ -61,9 +61,13 @@ const MessageComponents = "components"
 
 var (
 	// distinctKeys are the keys a distinct message may use.
-	distinctKeys = []string{MessageFirst, MessageSecond, MessageHost}
+	distinctKeys = []string{MessageFirst, MessageSecond, MessageHost, MessageValue}
+	// distinctTypes are the foundation types a distinct rule compares.
+	distinctTypes = []FoundationType{TypeHostname, TypeDBName}
 	// memoryLimitKeys are the keys a memoryLimit message may use.
 	memoryLimitKeys = []string{MessageComponents}
+	// componentUnsetKeys are the keys a componentUnset message may use.
+	componentUnsetKeys = []string{MessageComponent, MessageField}
 )
 
 var (
@@ -90,8 +94,8 @@ func (s Stage) Rank() int {
 
 // CheckRule is an L2 rule as written in a bundle's rules list. It has exactly one kind: When (a finding on
 // Field while every condition holds), Distinct, DIDWebHost, or one of the precondition kinds (MemoryLimit,
-// CACoverage, NoProxyCoverage, ValueSet), which need When as their precondition and Field; Distinct and
-// DIDWebHost name their field in the finding.
+// CACoverage, NoProxyCoverage, ValueSet, ComponentUnset), which need When as their precondition and Field; Distinct
+// and DIDWebHost name their field in the finding, and Distinct may take When as its precondition.
 type CheckRule struct {
 	ID              string               `yaml:"id"`
 	Severity        Severity             `yaml:"severity"`
@@ -104,14 +108,16 @@ type CheckRule struct {
 	CACoverage      *RuleCACoverage      `yaml:"caCoverage"`
 	NoProxyCoverage *RuleNoProxyCoverage `yaml:"noProxyCoverage"`
 	ValueSet        *RuleValueSet        `yaml:"valueSet"`
-	// Message is fixed text, except for a distinct, memoryLimit, caCoverage or noProxyCoverage rule, where it is a
-	// template over the keys its kind documents.
+	ComponentUnset  *RuleComponentUnset  `yaml:"componentUnset"`
+	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage or componentUnset rule,
+	// where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc string `yaml:"doc"`
 }
 
-// RuleDistinct finds every pair of hostname foundations under Prefix that resolve to the same host.
+// RuleDistinct finds every pair of foundations under Prefix, all hostname or all dbName, that resolve to the same
+// value.
 type RuleDistinct struct {
 	// Prefix is a foundation id prefix ending in a dot, such as host.; it matches at least two foundations.
 	Prefix string `yaml:"prefix"`
@@ -130,13 +136,22 @@ type RuleMemoryLimit struct {
 	Components []string `yaml:"components"`
 }
 
-// RuleWhen holds while the resolved Field equals Equals, with Unset while the answer Field is absent, or with Set
-// while it resolves. It has exactly one of the three; an absent field never equals anything.
+// RuleComponentUnset finds each row of Dependency's components that asks Question, has all its features on, and
+// whose expanded answer does not resolve.
+type RuleComponentUnset struct {
+	Dependency string `yaml:"dependency"`
+	Question   string `yaml:"question"`
+}
+
+// RuleWhen holds while the resolved Field equals Equals, with NotEquals while it is absent or another value, with
+// Unset while the answer Field is absent, or with Set while it resolves. It has exactly one of the four; an absent
+// field never equals anything.
 type RuleWhen struct {
-	Field  string `yaml:"field"`
-	Equals string `yaml:"equals"`
-	Unset  bool   `yaml:"unset"`
-	Set    bool   `yaml:"set"`
+	Field     string `yaml:"field"`
+	Equals    string `yaml:"equals"`
+	NotEquals string `yaml:"notEquals"`
+	Unset     bool   `yaml:"unset"`
+	Set       bool   `yaml:"set"`
 }
 
 // CheckRules returns the validated check rules in bundle order.
@@ -160,7 +175,7 @@ func (b Bundle) DistinctIDs(r CheckRule) []string {
 
 // RenderMessage returns r's message, with data filled in for a rule whose kind makes it a template.
 func (r CheckRule) RenderMessage(data map[string]string) (string, error) {
-	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil {
+	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil && r.ComponentUnset == nil {
 		return r.Message, nil
 	}
 	return RenderTemplate(r.ID, r.Message, data)
@@ -239,6 +254,7 @@ func TargetFieldValues(id string) []string {
 // ruleContext is what a rule is validated against.
 type ruleContext struct {
 	fs           []CompiledFoundation
+	deps         []Dependency
 	features     []Feature
 	order        []string
 	table        *ResourceTable
@@ -274,7 +290,7 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	// A precondition kind's when is its precondition, not a kind of its own.
 	pre := r.preconditionKind()
 	kinds := 0
-	for _, has := range []bool{len(r.When) > 0 && pre == "", r.Distinct != nil, r.DIDWebHost != nil} {
+	for _, has := range []bool{len(r.When) > 0 && pre == "" && r.Distinct == nil, r.Distinct != nil, r.DIDWebHost != nil} {
 		if has {
 			kinds++
 		}
@@ -286,20 +302,20 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	}
 	switch {
 	case kinds == 0:
-		return errors.New("when, distinct, didWebHost, memoryLimit, caCoverage, noProxyCoverage or valueSet is missing")
+		return errors.New("when, distinct, didWebHost, memoryLimit, caCoverage, noProxyCoverage, valueSet or componentUnset is missing")
 	case kinds > 1 && pre != "":
 		return fmt.Errorf("%s combines with when only, not with distinct, didWebHost or another kind", pre)
 	case kinds > 1:
 		return errors.New("a rule has exactly one of when, distinct and didWebHost")
 	case pre != "" && (len(r.When) == 0 || r.Field == ""):
 		return fmt.Errorf("%s needs when, its precondition, and field, where the finding points", pre)
-	case len(r.When) == 0 && r.Field != "":
+	case r.Field != "" && (len(r.When) == 0 || r.Distinct != nil):
 		return errors.New("field is for when only: the finding of distinct and didWebHost names its field")
 	}
 	var err error
 	switch {
 	case r.Distinct != nil:
-		err = checkDistinct(r, c.fs, c.order)
+		err = checkDistinct(r, c.fs, c.order, c.features)
 	case r.DIDWebHost != nil:
 		err = checkDIDWebHost(r, c.fs)
 	default:
@@ -315,6 +331,8 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 			err = checkNoProxyCoverage(r, c.fs)
 		case r.ValueSet != nil:
 			err = checkValueSet(r, c.topLevelKeys)
+		case r.ComponentUnset != nil:
+			err = checkComponentUnset(r, c.deps)
 		}
 	}
 	if err != nil {
@@ -328,6 +346,7 @@ func (r CheckRule) preconditionKinds() []string {
 	return []string{
 		kindIf(r.MemoryLimit != nil, "memoryLimit"), kindIf(r.CACoverage != nil, "caCoverage"),
 		kindIf(r.NoProxyCoverage != nil, "noProxyCoverage"), kindIf(r.ValueSet != nil, "valueSet"),
+		kindIf(r.ComponentUnset != nil, "componentUnset"),
 	}
 }
 
@@ -365,21 +384,35 @@ func checkWhenRule(r CheckRule, fs []CompiledFoundation, features []Feature) err
 	return nil
 }
 
-// checkDistinct refuses a prefix that is not a dotted segment or matches fewer than two foundations, a matched
-// foundation that is not a hostname shown in the rule's stage, and a message using keys other than distinctKeys.
-func checkDistinct(r CheckRule, fs []CompiledFoundation, order []string) error {
+// checkDistinct refuses a prefix that is not a dotted segment or matches fewer than two foundations, matched
+// foundations not all of one of distinctTypes or not shown in the rule's stage, a bad when, and a message using keys
+// other than distinctKeys.
+func checkDistinct(r CheckRule, fs []CompiledFoundation, order []string, features []Feature) error {
 	p := r.Distinct.Prefix
 	if p == "" || !strings.HasSuffix(p, idSeparator) {
 		return fmt.Errorf("distinct: prefix %q does not end in %q", p, idSeparator)
 	}
 	n := 0
+	var t FoundationType
 	for _, id := range order {
 		if !strings.HasPrefix(id, p) {
 			continue
 		}
 		n++
-		if err := checkRuleFoundation(r.Stage, id, TypeHostname, fs); err != nil {
+		if t == "" {
+			if i := slices.IndexFunc(fs, func(f CompiledFoundation) bool { return f.ID == id }); i >= 0 && slices.Contains(distinctTypes, fs[i].Type) {
+				t = fs[i].Type
+			} else {
+				t = TypeHostname
+			}
+		}
+		if err := checkRuleFoundation(r.Stage, id, t, fs); err != nil {
 			return fmt.Errorf("distinct: %w", err)
+		}
+	}
+	for i, w := range r.When {
+		if err := checkWhen(w, fs, features); err != nil {
+			return fmt.Errorf("when[%d]: %w", i, err)
 		}
 	}
 	if n < 2 {
@@ -432,6 +465,24 @@ func checkTemplate(id, name, s string, keys []string) error {
 	return nil
 }
 
+// checkComponentUnset refuses a dependency the bundle does not declare or that has no components table, a question
+// that is no perComponent question of it, and a message using keys other than componentUnsetKeys.
+func checkComponentUnset(r CheckRule, deps []Dependency) error {
+	cu := r.ComponentUnset
+	i := slices.IndexFunc(deps, func(d Dependency) bool { return d.ID == cu.Dependency })
+	switch {
+	case i < 0:
+		return fmt.Errorf("componentUnset: dependency %q is not declared", cu.Dependency)
+	case len(deps[i].Components) == 0:
+		return fmt.Errorf("componentUnset: dependency %s has no components table", cu.Dependency)
+	case !slices.ContainsFunc(deps[i].Modes, func(m Mode) bool {
+		return slices.ContainsFunc(m.PerComponent, func(q Question) bool { return q.ID == cu.Question })
+	}):
+		return fmt.Errorf("componentUnset: %q is no perComponent question of %s", cu.Question, cu.Dependency)
+	}
+	return checkMessage(r, componentUnsetKeys)
+}
+
 // checkDIDWebHost refuses a did that is not a did foundation shown in the rule's stage, or a host that is not a
 // hostname foundation.
 func checkDIDWebHost(r CheckRule, fs []CompiledFoundation) error {
@@ -473,23 +524,23 @@ func checkWhen(w RuleWhen, fs []CompiledFoundation, features []Feature) error {
 		}
 	}
 	forms := 0
-	for _, has := range []bool{w.Equals != "", w.Unset, w.Set} {
+	for _, has := range []bool{w.Equals != "", w.NotEquals != "", w.Unset, w.Set} {
 		if has {
 			forms++
 		}
 	}
 	switch {
 	case forms > 1:
-		return fmt.Errorf("%s has more than one of equals, unset and set", w.Field)
+		return fmt.Errorf("%s has more than one of equals, notEquals, unset and set", w.Field)
 	case (w.Unset || w.Set) && !strings.HasPrefix(w.Field, AnswerFieldPrefix) && !strings.HasPrefix(w.Field, InfrastructureFieldPrefix):
 		return fmt.Errorf("unset and set apply to %s<foundation id> and %s<dependency>[.<question>] only, not %s",
 			AnswerFieldPrefix, InfrastructureFieldPrefix, w.Field)
 	case w.Unset || w.Set:
 		return nil
-	case w.Equals == "":
-		return fmt.Errorf("%s has none of equals, unset and set", w.Field)
-	case values != nil && !slices.Contains(values, w.Equals):
-		return fmt.Errorf("%q is not a value of %s (%s)", w.Equals, w.Field, strings.Join(values, ", "))
+	case w.Equals == "" && w.NotEquals == "":
+		return fmt.Errorf("%s has none of equals, notEquals, unset and set", w.Field)
+	case values != nil && !slices.Contains(values, w.Equals+w.NotEquals):
+		return fmt.Errorf("%q is not a value of %s (%s)", w.Equals+w.NotEquals, w.Field, strings.Join(values, ", "))
 	}
 	return nil
 }

@@ -530,7 +530,7 @@ func compileComponents(d Dependency, seen map[string]string, topLevelKeys []stri
 				entries = slices.Clone(gated[q.ID])
 			}
 			if v, ok := r.Defaults[q.ID]; ok {
-				entries = append(entries, defaultEntry{name: fmt.Sprintf("%s: defaults[%s]", rw, q.ID), value: v})
+				entries = append(entries, defaultEntry{name: "the row's default", value: v})
 			}
 			entries = append(entries, plainDefault(q)...)
 			eq := q

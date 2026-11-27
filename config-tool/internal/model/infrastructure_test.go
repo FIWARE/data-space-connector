@@ -135,11 +135,18 @@ func TestInfrastructureReplacedDefaults(t *testing.T) {
 }
 
 func TestInfrastructureValidation(t *testing.T) {
-	valid, err := os.ReadFile(validInfrastructure)
+	testOverrides(t, validInfrastructure, invalidInfrastructure)
+}
+
+// testOverrides runs each case of the file invalid: it replaces top-level sections of the bundle valid and expects
+// Versions to refuse the result with an error containing the case's err.
+func testOverrides(t *testing.T, validFile, invalidFile string) {
+	t.Helper()
+	valid, err := os.ReadFile(validFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(invalidInfrastructure)
+	data, err := os.ReadFile(invalidFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +168,7 @@ func TestInfrastructureValidation(t *testing.T) {
 			for k, v := range tc.Override {
 				i := slices.IndexFunc(root.Content, func(n *yaml.Node) bool { return n.Value == k })
 				if i < 0 || i%2 != 0 {
-					t.Fatalf("override %q is no top-level key of %s", k, validInfrastructure)
+					t.Fatalf("override %q is no top-level key of %s", k, validFile)
 				}
 				root.Content[i+1] = &v
 			}

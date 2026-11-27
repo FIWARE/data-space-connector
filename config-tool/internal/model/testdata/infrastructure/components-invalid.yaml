@@ -1,0 +1,284 @@
+# Each case replaces top-level sections of components.yaml with override; Versions must refuse the result with an
+# error containing err.
+- name: perComponent without components
+  err: 'infrastructure[0] (db): modes[0] (external): perComponent needs the components table'
+  override:
+    infrastructure:
+      - {id: db, title: DB, modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]}
+- name: components without perComponent
+  err: 'infrastructure[0] (db): components need a mode with perComponent questions'
+  override:
+    infrastructure:
+      - {id: db, title: DB, components: [{id: app, label: App}], modes: [{id: external, label: E}]}
+- name: perComponent in two modes
+  err: 'modes[1] (external): perComponent: modes[0] (cluster) already asks per component; only one mode may'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host]}]
+        modes:
+          - {id: cluster, label: C, perComponent: [{id: host, type: hostname, label: H}]}
+          - {id: external, label: E, perComponent: [{id: name, type: dbName, label: N}]}
+- name: unknown question in a row
+  err: 'components[0] (app): questions[0]: "nope" is no perComponent question'
+  override:
+    infrastructure:
+      - {id: db, title: DB, components: [{id: app, label: App, questions: [nope]}], modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]}
+- name: question listed twice in a row
+  err: 'components[0] (app): questions[1]: "host" is already listed'
+  override:
+    infrastructure:
+      - {id: db, title: DB, components: [{id: app, label: App, questions: [host, host]}], modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]}
+- name: row id not one segment
+  err: 'components[0] (my-app): id "my-app" is not a letter'
+  override:
+    infrastructure:
+      - {id: db, title: DB, components: [{id: my-app, label: App}], modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]}
+- name: duplicate row id
+  err: 'components[1] (app): id "app" is already declared'
+  override:
+    infrastructure:
+      - {id: db, title: DB, components: [{id: app, label: App}, {id: app, label: Again}], modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]}
+- name: row label missing
+  err: 'components[0] (app): label is missing'
+  override:
+    infrastructure:
+      - {id: db, title: DB, components: [{id: app}], modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]}
+- name: row default for a question it does not ask
+  err: 'components[0] (app): defaults: "port" is no perComponent question the row asks'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host], defaults: {port: "5432"}}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}, {id: port, type: port, label: P}]}]
+- name: fixedDefaults on a question the row does not ask
+  err: 'components[0] (app): fixedDefaults[0]: "port" is no perComponent question the row asks'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host], fixedDefaults: [port]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}, {id: port, type: port, label: P}]}]
+- name: fixedDefaults without gated defaults
+  err: 'components[0] (app): fixedDefaults[0]: host has no gated defaults to skip'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host], defaults: {host: db.fiware.org}, fixedDefaults: [host]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: fixedDefaults without a row default
+  err: 'components[0] (app): fixedDefaults[0]: the row has no default of its own for name'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [name], fixedDefaults: [name]}]
+        modes:
+          - id: external
+            label: E
+            questions: [{id: layout, type: choice, label: L, options: [{value: shared, label: S}, {value: own, label: O}]}]
+            perComponent: [{id: name, type: dbName, label: N, defaults: [{when: {question: layout, equals: shared}, value: shared}]}]
+- name: row target reading another row's answer
+  err: 'components[0] (app): targets[0]: infra.db.host.broker is not an answer of this row or of its dependency'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components:
+          - {id: app, label: App, questions: [host], targets: [{path: app.host, fn: copy, args: ["{{ .infra.db.host.broker }}"]}]}
+          - {id: broker, label: Broker, questions: [host]}
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: row target reading a question the row does not ask
+  err: 'components[0] (app): targets[0]: infra.db.port.app is not an answer of this row or of its dependency'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host], targets: [{path: app.port, fn: int, args: ["{{ .infra.db.port.app }}"]}]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}, {id: port, type: port, label: P}]}]
+- name: row target reading a Stage 3 answer
+  err: 'components[0] (app): targets[0]: pair.host is not an answer of this row or of its dependency'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host], targets: [{path: app.host, fn: copy, args: ["{{ .pair.host }}"]}]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: perComponent id nests under a plain question
+  err: 'modes[0] (external): perComponent[0] (host) shares its id with modes[0] (external): questions[0] (host)'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host]}]
+        modes: [{id: external, label: E, questions: [{id: host, type: hostname, label: H}], perComponent: [{id: host, type: hostname, label: H}]}]
+- name: duplicate perComponent id
+  err: 'perComponent[1] (host): id "host" is already declared by modes[0] (external): perComponent[0] (host)'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}, {id: host, type: hostname, label: H}]}]
+- name: gated defaults on a plain question
+  err: 'questions[0] (server): defaults and requirement are only allowed on a perComponent question'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        modes: [{id: external, label: E, questions: [{id: server, type: hostname, label: S, defaults: [{when: {question: x, equals: y}, value: a.fiware.org}]}]}]
+- name: gated default on an unknown question
+  err: 'perComponent[0] (name): defaults[0]: when: "nope" is no question of mode external'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [name]}]
+        modes: [{id: external, label: E, perComponent: [{id: name, type: dbName, label: N, defaults: [{when: {question: nope, equals: x}, value: a}]}]}]
+- name: gated default on a value that is no option
+  err: 'perComponent[0] (name): defaults[0]: when: "both" is not an option of layout'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [name]}]
+        modes:
+          - id: external
+            label: E
+            questions: [{id: layout, type: choice, label: L, options: [{value: shared, label: S}]}]
+            perComponent: [{id: name, type: dbName, label: N, defaults: [{when: {question: layout, equals: both}, value: a}]}]
+- name: perComponent question with targets
+  err: 'perComponent[0] (host): targets are written by the components rows'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H, targets: [{path: app.host, fn: copy, args: ["{{ .infra.db.host }}"]}]}]}]
+- name: requirement on a question that is no secretName
+  err: 'perComponent[0] (host): requirement: only a secretName question names a Secret'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [host]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H, requirement: {kind: secret}}]}]
+- name: requirement with keys
+  err: "perComponent[0] (secret): requirement: key, keys and purpose come from each row's secretKeys and purpose"
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [secret], secretKeys: [password], purpose: P}]
+        modes: [{id: external, label: E, perComponent: [{id: secret, type: secretName, label: S, requirement: {kind: secret, key: password}}]}]
+- name: requirement with a name
+  err: 'perComponent[0] (secret): requirement: name is the answer, so it is not declared'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [secret], secretKeys: [password], purpose: P}]
+        modes: [{id: external, label: E, perComponent: [{id: secret, type: secretName, label: S, requirement: {kind: secret, name: x}}]}]
+- name: row asking for a Secret without secretKeys
+  err: 'components[0] (app): it asks for a Secret, so it needs secretKeys and a purpose'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [secret], purpose: P}]
+        modes: [{id: external, label: E, perComponent: [{id: secret, type: secretName, label: S, requirement: {kind: secret}}]}]
+- name: secretKeys on a row that asks for no Secret
+  err: 'components[0] (app): secretKeys and purpose need a question with a requirement'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [secret], secretKeys: [password], purpose: P}]
+        modes: [{id: external, label: E, perComponent: [{id: secret, type: secretName, label: S}]}]
+- name: constant default that is no port
+  err: 'perComponent[0] (port): app: default "70000" must be a port number from 1 to 65535'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [port]}]
+        modes: [{id: external, label: E, perComponent: [{id: port, type: port, label: P, default: "70000"}]}]
+- name: row default that is no database name
+  err: "perComponent[0] (name): app: the row's default \"1db\" must be a database identifier"
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, questions: [name], defaults: {name: 1db}}]
+        modes: [{id: external, label: E, perComponent: [{id: name, type: dbName, label: N}]}]
+- name: constant default on a plain question that is no port
+  err: 'questions[0] (serverPort): default "0" must be a port number'
+  override:
+    infrastructure:
+      - {id: db, title: DB, modes: [{id: external, label: E, questions: [{id: serverPort, type: port, label: P, default: "0"}]}]}
+- name: dependency feature not in the catalogue
+  err: 'features[0]: "data.nope" names no feature of the catalogue'
+  override:
+    infrastructure:
+      - {id: db, title: DB, features: [data.nope], modes: [{id: external, label: E}]}
+- name: row feature not in the catalogue
+  err: 'features[0]: "data.nope" names no feature of the catalogue'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: app, label: App, features: [data.nope], questions: [host]}]
+        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
+- name: componentUnset on an undeclared dependency
+  err: 'rules[0]: componentUnset: dependency "nope" is not declared'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: nope, question: host}, message: M, doc: doc/a.md}
+- name: componentUnset on a dependency without components
+  err: 'rules[0]: componentUnset: dependency cache has no components table'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: cache, question: host}, message: M, doc: doc/a.md}
+- name: componentUnset on a question that is no perComponent one
+  err: 'rules[0]: componentUnset: "server" is no perComponent question of db'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: server}, message: M, doc: doc/a.md}
+- name: componentUnset without when
+  err: 'rules[0]: componentUnset needs when, its precondition, and field'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, componentUnset: {dependency: db, question: host}, message: M, doc: doc/a.md}
+- name: componentUnset message with an unknown key
+  err: 'rules[0]: message: {{ .host }} is not one of component, field'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, message: "{{ .host }}", doc: doc/a.md}
+- name: componentUnset with distinct
+  err: 'rules[0]: componentUnset combines with when only'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, distinct: {prefix: infra.db.user.}, message: M, doc: doc/a.md}
+- name: distinct mixing dbName and hostname
+  err: 'rules[0]: distinct: pair.host is of type hostname, not dbName'
+  override:
+    rules:
+      - {id: r, severity: error, stage: foundations, distinct: {prefix: pair.}, message: M, doc: doc/a.md}
+- name: distinct with a bad when
+  err: 'rules[0]: when[0]: "both" is not a value of infrastructure.db.layout'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, when: [{field: infrastructure.db.layout, equals: both}], distinct: {prefix: infra.db.user.}, message: M, doc: doc/a.md}
+- name: notEquals with a value that is no option
+  err: 'rules[0]: when[0]: "maybe" is not a value of infrastructure.db.postgis'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.postgis, when: [{field: infrastructure.db.postgis, notEquals: maybe}], message: M, doc: doc/a.md}
+- name: notEquals with equals
+  err: 'rules[0]: when[0]: infrastructure.db.postgis has more than one of equals, notEquals, unset and set'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.postgis, when: [{field: infrastructure.db.postgis, notEquals: "yes", equals: "no"}], message: M, doc: doc/a.md}
