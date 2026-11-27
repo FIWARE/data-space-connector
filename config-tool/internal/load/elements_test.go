@@ -252,7 +252,7 @@ func TestLoadComponentElementWithoutMode(t *testing.T) {
 		unknown[e.Path] = e.Note
 	}
 	want := map[string]string{
-		"broker.env[0].name":  "infra.db.database.broker is not answered, so infra.db.mode does not write here",
+		"broker.env[0].name":  "written only while infra.db.mode is external",
 		"broker.env[0].value": "",
 	}
 	if len(r.Report.Owned) > 0 || len(r.Report.Answers) > 0 || !reflect.DeepEqual(unknown, want) {
