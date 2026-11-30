@@ -7,7 +7,7 @@ import { fetchRender, type Finding } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
 import { useBundleDataError } from '../chrome/bundleData'
 import { repositoryDocUrl } from '../links'
-import type { InfraChoice } from '../state/answers'
+import { INFRA_SOURCE_DETECTED, type InfraChoice } from '../state/answers'
 import { useStore } from '../state/context'
 import { checkAnswer, reservedRefs, textAnswer } from '../state/foundations'
 import {
@@ -21,18 +21,22 @@ import {
   shownQuestions,
   type InfraContext,
 } from '../state/infrastructure'
+import { currentScanResult } from '../state/scan'
 import { fieldElementId, fieldStage, infraModeFieldId, infraQuestionFieldId } from '../state/openQuestions'
 import { StageId } from '../state/stageIds'
 import { AnswerField, ChoiceField, FieldNotes, type FieldBinding } from './AnswerField'
 import { FindingNote } from './Findings'
 import { describedBy, findingNoteId } from './foundationText'
 import { RENDER_DEBOUNCE_MS } from './Foundations'
+import { ScanPanel } from './ScanPanel'
 import {
   aboutLink,
   COMPONENTS_HEADING,
   COMPONENTS_HINT,
   DERIVED_BADGE,
   DERIVED_PENDING,
+  detectedBadge,
+  detectionLine,
   DEVELOPMENT_BADGE,
   INFRASTRUCTURE_HEADING,
   NO_DEPENDENCIES,
@@ -78,6 +82,8 @@ interface QuestionProps {
   /** The row label; the question's own unless it is one row of a per-ingress group. */
   label: string
   help: string
+  /** The values a cluster scan found, offered while the field stays a free entry. */
+  suggestions?: readonly string[]
 }
 
 /** A read-only question: its derived value, never an input. */
@@ -103,7 +109,7 @@ function ReadOnlyField({ dependency, question, ctx, findings, label, help }: Que
 /** One question of the active mode, asked with Stage 3's field components. A text question with a default shows the
  *  derived value until an edit differs from it, so it keeps following the answers it comes from. */
 function QuestionField(props: QuestionProps) {
-  const { dependency, question: q, choice, ctx, findings, label, help } = props
+  const { dependency, question: q, choice, ctx, findings, label, help, suggestions } = props
   const { dispatch } = useStore()
   // Text typed that is not an answer (yet): empty, or the derived value typed back. Undefined shows the derived value.
   const [draft, setDraft] = useState<string | undefined>(undefined)
@@ -118,7 +124,7 @@ function QuestionField(props: QuestionProps) {
   const foundation = asFoundation(q, label, help)
   if (q.type === 'choice') return <ChoiceField foundation={foundation} findings={findings} binding={binding} />
   const derived = derivedValue(q, ctx)
-  if (q.defaults.length === 0) return <AnswerField foundation={foundation} findings={findings} binding={binding} />
+  if (q.defaults.length === 0) return <AnswerField foundation={foundation} findings={findings} binding={binding} suggestions={suggestions} />
   const change = (value: string) => {
     const same = value === derived
     setDraft(same ? undefined : value)
@@ -133,6 +139,7 @@ function QuestionField(props: QuestionProps) {
       foundation={foundation}
       findings={findings}
       binding={binding}
+      suggestions={suggestions}
       value={binding.value ?? draft ?? derived ?? ''}
       onChange={change}
       reset={binding.value !== undefined ? reset : undefined}
@@ -156,7 +163,21 @@ function componentRows(shown: readonly InfraQuestion[]): [QuestionComponent, Inf
 
 /** The active mode's shown questions: plain ones first, then each per-ingress question as one group of rows, then one
  *  row of fields per component with the row's note inline. */
-function ModeQuestions({ dep, mode, choice, ctx, findings }: { dep: Dependency; mode: Mode; choice: InfraChoice; ctx: InfraContext; findings: readonly Finding[] }) {
+function ModeQuestions({
+  dep,
+  mode,
+  choice,
+  ctx,
+  findings,
+  options,
+}: {
+  dep: Dependency
+  mode: Mode
+  choice: InfraChoice
+  ctx: InfraContext
+  findings: readonly Finding[]
+  options?: Record<string, string[]>
+}) {
   const shown = shownQuestions(mode, choice, ctx)
   const plain = shown.filter((q) => !q.ingress && !q.component)
   const components = componentRows(shown)
@@ -165,7 +186,7 @@ function ModeQuestions({ dep, mode, choice, ctx, findings }: { dep: Dependency; 
   const perIngress = shown.filter((q) => q.ingress)
   const pending = pendingIngressQuestions(mode, choice, ctx)
   const group = perIngress[0] ?? pending[0]
-  const props = (q: InfraQuestion) => ({ dependency: dep.id, question: q, choice, ctx, findings })
+  const props = (q: InfraQuestion) => ({ dependency: dep.id, question: q, choice, ctx, findings, suggestions: options?.[q.id] })
   return (
     <>
       {plain.map((q) => (
@@ -222,11 +243,20 @@ function DependencyCard({ dep, ctx, findings }: { dep: Dependency; ctx: InfraCon
   // A finding on a field the card does not show (a hidden question, a whole row) appears with the mode's own.
   const fields = new Set<string>(mode ? shownQuestions(mode, choice, ctx).map((q) => infraQuestionFieldId(dep.id, q.id)) : [])
   const own = findings.filter((f) => f.field === field || (f.field.startsWith(`${field}.`) && !fields.has(f.field)))
+  const scan = currentScanResult(state.answers, state.session)
+  const detected = choice.source === INFRA_SOURCE_DETECTED
+  const line = detected ? detectionLine(scan, dep.id) : undefined
   return (
     <section className="panel" aria-labelledby={legendId}>
       {/* tabIndex lets a Review link focus the group. */}
       <fieldset id={id} tabIndex={-1} aria-describedby={describedBy(id, undefined, own)}>
         <legend id={legendId}>{dep.title}</legend>
+        {detected && (
+          <p className="hint" role="note">
+            <span className="badge">{detectedBadge(state.answers.target.context ?? '')}</span>
+            {line && ` ${line}`}
+          </p>
+        )}
         {dep.modes.map((m) => {
           const option = `${id}-${m.id}`
           return (
@@ -278,7 +308,7 @@ function DependencyCard({ dep, ctx, findings }: { dep: Dependency; ctx: InfraCon
           )}
         </p>
       )}
-      {mode && <ModeQuestions dep={dep} mode={mode} choice={choice} ctx={ctx} findings={findings} />}
+      {mode && <ModeQuestions dep={dep} mode={mode} choice={choice} ctx={ctx} findings={findings} options={scan?.suggestions[dep.id]?.options} />}
       {mode && mode.keys.length > 0 && (
         <details>
           <summary>{writesText(mode.keys.length)}</summary>
@@ -354,6 +384,7 @@ export function Infrastructure() {
     <section>
       <h1>{INFRASTRUCTURE_HEADING}</h1>
       {error && <p className="field-error">{error}</p>}
+      <ScanPanel />
       {dependencies?.length === 0 && <p className="hint">{NO_DEPENDENCIES}</p>}
       {dependencies?.map((dep) => (
         <DependencyCard key={dep.id} dep={dep} ctx={ctx} findings={findings} />
