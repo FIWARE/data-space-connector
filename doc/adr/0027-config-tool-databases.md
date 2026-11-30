@@ -1,6 +1,6 @@
 # 0027 - Ask PostgreSQL and MongoDB per component, with a shared layout that separates components by role and schema
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-11-27
 **Applies to:** the configuration tool (`dsc-config`), `FIWARE/data-space-connector`
 **Context doc:** [`../config-tool/FEATURE_MODEL.md`](../config-tool/FEATURE_MODEL.md)

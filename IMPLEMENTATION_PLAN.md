@@ -458,6 +458,15 @@ Append dependency `mongo` (title `MongoDB`, `clusterWide: true`, `features: [mar
     Secret per BAE component, instead of a connection string.
   - Set ADR 0027 to Accepted.
 - **Root `AGENTS.md`:** mark US-4.2 shipped in one dense line.
+  Step agents must not edit `AGENTS.md`, so this goes to a plan-mode agent through `[plan-update]`. Replace the
+  US-4.2 bullet with:
+  ```
+  - US-4.2 (#132, shipped, ADR 0027): `postgres`/`mongo` deps; a dependency's `components:` rows plus a mode's
+    `perComponent:` questions expand to `infra.<dep>.<q>.<row>` (gated `defaults`, `fixedDefaults`, display-only
+    `features`). `external` asks host, port, database, user and an existing Secret per component, never a password
+    (`internal/render/credentials_test.go`). Layout `perComponent`/`shared` (a role and schema each; Scorpio and
+    IdentityHub keep their own databases). PostGIS is confirmed outside `bundled`; rule kinds `notEquals`, `componentUnset`.
+  ```
 
 **Acceptance:**
 - `make test` (`go test ./...` and `npm test`) and `make lint` are green.
