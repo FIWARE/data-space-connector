@@ -23,7 +23,7 @@ const (
 	ReasonNoController Reason = "noController"
 	// ReasonOwnRelease: every controller seen belongs to this release, which drops it in mode cluster.
 	ReasonOwnRelease Reason = "ownRelease"
-	// ReasonUnknown: the probe was denied, failed or not reported.
+	// ReasonUnknown: the probe was denied, failed or not reported, or it could not list the controller Deployments.
 	ReasonUnknown Reason = "unknown"
 )
 
@@ -81,6 +81,8 @@ func status(scan *cluster.Result, probe string) (Reason, bool) {
 		return "", true
 	case r.ControllerSeen():
 		return ReasonOwnRelease, false
+	case slices.Contains(r.Denied, cluster.DeploymentsResource):
+		return ReasonUnknown, false
 	default:
 		return ReasonNoController, false
 	}

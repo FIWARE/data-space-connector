@@ -260,7 +260,7 @@ func probeCases(t testing.TB) []probeCase {
 				dynamic: []runtime.Object{issuer("ClusterIssuer", "", "a", "")},
 				react:   func(c *fake.Clientset) { c.PrependReactor("list", "deployments", forbidden("deployments")) },
 			},
-			want: ProbeResult{ID: model.ProbeCertManager, Status: StatusFound, Denied: []string{deploymentsResource},
+			want: ProbeResult{ID: model.ProbeCertManager, Status: StatusFound, Denied: []string{DeploymentsResource},
 				Items: []Finding{{Kind: KindClusterIssuer, Name: "a"}}},
 		},
 		{

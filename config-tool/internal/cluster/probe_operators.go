@@ -18,8 +18,8 @@ const (
 	versionLabel               = "app.kubernetes.io/version"
 )
 
-// deploymentsResource names the Deployment list in a probe's Denied parts.
-const deploymentsResource = "deployments.apps"
+// DeploymentsResource names the Deployment list in a probe's Denied parts; when present, the scan could not look for a controller.
+const DeploymentsResource = "deployments.apps"
 
 // Upstream signatures of the operators, verified in ADR 0028.
 const (
@@ -72,7 +72,7 @@ func probeOperator(ctx context.Context, c Clients, opts ScanOptions, op operator
 	items, err := controllers(ctx, c, opts, op)
 	switch {
 	case apierrors.IsForbidden(err):
-		result.Denied = append(result.Denied, deploymentsResource)
+		result.Denied = append(result.Denied, DeploymentsResource)
 	case err != nil:
 		return failure(err)
 	}

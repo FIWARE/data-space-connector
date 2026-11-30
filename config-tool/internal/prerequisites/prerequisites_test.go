@@ -96,6 +96,14 @@ func scanAll(status cluster.Status, items ...cluster.Finding) *cluster.Result {
 	return r
 }
 
+// withDenied marks every probe of r as unable to read the denied resources.
+func withDenied(r *cluster.Result, denied ...string) *cluster.Result {
+	for i := range r.Probes {
+		r.Probes[i].Denied = denied
+	}
+	return r
+}
+
 func TestMissingScan(t *testing.T) {
 	b := shipped(t)
 	tests := []struct {
@@ -112,6 +120,8 @@ func TestMissingScan(t *testing.T) {
 		{"own controller only", scanAll(cluster.StatusFound, crd(), controller(true)), ReasonOwnRelease},
 		{"own and foreign controller", scanAll(cluster.StatusFound, controller(true), controller(false)), ""},
 		{"no controller", scanAll(cluster.StatusFound, crd()), ReasonNoController},
+		{"controller list denied", withDenied(scanAll(cluster.StatusFound, crd()), cluster.DeploymentsResource), ReasonUnknown},
+		{"other list denied", withDenied(scanAll(cluster.StatusFound, crd()), "issuers.cert-manager.io"), ReasonNoController},
 		{"denied", scanAll(cluster.StatusDenied), ReasonUnknown},
 		{"failed", scanAll(cluster.StatusFailed), ReasonUnknown},
 	}
