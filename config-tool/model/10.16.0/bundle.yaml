@@ -99,6 +99,10 @@
 #                when no gated default of the question holds or the question is in fixedDefaults; secretKeys and
 #                purpose fill the row's Secret requirement; targets are ordinary targets over the row's answers,
 #                rendered only while the mode that declares perComponent is chosen
+#   detect       {probe, mode, ownRelease, answers}: a cluster scan (ADR 0028) pre-selects mode while the probe sees
+#                only controllers of other releases, and ownRelease while the target release runs the controller.
+#                probe is one that feeds a mode; answers maps a question of mode to a probe attribute
+#                (clusterIssuer), filled only when the scan finds exactly one value
 #   modes        [{id, label, note, warning, doc, development, productionDoc, targets, questions, perIngress,
 #                perIngressQuestion, perComponent}]: id is bundled | cluster | external; development (suitable for
 #                development only) needs productionDoc. Every target of a mode, its questions' and rows' included,
@@ -122,7 +126,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 21
+revision: 22
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -783,6 +787,7 @@ infrastructure:
     help: Who issues the TLS certificates of the public hosts.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
     clusterWide: true
+    detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: clusterIssuer}}
     modes:
       - id: bundled
         label: Install cert-manager with the connector
@@ -872,6 +877,7 @@ infrastructure:
       Scorpio, IdentityHub and the status list server.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
     clusterWide: true
+    detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled}
     components:
       - id: keycloak
         label: Keycloak
@@ -1102,6 +1108,7 @@ infrastructure:
     doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb
     clusterWide: true
     features: [market.local]
+    detect: {probe: mongoOperator, mode: cluster, ownRelease: bundled}
     components:
       - id: charging
         label: Charging backend

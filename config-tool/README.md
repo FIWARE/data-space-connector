@@ -668,6 +668,12 @@ question ids (`issuer`, `secret.keycloak`), never in `answers`. Validation refus
 dependency does not offer and a question no mode declares, and checks each value against its question's type. The
 answers of an inactive mode stay, so switching back restores them; only the active mode renders.
 
+A cluster scan (ADR 0028) can pre-select a mode. The bundle's `detect: {probe, mode, ownRelease, answers}` on a
+dependency maps a probe of `internal/cluster` to it: `ownRelease` while the target release runs the controller,
+`mode` while only other releases' controllers are seen, and an answer from a probe attribute found exactly once. Core
+`internal/detect.Suggest` turns a scan into `set`, `clear` or `keep` per dependency. A pre-selected choice is saved
+with `source: detected` (it requires a mode; any user edit drops it). Render ignores the source.
+
 Every place that names a field uses one scheme: `infrastructure.<dep>` is the mode, `infrastructure.<dep>.<question>`
 a question (`model.InfraFieldAnswer` / `InfraAnswerField`). Field errors, *Ask later*, findings and Review links use
 it. `answers.infra.*` is refused. An unanswered read-only question does not count as open.

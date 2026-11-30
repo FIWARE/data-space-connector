@@ -7,11 +7,19 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 )
 
+// InfraSource records who decided a dependency's mode; empty means the user, or a loaded values file.
+type InfraSource string
+
+// SourceDetected marks a mode a cluster scan pre-selected (ADR 0028); any user edit of the dependency drops it.
+const SourceDetected InfraSource = "detected"
+
 // InfraChoice is the stored state of one Stage 4 dependency (ADR 0026).
 // Answers is keyed by local question id and keeps the answers of inactive modes, so switching back restores them.
 type InfraChoice struct {
 	// Mode is the chosen mode id; "" while none is chosen.
-	Mode    string         `json:"mode" yaml:"mode,omitempty"`
+	Mode string `json:"mode" yaml:"mode,omitempty"`
+	// Source is SourceDetected or empty; SourceDetected requires a Mode.
+	Source  InfraSource    `json:"source,omitempty" yaml:"source,omitempty"`
 	Answers map[string]any `json:"answers,omitempty" yaml:"answers,omitempty"`
 }
 
@@ -30,14 +38,16 @@ func (p Profile) InfraAnswers() map[string]any {
 	return out
 }
 
-// SetInfraMode returns a copy of p with dep's mode set; the answers of every mode are kept.
+// SetInfraMode returns a copy of p with dep's mode set as the user's; the answers of every mode are kept.
 func (p Profile) SetInfraMode(dep, mode string) Profile {
-	return p.withInfra(dep, func(c *InfraChoice) { c.Mode = mode })
+	return p.withInfra(dep, func(c *InfraChoice) { c.Mode, c.Source = mode, "" })
 }
 
-// SetInfraAnswer returns a copy of p with dep's question answered; a nil v removes the answer.
+// SetInfraAnswer returns a copy of p with dep's question answered, making the choice the user's; a nil v removes
+// the answer.
 func (p Profile) SetInfraAnswer(dep, question string, v any) Profile {
 	return p.withInfra(dep, func(c *InfraChoice) {
+		c.Source = ""
 		if v == nil {
 			delete(c.Answers, question)
 			return
@@ -61,8 +71,9 @@ func (p Profile) withInfra(dep string, edit func(*InfraChoice)) Profile {
 	return p
 }
 
-// validateInfrastructure refuses an unknown dependency, a mode it does not offer, a question none of its modes
-// declares, an answer to a read-only question and a value the question's type refuses; fields are infrastructure.<dep>[.<question>].
+// validateInfrastructure refuses an unknown dependency, a mode it does not offer, a source other than detected or
+// one without a mode, a question none of its modes declares, an answer to a read-only question and a value the
+// question's type refuses; fields are infrastructure.<dep>[.<question>|.source].
 func (p Profile) validateInfrastructure(b *model.Bundle) []FieldError {
 	var errs []FieldError
 	for _, dep := range sortedKeys(p.Infrastructure) {
@@ -79,6 +90,12 @@ func (p Profile) validateInfrastructure(b *model.Bundle) []FieldError {
 		c := p.Infrastructure[dep]
 		if _, offered := d.Mode(c.Mode); c.Mode != "" && !offered {
 			errs = append(errs, FieldError{field, "must be " + quotedAlternatives(modeIDs(d))})
+		}
+		switch {
+		case c.Source != "" && c.Source != SourceDetected:
+			errs = append(errs, FieldError{field + sourceSuffix, "must be " + quotedAlternatives([]InfraSource{SourceDetected})})
+		case c.Source == SourceDetected && c.Mode == "":
+			errs = append(errs, FieldError{field + sourceSuffix, "needs a mode"})
 		}
 		for _, q := range sortedKeys(c.Answers) {
 			qField := field + "." + q
@@ -98,6 +115,9 @@ func (p Profile) validateInfrastructure(b *model.Bundle) []FieldError {
 	}
 	return errs
 }
+
+// sourceSuffix ends the field of a dependency's source.
+const sourceSuffix = ".source"
 
 // isInfraAnswerID reports whether id lies in the infra namespace, whose answers live only under infrastructure.
 func isInfraAnswerID(id string) bool {

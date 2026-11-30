@@ -42,6 +42,8 @@ type Dependency struct {
 	// Components are the rows the perComponent questions of a mode are asked for.
 	Components []Component `yaml:"components"`
 	Modes      []Mode      `yaml:"modes"`
+	// Detect, when set, lets a cluster scan pre-select the mode.
+	Detect *Detect `yaml:"detect"`
 }
 
 // Mode is one way to meet a dependency; its targets render only while it is the chosen mode.
@@ -364,6 +366,9 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			return nil, nil, fmt.Errorf("modes[%d] (%s): %w", i, m.ID, err)
 		}
 		options[i] = Option{Value: m.ID, Label: m.Label, Note: m.Note}
+	}
+	if err := checkDetect(d); err != nil {
+		return nil, nil, fmt.Errorf("detect: %w", err)
 	}
 	modeID := InfraModeID(d.ID)
 	mode, err := compileFoundation(Foundation{ID: modeID, Stage: StageInfrastructure, Type: TypeChoice, Label: d.Title, Options: options}, topLevelKeys)
