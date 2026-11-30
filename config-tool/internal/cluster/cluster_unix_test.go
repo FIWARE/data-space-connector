@@ -26,6 +26,12 @@ func TestFIFOIsRefusedWithoutBlocking(t *testing.T) {
 			return err
 		}
 	}
+	connect := func(explicit string) func() error {
+		return func() error {
+			_, err := Connect(explicit, "any")
+			return err
+		}
+	}
 	tests := []struct {
 		name          string
 		kubeconfigEnv string
@@ -33,6 +39,8 @@ func TestFIFOIsRefusedWithoutBlocking(t *testing.T) {
 	}{
 		{name: "explicit path", read: contexts(fifo)},
 		{name: "KUBECONFIG", kubeconfigEnv: fifo, read: contexts("")},
+		{name: "explicit path to Connect", read: connect(fifo)},
+		{name: "KUBECONFIG to Connect", kubeconfigEnv: fifo, read: connect("")},
 		// readOpened is what runs when the path is swapped for a FIFO after the stat check.
 		{name: "swapped after stat", read: func() error {
 			_, err := readOpened(fifo)
@@ -50,7 +58,7 @@ func TestFIFOIsRefusedWithoutBlocking(t *testing.T) {
 					t.Errorf("err = %v, want ErrKubeconfigNotFound", err)
 				}
 			case <-time.After(fifoTimeout):
-				t.Fatal("Contexts blocked on a FIFO")
+				t.Fatal("blocked on a FIFO")
 			}
 		})
 	}

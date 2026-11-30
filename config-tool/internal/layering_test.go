@@ -27,6 +27,12 @@ func deniedImports() []string {
 	return denied
 }
 
+// httpExceptions maps the only core files allowed to import net/http to that one import path.
+var httpExceptions = map[string]string{
+	// The read-only guard of the cluster scan has to be an http.RoundTripper.
+	"cluster/readonly.go": "net/http",
+}
+
 func isDenied(path string) bool {
 	for _, d := range deniedImports() {
 		if path == d || strings.HasPrefix(path, d+"/") {
@@ -61,9 +67,10 @@ func layeringViolations(root string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if isDenied(importPath) {
-				rel, _ := filepath.Rel(root, path)
-				violations = append(violations, filepath.ToSlash(rel)+": "+importPath)
+			rel, _ := filepath.Rel(root, path)
+			rel = filepath.ToSlash(rel)
+			if isDenied(importPath) && httpExceptions[rel] != importPath {
+				violations = append(violations, rel+": "+importPath)
 			}
 		}
 		return nil
@@ -127,6 +134,18 @@ func TestLayeringViolations(t *testing.T) {
 				"cli/c.go":        `import "` + modulePath + `/internal/server"`,
 				"server/sub/x.go": `import "net/http"`,
 			},
+		},
+		{
+			name:  "the cluster read-only guard may import net/http",
+			files: map[string]string{"cluster/readonly.go": `import "net/http"`},
+		},
+		{
+			name: "the exception covers neither other imports nor other files",
+			files: map[string]string{
+				"cluster/readonly.go": `import "net/http/httputil"`,
+				"cluster/connect.go":  `import "net/http"`,
+			},
+			want: []string{"cluster/connect.go: net/http", "cluster/readonly.go: net/http/httputil"},
 		},
 		{
 			name:  "core tests may use HTTP",

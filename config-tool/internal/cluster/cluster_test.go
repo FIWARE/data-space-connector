@@ -147,11 +147,11 @@ func TestMissingExplicitPathWrapsTheOSError(t *testing.T) {
 
 // The default ~/.kube/config is fixed when client-go initializes, so its absence is tested one level down.
 func TestMissingDefaultFileIsEmpty(t *testing.T) {
-	got, err := fromPrecedence([]string{filepath.Join(t.TempDir(), ".kube", "config")})
+	paths, config, err := fromPrecedence([]string{filepath.Join(t.TempDir(), ".kube", "config")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Kubeconfig{Paths: []string{}, Contexts: []string{}}); !reflect.DeepEqual(got, want) {
+	if got, want := summarize(paths, config), (Kubeconfig{Paths: []string{}, Contexts: []string{}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("fromPrecedence = %+v, want %+v", got, want)
 	}
 }

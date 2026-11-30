@@ -1,5 +1,5 @@
-// Package cluster reads kubeconfig files to offer kube contexts. It never connects to a cluster
-// and never writes a file.
+// Package cluster reads kubeconfig files to offer kube contexts. Only the clients built by Connect
+// reach a cluster, and they are read-only. It never writes a file.
 package cluster
 
 import (
@@ -45,57 +45,92 @@ type Kubeconfig struct {
 // explicitPath, or any file that is not a regular one, yields an error wrapping ErrKubeconfigNotFound.
 // A relative explicitPath is resolved against the working directory, and Paths holds the result.
 func Contexts(explicitPath string) (Kubeconfig, error) {
+	paths, config, err := load(explicitPath)
+	if err != nil {
+		return Kubeconfig{}, err
+	}
+	return summarize(paths, config), nil
+}
+
+// load reads explicitPath, or the default precedence when it is empty, and returns the files read
+// with their merged config. Relative file references in it are resolved against their own file.
+func load(explicitPath string) ([]string, *clientcmdapi.Config, error) {
 	if explicitPath == "" {
 		return fromPrecedence(clientcmd.NewDefaultClientConfigLoadingRules().GetLoadingPrecedence())
 	}
 	path, err := expandHome(explicitPath)
 	if err != nil {
-		return Kubeconfig{}, err
+		return nil, nil, err
 	}
 	// The browser cannot see the tool's working directory, so report the file actually read.
 	if path, err = filepath.Abs(path); err != nil {
-		return Kubeconfig{}, fmt.Errorf("resolve %s: %w", explicitPath, err)
+		return nil, nil, fmt.Errorf("resolve %s: %w", explicitPath, err)
 	}
-	data, err := readRegular(path)
+	config, err := loadFile(path)
 	if err != nil {
-		return Kubeconfig{}, err
+		return nil, nil, err
 	}
-	config, err := clientcmd.Load(data)
-	if err != nil {
-		return Kubeconfig{}, fmt.Errorf("read kubeconfig %s: %w", path, err)
-	}
-	return summarize([]string{path}, config), nil
+	return []string{path}, config, nil
 }
 
 // fromPrecedence merges the existing files of precedence with clientcmd's rules: the first file
-// that sets a context or current-context wins. Only a file that does not exist is skipped; every
-// other one is read through readRegular, so it gets the same checks as an explicit path.
-func fromPrecedence(precedence []string) (Kubeconfig, error) {
-	var existing []string
+// that sets a context, cluster, user or current-context wins. Only a file that does not exist is
+// skipped; every other one is read through readRegular, so it gets the same checks as an explicit path.
+func fromPrecedence(precedence []string) ([]string, *clientcmdapi.Config, error) {
+	existing := []string{}
 	merged := clientcmdapi.NewConfig()
 	for _, path := range precedence {
 		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		data, err := readRegular(path)
+		config, err := loadFile(path)
 		if err != nil {
-			return Kubeconfig{}, err
+			return nil, nil, err
 		}
-		config, err := clientcmd.Load(data)
-		if err != nil {
-			return Kubeconfig{}, fmt.Errorf("read kubeconfig %s: %w", path, err)
-		}
-		for name, context := range config.Contexts {
-			if _, ok := merged.Contexts[name]; !ok {
-				merged.Contexts[name] = context
-			}
-		}
+		keepFirst(merged.Contexts, config.Contexts)
+		keepFirst(merged.Clusters, config.Clusters)
+		keepFirst(merged.AuthInfos, config.AuthInfos)
 		if merged.CurrentContext == "" {
 			merged.CurrentContext = config.CurrentContext
 		}
 		existing = append(existing, path)
 	}
-	return summarize(existing, merged), nil
+	return existing, merged, nil
+}
+
+// loadFile parses the kubeconfig at path and resolves its relative file references against it,
+// as clientcmd.LoadFromFile does, but through readRegular.
+func loadFile(path string) (*clientcmdapi.Config, error) {
+	data, err := readRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	config, err := clientcmd.Load(data)
+	if err != nil {
+		return nil, fmt.Errorf("read kubeconfig %s: %w", path, err)
+	}
+	for _, c := range config.Clusters {
+		c.LocationOfOrigin = path
+	}
+	for _, a := range config.AuthInfos {
+		a.LocationOfOrigin = path
+	}
+	for _, c := range config.Contexts {
+		c.LocationOfOrigin = path
+	}
+	if err := clientcmd.ResolveLocalPaths(config); err != nil {
+		return nil, fmt.Errorf("read kubeconfig %s: %w", path, err)
+	}
+	return config, nil
+}
+
+// keepFirst adds the entries of src that dst does not have yet.
+func keepFirst[V any](dst, src map[string]V) {
+	for name, v := range src {
+		if _, ok := dst[name]; !ok {
+			dst[name] = v
+		}
+	}
 }
 
 // readRegular reads path, which must pass checkFile. The check comes before the open, so a FIFO
@@ -148,9 +183,6 @@ func summarize(paths []string, config *clientcmdapi.Config) Kubeconfig {
 		contexts = append(contexts, name)
 	}
 	slices.Sort(contexts)
-	if paths == nil {
-		paths = []string{}
-	}
 	return Kubeconfig{Paths: paths, Contexts: contexts, Current: config.CurrentContext}
 }
 
