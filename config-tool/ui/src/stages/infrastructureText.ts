@@ -1,5 +1,5 @@
 /** The Infrastructure stage's copy (ADR 0026); every dependency, mode and question text is bundle data. */
-import { FindingKind, ProbeId, ProbeStatus, type ProbeResult, type ScanFinding, type ScanReason, type ScanResult } from '../api/scan'
+import { DEPLOYMENTS_RESOURCE, FindingKind, ProbeId, ProbeStatus, type ProbeResult, type ScanFinding, type ScanReason, type ScanResult } from '../api/scan'
 
 export const INFRASTRUCTURE_HEADING = 'Infrastructure — what is already there, what should be installed'
 export const DEVELOPMENT_BADGE = 'suitable for development'
@@ -142,7 +142,7 @@ function classes(items: readonly ScanFinding[], detail: string): string {
 function controllers(label: string, p: ProbeResult): string {
   const seen = (p.items ?? []).filter((f) => f.kind === FindingKind.Controller)
   if (seen.length === 0) {
-    const why = p.denied?.length ? 'its Deployments could not be read' : 'none is running'
+    const why = p.denied?.includes(DEPLOYMENTS_RESOURCE) ? 'its Deployments could not be read' : 'none is running'
     return `${label}: its API is served, but no controller was seen (${why}), so nothing is pre-selected`
   }
   return seen

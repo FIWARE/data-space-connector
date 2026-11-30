@@ -20,6 +20,9 @@ export type ProbeStatus = (typeof ProbeStatus)[keyof typeof ProbeStatus]
 /** Why a cluster call failed, `cluster.Category`; the server never sends client-go's own text. */
 export type ScanReason = 'unreachable' | 'unauthorized' | 'forbidden' | 'timeout' | 'failed' | 'kubeconfig'
 
+/** The Denied part naming a probe's controller Deployment list, Go's `deploymentsResource`. */
+export const DEPLOYMENTS_RESOURCE = 'deployments.apps'
+
 /** The kinds of `ScanFinding`, the `cluster.Kind*` constants. */
 export const FindingKind = {
   Controller: 'controller',

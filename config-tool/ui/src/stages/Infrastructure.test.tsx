@@ -15,7 +15,7 @@ import { initialState, type Action, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { useStore } from '../state/context'
 import { StoreProvider } from '../state/store'
-import { CERT_MANAGER, emptyScan, FOUNDATIONS, mockApi, MONGO, POSTGRES, pushProgress } from '../test/api'
+import { CERT_MANAGER, emptyScan, FakeProgressSocket, FOUNDATIONS, mockApi, MONGO, POSTGRES, pushProgress } from '../test/api'
 import {
   couldNotReadText,
   DERIVED_BADGE,
@@ -364,6 +364,7 @@ describe('Infrastructure: cluster detection', () => {
     type = TargetType.Cluster,
     context = CONTEXT_A,
     releaseName = RELEASE,
+    namespace = NAMESPACE,
   }: {
     scan?: ScanFake
     dependencies?: Dependency[]
@@ -372,6 +373,7 @@ describe('Infrastructure: cluster detection', () => {
     type?: TargetType
     context?: string
     releaseName?: string
+    namespace?: string
   } = {}): URLSearchParams[] {
     const requests: URLSearchParams[] = []
     const byChart = (chart: string) => ({ dependencies: chart === 'trust-anchor' ? [] : dependencies })
@@ -380,7 +382,7 @@ describe('Infrastructure: cluster detection', () => {
       return scan(params)
     }
     mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender([]) }, {}, byChart, record)
-    const base = onInfrastructure({ 'domain.base': DOMAIN }, NAMESPACE, features)
+    const base = onInfrastructure({ 'domain.base': DOMAIN }, namespace, features)
     const initial: AppState = {
       ...base,
       answers: { ...base.answers, infrastructure, target: { ...base.answers.target, type, context, releaseName, chartVersion: '10.16.0' } },
@@ -483,10 +485,33 @@ describe('Infrastructure: cluster detection', () => {
     await waitFor(() => expect(badge()).not.toBeNull())
   })
 
+  it('waits for the progress socket to open before it sends the scan request', async () => {
+    FakeProgressSocket.nextOutcome = undefined
+    const requests = renderScan()
+    await waitFor(() => expect(FakeProgressSocket.open.size).toBe(1))
+    expect(requests).toHaveLength(0)
+    const [socket] = FakeProgressSocket.open
+    act(() => {
+      if (!socket) return
+      socket.readyState = FakeProgressSocket.OPEN
+      socket.dispatchEvent(new Event('open'))
+    })
+    await waitFor(() => expect(requests).toHaveLength(1))
+    await waitFor(() => expect(badge()).not.toBeNull())
+  })
+
+  it('sends the scan request anyway when the progress socket fails', async () => {
+    FakeProgressSocket.nextOutcome = 'error'
+    const requests = renderScan()
+    await waitFor(() => expect(requests).toHaveLength(1))
+    await waitFor(() => expect(badge()).not.toBeNull())
+  })
+
   it.each<[string, Parameters<typeof renderScan>[0], string]>([
     ['File only', { type: TargetType.File }, FILE_ONLY_TEXT],
     ['no context', { context: '' }, NO_CONTEXT_TEXT],
     ['no release name', { releaseName: '' }, NO_RELEASE_TEXT],
+    ['no namespace', { namespace: '' }, NO_RELEASE_TEXT],
   ])('%s: no scan, the reason shows, nothing is pre-selected or open', async (_name, options, text) => {
     const requests = renderScan(options)
     expect(await screen.findByText(text)).toBeInTheDocument()

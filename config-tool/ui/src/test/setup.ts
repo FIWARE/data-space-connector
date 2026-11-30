@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { mockApi } from './api'
+import { FakeProgressSocket, mockApi } from './api'
 
 // jsdom does not lay out, so it has no scrollIntoView; Target calls it when a Review link focuses a field.
 Element.prototype.scrollIntoView = () => {}
@@ -11,4 +11,5 @@ beforeEach(() => mockApi())
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  FakeProgressSocket.nextOutcome = 'open'
 })

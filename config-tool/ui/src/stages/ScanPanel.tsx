@@ -37,6 +37,9 @@ const BLOCKER_TEXT: Record<ScanBlocker, string> = {
 }
 
 /** Scans whenever the Target's key has no scan, or on demand; re-applies a finished scan's suggestions on each visit. */
+/** The socket events after which the scan request is sent: open, or the socket failed and progress is lost anyway. */
+const SOCKET_READY_EVENTS = ['open', 'error', 'close'] as const
+
 function useScan(key: ScanKey | undefined): () => void {
   const { state, dispatch } = useStore()
   const latest = useRef(state)
@@ -62,12 +65,20 @@ function useScan(key: ScanKey | undefined): () => void {
       if (progress) dispatch({ type: 'scanProbe', id, ...progress })
     })
     const { kubeconfig, context, release, namespace, chart, chartVersion } = scanKey
-    fetchScan({ kubeconfig, context, release, namespace, chart, version: chartVersion, id }, controller.signal)
-      .then(
-        (result) => dispatch({ type: 'scanFinished', id, result }),
-        (err: Error) => dispatch(controller.signal.aborted ? { type: 'scanAborted', id } : { type: 'scanFailed', id, error: err.message }),
-      )
-      .finally(() => socket.close())
+    let sent = false
+    // The server keeps no replay of progress events, so the request waits for the socket; a broken socket never blocks it.
+    const send = () => {
+      if (sent || controller.signal.aborted) return
+      sent = true
+      fetchScan({ kubeconfig, context, release, namespace, chart, version: chartVersion, id }, controller.signal)
+        .then(
+          (result) => dispatch({ type: 'scanFinished', id, result }),
+          (err: Error) => dispatch(controller.signal.aborted ? { type: 'scanAborted', id } : { type: 'scanFailed', id, error: err.message }),
+        )
+        .finally(() => socket.close())
+    }
+    if (socket.readyState === WebSocket.OPEN) send()
+    for (const type of SOCKET_READY_EVENTS) socket.addEventListener(type, send, { once: true })
     return () => {
       controller.abort()
       socket.close()

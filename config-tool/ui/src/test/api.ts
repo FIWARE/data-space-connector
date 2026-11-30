@@ -930,13 +930,27 @@ export function emptyScan(context: string): ScanResult {
 /** Stands in for the progress WebSocket; `pushProgress` delivers a frame to every open one. */
 export class FakeProgressSocket extends EventTarget {
   static open = new Set<FakeProgressSocket>()
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSED = 3
+  /** The event the next socket fires once constructed: `open`, `error`, or none to stay connecting. */
+  static nextOutcome: 'open' | 'error' | undefined = 'open'
+  readyState = FakeProgressSocket.CONNECTING
 
   constructor(readonly url: string) {
     super()
     FakeProgressSocket.open.add(this)
+    const outcome = FakeProgressSocket.nextOutcome
+    if (outcome === undefined) return
+    queueMicrotask(() => {
+      if (this.readyState === FakeProgressSocket.CLOSED) return
+      this.readyState = outcome === 'open' ? FakeProgressSocket.OPEN : FakeProgressSocket.CLOSED
+      this.dispatchEvent(new Event(outcome))
+    })
   }
 
   close() {
+    this.readyState = FakeProgressSocket.CLOSED
     FakeProgressSocket.open.delete(this)
   }
 }
