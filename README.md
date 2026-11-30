@@ -638,7 +638,7 @@ specific flows and its deployment and integration with other frameworks:
 
 * [Dataspace Protocol Integration](./doc/DSP_INTEGRATION.md)
 * [Multi-dataspace operation](./doc/MULTI_DATASPACE.md) — Run one connector in several dataspaces through fdsc-edc participant contexts and DSP profiles
-* [Gaia-X Integration](./doc/GAIA_X.MD)
+* [Gaia-X Integration](./doc/GAIA_X.md)
 * [Marketplace Integration](./doc/MARKETPLACE_INTEGRATION.md)
 * [Central Marketplace](./doc/CENTRAL_MARKETPLACE.md)
 * [Contract Negotiation](./doc/CONTRACT_NEGOTIATION.md)

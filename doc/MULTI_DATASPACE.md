@@ -91,8 +91,8 @@ consumer, each side with one DCP participant context - `did:web:mp-operations.or
 `dsp-fiware-ds2`, and it provisions both identities: `identityhub.bootstrap` registers the
 participant with its key and STS client secret, `identityhub.credentialSync` mirrors the membership
 credential the vc-operator requests from Keycloak into it
-([`k3s/dsp-provider.yaml`](../k3s/dsp-provider.yaml),
-[`k3s/dsp-consumer.yaml`](../k3s/dsp-consumer.yaml)). Nothing has to be registered by hand; the
+([`k3s/dsp-provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-provider.yaml),
+[`k3s/dsp-consumer.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-consumer.yaml)). Nothing has to be registered by hand; the
 manual procedure in [DSP integration](./DSP_INTEGRATION.md#provisioning-the-participant-identities)
 runs the same scripts and is there to follow along with, or to debug one of them.
 
@@ -116,7 +116,7 @@ mvn clean integration-test -Ptest,dsp,dsp-test
 ```
 
 runs every `@dsp` feature, among them
-[`dsp_multi_profile.feature`](../it/src/test/resources/it/dsp_multi_profile.feature) (flows 1 to 3
+[`dsp_multi_profile.feature`](https://github.com/FIWARE/data-space-connector/blob/main/it/src/test/resources/it/dsp_multi_profile.feature) (flows 1 to 3
 in executable form), and leaves the offering behind when it finishes.
 
 ### Prerequisites for the manual flows
@@ -265,7 +265,7 @@ MANAGEMENT_TOKEN=${MANAGEMENT_TOKEN} PROTOCOL=dsp-fiware-ds2 ./doc/scripts/dsp-c
 ```
 
 The script prints the data endpoint and the access token at the end; use them as in step 8 of the
-[DCP walkthrough](./DSP_INTEGRATION.md#dcp-1). Running it twice, once per profile, produces two
+[DCP walkthrough](./DSP_INTEGRATION.md#dcp-walkthrough). Running it twice, once per profile, produces two
 independent agreements and transfers - negotiations and transfers belong to the context, not to the
 profile, so both show up under the same context's `/contractnegotiations/request`.
 
@@ -277,7 +277,7 @@ running `dsp` scenario:
 
 1. Add the second profile and the second context to
    `fdsc-edc.deployment.dcp.config.additionalProperties` of
-   [`k3s/dsp-provider.yaml`](../k3s/dsp-provider.yaml), as in [Two dataspaces, two
+   [`k3s/dsp-provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-provider.yaml), as in [Two dataspaces, two
    DIDs](#two-dataspaces-two-dids), and redeploy the provider release.
 2. Provision the second DID: `derive-key.sh` and `register.sh` from
    `charts/data-space-connector/scripts/`, run with `DID`, `KEY_ALIAS`, `KEY_ID`,
@@ -344,7 +344,7 @@ Connector-wide keys:
 These are the values behind the [demo flows](#demo-flows): the provider of the local `dsp` scenario
 serving one context on the two profiles `http-dsp-profile-2025-1` and `dsp-fiware-ds2`. The second
 profile's DCP scopes and TIL equal the defaults here, because the local setup has a single trust
-anchor. This is [`k3s/dsp-provider.yaml`](../k3s/dsp-provider.yaml), which CI deploys:
+anchor. This is [`k3s/dsp-provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-provider.yaml), which CI deploys:
 
 ```yaml
 fdsc-edc:
@@ -387,7 +387,7 @@ fdsc-edc:
           edc.iam.oauth2.jwks.url=http://provider-keycloak.provider.svc.cluster.local:8080/realms/test-realm/protocol/openid-connect/certs"
 ```
 
-The consumer, [`k3s/dsp-consumer.yaml`](../k3s/dsp-consumer.yaml), is attached to the same two
+The consumer, [`k3s/dsp-consumer.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-consumer.yaml), is attached to the same two
 profiles. `it/src/test/resources/it/dsp_multi_profile.feature` reads the catalog through each of
 them.
 
@@ -396,7 +396,7 @@ them.
 When the second dataspace expects a different identity, add a second context with its own DID; the
 manual steps to try this in the local scenario are [flow 5](#flow-5---a-second-identity-by-hand). The
 values below are rendered by the chart's helm-unittest suite
-[`fdsc-edc-multi-dataspace_test.yaml`](../charts/data-space-connector/tests/fdsc-edc-multi-dataspace_test.yaml).
+[`fdsc-edc-multi-dataspace_test.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/charts/data-space-connector/tests/fdsc-edc-multi-dataspace_test.yaml).
 Context `a` takes part in dataspace A through the default profile; context `b` takes part in
 dataspace B through `dsp-dataspace-b`, which requires its own membership credential and trusts its
 own TIL:
@@ -497,7 +497,7 @@ and carries an OAuth2 bearer token. The token is checked against `edc.iam.oauth2
 - `protocol` (alias `profile`) in a request body is a profile name attached to the calling context,
   e.g. `http-dsp-profile-2025-1`, not `dataspace-protocol-http:2025-1`.
 
-The local consumer has an admin client, from [`k3s/consumer.yaml`](../k3s/consumer.yaml):
+The local consumer has an admin client, from [`k3s/consumer.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/consumer.yaml):
 
 ```yaml
 keycloak:
@@ -542,7 +542,7 @@ clients of the realm in the same list.
 To give an operator of one dataspace access to its context only, leave out the `admin` scope and
 make `sub` the context id. Keycloak puts the service account's user id into `sub`; a hardcoded-claim
 mapper replaces it. From the chart's
-[`keycloak-realm_test.yaml`](../charts/data-space-connector/tests/keycloak-realm_test.yaml):
+[`keycloak-realm_test.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/charts/data-space-connector/tests/keycloak-realm_test.yaml):
 
 ```yaml
 keycloak:
@@ -600,7 +600,7 @@ curl -s -X POST \
 ```
 
 The complete consumer flow (catalog, negotiation, transfer, EDR) against the v5beta API is in the
-[DCP walkthrough](./DSP_INTEGRATION.md#dcp-1) and in [`dsp-consume.sh`](./scripts/dsp-consume.sh).
+[DCP walkthrough](./DSP_INTEGRATION.md#dcp-walkthrough) and in [`dsp-consume.sh`](./scripts/dsp-consume.sh).
 
 ## DSP addresses for counterparties
 
@@ -625,7 +625,7 @@ exempt the per-context path above.
 
 ## Migrating from 10.x
 
-The checklist is in the [10.23.0 release notes](./release-notes/10-x.md#warning-required-action-dcp-deployments).
+The checklist is in the [10.23.0 release notes](./release-notes/10-x.md#dcp-deployments-migration).
 In short: declare a context per DID, add `%s` to the callback, set the two `tmfExtension.*` keys and
 the OAuth2 issuer, create a management client and move every management call to v5beta, and hand
 counterparties the new DSP address.
