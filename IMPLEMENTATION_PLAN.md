@@ -23,10 +23,13 @@ Decisions fixed here (the step agents must not reopen them):
   chart version. postgres-operator 1.15.1 comes in through `decentralizedIam` and is covered by the doc check only.
 - **The missing signal** comes from the scan probe in the dependency's `detect.probe`. A prerequisite is missing
   when it is visible (all its `features` are on), its mode is `cluster`, and its probe is not `found` with a
-  controller seen. The reason is one of these:
+  controller seen that this release does not own (`cluster.Finding.OwnRelease == false`). A controller the release
+  installed itself does not count: switching to `cluster` turns that subchart off, so the upgrade removes it. This
+  is the same distinction `internal/detect` makes (`isOwnController` suggests `bundled`). The reason is one of these:
   - `notScanned`: no scan, or the cluster was unreachable.
   - `notFound`.
   - `noController`: CRDs are served but no controller Deployment was seen.
+  - `ownRelease`: every controller seen belongs to this release and goes away when it switches to `cluster`.
   - `unknown`: the probe was denied or failed.
 
   `bundled` and `external` never produce a recommendation.
@@ -75,12 +78,19 @@ Decisions fixed here (the step agents must not reopen them):
     `helm repo add` line and the `helm install` line wrapped with `\`. Use `<your_namespace>` for the connector's
     namespace and one sentence on `database.namespace`, linking to LOCAL_MARKETPLACE.md#mongodb.
   - Change the cert-manager version in § *cert-manager* from `v1.21.2` to `v1.21.3`.
+- `doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md` § *The operator, for a MongoDB deployed by the
+  chart* already prints the community-operator command (lines 55-59, `--version` before `-n mongo-operator`). It
+  stays there, because it explains the `database.namespace` choice in place, but it is rewritten in the composed
+  form (`--namespace`, flag order as `Commands` emits it). The sync test covers it too, so no copy goes untested.
 - `config-tool/internal/model/prerequisites_doc_test.go` (new):
   - Locate the repo root the way `internal/render/provider_test.go` does.
-  - Extract the `shell` fences of the section between `### Installing the operators once` and the next heading,
-    then normalize them (join `\`+newline, collapse whitespace).
-  - Table-driven over the bundle's dependencies with `install`, assert each composed line is contained in the
-    normalized text.
+  - A table of doc sections that print install commands: (`PREREQUISITES.md`, `### Installing the operators
+    once`, all three dependencies) and (`provider/LOCAL_MARKETPLACE.md`, `#### The operator, for a MongoDB deployed
+    by the chart`, `mongo`). For each, extract the `shell` fences between that heading and the next heading of the
+    same or a higher level, then normalize them (join `\`+newline, collapse whitespace).
+  - For each row and each of its dependencies, assert every composed line is contained in the normalized text.
+    A further assertion fails if any `helm install … <repo>/<chart>` line for a bundle chart appears in either
+    section without matching the composed form, so a stale second copy cannot hide next to a correct one.
   - Add the `Chart.yaml` assertion described in the overview, skipped when the chart version differs.
 - **Acceptance:** `go test ./internal/model/...` is green. Changing a version in either the bundle or the doc fails
   the test. `make lint` is green. `.github/scripts/check-links.sh` passes on the edited doc, if Docker is available.
@@ -88,26 +98,31 @@ Decisions fixed here (the step agents must not reopen them):
 ### Step 2: Core package `internal/prerequisites` (the missing list, for Stage 4 and NEXT_STEPS)
 - `config-tool/internal/prerequisites/prerequisites.go` (new). Package doc: "lists the cluster-wide prerequisites to
   install before the connector (US-4.4); never runs or writes anything."
-  - `type Reason string` with the constants `ReasonNotScanned`, `ReasonNotFound`, `ReasonNoController` and
-    `ReasonUnknown` (JSON values `notScanned`, `notFound`, `noController`, `unknown`).
+  - `type Reason string` with the constants `ReasonNotScanned`, `ReasonNotFound`, `ReasonNoController`,
+    `ReasonOwnRelease` and `ReasonUnknown` (JSON values `notScanned`, `notFound`, `noController`, `ownRelease`,
+    `unknown`).
   - `type Prerequisite struct { Dependency, Title string; Reason Reason; Probe string; Install model.InstallSpec;
     Commands []string }`, with JSON tags. `Install` is the structured spec, the seam a later `Run` (US-10.1)
     consumes. `Commands` is what is shown and copied.
   - `func Missing(b model.Bundle, p profile.Profile, scan *cluster.Result) []Prerequisite` returns the list in
     bundle order. It applies the rule from the overview:
-    - it skips a dependency without `install` and one that is hidden by an off feature, using the same
-      feature-visibility check Stage 4 and the open-question count use (look in `internal/profile` and
-      `internal/model`; do not reimplement it);
+    - it skips a dependency without `install` and one that is hidden by an off feature. The only Go helper today
+      is the unexported `featuresOn` in `internal/check/check.go`, and this package may not import `check`. Move
+      it: add `func (p Profile) FeaturesOn(ids []string) bool` to `internal/profile` (one-line GoDoc, unit test in
+      `profile`), make `check` call it and delete `featuresOn`, then use it here. Do not copy the logic;
     - the mode comes from `p.Infrastructure[dep].Mode`;
-    - the probe comes from `scan.Probes` by `Detect.Probe`. `cluster.ProbeResult.ControllerSeen()` decides
-      `noController`;
+    - the probe comes from `scan.Probes` by `Detect.Probe`. Present means some `Finding` with
+      `Kind == cluster.KindController` and `!OwnRelease`. Otherwise, if `ControllerSeen()` (only own controllers),
+      the reason is `ownRelease`; if the probe is `found` with no controller, `noController`;
     - the namespace comes from the profile's target namespace and falls back to the placeholder.
   - The package imports `model`, `profile` and `cluster` only. It must stay off `net/http`, and
     `internal/layering_test.go` must pass. `internal/detect` already imports `cluster`, so this is allowed.
 - `config-tool/internal/prerequisites/prerequisites_test.go`: one table over the bundle `model/10.16.0` (loaded via
   the embedded model, as the `internal/detect` tests do), covering:
   - each dependency × {bundled, cluster, external, unset};
-  - scan nil, unreachable, notFound, found with a controller, found without a controller, denied, failed;
+  - scan nil, unreachable, notFound, found with a foreign controller, found with only this release's controller
+    (`ownRelease`), found with both an own and a foreign controller (present), found without a controller, denied,
+    failed;
   - mongo with `market.local` off, which is hidden and yields no entry;
   - the namespace present or absent in the mongo command;
   - the exact `Commands` strings for all three dependencies.
@@ -151,8 +166,9 @@ Decisions fixed here (the step agents must not reopen them):
   - the upstream chart (`repo/chart`, linking `repoURL`) and the pinned version;
   - the commands in one `<pre><code>` block with one `CopyButton` for both lines;
   - the bundle's `why` line, and a doc link through the existing `links.ts` helper;
-  - a reason line from UI copy keyed by `Reason`, for example "The cluster scan did not find it." or "No cluster scan
-    has run; if it is already installed, ignore this.";
+  - a reason line from UI copy keyed by `Reason`, for example "The cluster scan did not find it.", "No cluster scan
+    has run; if it is already installed, ignore this." or, for `ownRelease`, "The operator found is installed by
+    this release and goes away when you switch to cluster.";
   - the fixed note: "dsc-config never runs this command. It is yours to run before installing the connector."
   - All copy goes in `ui/src/stages/infrastructureText.ts` as named constants.
 - Run seam: `PrerequisitePanel` takes an optional `onRun?: (p: Prerequisite) => void`. It renders a *Run this for
