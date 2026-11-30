@@ -46,26 +46,41 @@ cluster, every mode is offered, nothing is pre-selected, and the screen says why
    bundle can be validated without importing `client-go` into `model`. The upstream signatures (API group, resource,
    Deployment labels) are named constants in `internal/cluster`. They describe upstream software, not this chart version.
 2. **`detect:` on a bundle dependency** maps findings to a mode:
-   `detect: {probe, mode, answers: {<question id>: <attribute>}}`. Model validation refuses:
+   `detect: {probe, mode, ownRelease, answers: {<question id>: <attribute>}}`. `mode` is pre-selected when another
+   release (or no release) runs the controller; `ownRelease` is pre-selected when the target release runs it
+   (decision 3). Model validation refuses:
    - an unknown probe, or one that feeds no mode (the detect-only probes);
-   - a mode the dependency does not offer;
-   - an answer key that is not a question of that mode, or one that is read-only;
+   - a `mode` or `ownRelease` the dependency does not offer;
+   - an answer key that is not a question of `mode`, or one that is read-only;
    - an attribute the probe does not offer.
 
    10.16.0 gets three entries:
-   - `certManager` ← `certManager`, mode `cluster`, `answers: {issuer: clusterIssuer}`;
-   - `postgres` ← `postgresOperator`, mode `cluster`;
-   - `mongo` ← `mongoOperator`, mode `cluster`.
+   - `certManager` ← `certManager`, mode `cluster`, ownRelease `bundled`, `answers: {issuer: clusterIssuer}`;
+   - `postgres` ← `postgresOperator`, mode `cluster`, ownRelease `bundled`;
+   - `mongo` ← `mongoOperator`, mode `cluster`, ownRelease `bundled`.
 
    An attribute fills its answer only when the scan found exactly one value. With several ClusterIssuers, the answer
    stays open and the found names are offered as suggestions, as in the mockup's `ClusterIssuer [ … ▾ ]`.
-3. **When a probe is found.** It is `found` when its API group/resource is served (discovery). The operator
-   Deployment, listed cluster-wide by label, adds the namespace and version when it is visible. A served CRD with no
-   visible Deployment is still `found`, and the finding says "controller not seen", because a denied Deployment list
-   must not hide the CRD. Pre-selection follows `found`. The finding line tells the user when to doubt it.
+3. **When a probe is found, and who owns it.** It is `found` when its API group/resource is served (discovery). The
+   operator Deployment, listed cluster-wide by label, adds the namespace and version when it is visible. A served CRD
+   with no visible Deployment is still `found`, and the finding says "controller not seen", because a denied Deployment
+   list must not hide the CRD.
+   - **Ownership:** each controller finding records the Deployment's `meta.helm.sh/release-name` and
+     `meta.helm.sh/release-namespace` annotations, which Helm sets on every object it manages (subchart objects carry
+     the parent release). The scan takes the target's release and namespace (`target.release`/`target.namespace`).
+     A finding whose annotations match them is marked `OwnRelease`.
+   - **Pre-selection follows the controller, not the CRD:**
+     - a controller of the target release is seen → `ownRelease` (`bundled`), with no answers filled. Without this,
+       reopening a release that bundles cert-manager or an operator would pre-select `cluster`, render
+       `<dep>.enabled: false`, and the next `helm upgrade` would delete the operator (and, for cert-manager, its CRDs
+       and issuers) from under the release;
+     - only controllers of other releases (or unmanaged ones) are seen → `mode` (`cluster`);
+     - the CRD is served but no controller is seen (denied list, or CRDs left behind by an uninstall) → ownership is
+       unknown, so nothing is pre-selected and the finding line says why.
 4. **Read-only by construction and verifiably:**
-   - The scan's `rest.Config` gets a `WrapTransport` that refuses every method except `GET` (and `HEAD`). A write
-     cannot leave the process even through a future bug.
+   - The scan's `rest.Config` gets `cfg.Wrap(readOnlyTransport)`, which chains onto any wrapper the config already
+     carries and is applied last, so it is the outermost round tripper. It refuses every method except `GET` (and
+     `HEAD`). A write cannot leave the process even through a future bug.
    - Probes only call `Get`/`List` and discovery. No watch, no `Create`/`Update`/`Patch`/`Delete`/`Apply`.
    - Three tests check this: the fake clientsets record actions and every verb must be `get` or `list`; an
      end-to-end test against an `httptest` API server checks that every request method is `GET`; and a static AST
@@ -74,10 +89,16 @@ cluster, every mode is offered, nothing is pre-selected, and the screen says why
      writes no file. Exec credential plugins of the kubeconfig still run, because authentication needs them.
 5. **No secret leaves the scan.**
    - **Release Secrets:** the probe lists Secrets with the label selector `owner=helm`, so the filtering happens on the
-     server. For each `(namespace, name)` it keeps the highest `version`. It decodes `data.release` in memory, into a
-     struct that declares only the release name, namespace, revision, status and `chart.metadata.{name,version}`,
-     through a gzip reader capped by a named constant. The decoded values and the raw payload are never kept,
-     returned or logged.
+     server, in pages (`ListOptions.Limit` = a named page size, following `Continue`), so a big cluster never holds
+     every revision payload at once. For each `(namespace, name)` it keeps the highest `version`. It decodes
+     `data.release` in memory, into a struct that declares only the release name, namespace, revision, status and
+     `chart.metadata.{name,version}`, through a gzip reader capped by a named constant. The decoded values and the raw
+     payload are dropped with the page; they are never kept, returned or logged.
+   - **Cost of reading releases:** cluster-wide `list secrets` returns every Helm release's full payload, rendered
+     values included, and every other Secret the role can see. The recommended minimal `ClusterRole` therefore leaves
+     `secrets` out: `releases` then reports `denied` and every other probe works. An optional second rule adds
+     `list secrets`, with that cost spelled out (ADR and README). Releases stored with `HELM_DRIVER=configmap` or `sql`
+     are not seen; the finding line says so.
    - **Releases reported:** only those whose chart name is one the tool has bundles for (`model.Charts`):
      `data-space-connector` and `trust-anchor`.
    - **Errors:** an error is reported as a category (`unreachable`, `unauthorized`, `forbidden`, `timeout`, `failed`),
@@ -95,15 +116,17 @@ cluster, every mode is offered, nothing is pre-selected, and the screen says why
 7. **Who decided a mode:** `InfraChoice.Source`, persisted in the profile as `source: detected` and still `format: 1`.
    An absent source means the choice is the user's or was loaded. Only `detected` is a valid value, and it requires a mode.
    - Any user edit of the dependency (mode or answer) drops the source.
-   - The scan's suggestions are applied only to a dependency that has no mode, or whose source is `detected`.
-     Such a dependency gets the suggested mode and answers, with source `detected`.
-   - When a re-scan no longer finds a `detected` dependency, it is reset to no mode, and the answers that detection
-     filled (the `detect.answers` keys) are removed.
-   - An unreachable or failed scan changes no choice.
-
-   The rule is pure. It lives in a core package `internal/detect` (`Suggest(bundle, result)` → per-dependency
-   `{mode, answers, options}`), and the UI reducer applies it (`applyDetection`), as it already edits the
-   infrastructure map. The reducer has table tests that mirror the Go tests of `Suggest`.
+   - Core `internal/detect.Suggest(bundle, result)` decides everything about the scan, per dependency, as an
+     `Action`:
+     - `set` (probe `found` with a seen controller, decision 3): the mode and the answers to fill;
+     - `clear` (probe `notFound`): a `detected` choice is reset to no mode, and the answers detection filled (the
+       `detect.answers` keys) are removed;
+     - `keep` (probe `denied` or `failed`, a served CRD with no controller seen, or an unreachable scan): no change.
+       A flaky or partly denied re-scan never drops a pre-selected mode.
+   - The UI reducer (`applyDetection`) is the only place that merges a suggestion into the choices, and it only
+     guards who decided: `set`/`clear` touch a dependency that has no mode or whose source is `detected`, never a
+     user's or a loaded choice. There is no second Go implementation of that merge (no `detect.Apply`): no production
+     path besides the UI applies detection, and the decisions themselves live once, in `Suggest`.
 8. **Degraded paths never block:**
    - Target `file`: no scan;
    - cluster target without a context: no scan;
@@ -114,7 +137,7 @@ cluster, every mode is offered, nothing is pre-selected, and the screen says why
 9. **Detect-only findings:** IngressClasses (with the default one and the controller), StorageClasses (with the
    default one and the provisioner), the OTel CRDs and the releases map to no Stage 4 dependency yet. They are reported
    on the Stage 4 summary. US-4.4, US-4.6 and US-8.6/8.8 consume them later, through the same `Result`.
-10. **API:** `GET /api/cluster/scan?kubeconfig=&context=&chart=&version=&id=` returns
+10. **API:** `GET /api/cluster/scan?kubeconfig=&context=&release=&namespace=&chart=&version=&id=` returns
     `{reachable, reason, context, probes[], suggestions{}}`.
     - `id` is a client nonce that the WebSocket events echo:
       - `scanProbe` with `{id, probe, status}` for each probe as it finishes;
@@ -133,7 +156,10 @@ Write `doc/adr/0028-config-tool-cluster-scan.md` (status Proposed) covering deci
   attributes it offers, and the RBAC each call needs.
 - **For the upstream signatures**, verify the Deployment labels of the cert-manager, Zalando postgres-operator and
   MongoDB community-operator charts with `helm template` into `/tmp`, never in the repo, and record them.
-- **A minimal read-only `ClusterRole`** a user can grant for a full scan, in the ADR and later in the README.
+- **A minimal read-only `ClusterRole`** (`get`/`list` on everything but `secrets`), in the ADR and later in the
+  README, plus an optional second rule with cluster-wide `list secrets` for the `releases` probe, stating that it
+  exposes every Secret and every release's rendered values, and that `HELM_DRIVER=configmap`/`sql` releases are not
+  seen either way.
 
 No code changes.
 **Acceptance:**
@@ -151,7 +177,8 @@ Add `internal/cluster/connect.go`:
     the file.
   - It builds the config with `clientcmd.NewNonInteractiveClientConfig` for the named context. An empty or unknown
     context is `ErrNoContext`.
-- **Read-only transport:** `rest.Config.WrapTransport` installs `readOnlyTransport`, which refuses every method but
+- **Read-only transport:** `cfg.Wrap(readOnlyTransport)`, as the last change to the config, never a plain assignment
+  to `WrapTransport`, so it chains onto any existing wrapper and stays outermost. It refuses every method but
   `GET`/`HEAD` with `ErrWriteRefused`. Set `rest.Config.Timeout` from a named constant.
 - **`classify(err) Category`** maps client-go and network errors to `unreachable`, `unauthorized`, `forbidden`,
   `timeout` or `failed` (`apierrors.IsForbidden`, `IsUnauthorized`, `net.Error` timeouts, `context.DeadlineExceeded`).
@@ -164,6 +191,8 @@ Update the package doc, which today says "never connects": the package now conne
 - a kubeconfig over 8 MiB, and a FIFO (`cluster_unix_test.go`), are still refused;
 - `readOnlyTransport` passes `GET` and refuses `POST`/`PUT`/`PATCH`/`DELETE` without sending them (the test server
   counts requests);
+- with a pre-existing recording `WrapTransport` on the config, a `GET` still passes through it, and a `POST` is
+  refused before the recording wrapper sees it, so the guard is the outermost writer refusal;
 - `classify` over each error kind, and no message contains the server URL;
 - the existing `Contexts` tests stay green.
 
@@ -174,12 +203,13 @@ Update the package doc, which today says "never connects": the package now conne
   offers and whether it can feed a mode, with ids as named constants. Only the vocabulary goes here. The bundle's
   `detect:` comes in Step 4.
 - **Add `internal/cluster/scan.go`:**
-  - `Scan(ctx, Clients, ScanOptions) Result`. `ScanOptions` holds `ReleaseCharts []string`,
-    `OnProbe func(ProbeResult)`, and the timeouts as named constants with overridable fields for tests.
+  - `Scan(ctx, Clients, ScanOptions) Result`. `ScanOptions` holds `ReleaseCharts []string`, the target `Release` and
+    `Namespace` (for `OwnRelease`, decision 3), `OnProbe func(ProbeResult)`, and the timeouts and the release page
+    size as named constants with overridable fields for tests.
   - `Result{Reachable bool, Reason Category, Probes []ProbeResult}`. Each `ProbeResult` has `ID`, `Status`
     (`found`/`notFound`/`denied`/`failed`), `Denied []string` (the parts it could not read, by resource) and
-    `Items []Finding`. A `Finding` has `Kind`, `Name`, `Namespace`, `Version`, `Default bool` and `Detail`, the last
-    a fixed-vocabulary value such as the controller or provisioner, and every field is a name. `Attributes` gives a
+    `Items []Finding`. A `Finding` has `Kind`, `Name`, `Namespace`, `Version`, `Default bool`, `OwnRelease bool` and
+    `Detail`, the last a fixed-vocabulary value such as the controller or provisioner, and every field is a name. `Attributes` gives a
     `map[attribute][]string` for `detect`.
   - Reachability is `Discovery.ServerVersion()` under a short timeout. Then the probes run concurrently
     (`sync.WaitGroup`) under the overall timeout, and `Probes` is sorted by id so the result is deterministic.
@@ -187,10 +217,10 @@ Update the package doc, which today says "never connects": the package now conne
   - `probe_certmanager.go`:
     - the `cert-manager.io/v1` resources;
     - the controller Deployment, by label and cluster-wide, which gives its namespace and version (label
-      `app.kubernetes.io/version`, else the image tag);
+      `app.kubernetes.io/version`, else the image tag) and its Helm release annotations (`OwnRelease`);
     - `ClusterIssuer`s and `Issuer`s through the dynamic client, with the namespace and Ready condition of each.
   - `probe_operators.go`: Zalando (`acid.zalan.do/v1` `postgresqls`) and MongoDB community
-    (`mongodbcommunity.mongodb.com/v1`), each with its operator Deployment.
+    (`mongodbcommunity.mongodb.com/v1`), each with its operator Deployment and its `OwnRelease` mark.
   - `probe_classes.go`: `networking.k8s.io/v1` IngressClasses (default annotation, controller) and `storage.k8s.io/v1`
     StorageClasses (default annotation, provisioner).
   - `probe_otel.go`: the `opentelemetry.io` group, in both `v1beta1` and `v1alpha1`, giving the served resources
@@ -200,7 +230,10 @@ Update the package doc, which today says "never connects": the package now conne
 **Tests** (`scan_test.go`, table-driven over the fakes; build the discovery fake's `Resources` from a helper):
 - **One case per probe:** found, not found, and the exact finding fields. cert-manager has 0, 1 and 2 ClusterIssuers
   and one namespaced Issuer. The default IngressClass and StorageClass are marked. The release cases cover the
-  highest revision winning, a foreign chart being ignored, and a corrupt payload reported as `failed` for that probe only.
+  highest revision winning, a foreign chart being ignored, a corrupt payload reported as `failed` for that probe only,
+  and a list spanning several pages (`Limit`/`Continue` honoured through a list reactor).
+- **Ownership:** for cert-manager and both operators, a controller Deployment annotated with the target release and
+  namespace is `OwnRelease`; the same release name in another namespace, another release, and no annotation are not.
 - **RBAC denied:** a `PrependReactor("list", "secrets", …)` returning `apierrors.NewForbidden`. `releases` is `denied`,
   every other probe still reports, and the scan succeeds. Add one case for a denied `issuers` list inside an otherwise
   found cert-manager.
@@ -225,12 +258,13 @@ Update the package doc, which today says "never connects": the package now conne
   untouched.
 - **New core package `internal/detect`:**
   - `Suggest(b *model.Bundle, r cluster.Result) map[string]Suggestion`, with
-    `Suggestion{Mode, Answers map[string]string, Options map[string][]string, Probe string}`.
-  - A dependency whose probe is `found` gets its mode. An attribute with exactly one value fills its answer, and
+    `Suggestion{Action (set|clear|keep), Mode, Answers map[string]string, Options map[string][]string, Probe string}`.
+  - Decisions 3 and 7: a seen foreign controller gives `set` with `detect.mode`; a seen own-release controller gives
+    `set` with `detect.ownRelease` and no answers; a served CRD with no controller seen, `denied` and `failed` give
+    `keep`; `notFound` gives `clear`. An attribute with exactly one value fills its answer (only for `mode`), and
     `Options` always lists the values.
-  - An unreachable result yields no suggestions.
-  - Also `Apply(p profile.Profile, b *model.Bundle, s map[string]Suggestion) profile.Profile`, decision 7's rule, so
-    that the rule has one Go reference implementation, which the UI reducer mirrors.
+  - An unreachable result gives `keep` for every dependency with a `detect:`.
+  - No `Apply`: the merge into the choices is the UI reducer's alone (decision 7).
 - **`internal/profile/infrastructure.go`:**
   - `InfraChoice.Source` (`json:"source,omitempty" yaml:"source,omitempty"`), with the constant `SourceDetected`;
   - `SetInfraMode`/`SetInfraAnswer` clear the source;
@@ -239,9 +273,9 @@ Update the package doc, which today says "never connects": the package now conne
   - the profile stays `format: 1`, and a profile without `source` still decodes and saves byte-identically.
 - **Tests** (table-driven):
   - the model's `detect` refusals, one row each;
-  - `Suggest` over results: found, not found, denied, one or two issuers, unreachable;
-  - `Apply`: unset → detected; detected → updated or cleared on a re-scan; a user-chosen mode or a user-edited answer
-    is never touched; an unreachable result changes nothing;
+  - `Suggest` over results, one row each: foreign controller found (`set` `cluster`), own-release controller found
+    (`set` `bundled`, no issuer), CRD served but controller not seen (`keep`), not found (`clear`), denied (`keep`),
+    failed/timeout (`keep`), one or two issuers, unreachable (`keep` everywhere);
   - profile validation and round-trip with and without `source`;
   - `internal/render` ignores `source`: the rendered values of a profile are the same with and without it.
 
@@ -249,13 +283,14 @@ Update the package doc, which today says "never connects": the package now conne
 
 ### Step 5: `GET /api/cluster/scan` with WebSocket progress
 Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
-- **Query:** `kubeconfig` (the existing `queryKubeconfig`), `context`, `chart`, `version` and `id`. Validate them
-  (`id` ≤ a named length, `[A-Za-z0-9-]`).
+- **Query:** `kubeconfig` (the existing `queryKubeconfig`), `context`, `release`, `namespace`, `chart`, `version` and
+  `id`. Validate them (`id` ≤ a named length, `[A-Za-z0-9-]`; `release` and `namespace` as the profile validates
+  them, both required).
 - **Server-side steps:**
   - resolve the bundle from `s.models`;
   - call `s.clusterClients(kubeconfig, context)`, by default `cluster.Connect`;
-  - run `cluster.Scan` under a request-scoped timeout (a named constant), with `ReleaseCharts` from `model.Charts`
-    and an `OnProbe` that publishes `Event{Type: "scanProbe", Payload: {id, probe, status}}`;
+  - run `cluster.Scan` under a request-scoped timeout (a named constant), with `ReleaseCharts` from `model.Charts`,
+    the target `Release`/`Namespace`, and an `OnProbe` that publishes `Event{Type: "scanProbe", Payload: {id, probe, status}}`;
   - publish `scanDone`.
 - **Response:** `{reachable, reason, reasonText, context, probes, suggestions}`. `suggestions` comes from
   `detect.Suggest`.
@@ -263,6 +298,7 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
   text.
 - **Tests** (`scan_test.go`, using a fake factory with the fake clientsets):
   - a found cert-manager gives a `certManager` suggestion with `issuer`;
+  - a cert-manager controller annotated with the request's `release`/`namespace` gives `set` `bundled`;
   - a denied probe is reported while the others report;
   - an unreachable cluster and a missing kubeconfig give 200 with `reachable: false` and no suggestions;
   - a bad `id` or `context` gives 400, and an unknown chart gives 404;
@@ -278,8 +314,11 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
   - `InfraChoice.source?: 'detected'`;
   - `Session.scan`, holding the last result and the kubeconfig and context it was taken for, with status
     idle/scanning/done/unreachable;
-  - reducer actions `scanStarted`, `scanProbe`, `scanFinished` and `applyDetection`. `applyDetection` mirrors
-    `detect.Apply`, and its table test mirrors the Go cases;
+  - reducer actions `scanStarted`, `scanProbe`, `scanFinished` and `applyDetection`. `applyDetection` merges the
+    `Suggest` actions (decision 7) and is the only implementation of that merge. Its table test: unset + `set` →
+    detected; detected + `set` → updated; detected + `clear` → no mode, detected answers removed; detected + `keep`
+    (denied, failed, controller not seen, unreachable) → unchanged; a user's or a loaded choice + any action →
+    unchanged;
   - `setInfraMode`/`setInfraAnswer` drop `source`;
   - a context or kubeconfig change on Target clears `Session.scan`;
   - opening a profile keeps `source`.
@@ -294,6 +333,7 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
       `aria-live` region.
   - **A permanent read-only line:** *Detection only reads the cluster (get and list). Nothing is written to it until
     you press Install.*
+  - The scan request sends the target's release and namespace from the Target answers.
   - **Auto-scan** when Stage 4 is shown with a cluster target and a context and no scan exists for that pair.
   - **Degraded messages**, with no error styling and nothing blocking:
     - *File only — there is no cluster to look at; every mode is offered*;
@@ -307,7 +347,9 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
   - a cert-manager scan pre-selects `cluster` with the issuer and shows the badge and the found line;
   - two issuers are offered and none is filled;
   - a user mode change survives a re-scan;
-  - a detected mode is cleared when a re-scan no longer finds it;
+  - a detected mode is cleared when a re-scan reports its probe `notFound`, and kept when the probe is `denied` or
+    `failed`;
+  - a cert-manager of the target release pre-selects `bundled`, not `cluster`;
   - the File-only, no-context and unreachable messages show, nothing is pre-selected, and nothing counts as open;
   - the read-only line is always shown on a cluster target;
   - a denied probe shows its "could not read" line;
@@ -319,7 +361,7 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
 - **`config-tool/README.md`:** a "Cluster detection (Stage 4)" section covering:
   - what is probed;
   - the read-only guarantee and its three tests;
-  - the minimal `ClusterRole` from ADR 0028;
+  - the minimal `ClusterRole` from ADR 0028 (without `secrets`), and the optional `list secrets` rule with its cost;
   - `detect:` in the bundle;
   - `source: detected`;
   - the degraded paths;
@@ -338,9 +380,10 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
   ```
   - US-4.3 (#133, shipped, ADR 0028): read-only scan in core `internal/cluster` (`Connect` + `Scan`, GET-only transport,
     probes certManager/postgresOperator/mongoOperator/ingressClasses/storageClasses/otel/releases, each failing on its
-    own); bundle `detect: {probe, mode, answers}` → core `internal/detect` (`Suggest`, `Apply`); profile
+    own); bundle `detect: {probe, mode, ownRelease, answers}` → core `internal/detect.Suggest` (set/clear/keep; a
+    controller of the target release → `bundled`, only `notFound` clears); the UI reducer is the only merge. Profile
     `infrastructure.<dep>.source: detected` until the user edits it. `GET /api/cluster/scan` + WS `scanProbe`/`scanDone`.
-    Release payloads are decoded in memory only; errors are categories, never raw client-go text.
+    Release payloads are decoded in memory only, paged; errors are categories, never raw client-go text.
   ```
 
 **Acceptance:**
