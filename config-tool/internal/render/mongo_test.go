@@ -75,6 +75,9 @@ func TestMongoModeKeySets(t *testing.T) {
 		{"external, row overrides", model.ModeExternal,
 			map[string]any{"server": mongoServer, "database.charging": "bill", "user.logicProxy": "proxy"},
 			with(mongoExternal(mongoPortInt), map[string]any{chargingBE + "db.database": "bill", logicProxy + "db.user": "proxy"})},
+		{"external, managed-service names", model.ModeExternal,
+			map[string]any{"server": mongoServer, "database.charging": "bae-charging", "user.charging": "svc.marketplace"},
+			with(mongoExternal(mongoPortInt), map[string]any{chargingBE + "db.database": "bae-charging", chargingBE + "db.user": "svc.marketplace"})},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,6 +100,34 @@ func TestMongoModeKeySets(t *testing.T) {
 				if !slices.Contains(own, p) {
 					t.Errorf("%s is rendered but not declared by mode %s", p, tc.mode)
 				}
+			}
+		})
+	}
+}
+
+// TestMongoNameTypes pins that MongoDB's database and user fields take MongoDB's naming rules, not PostgreSQL's.
+func TestMongoNameTypes(t *testing.T) {
+	b := providerBundle(t)
+	tests := []struct {
+		id    string
+		value string
+		ok    bool
+	}{
+		{mongoID + "database.charging", "bae-charging", true},
+		{mongoID + "database.charging", "bae.charging", false},
+		{mongoID + "user.logicProxy", "svc.marketplace", true},
+		{mongoID + "user.logicProxy", "bae-charging", true},
+		{mongoID + "user.logicProxy", "bae charging", false},
+		{model.InfraIDPrefix + "postgres.user.til", "bae-charging", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.id+"="+tc.value, func(t *testing.T) {
+			f, ok := b.Foundation(tc.id)
+			if !ok {
+				t.Fatalf("no foundation %s", tc.id)
+			}
+			if err := f.Check(tc.value); (err == nil) != tc.ok {
+				t.Errorf("Check(%q) = %v, want ok %t", tc.value, err, tc.ok)
 			}
 		})
 	}

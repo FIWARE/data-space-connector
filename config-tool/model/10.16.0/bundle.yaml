@@ -4,8 +4,9 @@
 #
 # The foundations list (ADR 0020) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
 #   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
-#   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL or
-#            MongoDB identifier, compared exactly), each checked with one pattern; port, a string of 1-65535;
+#   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
+#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB's own, looser naming rules), each
+#            checked with one pattern; port, a string of 1-65535;
 #            choice, one of its options;
 #            bool, true or false; credentialTypes, a list of {type, description?}. Only copy writes a bool or a list
 #   group    organization | dataspace | network (default) | platform | egress: the Stage 3 panel that asks it
@@ -1163,8 +1164,8 @@ infrastructure:
               The server's port. The marketplace's wait-for-mongodb init container ignores it and probes 27017, so on
               another port the pods start only after that check times out (5 minutes).
         perComponent:
-          - {id: database, type: dbName, label: Database}
-          - {id: user, type: dbName, label: User}
+          - {id: database, type: mongoDatabase, label: Database}
+          - {id: user, type: mongoUser, label: User}
           - id: secret
             type: secretName
             label: Secret
