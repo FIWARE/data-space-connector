@@ -173,7 +173,8 @@ US-8.6/8.8 consume them later through the same `Result`.
 ### 10. API
 
 `GET /api/cluster/scan?kubeconfig=&context=&release=&namespace=&chart=&version=&id=` returns `{reachable, reason,
-context, probes[], suggestions{}}`. `id` is a client nonce echoed by the WebSocket events `scanProbe` (`{id, probe,
+reasonText, context, probes[], suggestions{}}`, where `reasonText` is the fixed message of the `reason` category
+(decision 5), never raw client-go text. `id` is a client nonce echoed by the WebSocket events `scanProbe` (`{id, probe,
 status}`, per finished probe) and `scanDone` (`{id}`). Bad parameters give 400, an unknown chart or version 404. An
 unreadable kubeconfig or an unreachable cluster gives 200 with `reachable: false`: a normal outcome, not an API failure.
 The server reaches the cluster through a swappable `Server.clusterClients` factory, as `Server.outbound` does for HTTP
@@ -264,8 +265,8 @@ with or without this role.
   choice through any re-scan.
 - The local k3s deployment (`pom.xml`) renders the `operators` release with `helm template` and applies the output, so
   its operators carry no Helm annotations and count as unmanaged. For a `provider` target the scan pre-selects `cluster`
-  for all three, as `k3s/provider.yaml` sets (`cert-manager.enabled: false`, `postgres-operator.enabled: false`,
-  `mongo-operator.enabled: false`).
+  for all three, as `k3s/provider.yaml` sets (`cert-manager.enabled: false`,
+  `decentralizedIam.vcAuthentication.postgres-operator.enabled: false`, `mongo-operator.enabled: false`).
 - A release that itself was applied from `helm template` output looks unmanaged too, so its bundled operators
   pre-select `cluster`. The pre-selection is marked and editable, and the finding line names the controller's namespace.
 - With the minimal role, `releases` is `denied`; the summary says which role would show them.
