@@ -51,11 +51,18 @@ foundation's `Default`/`DefaultWhen` becomes an ordered list, and existing found
 A non-choice infrastructure question may have a constant default (`5432`, `keycloakdb`). The mode gates every target of
 the question, so the default renders only in the chosen mode. Stage 3 foundations keep the existing refusal.
 
-### 4. Types `port` and `dbName`, and `fn: int`
+### 4. Types `port`, `dbName`, `mongoDatabase` and `mongoUser`, and `fn: int`
 
 - `port` is a string answer of 1-65535, so templates and conditions keep working on it.
-- `dbName` is a PostgreSQL/MongoDB identifier, `^[A-Za-z_][A-Za-z0-9_]{0,62}$`, compared exactly (quoted PostgreSQL
+- `dbName` is a PostgreSQL identifier, `^[A-Za-z_][A-Za-z0-9_]{0,62}$`, compared exactly (quoted PostgreSQL
   roles are case-sensitive).
+- MongoDB names follow MongoDB's looser rules, so an existing managed MongoDB with names like `bae-charging` or
+  `svc.marketplace` can be entered as is. `mongoDatabase` is at most 63 bytes without control characters, space or any
+  of `/ \ . " $ * < > : | ? # %`. `mongoUser` is non-empty, without whitespace, control characters or any of
+  `@ : / ? # [ ] %`. The URI delimiters are refused because the logic proxy
+  (`biz-ecosystem-logic-proxy:11.20.3`, `server.js`) concatenates user, password and database into its connection URI
+  without percent-encoding. The password sits in the user's Secret, so the tool cannot check it; the logic proxy row's
+  Secret `purpose` states the same restriction.
 - `fn: int` renders one template and writes a YAML integer. It is used where the component's port is an int (TIL,
   verifier, both BAE components; see the table). Ports kept as strings use `tpl`.
 

@@ -4,8 +4,9 @@
 #
 # The foundations list (ADR 0020) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
 #   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
-#   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL or
-#            MongoDB identifier, compared exactly), each checked with one pattern; port, a string of 1-65535;
+#   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
+#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI), each
+#            checked with one pattern; port, a string of 1-65535;
 #            choice, one of its options;
 #            bool, true or false; credentialTypes, a list of {type, description?}. Only copy writes a bool or a list
 #   group    organization | dataspace | network (default) | platform | egress: the Stage 3 panel that asks it
@@ -121,7 +122,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 20
+revision: 21
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -574,6 +575,30 @@ rules:
     message: >-
       The shared layout needs the shared database. Without it, every component keeps a database of its own.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  # The chart's default deploys no MongoDB, so the marketplace would have no store.
+  - id: mongo-for-local-marketplace
+    severity: error
+    stage: infrastructure
+    field: infrastructure.mongo
+    when:
+      - {field: features.market.local, equals: "on"}
+      - {field: infrastructure.mongo, unset: true}
+    message: >-
+      The local marketplace needs MongoDB. Choose how it runs, even when the loaded file already deploys one: the
+      tool does not take the choice from it.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb
+  - id: mongo-server-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.mongo.server
+    when:
+      - {field: features.market.local, equals: "on"}
+      - {field: infrastructure.mongo, equals: external}
+      - {field: infrastructure.mongo.server, unset: true}
+    message: >-
+      The marketplace has no MongoDB host, so it would connect to the chart's in-cluster server, which this mode does
+      not deploy.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -1068,6 +1093,83 @@ infrastructure:
             type: secretName
             label: Secret
             help: An existing Secret that holds the component's credentials. The tool never asks for a password.
+            requirement: {kind: secret}
+  # ADR 0027. external follows LOCAL_MARKETPLACE.md#using-an-existing-mongodb, except generatePasswords: the chart
+  # creates the password Secrets only while managedMongo is enabled, so the key has no effect there.
+  - id: mongo
+    title: MongoDB
+    help: The database server of the local marketplace's charging backend and logic proxy.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb
+    clusterWide: true
+    features: [market.local]
+    components:
+      - id: charging
+        label: Charging backend
+        questions: [database, user, secret]
+        defaults: {database: charging_db, user: charging, secret: "{{ .target.release }}-charging-mongo"}
+        secretKeys: [password]
+        purpose: The password of the charging backend's user, which has readWrite on its database.
+        targets:
+          - {path: marketplace.bizEcosystemChargingBackend.db.host, fn: copy, args: ["{{ .infra.mongo.server }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.port, fn: int, args: ["{{ .infra.mongo.serverPort }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.database, fn: copy, args: ["{{ .infra.mongo.database.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.user, fn: copy, args: ["{{ .infra.mongo.user.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.existingSecret, fn: copy, args: ["{{ .infra.mongo.secret.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.secretKey, fn: const, args: [password]}
+      - id: logicProxy
+        label: Logic proxy
+        questions: [database, user, secret]
+        defaults: {database: belp_db, user: belp, secret: "{{ .target.release }}-logic-proxy-mongo"}
+        secretKeys: [password]
+        purpose: "The password of the logic proxy's user, which has readWrite on its database. The logic proxy does not URL-encode it, so it must not contain @ : / ? # [ ] or %."
+        targets:
+          - {path: marketplace.bizEcosystemLogicProxy.db.host, fn: copy, args: ["{{ .infra.mongo.server }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.port, fn: int, args: ["{{ .infra.mongo.serverPort }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.database, fn: copy, args: ["{{ .infra.mongo.database.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.user, fn: copy, args: ["{{ .infra.mongo.user.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.existingSecret, fn: copy, args: ["{{ .infra.mongo.secret.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.secretKey, fn: const, args: [password]}
+    modes:
+      - id: bundled
+        label: Install the MongoDB operator with the connector
+        development: true
+        productionDoc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
+        warning: >-
+          A cluster can only have one MongoDB operator. Install it with the connector only if no other release or
+          installation runs it.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [true]}
+          - {path: managedMongo.enabled, fn: const, args: [true]}
+      - id: cluster
+        label: Use the MongoDB operator already in the cluster
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [false]}
+          - {path: managedMongo.enabled, fn: const, args: [true]}
+      - id: external
+        label: Use an existing MongoDB server
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [false]}
+          - {path: managedMongo.enabled, fn: const, args: [false]}
+        questions:
+          - id: server
+            type: hostname
+            label: Server
+            help: The host name of the MongoDB server.
+          - id: serverPort
+            type: port
+            label: Port
+            default: "27017"
+            help: >-
+              The server's port. The marketplace's wait-for-mongodb init container ignores it and probes 27017, so on
+              another port the pods start only after that check times out (5 minutes).
+        perComponent:
+          - {id: database, type: mongoDatabase, label: Database}
+          - {id: user, type: mongoUser, label: User}
+          - id: secret
+            type: secretName
+            label: Secret
+            help: An existing Secret that holds the component's password. The tool never asks for a password.
             requirement: {kind: secret}
 foundations:
   - id: org.displayName

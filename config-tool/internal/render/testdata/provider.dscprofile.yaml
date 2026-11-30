@@ -3,7 +3,7 @@ format: 1
 model:
   chart: data-space-connector
   version: 10.16.0
-  revision: 20
+  revision: 21
 target:
   type: cluster
   context: k3s
@@ -57,5 +57,8 @@ infrastructure:
     mode: cluster
     answers:
       clusterPostgis: "yes"
+  # provider.yaml runs the marketplace on the operators release's MongoDB operator.
+  mongo:
+    mode: cluster
 open: []
 secrets: {}

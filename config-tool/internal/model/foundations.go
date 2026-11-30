@@ -51,9 +51,13 @@ const (
 	TypeEmail FoundationType = "email"
 	// TypePort is a TCP port, 1 to 65535, kept as a string so templates and conditions read it like any answer.
 	TypePort FoundationType = "port"
-	// TypeDBName is a PostgreSQL or MongoDB identifier: a letter or '_', then letters, digits and '_'. It compares
-	// exactly, because a quoted PostgreSQL role name is case-sensitive.
+	// TypeDBName is a PostgreSQL identifier: a letter or '_', then letters, digits and '_'. It compares exactly,
+	// because a quoted PostgreSQL role name is case-sensitive.
 	TypeDBName FoundationType = "dbName"
+	// TypeMongoDatabase is a MongoDB database name: at most 63 bytes, none of MongoDB's forbidden characters nor '#', '%'.
+	TypeMongoDatabase FoundationType = "mongoDatabase"
+	// TypeMongoUser is a MongoDB user name that is safe in an unescaped connection URI.
+	TypeMongoUser FoundationType = "mongoUser"
 )
 
 // FoundationGroup is the Stage 3 panel a foundation is asked in.
@@ -98,6 +102,15 @@ const (
 	portPattern = `^[1-9][0-9]{0,4}$`
 	// dbNamePattern is an unquoted identifier of at most 63 bytes, PostgreSQL's NAMEDATALEN-1.
 	dbNamePattern = `^[A-Za-z_][A-Za-z0-9_]{0,62}$`
+	// maxMongoDatabaseLength is MongoDB's limit on a database name, in bytes.
+	maxMongoDatabaseLength = 63
+	// mongoDatabasePattern refuses the characters MongoDB forbids in a database name on any platform
+	// ('/', '\', '.', ' ', '"', '$', '*', '<', '>', ':', '|', '?'), control characters, and '#' and '%',
+	// because the logic proxy appends the name to its connection URI unescaped.
+	mongoDatabasePattern = `^[^/\\. "$*<>:|?#%\x00-\x1f\x7f]+$`
+	// mongoUserPattern refuses whitespace, control characters and the URI delimiters '@ : / ? # [ ] %':
+	// the logic proxy puts the user into its connection URI unescaped.
+	mongoUserPattern = `^[^\s\x00-\x1f\x7f@:/?#\[\]%]+$`
 )
 
 const (
@@ -122,7 +135,7 @@ var (
 )
 
 var (
-	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail, TypePort, TypeDBName}
+	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail, TypePort, TypeDBName, TypeMongoDatabase, TypeMongoUser}
 	knownFns   = []Fn{FnTpl, FnJoin, FnCopy, FnConst, FnInt}
 	// knownFoundationGroups are the Stage 3 panels, in screen order.
 	knownFoundationGroups = []FoundationGroup{GroupOrganization, GroupDataspace, GroupNetwork, GroupPlatform, GroupEgress}
@@ -140,6 +153,8 @@ var (
 	emailLocal = regexp.MustCompile(`^[A-Za-z0-9_%+-]+(\.[A-Za-z0-9_%+-]+)*$`)
 	port       = regexp.MustCompile(portPattern)
 	dbName     = regexp.MustCompile(dbNamePattern)
+	mongoDB    = regexp.MustCompile(mongoDatabasePattern)
+	mongoUser  = regexp.MustCompile(mongoUserPattern)
 )
 
 // Reserved refs seeded from the Stage 1 target besides FieldTargetEnvironment (ADR 0025).
@@ -471,6 +486,14 @@ func (t FoundationType) Check(v any) error {
 	case TypeDBName:
 		if !dbName.MatchString(s) {
 			return fmt.Errorf("must be a database identifier: a letter or '_', then letters, digits and '_', at most 63 characters")
+		}
+	case TypeMongoDatabase:
+		if len(s) > maxMongoDatabaseLength || !mongoDB.MatchString(s) {
+			return fmt.Errorf(`must be a MongoDB database name of at most %d bytes, without spaces, control characters or any of / \ . " $ * < > : | ? # %%`, maxMongoDatabaseLength)
+		}
+	case TypeMongoUser:
+		if !mongoUser.MatchString(s) {
+			return fmt.Errorf("must be a MongoDB user name without whitespace, control characters or any of @ : / ? # [ ] %%")
 		}
 	case TypeChoice:
 		return fmt.Errorf("a %s is checked against its foundation's options", t)
