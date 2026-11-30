@@ -75,13 +75,9 @@ func isOwnController(f cluster.Finding) bool {
 // options lists the names found per detect answer, keyed by question id; nil when no detect answer has a value.
 func options(e *model.Detect, p cluster.ProbeResult) map[string][]string {
 	var out map[string][]string
+	attrs := p.Attributes()
 	for _, q := range slices.Sorted(maps.Keys(e.Answers)) {
-		var names []string
-		for _, f := range p.Items {
-			if f.Kind == e.Answers[q] {
-				names = append(names, f.Name)
-			}
-		}
+		names := slices.Clone(attrs[e.Answers[q]])
 		if len(names) == 0 {
 			continue
 		}
