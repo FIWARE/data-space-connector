@@ -342,7 +342,8 @@ recommendation instead of an error:
 cluster (get and list). Nothing is written to it until you press Install.*, and lists what could not be read (*Could not
 read: Connector and trust-anchor releases (…)*) next to *Found* and *Not found*. The ClusterIssuer field is filled only
 when one issuer is found; with several, as above, it stays empty and lists them as suggestions. A pre-selected card
-carries the badge *pre-selected by detection in `<context>`* until it is edited. The *run it for me* button is step 8.
+carries the badge *pre-selected by detection in `<context>`* until it is edited. The recommendation shown when nothing
+is found (install command, *copy*, *switch to "install with"*) is US-4.4 and not part of this story.
 
 ## S5 — Features
 
