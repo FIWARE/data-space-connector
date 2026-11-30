@@ -14,6 +14,10 @@ export type FoundationType =
   | 'secretName'
   | 'resourceName'
   | 'email'
+  | 'port'
+  | 'dbName'
+  | 'mongoDatabase'
+  | 'mongoUser'
 
 /** One element of a `credentialTypes` answer, mirroring the Go check; types are unique within the list. */
 export interface CredentialType {

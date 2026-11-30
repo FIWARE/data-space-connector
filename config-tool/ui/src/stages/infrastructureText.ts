@@ -7,6 +7,8 @@ export const WARNING_PREFIX = '⚠'
 export const DERIVED_BADGE = 'derived'
 export const DERIVED_PENDING = 'Derived once the answers it comes from are given.'
 export const SECRETS_NOTE = 'The tool does not create these Secrets. They are listed in NEXT_STEPS.md.'
+export const COMPONENTS_HEADING = 'Per component'
+export const COMPONENTS_HINT = 'A derived value follows the answers above until you type over it.'
 export const NO_DEPENDENCIES = 'This chart version has nothing to integrate with.'
 
 /** The "writes" disclosure's summary, e.g. "writes 3 keys". */

@@ -1,6 +1,6 @@
 /** GET /api/infrastructure: Stage 4's dependencies, their modes and the questions each mode asks (ADR 0026). */
 import { api } from './client'
-import type { FoundationOption, FoundationType, TargetRef } from './foundations'
+import type { Condition, FoundationOption, FoundationType, TargetRef } from './foundations'
 
 /** The three ways a dependency is provided, `model.ModeBundled`/`ModeCluster`/`ModeExternal` in Go. */
 export const ModeId = { Bundled: 'bundled', Cluster: 'cluster', External: 'external' } as const
@@ -11,6 +11,21 @@ export interface QuestionIngress {
   id: string
   label: string
   owner: string
+}
+
+/** The component row a perComponent question was expanded for; `features` hide the row while any is off. */
+export interface QuestionComponent {
+  id: string
+  label: string
+  note: string
+  features: string[]
+}
+
+/** One entry of a question's defaults: a template in Stage 3's syntax or a constant, applied while `when` holds over
+ *  the answers by infra id (`infra.postgres.layout`). */
+export interface InfraDefault {
+  value: string
+  when: Condition | null
 }
 
 /** Asks a question only while another question of the same mode resolves to `equals`. */
@@ -28,12 +43,16 @@ export interface InfraQuestion {
   doc: string
   /** The values a choice offers; empty for every other type. */
   options: FoundationOption[]
-  /** Template the answer is derived from, in Stage 3's syntax; empty when there is none. */
-  default: string
+  /** Tried in order: the first whose `when` holds and whose references resolve derives the answer. */
+  defaults: InfraDefault[]
+  /** Hide the question while any is off; they include its dependency's and its row's. Display only. */
+  features: string[]
   when: QuestionWhen | null
   readOnly: boolean
   /** Null for a plain question. */
   ingress: QuestionIngress | null
+  /** Null unless the question is one row of a perComponent group. */
+  component: QuestionComponent | null
 }
 
 /** One mode of a dependency; `keys` are the chart keys it may write. Every string is bundle data. */
@@ -56,6 +75,8 @@ export interface Dependency {
   help: string
   doc: string
   clusterWide: boolean
+  /** Hide the dependency on Stage 4 while any is off; display only. */
+  features: string[]
   modes: Mode[]
 }
 
