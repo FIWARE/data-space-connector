@@ -1,6 +1,6 @@
 # 0028 - Scan the cluster read-only, map findings to modes as bundle data, and mark detected pre-selections
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-11-30
 **Applies to:** the configuration tool (`dsc-config`), `FIWARE/data-space-connector`
 **Context doc:** [`../config-tool/FEATURE_MODEL.md`](../config-tool/FEATURE_MODEL.md)

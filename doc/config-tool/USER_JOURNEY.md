@@ -228,6 +228,15 @@ Secret holding the credentials — never the credentials themselves.
 > cluster-wide, so when it sees one in the cluster — or when the user says a Trust Anchor
 > already runs there — it selects *already in the cluster* and explains why.
 
+**As shipped (US-4.3, [ADR 0028](../adr/0028-config-tool-cluster-scan.md)).** The scan only reads the cluster (get and
+list), and Stage 4 says so above the findings. A pre-selection depends on who runs the controller: one installed by the
+target release itself keeps *install with the connector*, so reopening that release never removes its own operator; one
+of another release (or none) selects *already in the cluster*; a served CRD with no controller seen pre-selects nothing,
+and the finding line says why. The issuer is filled only when exactly one ClusterIssuer is found; with several, the
+answer stays open and the names are offered as suggestions. A pre-selected card is marked *pre-selected by detection in
+`<context>`* until the user edits it, and a re-scan never overrides the user's choice. Without a cluster (File only, no
+context, an unreachable context or a timeout) every mode is offered, nothing new is pre-selected, and the stage says why.
+
 ## Stage 5 — Features
 
 The catalogue, grouped by capability, as a list of toggles with a one-line "what this gives
