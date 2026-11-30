@@ -57,8 +57,12 @@ the question, so the default renders only in the chosen mode. Stage 3 foundation
 - `dbName` is a PostgreSQL identifier, `^[A-Za-z_][A-Za-z0-9_]{0,62}$`, compared exactly (quoted PostgreSQL
   roles are case-sensitive).
 - MongoDB names follow MongoDB's looser rules, so an existing managed MongoDB with names like `bae-charging` or
-  `svc.marketplace` can be entered as is. `mongoDatabase` is at most 63 bytes without control characters or any of
-  `/ \ . " $ * < > : | ?` and space. `mongoUser` is any non-empty string without whitespace or control characters.
+  `svc.marketplace` can be entered as is. `mongoDatabase` is at most 63 bytes without control characters, space or any
+  of `/ \ . " $ * < > : | ? # %`. `mongoUser` is non-empty, without whitespace, control characters or any of
+  `@ : / ? # [ ] %`. The URI delimiters are refused because the logic proxy
+  (`biz-ecosystem-logic-proxy:11.20.3`, `server.js`) concatenates user, password and database into its connection URI
+  without percent-encoding. The password sits in the user's Secret, so the tool cannot check it; the logic proxy row's
+  Secret `purpose` states the same restriction.
 - `fn: int` renders one template and writes a YAML integer. It is used where the component's port is an int (TIL,
   verifier, both BAE components; see the table). Ports kept as strings use `tpl`.
 

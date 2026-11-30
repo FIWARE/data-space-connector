@@ -54,9 +54,9 @@ const (
 	// TypeDBName is a PostgreSQL identifier: a letter or '_', then letters, digits and '_'. It compares exactly,
 	// because a quoted PostgreSQL role name is case-sensitive.
 	TypeDBName FoundationType = "dbName"
-	// TypeMongoDatabase is a MongoDB database name: at most 63 bytes, none of MongoDB's forbidden characters.
+	// TypeMongoDatabase is a MongoDB database name: at most 63 bytes, none of MongoDB's forbidden characters nor '#', '%'.
 	TypeMongoDatabase FoundationType = "mongoDatabase"
-	// TypeMongoUser is a MongoDB user name, which MongoDB leaves almost free-form: no whitespace or control characters.
+	// TypeMongoUser is a MongoDB user name that is safe in an unescaped connection URI.
 	TypeMongoUser FoundationType = "mongoUser"
 )
 
@@ -105,10 +105,12 @@ const (
 	// maxMongoDatabaseLength is MongoDB's limit on a database name, in bytes.
 	maxMongoDatabaseLength = 63
 	// mongoDatabasePattern refuses the characters MongoDB forbids in a database name on any platform
-	// ('/', '\', '.', ' ', '"', '$', '*', '<', '>', ':', '|', '?') and control characters.
-	mongoDatabasePattern = `^[^/\\. "$*<>:|?\x00-\x1f\x7f]+$`
-	// mongoUserPattern is any non-empty string without whitespace or control characters.
-	mongoUserPattern = `^[^\s\x00-\x1f\x7f]+$`
+	// ('/', '\', '.', ' ', '"', '$', '*', '<', '>', ':', '|', '?'), control characters, and '#' and '%',
+	// because the logic proxy appends the name to its connection URI unescaped.
+	mongoDatabasePattern = `^[^/\\. "$*<>:|?#%\x00-\x1f\x7f]+$`
+	// mongoUserPattern refuses whitespace, control characters and the URI delimiters '@ : / ? # [ ] %':
+	// the logic proxy puts the user into its connection URI unescaped.
+	mongoUserPattern = `^[^\s\x00-\x1f\x7f@:/?#\[\]%]+$`
 )
 
 const (
@@ -487,11 +489,11 @@ func (t FoundationType) Check(v any) error {
 		}
 	case TypeMongoDatabase:
 		if len(s) > maxMongoDatabaseLength || !mongoDB.MatchString(s) {
-			return fmt.Errorf(`must be a MongoDB database name of at most %d bytes, without spaces, control characters or any of / \ . " $ * < > : | ?`, maxMongoDatabaseLength)
+			return fmt.Errorf(`must be a MongoDB database name of at most %d bytes, without spaces, control characters or any of / \ . " $ * < > : | ? # %%`, maxMongoDatabaseLength)
 		}
 	case TypeMongoUser:
 		if !mongoUser.MatchString(s) {
-			return fmt.Errorf("must be a MongoDB user name without whitespace or control characters")
+			return fmt.Errorf("must be a MongoDB user name without whitespace, control characters or any of @ : / ? # [ ] %%")
 		}
 	case TypeChoice:
 		return fmt.Errorf("a %s is checked against its foundation's options", t)

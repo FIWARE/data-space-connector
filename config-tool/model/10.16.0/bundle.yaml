@@ -5,7 +5,7 @@
 # The foundations list (ADR 0020) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
 #   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
 #   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
-#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB's own, looser naming rules), each
+#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI), each
 #            checked with one pattern; port, a string of 1-65535;
 #            choice, one of its options;
 #            bool, true or false; credentialTypes, a list of {type, description?}. Only copy writes a bool or a list
@@ -1121,7 +1121,7 @@ infrastructure:
         questions: [database, user, secret]
         defaults: {database: belp_db, user: belp, secret: "{{ .target.release }}-logic-proxy-mongo"}
         secretKeys: [password]
-        purpose: The password of the logic proxy's user, which has readWrite on its database.
+        purpose: "The password of the logic proxy's user, which has readWrite on its database. The logic proxy does not URL-encode it, so it must not contain @ : / ? # [ ] or %."
         targets:
           - {path: marketplace.bizEcosystemLogicProxy.db.host, fn: copy, args: ["{{ .infra.mongo.server }}"]}
           - {path: marketplace.bizEcosystemLogicProxy.db.port, fn: int, args: ["{{ .infra.mongo.serverPort }}"]}
