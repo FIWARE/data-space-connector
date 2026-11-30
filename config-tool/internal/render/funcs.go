@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
@@ -18,6 +19,17 @@ func evaluate(t model.CompiledTarget, answers, ns map[string]any) (any, error) {
 		return answers[t.Refs[0]], nil
 	case model.FnTpl:
 		return model.Execute(t.Templates()[0], ns)
+	case model.FnInt:
+		s, err := model.Execute(t.Templates()[0], ns)
+		if err != nil {
+			return nil, err
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			// The answer types admit only well-formed values, so this is a bundle bug.
+			return nil, fmt.Errorf("fn %s: %q is not an integer", model.FnInt, s)
+		}
+		return n, nil
 	case model.FnJoin:
 		parts := make([]string, len(t.Templates()))
 		for i, tpl := range t.Templates() {

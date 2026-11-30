@@ -1,7 +1,7 @@
 # A database asked per component over two rows: app, whose database follows the layout, and broker, which keeps its
 # own database in every layout. cache has no components. The rules exercise a distinct over dbName with a when,
-# componentUnset and notEquals; broker also writes a keyed element of its env list. pair.* gives the distinct
-# refusals a hostname and a dbName under one prefix.
+# componentUnset (also over app's when-gated schema) and notEquals; broker also writes a keyed element of its env
+# list. pair.* gives the distinct refusals a hostname and a dbName under one prefix.
 chart: data-space-connector
 version: 1.0.0
 revision: 1
@@ -23,7 +23,7 @@ infrastructure:
     components:
       - id: app
         label: App
-        questions: [host, port, database, user, secret]
+        questions: [host, port, database, user, schema, secret]
         defaults: {database: appdb, user: app, secret: "{{ .target.release }}-app-db"}
         secretKeys: [password]
         purpose: The password of the app's role.
@@ -80,6 +80,7 @@ infrastructure:
             defaults:
               - {when: {question: layout, equals: shared}, value: "{{ .infra.db.sharedDatabase }}"}
           - {id: user, type: dbName, label: User}
+          - {id: schema, type: dbName, label: Schema, when: {question: layout, equals: shared}}
           - {id: secret, type: secretName, label: Secret, requirement: {kind: secret}}
   - id: cache
     title: Cache
@@ -104,6 +105,14 @@ rules:
     when: [{field: infrastructure.db, equals: external}]
     componentUnset: {dependency: db, question: host}
     message: "{{ .component }} has no host: answer {{ .field }}."
+    doc: doc/a.md
+  - id: db-schema-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.db.layout
+    when: [{field: infrastructure.db, equals: external}]
+    componentUnset: {dependency: db, question: schema}
+    message: "{{ .component }} has no schema: answer {{ .field }}."
     doc: doc/a.md
   - id: postgis-for-broker
     severity: error
