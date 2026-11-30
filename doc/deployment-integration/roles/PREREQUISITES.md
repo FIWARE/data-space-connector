@@ -79,10 +79,31 @@ An operator is cluster-wide: its CustomResourceDefinitions, ClusterRoles and web
 
 Install each operator the charts need with its upstream chart, in its own namespace, before any participant, and disable it in every participant's release:
 
+The Postgres operator:
+
 ```shell
 helm repo add postgres-operator-charts https://opensource.zalando.com/postgres-operator/charts/postgres-operator
 helm install postgres-operator postgres-operator-charts/postgres-operator \
   --version 1.15.1 --namespace postgres-operator --create-namespace
+```
+
+The MongoDB Community Operator, only for a MongoDB deployed by the chart (`managedMongo`). `database.namespace` is the connector's namespace, where the operator creates the database's service account; [Running a local marketplace](provider/LOCAL_MARKETPLACE.md#mongodb) explains that choice and the alternative:
+
+```shell
+helm repo add mongodb https://mongodb.github.io/helm-charts
+helm install mongo-operator mongodb/community-operator \
+  --version 0.13.0 --namespace mongo-operator --create-namespace \
+  --set operator.watchNamespace="*" \
+  --set database.namespace=<your_namespace>
+```
+
+cert-manager, if the TLS certificates come from it (see [cert-manager](#cert-manager)):
+
+```shell
+helm repo add jetstack https://charts.jetstack.io
+helm install cert-manager jetstack/cert-manager \
+  --version v1.21.3 --namespace cert-manager --create-namespace \
+  --set crds.enabled=true
 ```
 
 ```yaml
@@ -99,11 +120,13 @@ postgres-operator:
   enabled: false
 ```
 
+The connector chart's own `mongo-operator.enabled` and `cert-manager.enabled` are already `false` by default; keep them off in every participant's release.
+
 The local deployment follows the same pattern with the connector chart itself: [`k3s/operators.yaml`](../../../k3s/operators.yaml) installs the Postgres and MongoDB operators and cert-manager as a release of their own, with every other component disabled, and the participants' profiles turn them off. It is a test setup; in a production cluster, the upstream charts keep the operators' lifecycle independent of the connector's.
 
 ## cert-manager
 
-[cert-manager](https://cert-manager.io/) is not required, but the guides use it for the TLS certificates of the public hosts and for the identity key. The connector chart can install it (`cert-manager.enabled`, chart v1.21.2, off by default); like the operators, it can be installed only once per cluster.
+[cert-manager](https://cert-manager.io/) is not required, but the guides use it for the TLS certificates of the public hosts and for the identity key. The connector chart can install it (`cert-manager.enabled`, chart v1.21.3, off by default); like the operators, it can be installed only once per cluster.
 
 Whatever issues the certificate that holds the DID's key has to keep that key on renewal: see [Identity key lifecycle](provider/README.md#identity-key-lifecycle).
 

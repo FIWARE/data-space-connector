@@ -53,8 +53,8 @@ The MongoDB pods run as a `mongodb-database` service account (with its Role and 
 
   ```shell
   helm repo add mongodb https://mongodb.github.io/helm-charts
-  helm install mongo-operator mongodb/community-operator --version 0.13.0 \
-    -n mongo-operator --create-namespace \
+  helm install mongo-operator mongodb/community-operator \
+    --version 0.13.0 --namespace mongo-operator --create-namespace \
     --set operator.watchNamespace="*" \
     --set database.namespace=<your_namespace>
   ```

@@ -395,3 +395,16 @@
         modes:
           - {id: bundled, label: Bundled}
           - {id: cluster, label: Cluster, questions: [{id: host, type: hostname, label: Host}]}
+- name: cluster-wide cluster mode without install
+  err: 'infrastructure[0] (db): install: the dependency is cluster-wide with a cluster mode, so it needs install'
+  override:
+    infrastructure:
+      - {id: db, title: DB, clusterWide: true, modes: [{id: cluster, label: Cluster}]}
+- name: install on a dependency that is not cluster-wide
+  err: 'infrastructure[0] (db): install: install is only allowed on a cluster-wide dependency with a cluster mode'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        install: {repo: r, repoURL: https://r.example, chart: c, version: "1", release: c, namespace: c, why: Once., doc: doc/README.md#a}
+        modes: [{id: cluster, label: Cluster}]
