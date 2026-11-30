@@ -86,7 +86,7 @@ func TestInfrastructureEndpointStatus(t *testing.T) {
 		want     int
 		wantDeps int
 	}{
-		{name: "connector", chart: load.DefaultChart, version: latestChart, want: http.StatusOK, wantDeps: 2},
+		{name: "connector", chart: load.DefaultChart, version: latestChart, want: http.StatusOK, wantDeps: 3},
 		{name: "trust anchor has none", chart: trustAnchorChart, version: taVersion, want: http.StatusOK},
 		{name: "unknown version", chart: load.DefaultChart, version: "0.0.1", want: http.StatusNotFound},
 		{name: "unknown chart", chart: "nope", want: http.StatusNotFound},
