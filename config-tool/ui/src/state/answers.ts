@@ -1,5 +1,6 @@
 /** The answer set: what the user decided, mirroring the Go `profile` package. */
 import type { CredentialType } from '../api/foundations'
+import type { ScanState } from './scan'
 
 /** Where the generated values go. */
 export const TargetType = { File: 'file', Cluster: 'cluster' } as const
@@ -52,8 +53,14 @@ export interface Answers {
  *  UNANSWERED while none is chosen. */
 export interface InfraChoice {
   mode: string
+  /** Set only while a cluster scan decided the mode; any user edit drops it. Never set without a mode. */
+  source?: InfraSource
   answers: Record<string, AnswerValue>
 }
+
+/** `profile.SourceDetected`: a mode a cluster scan pre-selected (ADR 0028). */
+export const INFRA_SOURCE_DETECTED = 'detected'
+export type InfraSource = typeof INFRA_SOURCE_DETECTED
 
 /** A foundation answer's value: a string, a `bool` answer or a `credentialTypes` list. */
 export type AnswerValue = string | boolean | CredentialType[]
@@ -81,6 +88,8 @@ export interface Session {
   kubeconfig?: string
   /** The context the user last picked, restored when a later read has it; CLEARED_CONTEXT blocks the preselection. */
   chosenContext?: string
+  /** The last cluster scan; cleared whenever its key (context, release, chart, ...) changes. */
+  scan?: ScanState
 }
 
 /** `Session.chosenContext` once the user picked the empty option; undefined means never picked. */

@@ -10,6 +10,8 @@ import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, Ren
 import type { Feature, Offer, PresetResult, RoleCatalogue, RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
+import type { ScanResult } from '../api/scan'
+import type { ProgressEvent } from '../api/client'
 
 /** The model the real 10.16.0 bundle produces. */
 export const MODEL: ModelInfo = {
@@ -740,6 +742,7 @@ export const CERT_MANAGER: Dependency = {
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#cert-manager',
   clusterWide: true,
   features: [],
+  detectAnswers: ['issuer'],
   modes: [
     {
       id: 'bundled',
@@ -843,6 +846,7 @@ export const POSTGRES: Dependency = {
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#databases',
   clusterWide: true,
   features: [],
+  detectAnswers: [],
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the PostgreSQL operator with the connector', keys: [], questions: [] },
     {
@@ -903,6 +907,7 @@ export const MONGO: Dependency = {
   doc: 'doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb',
   clusterWide: true,
   features: ['market.local'],
+  detectAnswers: [],
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the MongoDB operator with the connector', keys: [], questions: [] },
     { ...NO_MODE_TEXT, id: 'cluster', label: 'Use the MongoDB operator already in the cluster', keys: [], questions: [] },
@@ -917,10 +922,48 @@ export function refusedInfrastructure(status: number): string {
 /** The dependencies GET /api/infrastructure answers by default. */
 export const INFRASTRUCTURE: InfrastructureList = { dependencies: [CERT_MANAGER] }
 
+/** A reachable scan of `context` that found nothing and suggests nothing. */
+export function emptyScan(context: string): ScanResult {
+  return { reachable: true, context, probes: [], suggestions: {} }
+}
+
+/** Stands in for the progress WebSocket; `pushProgress` delivers a frame to every open one. */
+export class FakeProgressSocket extends EventTarget {
+  static open = new Set<FakeProgressSocket>()
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSED = 3
+  /** The event the next socket fires once constructed: `open`, `error`, or none to stay connecting. */
+  static nextOutcome: 'open' | 'error' | undefined = 'open'
+  readyState = FakeProgressSocket.CONNECTING
+
+  constructor(readonly url: string) {
+    super()
+    FakeProgressSocket.open.add(this)
+    const outcome = FakeProgressSocket.nextOutcome
+    if (outcome === undefined) return
+    queueMicrotask(() => {
+      if (this.readyState === FakeProgressSocket.CLOSED) return
+      this.readyState = outcome === 'open' ? FakeProgressSocket.OPEN : FakeProgressSocket.CLOSED
+      this.dispatchEvent(new Event(outcome))
+    })
+  }
+
+  close() {
+    this.readyState = FakeProgressSocket.CLOSED
+    FakeProgressSocket.open.delete(this)
+  }
+}
+
+/** Sends `event` to every open progress socket. */
+export function pushProgress(event: ProgressEvent) {
+  for (const socket of FakeProgressSocket.open) socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
+}
+
 /** Answers GET /api/model with `model`, GET /api/cluster/contexts with `contexts(path)` and POST /api/load with
  *  `load(name, root)`; `root` is null when the upload lets the server detect it. The profile routes use `profiles`,
  *  the trial routes `trial`, the role routes `roles`, the foundation routes `foundations`, the dataspace routes `dataspace`,
- *  GET /api/infrastructure `infrastructure`. */
+ *  GET /api/infrastructure `infrastructure`, GET /api/cluster/scan `scan` (a number is an error status). */
 export function mockApi(
   contexts: (path: string) => ContextsAnswer = () => ({ paths: [], contexts: [], current: '' }),
   model: ModelInfo = MODEL,
@@ -931,7 +974,9 @@ export function mockApi(
   foundations: FoundationFakes = {},
   dataspace: DataspaceFakes = {},
   infrastructure: (chart: string, version: string) => FoundationAnswer<InfrastructureList> = () => INFRASTRUCTURE,
+  scan: (params: URLSearchParams) => ScanResult | number | Promise<ScanResult | number> = (params) => emptyScan(params.get('context') ?? ''),
 ) {
+  vi.stubGlobal('WebSocket', FakeProgressSocket)
   const fakes = { ...PROFILE_DEFAULTS, ...profiles }
   const trialFakes = { ...TRIAL_DEFAULTS, ...trial }
   const roleFakes = { ...ROLE_DEFAULTS, ...roles }
@@ -994,6 +1039,10 @@ export function mockApi(
     if (url.pathname === '/api/infrastructure') {
       const answer = infrastructure(url.searchParams.get('chart') ?? '', url.searchParams.get('version') ?? '')
       return typeof answer === 'number' ? json({ error: refusedInfrastructure(answer) }, answer) : json(answer)
+    }
+    if (url.pathname === '/api/cluster/scan') {
+      const answer = await scan(url.searchParams)
+      return typeof answer === 'number' ? json({ error: `scan refused (${answer})` }, answer) : json(answer)
     }
     return json({ error: 'not found' }, HTTP_NOT_FOUND)
   })

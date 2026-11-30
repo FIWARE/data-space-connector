@@ -1,21 +1,39 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
 import type { Dependency, Mode } from '../api/infrastructure'
 import { toProfile } from '../api/profile'
 import type { Finding, RenderResult } from '../api/render'
+import { DetectAction, ProbeStatus, type ProbeResult, type ScanResult, type Suggestion } from '../api/scan'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
-import type { AnswerValue, FeatureState } from '../state/answers'
+import { INFRA_SOURCE_DETECTED, TargetType, type AnswerValue, type FeatureState, type InfraChoice } from '../state/answers'
 import { MSG_EMAIL_RESERVED } from '../state/foundations'
-import { fieldElementId, type QuestionId } from '../state/openQuestions'
-import { initialState, type AppState } from '../state/reducer'
+import { fieldElementId, infraModeFieldId, openQuestions, type QuestionId } from '../state/openQuestions'
+import { initialState, type Action, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { useStore } from '../state/context'
 import { StoreProvider } from '../state/store'
-import { CERT_MANAGER, FOUNDATIONS, mockApi, MONGO, POSTGRES } from '../test/api'
-import { DERIVED_BADGE, DEVELOPMENT_BADGE, pendingIngressesText, PRODUCTION_LINK, WARNING_LINK, writesListLabel, writesText } from './infrastructureText'
+import { CERT_MANAGER, emptyScan, FakeProgressSocket, FOUNDATIONS, mockApi, MONGO, POSTGRES, pushProgress } from '../test/api'
+import {
+  couldNotReadText,
+  DERIVED_BADGE,
+  detectedBadge,
+  DEVELOPMENT_BADGE,
+  FILE_ONLY_TEXT,
+  NO_CONTEXT_TEXT,
+  NO_RELEASE_TEXT,
+  pendingIngressesText,
+  PRODUCTION_LINK,
+  READ_ONLY_LINE,
+  reasonText,
+  SCAN_AGAIN,
+  unreachableText,
+  WARNING_LINK,
+  writesListLabel,
+  writesText,
+} from './infrastructureText'
 
 const NAMESPACE = 'dsc'
 const DOMAIN = 'provider.org'
@@ -47,13 +65,14 @@ function findingsRender(findings: Finding[]) {
   return (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, handSet: [], findings, secrets: [] })
 }
 
-const probe: { state: AppState } = { state: initialState }
+const probe: { state: AppState; dispatch: (action: Action) => void } = { state: initialState, dispatch: () => undefined }
 
 function Probe() {
-  const { state } = useStore()
+  const { state, dispatch } = useStore()
   useEffect(() => {
     probe.state = state
-  }, [state])
+    probe.dispatch = dispatch
+  }, [state, dispatch])
   return null
 }
 
@@ -302,5 +321,293 @@ describe('Infrastructure', () => {
       await waitFor(() => expect(toProfile(probe.state).infrastructure?.postgres?.answers?.['host.keycloak']).toBe('keycloak-db.provider.org'))
       expect(toProfile(probe.state).infrastructure?.postgres?.answers?.['host.scorpio']).toBeUndefined()
     })
+  })
+})
+
+describe('Infrastructure: cluster detection', () => {
+  const CONTEXT_A = 'kind-a'
+  const CONTEXT_B = 'kind-b'
+  const RELEASE = 'provider'
+  const OWN_RELEASE = 'provider-2'
+  const REASON = 'The cluster did not answer.'
+  const DETECTED = INFRA_SOURCE_DETECTED
+  const PG_BUNDLED: InfraChoice = { mode: 'bundled', answers: {} }
+
+  /** A cert-manager scan as the server answers it: an own-release controller suggests `bundled`, one issuer fills it. */
+  function certManagerScan(context: string, { issuers = ['a'], own = false }: { issuers?: string[]; own?: boolean } = {}): ScanResult {
+    const items = [
+      { kind: 'controller', name: 'cert-manager', namespace: 'cert-manager', version: 'v1.21.0', ownRelease: own },
+      ...issuers.map((name) => ({ kind: 'clusterIssuer', name })),
+    ]
+    const suggestion: Suggestion = own
+      ? { action: DetectAction.Set, mode: 'bundled', probe: 'certManager' }
+      : { action: DetectAction.Set, mode: 'cluster', answers: issuers.length === 1 ? { issuer: issuers[0] ?? '' } : undefined, options: { issuer: issuers }, probe: 'certManager' }
+    return { reachable: true, context, probes: [{ id: 'certManager', status: ProbeStatus.Found, items }], suggestions: { certManager: suggestion } }
+  }
+
+  function certManagerOnly(context: string, status: ProbeStatus, action: DetectAction): ScanResult {
+    return { reachable: true, context, probes: [{ id: 'certManager', status }], suggestions: { certManager: { action, probe: 'certManager' } } }
+  }
+
+  function unreachable(context: string): ScanResult {
+    return { reachable: false, reason: 'unreachable', reasonText: REASON, context, probes: [], suggestions: {} }
+  }
+
+  type ScanFake = (params: URLSearchParams) => ScanResult | Promise<ScanResult>
+
+  /** Stage 4 on a cluster target; returns the scan requests made so far. */
+  function renderScan({
+    scan = (params) => certManagerScan(params.get('context') ?? ''),
+    dependencies = [CERT_MANAGER, POSTGRES],
+    infrastructure = {},
+    features = {},
+    type = TargetType.Cluster,
+    context = CONTEXT_A,
+    releaseName = RELEASE,
+    namespace = NAMESPACE,
+  }: {
+    scan?: ScanFake
+    dependencies?: Dependency[]
+    infrastructure?: Record<string, InfraChoice>
+    features?: Record<string, FeatureState>
+    type?: TargetType
+    context?: string
+    releaseName?: string
+    namespace?: string
+  } = {}): URLSearchParams[] {
+    const requests: URLSearchParams[] = []
+    const byChart = (chart: string) => ({ dependencies: chart === 'trust-anchor' ? [] : dependencies })
+    const record: ScanFake = (params) => {
+      requests.push(params)
+      return scan(params)
+    }
+    mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender([]) }, {}, byChart, record)
+    const base = onInfrastructure({ 'domain.base': DOMAIN }, namespace, features)
+    const initial: AppState = {
+      ...base,
+      answers: { ...base.answers, infrastructure, target: { ...base.answers.target, type, context, releaseName, chartVersion: '10.16.0' } },
+    }
+    render(
+      <StoreProvider initial={initial}>
+        <Chrome stages={STAGES} />
+        <Probe />
+      </StoreProvider>,
+    )
+    return requests
+  }
+
+  const choiceOf = (dep: string) => probe.state.answers.infrastructure[dep]
+  const badge = (context = CONTEXT_A) => screen.queryByText(detectedBadge(context))
+  const scanAgain = () => screen.getByRole('button', { name: SCAN_AGAIN })
+  const infraOpen = () => openQuestions(probe.state).filter((q) => q.stage === StageId.Infrastructure).map((q) => q.field)
+  const send = (action: Action) => act(() => probe.dispatch(action))
+  const revisit = async (change: () => void) => {
+    send({ type: 'goTo', stage: StageId.Foundations })
+    change()
+    send({ type: 'goTo', stage: StageId.Infrastructure })
+    await card()
+  }
+
+  it('pre-selects cluster with the single issuer and shows the badge, the found line and the read-only line', async () => {
+    const requests = renderScan()
+    await waitFor(() => expect(choiceOf('certManager')).toEqual({ mode: 'cluster', source: DETECTED, answers: { issuer: 'a' } }))
+    expect(Object.fromEntries(requests[0] ?? [])).toMatchObject({ context: CONTEXT_A, release: RELEASE, namespace: NAMESPACE, chart: 'data-space-connector', version: '10.16.0' })
+    expect(within(await card()).getByText(detectedBadge(CONTEXT_A))).toBeInTheDocument()
+    expect(screen.getAllByText(/cert-manager v1\.21\.0 found in cert-manager, ClusterIssuers: a/).length).toBeGreaterThan(0)
+    expect(screen.getByText(READ_ONLY_LINE)).toBeInTheDocument()
+    expect(within(await card()).getByRole('radio', { name: CLUSTER })).toBeChecked()
+    expect(toProfile(probe.state).infrastructure?.certManager).toMatchObject({ mode: 'cluster', source: DETECTED })
+  })
+
+  it('offers two found issuers and fills none', async () => {
+    renderScan({ scan: (p) => certManagerScan(p.get('context') ?? '', { issuers: ['b', 'c'] }) })
+    await waitFor(() => expect(choiceOf('certManager')?.mode).toBe('cluster'))
+    const issuer = within(await card()).getByLabelText('ClusterIssuer')
+    expect(issuer).toHaveValue('')
+    const list = document.getElementById(issuer.getAttribute('list') ?? '')
+    expect([...(list?.querySelectorAll('option') ?? [])].map((o) => o.getAttribute('value'))).toEqual(['b', 'c'])
+  })
+
+  it('keeps a user mode change on a re-scan and drops the badge', async () => {
+    const requests = renderScan()
+    await waitFor(() => expect(badge()).not.toBeNull())
+    await choose(BUNDLED)
+    expect(badge()).toBeNull()
+    await userEvent.click(scanAgain())
+    await waitFor(() => expect(requests).toHaveLength(2))
+    await waitFor(() => expect(scanAgain()).toBeEnabled())
+    // The issuer stays for a switch back, as with any mode change; only the source goes.
+    expect(choiceOf('certManager')).toEqual({ mode: 'bundled', answers: { issuer: 'a' } })
+  })
+
+  it.each<[ProbeStatus, DetectAction, InfraChoice | undefined]>([
+    [ProbeStatus.NotFound, DetectAction.Clear, undefined],
+    [ProbeStatus.Denied, DetectAction.Keep, { mode: 'cluster', source: DETECTED, answers: { issuer: 'a' } }],
+    [ProbeStatus.Failed, DetectAction.Keep, { mode: 'cluster', source: DETECTED, answers: { issuer: 'a' } }],
+  ])('a re-scan reporting the probe %s leaves %j', async (status, action, want) => {
+    let scans = 0
+    const requests = renderScan({
+      scan: (p) => {
+        scans += 1
+        return scans > 1 ? certManagerOnly(p.get('context') ?? '', status, action) : certManagerScan(p.get('context') ?? '')
+      },
+    })
+    await waitFor(() => expect(badge()).not.toBeNull())
+    await userEvent.click(scanAgain())
+    await waitFor(() => expect(requests).toHaveLength(2))
+    await waitFor(() => expect(choiceOf('certManager')).toEqual(want))
+  })
+
+  it('pre-selects bundled for a cert-manager of the target release', async () => {
+    renderScan({ scan: (p) => certManagerScan(p.get('context') ?? '', { own: true }) })
+    await waitFor(() => expect(choiceOf('certManager')).toEqual({ mode: 'bundled', source: DETECTED, answers: {} }))
+    expect(screen.getAllByText(/installed by this release/).length).toBeGreaterThan(0)
+  })
+
+  it('shows a denied probe as a could-not-read line', async () => {
+    const denied: ProbeResult = { id: 'storageClasses', status: ProbeStatus.Denied, reason: 'forbidden' }
+    renderScan({ scan: (p) => ({ ...emptyScan(p.get('context') ?? ''), probes: [denied] }) })
+    expect(await screen.findByText(couldNotReadText('storageClasses', reasonText('forbidden')))).toBeInTheDocument()
+  })
+
+  it('shows only the progress of its own scan', async () => {
+    let finish: (result: ScanResult) => void = () => undefined
+    const requests = renderScan({ scan: () => new Promise((resolve) => (finish = resolve)) })
+    await waitFor(() => expect(requests).toHaveLength(1))
+    const id = requests[0]?.get('id') ?? ''
+    act(() => {
+      pushProgress({ type: 'scanProbe', payload: { id: 'someone-else', probe: 'otel', status: 'found' } })
+      pushProgress({ type: 'scanProbe', payload: { id, probe: 'certManager', status: 'found' } })
+    })
+    expect(await screen.findByText('cert-manager: found')).toBeInTheDocument()
+    expect(screen.queryByText('OpenTelemetry CRDs: found')).toBeNull()
+    await act(async () => finish(certManagerScan(CONTEXT_A)))
+    await waitFor(() => expect(badge()).not.toBeNull())
+  })
+
+  it('waits for the progress socket to open before it sends the scan request', async () => {
+    FakeProgressSocket.nextOutcome = undefined
+    const requests = renderScan()
+    await waitFor(() => expect(FakeProgressSocket.open.size).toBe(1))
+    expect(requests).toHaveLength(0)
+    const [socket] = FakeProgressSocket.open
+    act(() => {
+      if (!socket) return
+      socket.readyState = FakeProgressSocket.OPEN
+      socket.dispatchEvent(new Event('open'))
+    })
+    await waitFor(() => expect(requests).toHaveLength(1))
+    await waitFor(() => expect(badge()).not.toBeNull())
+  })
+
+  it('leaving Stage 4 before the progress socket opens forgets the scan, so the next visit scans again', async () => {
+    FakeProgressSocket.nextOutcome = undefined
+    const requests = renderScan()
+    await waitFor(() => expect(FakeProgressSocket.open.size).toBe(1))
+    FakeProgressSocket.nextOutcome = 'open'
+    await revisit(() => undefined)
+    await waitFor(() => expect(requests).toHaveLength(1))
+    await waitFor(() => expect(badge()).not.toBeNull())
+    expect(scanAgain()).toBeEnabled()
+  })
+
+  it('sends the scan request anyway when the progress socket fails', async () => {
+    FakeProgressSocket.nextOutcome = 'error'
+    const requests = renderScan()
+    await waitFor(() => expect(requests).toHaveLength(1))
+    await waitFor(() => expect(badge()).not.toBeNull())
+  })
+
+  it.each<[string, Parameters<typeof renderScan>[0], string]>([
+    ['File only', { type: TargetType.File }, FILE_ONLY_TEXT],
+    ['no context', { context: '' }, NO_CONTEXT_TEXT],
+    ['no release name', { releaseName: '' }, NO_RELEASE_TEXT],
+    ['no namespace', { namespace: '' }, NO_RELEASE_TEXT],
+  ])('%s: no scan, the reason shows, nothing is pre-selected or open', async (_name, options, text) => {
+    const requests = renderScan(options)
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(requests).toHaveLength(0)
+    expect(choiceOf('certManager')).toBeUndefined()
+    expect(infraOpen()).toEqual([infraModeFieldId('certManager'), infraModeFieldId('postgres')])
+    const button = screen.queryByRole('button', { name: SCAN_AGAIN })
+    if (button) expect(button).toBeDisabled()
+  })
+
+  it('an unreachable context: every mode offered, nothing pre-selected, nothing open beyond the modes', async () => {
+    renderScan({ scan: (p) => unreachable(p.get('context') ?? '') })
+    expect(await screen.findByText(unreachableText(CONTEXT_A, REASON, false))).toBeInTheDocument()
+    expect(choiceOf('certManager')).toBeUndefined()
+    expect(infraOpen()).toEqual([infraModeFieldId('certManager'), infraModeFieldId('postgres')])
+    expect(screen.getByText(READ_ONLY_LINE)).toBeInTheDocument()
+  })
+
+  it('re-scans after a release change on Target and turns a detected cluster into bundled, keeping a user choice', async () => {
+    const requests = renderScan({ scan: (p) => certManagerScan(p.get('context') ?? '', { own: p.get('release') === OWN_RELEASE }), infrastructure: { postgres: PG_BUNDLED } })
+    await waitFor(() => expect(choiceOf('certManager')?.mode).toBe('cluster'))
+    await revisit(() => {
+      send({ type: 'setTarget', target: { releaseName: OWN_RELEASE } })
+      expect(probe.state.session.scan).toBeUndefined()
+    })
+    await waitFor(() => expect(choiceOf('certManager')).toEqual({ mode: 'bundled', source: DETECTED, answers: {} }))
+    expect(requests.map((r) => r.get('release'))).toEqual([RELEASE, OWN_RELEASE])
+    expect(choiceOf('postgres')).toEqual(PG_BUNDLED)
+  })
+
+  it('drops detected choices of context A when Target switches to an unreachable context B', async () => {
+    renderScan({ scan: (p) => (p.get('context') === CONTEXT_B ? unreachable(CONTEXT_B) : certManagerScan(CONTEXT_A)) })
+    await waitFor(() => expect(badge()).not.toBeNull())
+    send({ type: 'setTarget', target: { context: CONTEXT_B } })
+    expect(await screen.findByText(unreachableText(CONTEXT_B, REASON, false))).toBeInTheDocument()
+    expect(choiceOf('certManager')).toBeUndefined()
+    expect(badge()).toBeNull()
+    expect(badge(CONTEXT_B)).toBeNull()
+  })
+
+  it('drops detected choices but keeps a user one on a switch to File only', async () => {
+    renderScan({ infrastructure: { postgres: PG_BUNDLED } })
+    await waitFor(() => expect(badge()).not.toBeNull())
+    send({ type: 'setTarget', target: { type: TargetType.File } })
+    expect(await screen.findByText(FILE_ONLY_TEXT)).toBeInTheDocument()
+    expect(choiceOf('certManager')).toBeUndefined()
+    expect(badge()).toBeNull()
+    expect(choiceOf('postgres')).toEqual(PG_BUNDLED)
+  })
+
+  it('writes no choice from the old suggestions after a preset switches the chart to trust-anchor', async () => {
+    const requests = renderScan()
+    await waitFor(() => expect(badge()).not.toBeNull())
+    const ta = 'trust-anchor'
+    const before = toProfile(probe.state)
+    const profile = { ...before, model: { chart: ta, version: '1.3.6', revision: 1 }, target: { ...before.target, chart: ta, chartVersion: '' }, role: 'operator', features: {}, infrastructure: undefined }
+    const chartSwitch = { fromChart: 'data-space-connector', fromVersion: '10.16.0', toChart: ta, droppedChoices: [], carriedAnswers: [], droppedAnswers: [] }
+    send({ type: 'roleApplied', profile, chartSwitch, change: null })
+    expect(probe.state.session.scan?.key.chart ?? ta).toBe(ta)
+    await waitFor(() => expect(requests.at(-1)?.get('chart')).toBe(ta))
+    await waitFor(() => expect(probe.state.dependencies).toEqual([]))
+    expect(probe.state.answers.infrastructure).toEqual({})
+    expect(toProfile(probe.state).infrastructure ?? {}).toEqual({})
+  })
+
+  it('keeps a reopened detected choice with its badge when its context is unreachable', async () => {
+    renderScan({ scan: (p) => unreachable(p.get('context') ?? ''), infrastructure: { certManager: { mode: 'cluster', source: DETECTED, answers: { issuer: 'a' } } } })
+    expect(await screen.findByText(unreachableText(CONTEXT_A, REASON, true))).toBeInTheDocument()
+    expect(badge()).not.toBeNull()
+    expect(choiceOf('certManager')).toEqual({ mode: 'cluster', source: DETECTED, answers: { issuer: 'a' } })
+  })
+
+  it('does not pre-select a hidden MongoDB, and does once market.local is on, without a new scan', async () => {
+    const mongoScan = (context: string): ScanResult => ({
+      reachable: true,
+      context,
+      probes: [{ id: 'mongoOperator', status: ProbeStatus.Found, items: [{ kind: 'controller', name: 'mongodb-operator', namespace: 'mongo' }] }],
+      suggestions: { mongo: { action: DetectAction.Set, mode: 'cluster', probe: 'mongoOperator' } },
+    })
+    const requests = renderScan({ dependencies: [CERT_MANAGER, MONGO], scan: (p) => mongoScan(p.get('context') ?? '') })
+    await waitFor(() => expect(probe.state.session.scan?.status).toBe('done'))
+    expect(choiceOf('mongo')).toBeUndefined()
+    expect(toProfile(probe.state).infrastructure?.mongo).toBeUndefined()
+    await revisit(() => send({ type: 'featuresChanged', features: enabled('market.local') }))
+    await waitFor(() => expect(choiceOf('mongo')).toEqual({ mode: 'cluster', source: DETECTED, answers: {} }))
+    expect(requests).toHaveLength(1)
   })
 })

@@ -4,12 +4,14 @@ import { answerValues, fromProfile, type ModelRef, type Profile } from '../api/p
 import type { Foundation } from '../api/foundations'
 import type { Dependency } from '../api/infrastructure'
 import type { ChartSwitch, RoleChange } from '../api/roles'
+import type { ProbeStatus, ScanResult, Suggestion } from '../api/scan'
 import type { Trial } from '../api/trial'
 import { TIR_ADDRESS_ID, type TirCheck } from './dataspace'
 import { dropMismatched, reservedRefs } from './foundations'
 import { declaredInfrastructure, setInfraAnswer, setInfraMode } from './infrastructure'
-import { emptyAnswers, Environment, type Answers, type AnswerValue, type FeatureState, type Session, type Target } from './answers'
+import { emptyAnswers, Environment, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type Session, type Target } from './answers'
 import { answerFieldId, answerId, fieldStage, infraField, isAnswerFieldId, isInfraFieldId, type FieldId, type QuestionId } from './openQuestions'
+import { applyDetection, hiddenDependencies, resetDetected, ScanStatus, type ScanKey, type ScanState } from './scan'
 import { FIRST_STAGE, StageId } from './stageIds'
 
 /** Store contents; `entered` is false while S0 (Start) is shown. */
@@ -98,6 +100,12 @@ export type Action =
   | { type: 'infrastructureFailed' }
   | { type: 'setInfraMode'; dependency: string; mode: string }
   | { type: 'setInfraAnswer'; dependency: string; question: string; value: AnswerValue }
+  | { type: 'scanStarted'; key: ScanKey; id: string }
+  | { type: 'scanProbe'; id: string; probe: string; status: ProbeStatus }
+  | { type: 'scanFinished'; id: string; result: ScanResult }
+  | { type: 'scanFailed'; id: string; error: string }
+  | { type: 'scanAborted'; id: string }
+  | { type: 'applyDetection'; suggestions: Record<string, Suggestion>; hidden: readonly string[] }
 
 /** The state before anything was chosen on S0. */
 export const initialState: AppState = {
@@ -134,7 +142,7 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     stage,
     visited: [stage],
     answers,
-    session: { ...state.session, chosenContext: undefined },
+    session: { ...state.session, chosenContext: undefined, scan: undefined },
     loaded,
     loadedFile,
     expert: false,
@@ -185,7 +193,7 @@ function roleApplied(state: AppState, { profile, chartSwitch, change }: Extract<
   const values = chartSwitch ? answerValues(profile.answers) : state.answers.values
   // Modes are per chart, so a chart switch drops every infrastructure choice and marker.
   const infrastructure = chartSwitch ? {} : state.answers.infrastructure
-  return {
+  const next: AppState = {
     ...state,
     answers: { ...state.answers, target, role: profile.role, features: profile.features ?? {}, values, infrastructure },
     open: state.open.filter((field) => !dropped.has(field) && !(chartSwitch && isInfraFieldId(field))),
@@ -198,12 +206,18 @@ function roleApplied(state: AppState, { profile, chartSwitch, change }: Extract<
     roleCleared: undefined,
     roleChanges: change ? [...state.roleChanges, { change, chartSwitch, dependencies: chartSwitch ? state.dependencies : undefined }] : state.roleChanges,
   }
+  // A chart switch leaves no choice behind, and its old bundle's suggestions must not be re-applied.
+  return withoutHiddenDetected(scanTargetChanged(state.answers.target, next))
 }
 
 // Every role deploys exactly one chart, so a chart change drops the role rather than leave one the server refuses.
 // The answers go too: which ids the new chart declares is only known once its foundations arrive, and an undeclared
 // one would make every profile request a 422. A role pick that switches charts carries them (ADR 0019).
 function setTarget(state: AppState, change: Partial<Target>): AppState {
+  return scanTargetChanged(state.answers.target, targetSet(state, change))
+}
+
+function targetSet(state: AppState, change: Partial<Target>): AppState {
   const before = state.answers.target
   const target = { ...before, ...change }
   const chartChanged = target.chart !== before.chart
@@ -221,6 +235,49 @@ function setTarget(state: AppState, change: Partial<Target>): AppState {
     chartSwitch: undefined,
     roleCleared: role === undefined ? undefined : { role, fromChart: before.chart, toChart: target.chart },
   }
+}
+
+/** The Target fields besides the context and the type that a scan's key holds. */
+const SCAN_TARGET_FIELDS = ['releaseName', 'namespace', 'chart', 'chartVersion'] as const
+
+function withInfrastructure(state: AppState, infrastructure: Record<string, InfraChoice>): AppState {
+  return infrastructure === state.answers.infrastructure ? state : { ...state, answers: { ...state.answers, infrastructure } }
+}
+
+function withoutScan(state: AppState): AppState {
+  return state.session.scan === undefined ? state : { ...state, session: { ...state.session, scan: undefined } }
+}
+
+// Any change of the scan's key makes the scan stale, so ownership is never judged against an old release. Detected
+// choices belong to the cluster that produced them: another context or target type resets them (ADR 0028 decision 7).
+function scanTargetChanged(before: Target, next: AppState): AppState {
+  const after = next.answers.target
+  const otherCluster = after.context !== before.context || after.type !== before.type
+  if (!otherCluster && SCAN_TARGET_FIELDS.every((f) => after[f] === before[f])) return next
+  const reset = otherCluster ? withInfrastructure(next, resetDetected(next.answers.infrastructure, next.dependencies)) : next
+  return withoutScan(reset)
+}
+
+// The kubeconfig picks the cluster as much as the context does; its first prefill is no change of mind.
+function setSession(state: AppState, change: Partial<Session>): AppState {
+  const next = { ...state, session: { ...state.session, ...change } }
+  const before = state.session.kubeconfig
+  if (!('kubeconfig' in change) || (next.session.kubeconfig ?? '') === (before ?? '')) return next
+  const reset = before === undefined ? next : withInfrastructure(next, resetDetected(next.answers.infrastructure, next.dependencies))
+  return withoutScan(reset)
+}
+
+// Render is not feature-gated yet, so a detected choice on a dependency Stage 4 hides would render unseen.
+function withoutHiddenDetected(state: AppState): AppState {
+  const hidden = new Set(hiddenDependencies(state.dependencies, state.answers))
+  return withInfrastructure(state, resetDetected(state.answers.infrastructure, state.dependencies, (id) => hidden.has(id)))
+}
+
+// Events of another or an aborted scan are stale.
+function withScan(state: AppState, id: string, update: (scan: ScanState) => ScanState): AppState {
+  const scan = state.session.scan
+  if (scan?.id !== id || scan.status !== ScanStatus.Scanning) return state
+  return { ...state, session: { ...state.session, scan: update(scan) } }
 }
 
 // An empty value or list is no answer, so clearing a field leaves the chart default in place.
@@ -321,7 +378,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return roleApplied(state, action)
     case 'featuresChanged':
       // A new answers object is what makes the saved profile stale, as with every other edit.
-      return { ...state, answers: { ...state.answers, features: action.features } }
+      return withoutHiddenDetected({ ...state, answers: { ...state.answers, features: action.features } })
     case 'setAnswer': {
       const values = dropMismatched(setAnswer(state.answers.values, action.id, action.value), action.id, state.foundations, reservedRefs(state.answers.target))
       // A check ran for one address only; a changed address has not been checked.
@@ -345,6 +402,19 @@ export function reducer(state: AppState, action: Action): AppState {
       const infrastructure = setInfraAnswer(state.answers.infrastructure, action.dependency, action.question, action.value)
       return { ...state, answers: { ...state.answers, infrastructure } }
     }
+    case 'scanStarted':
+      return { ...state, session: { ...state.session, scan: { key: action.key, id: action.id, status: ScanStatus.Scanning, progress: [] } } }
+    case 'scanProbe':
+      return withScan(state, action.id, (scan) => ({ ...scan, progress: [...scan.progress, { probe: action.probe, status: action.status }] }))
+    case 'scanFinished':
+      return withScan(state, action.id, (scan) => ({ ...scan, status: action.result.reachable ? ScanStatus.Done : ScanStatus.Unreachable, result: action.result }))
+    case 'scanFailed':
+      return withScan(state, action.id, (scan) => ({ ...scan, status: ScanStatus.Failed, error: action.error }))
+    case 'scanAborted':
+      // An unfinished scan is forgotten, so the next Stage 4 visit scans again.
+      return state.session.scan?.id === action.id && state.session.scan.status === ScanStatus.Scanning ? withoutScan(state) : state
+    case 'applyDetection':
+      return withInfrastructure(state, applyDetection(state.answers.infrastructure, state.dependencies, action.suggestions, action.hidden))
     case 'rootRereadStarted':
       return { ...state, rereading: true }
     case 'rootChanged':
@@ -366,7 +436,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'setTarget':
       return setTarget(state, action.target)
     case 'setSession':
-      return { ...state, session: { ...state.session, ...action.session } }
+      return setSession(state, action.session)
   }
 }
 

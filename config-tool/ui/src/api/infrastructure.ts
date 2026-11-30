@@ -77,6 +77,8 @@ export interface Dependency {
   clusterWide: boolean
   /** Hide the dependency on Stage 4 while any is off; display only. */
   features: string[]
+  /** The questions a cluster scan fills; resetting a detected choice removes their answers (ADR 0028). */
+  detectAnswers: string[]
   modes: Mode[]
 }
 

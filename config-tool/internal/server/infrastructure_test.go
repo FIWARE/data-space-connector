@@ -32,7 +32,9 @@ type infrastructureJSON struct {
 		Doc         string   `json:"doc"`
 		ClusterWide bool     `json:"clusterWide"`
 		Features    []string `json:"features"`
-		Modes       []struct {
+		// DetectAnswers is never null.
+		DetectAnswers []string `json:"detectAnswers"`
+		Modes         []struct {
 			ID      string `json:"id"`
 			Label   string `json:"label"`
 			Warning string `json:"warning"`
@@ -125,6 +127,14 @@ func TestInfrastructureEndpointShape(t *testing.T) {
 	d := got.Dependencies[0]
 	if d.ID != certManager || !d.ClusterWide || d.Title == "" {
 		t.Fatalf("dependency = %+v, want cluster-wide %s with a title", d, certManager)
+	}
+	if want := []string{"issuer"}; !slices.Equal(d.DetectAnswers, want) {
+		t.Errorf("detectAnswers = %v, want %v", d.DetectAnswers, want)
+	}
+	for _, other := range got.Dependencies[1:] {
+		if other.DetectAnswers == nil || len(other.DetectAnswers) != 0 {
+			t.Errorf("%s: detectAnswers = %#v, want []", other.ID, other.DetectAnswers)
+		}
 	}
 	modes := []string{}
 	for _, m := range d.Modes {
