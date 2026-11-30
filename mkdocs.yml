@@ -111,6 +111,7 @@ nav:
       - Consent Management: CONSENT_MANAGEMENT.md
       - Contract Negotiation: CONTRACT_NEGOTIATION.md
       - DSP Integration: DSP_INTEGRATION.md
+      - Multi-dataspace Operation: MULTI_DATASPACE.md
       - Marketplace Integration: MARKETPLACE_INTEGRATION.md
       - Central Marketplace: CENTRAL_MARKETPLACE.md
       - Rainbow Integration: RAINBOW_INTEGRATION.md
@@ -142,4 +143,5 @@ nav:
           - "ADR-0006: eIDAS Validation in VCVerifier": adr/0006-eidas-validation-in-vcverifier.md
           - "ADR-0007: Test Both Deployment Paths": adr/0007-test-both-deployment-paths.md
           - "ADR-0008: DSC Consent Manager": adr/0008-dsc-consent-manager.md
+          - "ADR-0009: fdsc-edc Multi-dataspace via Additional Properties": adr/0009-fdsc-edc-multi-dataspace-via-additional-properties.md
       - Ongoing Work: ONGOING_WORK.md
