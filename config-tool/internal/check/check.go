@@ -157,7 +157,7 @@ func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answer
 		}
 		id := model.InfraComponentQuestionID(d.ID, cu.Question, row.ID)
 		f, _ := b.Foundation(id)
-		if _, ok := answers[id]; ok || !featuresOn(p, f.Features) || !conditionsHold(f.AskedWhen, answers) {
+		if _, ok := answers[id]; ok || !p.FeaturesOn(f.Features) || !conditionsHold(f.AskedWhen, answers) {
 			continue
 		}
 		msg, err := r.RenderMessage(map[string]string{
@@ -174,11 +174,6 @@ func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answer
 // conditionsHold reports whether every condition holds over the resolved answers.
 func conditionsHold(cs []model.TargetCondition, answers map[string]any) bool {
 	return !slices.ContainsFunc(cs, func(c model.TargetCondition) bool { return !c.Holds(answers) })
-}
-
-// featuresOn reports whether every feature of ids is enabled in p.
-func featuresOn(p profile.Profile, ids []string) bool {
-	return !slices.ContainsFunc(ids, func(id string) bool { return !p.Features[id].Enabled })
 }
 
 // perComponentLabel is the label of perComponent question q of d; the bundle validated that one mode declares it.
