@@ -306,3 +306,28 @@ func TestUserChoicesRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestFeaturesOn(t *testing.T) {
+	p := Profile{Features: map[string]FeatureState{
+		featIssuer:  {Enabled: true, Source: SourcePreset},
+		featScorpio: {Enabled: false, Source: SourceUser},
+	}}
+	tests := []struct {
+		name string
+		ids  []string
+		want bool
+	}{
+		{"no features", nil, true},
+		{"enabled", []string{featIssuer}, true},
+		{"disabled", []string{featScorpio}, false},
+		{"unrecorded", []string{featMarketLocal}, false},
+		{"one of two off", []string{featIssuer, featScorpio}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := p.FeaturesOn(tc.ids); got != tc.want {
+				t.Errorf("FeaturesOn(%v) = %v, want %v", tc.ids, got, tc.want)
+			}
+		})
+	}
+}
