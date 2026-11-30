@@ -500,6 +500,17 @@ describe('Infrastructure: cluster detection', () => {
     await waitFor(() => expect(badge()).not.toBeNull())
   })
 
+  it('leaving Stage 4 before the progress socket opens forgets the scan, so the next visit scans again', async () => {
+    FakeProgressSocket.nextOutcome = undefined
+    const requests = renderScan()
+    await waitFor(() => expect(FakeProgressSocket.open.size).toBe(1))
+    FakeProgressSocket.nextOutcome = 'open'
+    await revisit(() => undefined)
+    await waitFor(() => expect(requests).toHaveLength(1))
+    await waitFor(() => expect(badge()).not.toBeNull())
+    expect(scanAgain()).toBeEnabled()
+  })
+
   it('sends the scan request anyway when the progress socket fails', async () => {
     FakeProgressSocket.nextOutcome = 'error'
     const requests = renderScan()

@@ -36,10 +36,10 @@ const BLOCKER_TEXT: Record<ScanBlocker, string> = {
   [ScanBlocker.NoRelease]: NO_RELEASE_TEXT,
 }
 
-/** Scans whenever the Target's key has no scan, or on demand; re-applies a finished scan's suggestions on each visit. */
 /** The socket events after which the scan request is sent: open, or the socket failed and progress is lost anyway. */
 const SOCKET_READY_EVENTS = ['open', 'error', 'close'] as const
 
+/** Scans whenever the Target's key has no scan, or on demand; re-applies a finished scan's suggestions on each visit. */
 function useScan(key: ScanKey | undefined): () => void {
   const { state, dispatch } = useStore()
   const latest = useRef(state)
@@ -82,6 +82,8 @@ function useScan(key: ScanKey | undefined): () => void {
     return () => {
       controller.abort()
       socket.close()
+      // An unsent request has no rejection to report the abort, so the scan would stay `scanning` for good.
+      if (!sent) dispatch({ type: 'scanAborted', id })
     }
   }, [keyText, round, dispatch])
 
