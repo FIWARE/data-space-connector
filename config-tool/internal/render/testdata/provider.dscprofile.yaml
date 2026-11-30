@@ -3,7 +3,7 @@ format: 1
 model:
   chart: data-space-connector
   version: 10.16.0
-  revision: 19
+  revision: 20
 target:
   type: cluster
   context: k3s
@@ -52,5 +52,10 @@ infrastructure:
     mode: cluster
     answers:
       issuer: selfsigned-issuer
+  # provider.yaml uses the operators release's PostgreSQL operator and adds Scorpio's and the status list's databases.
+  postgres:
+    mode: cluster
+    answers:
+      clusterPostgis: "yes"
 open: []
 secrets: {}

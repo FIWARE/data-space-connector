@@ -86,7 +86,7 @@ func TestInfrastructureEndpointStatus(t *testing.T) {
 		want     int
 		wantDeps int
 	}{
-		{name: "connector", chart: load.DefaultChart, version: latestChart, want: http.StatusOK, wantDeps: 1},
+		{name: "connector", chart: load.DefaultChart, version: latestChart, want: http.StatusOK, wantDeps: 2},
 		{name: "trust anchor has none", chart: trustAnchorChart, version: taVersion, want: http.StatusOK},
 		{name: "unknown version", chart: load.DefaultChart, version: "0.0.1", want: http.StatusNotFound},
 		{name: "unknown chart", chart: "nope", want: http.StatusNotFound},
@@ -264,8 +264,8 @@ func TestSaveRefusesInvalidInfrastructure(t *testing.T) {
 	}{
 		{name: "unknown mode", choice: map[string]profile.InfraChoice{certManager: {Mode: "operator"}},
 			wantField: model.InfrastructureFieldPrefix + certManager},
-		{name: "unknown dependency", choice: map[string]profile.InfraChoice{"postgres": {Mode: modeBundled}},
-			wantField: model.InfrastructureFieldPrefix + "postgres"},
+		{name: "unknown dependency", choice: map[string]profile.InfraChoice{"redis": {Mode: modeBundled}},
+			wantField: model.InfrastructureFieldPrefix + "redis"},
 		{name: "unknown question", choice: map[string]profile.InfraChoice{certManager: {Mode: modeCluster,
 			Answers: map[string]any{"zone": "x"}}}, wantField: model.InfrastructureFieldPrefix + certManager + ".zone"},
 	}
