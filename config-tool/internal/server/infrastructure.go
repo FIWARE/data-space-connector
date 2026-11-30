@@ -14,11 +14,11 @@ type infrastructureResponse struct {
 }
 
 type dependencyBody struct {
-	ID          string     `json:"id"`
-	Title       string     `json:"title"`
-	Help        string     `json:"help"`
-	Doc         string     `json:"doc"`
-	ClusterWide bool       `json:"clusterWide"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Help        string `json:"help"`
+	Doc         string `json:"doc"`
+	ClusterWide bool   `json:"clusterWide"`
 	// Features hide the dependency on Stage 4 while any is off; display only.
 	Features []string   `json:"features"`
 	Modes    []modeBody `json:"modes"`

@@ -27,9 +27,9 @@ const (
 // infrastructureJSON is the decoded GET /api/infrastructure response.
 type infrastructureJSON struct {
 	Dependencies []struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		Doc         string `json:"doc"`
+		ID          string   `json:"id"`
+		Title       string   `json:"title"`
+		Doc         string   `json:"doc"`
 		ClusterWide bool     `json:"clusterWide"`
 		Features    []string `json:"features"`
 		Modes       []struct {
