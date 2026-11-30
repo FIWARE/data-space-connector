@@ -160,6 +160,9 @@ cluster, every mode is offered, nothing is pre-selected, and the screen says why
        namespace change on the same context keeps them, and the re-scan replaces them. So every `detected` choice is
        from the current Target context, and `keep` on an unreachable scan only keeps choices from that same context
        (a flaky re-scan, or a reopened profile whose context is down).
+     - **Another bundle:** suggestions come from one chart version's `detect:` entries, so the scan is keyed on the
+       chart and version too, and a change of either clears it (a chart switch already drops every choice). The
+       reducer also skips a suggestion for a dependency the loaded chart does not declare.
 8. **Degraded paths never block:**
    - Target `file`: no scan;
    - cluster target without a context: no scan;
@@ -362,11 +365,15 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
 - **`ui/src/api/scan.ts` (+ test):** the types and `fetchScan(params, signal)`.
 - **`ui/src/state/`:**
   - `InfraChoice.source?: 'detected'`;
-  - `Session.scan`, holding the last result, the key it was taken for (kubeconfig, context, release, namespace), and
-    the status idle/scanning/done/unreachable;
+  - `Session.scan`, holding the last result, the key it was taken for (kubeconfig, context, release, namespace,
+    `chart`, `chartVersion`), and the status idle/scanning/done/unreachable. The suggestions come from the bundle of
+    the request's chart and version (decision 10), so they belong to that key;
   - reducer actions `scanStarted`, `scanProbe`, `scanFinished` and `applyDetection`. `applyDetection` merges the
     `Suggest` actions (decision 7) and is the only implementation of that merge. It takes the suggestions and the
-    ids of the dependencies Stage 4 hides (`infraHidden` with the current features). Its table test: unset + `set` →
+    ids of the dependencies Stage 4 hides (`infraHidden` with the current features). It skips every suggestion whose
+    dependency is not in `state.dependencies` (none are before `infrastructureLoaded`), so it never writes a choice
+    the chart does not declare, which profile validation refuses (`is not a known dependency`). Its table test: a
+    suggestion for an undeclared dependency → no entry written; unset + `set` →
     detected; detected + `set` → updated; detected with `issuer: a` + `set` with two issuers (no answer, options
     `b`, `c`) → `issuer` removed, both offered; detected `cluster` with `issuer: a` + own-release `set` `bundled` →
     `issuer` removed; detected + `clear` → no mode, no `source`, detected answers removed, and the entry gone when
@@ -378,11 +385,16 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
     - kubeconfig or context changed, or the target switched to `file`: `Session.scan` is cleared and every
       `detected` choice is reset as by `clear`, while a user's or loaded choice stays;
     - release name or namespace changed: `Session.scan` is cleared and `detected` choices stay;
+    - `chart` or `chartVersion` changed (a role preset's chart switch, `roleApplied` with a `chartSwitch`):
+      `Session.scan` is cleared. `roleApplied` already empties `infrastructure` and `dependencies` then, so no
+      `detected` choice is left, and the next Stage 4 visit re-scans for the new bundle instead of re-applying the
+      old one's suggestions (for example `certManager`/`postgres` after a switch to `trust-anchor`, whose bundle has
+      no `infrastructure:`);
     - any other Target answer: nothing changes.
 
     A third: a feature change that hides `mongo` resets a `detected` mongo choice and keeps a user's one;
   - `setInfraMode`/`setInfraAnswer` drop `source`;
-  - a change on Target of any of the four key fields (kubeconfig, context, `releaseName`, `namespace`) clears
+  - a change of any of the six key fields (kubeconfig, context, `releaseName`, `namespace`, `chart`, `chartVersion`) clears
     `Session.scan`, so ownership (decision 3) is never judged against a release the user has since renamed. The next
     visit to Stage 4 re-scans with the new key. A detected mode is a `detected` choice, so the re-scan's `set` replaces
     it (for example `cluster` becomes `bundled` when the new release turns out to own the controller), and its `clear`
@@ -391,7 +403,14 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
     7), because those findings were about another cluster;
   - each Stage 4 visit with a finished scan dispatches `applyDetection` again with the stored suggestions, so a
     dependency that a feature change has just shown gets its pre-selection without a new scan;
-  - opening a profile keeps `source`.
+  - `source` survives every place that rebuilds a choice as `{mode, answers}`, because TypeScript does not flag the
+    optional field when it is dropped, and a dropped `source` turns a detected choice into a sticky user choice:
+    - `infraChoices` in `ui/src/api/profile.ts` copies `source`, and the `Profile.infrastructure` type beside it
+      declares it, so opening a profile keeps it (and saving writes it);
+    - `declaredInfrastructure` in `ui/src/state/infrastructure.ts`, which rebuilds every kept entry when anything is
+      pruned, copies `source` only while the pruned choice still has a mode, so it never produces a `detected` source
+      without a mode. Reducer test: a detected choice survives an `infrastructureLoaded` that prunes one of its
+      answers with `source` intact, and a detected choice whose mode is pruned loses its `source`.
 - **`ui/src/stages/Infrastructure.tsx` + `infrastructureText.ts`** (every text is UI copy or bundle data):
   - **The detection panel at the top**, per MOCKUPS S4:
     - "Found in `<context>`: …" and "Not found: …" lines from the probes, for example *cert-manager v1.21 found in
@@ -405,7 +424,7 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
     you press Install.*
   - The scan request sends the target's release and namespace from the Target answers.
   - **Auto-scan** when Stage 4 is shown with a cluster target, a context, a non-empty release name and namespace, and
-    no scan exists for that (kubeconfig, context, release, namespace) key. **[Scan again]** is disabled while any of
+    no scan exists for that (kubeconfig, context, release, namespace, chart, chartVersion) key. **[Scan again]** is disabled while any of
     them is missing. With an empty release name or namespace there is no scan and no request, so the server's 400 is
     never hit, and detected modes from an earlier scan stay as they are (`keep`).
   - **Degraded messages**, with no error styling and nothing blocking:
@@ -439,6 +458,8 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
     annotations now match (a user's choice stays as it was);
   - a scan of context A pre-selects cert-manager `cluster` with an issuer, then Target switches to an unreachable
     context B: `certManager` has no mode, no issuer and no badge, and the "nothing is pre-selected" message shows;
+  - a scan, then a role preset switches the chart to `trust-anchor`: `Session.scan` is cleared, Stage 4 writes no
+    `certManager`/`postgres` choice from the old suggestions, and the saved profile validates;
   - the same scan of A, then Target switches to File only: no detected choice and no badge remain, and the File-only
     message shows; a user's choice made before the switch stays;
   - a reopened profile with `source: detected` whose context is unreachable: the choice stays with its badge, and the
@@ -473,7 +494,7 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
   - US-4.3 (#133, shipped, ADR 0028): read-only scan in core `internal/cluster` (`Connect` + `Scan`, GET-only transport,
     probes certManager/postgresOperator/mongoOperator/ingressClasses/storageClasses/otel/releases, each failing on its
     own); bundle `detect: {probe, mode, ownRelease, answers}` → core `internal/detect.Suggest` (set/clear/keep; a
-    controller of the target release → `bundled`, only `notFound` clears); the UI reducer is the only merge and skips hidden dependencies; scans keyed on context + release, a new context or File only resets `detected`. Profile
+    controller of the target release → `bundled`, only `notFound` clears); the UI reducer is the only merge and skips hidden dependencies; scans keyed on context + release + chart version, a new context or File only resets `detected`. Profile
     `infrastructure.<dep>.source: detected` until the user edits it. `GET /api/cluster/scan` + WS `scanProbe`/`scanDone`.
     Release payloads are decoded in memory only, paged; errors are categories, never raw client-go text.
   ```
