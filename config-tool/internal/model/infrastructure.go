@@ -44,6 +44,8 @@ type Dependency struct {
 	Modes      []Mode      `yaml:"modes"`
 	// Detect, when set, lets a cluster scan pre-select the mode.
 	Detect *Detect `yaml:"detect"`
+	// Install, on a cluster-wide dependency with a cluster mode, is the upstream chart that installs it once.
+	Install *InstallSpec `yaml:"install"`
 }
 
 // Mode is one way to meet a dependency; its targets render only while it is the chosen mode.
@@ -369,6 +371,9 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 	}
 	if err := checkDetect(d); err != nil {
 		return nil, nil, fmt.Errorf("detect: %w", err)
+	}
+	if err := checkInstall(d); err != nil {
+		return nil, nil, fmt.Errorf("install: %w", err)
 	}
 	modeID := InfraModeID(d.ID)
 	mode, err := compileFoundation(Foundation{ID: modeID, Stage: StageInfrastructure, Type: TypeChoice, Label: d.Title, Options: options}, topLevelKeys)
