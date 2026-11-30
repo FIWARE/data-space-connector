@@ -35,7 +35,7 @@ func Targets(b model.Bundle, answerID string) []TargetRef {
 	// FoundationOrder puts every default after the answers it references, so one pass closes the set.
 	for _, id := range b.FoundationOrder() {
 		f, _ := b.Foundation(id)
-		if f.DefaultTemplate() != nil && slices.ContainsFunc(f.DefaultRefs(), reached) {
+		if f.HasDefault() && slices.ContainsFunc(f.DefaultRefs(), reached) {
 			reach[id] = true
 		}
 	}

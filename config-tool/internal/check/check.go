@@ -31,12 +31,14 @@ const (
 	didWebSeparator = ":"
 	// rootDot is the trailing dot of a fully qualified host name.
 	rootDot = "."
+	// idSeparator ends the dependency segment of an infrastructure field.
+	idSeparator = "."
 )
 
 // Evaluate returns the findings of b's rules over p, sorted by severity, stage and rule id; a rule's own
-// findings keep foundation order. Rules read resolved answers, so a derived default counts, and never read
-// features, since every host renders whatever the role. The precondition kinds read the tree rendered with opts
-// over the loaded file. It errors when the answers do not resolve or the render fails.
+// findings keep foundation order. Rules read resolved answers, so a derived default counts, and read features only
+// through a when on features.<id> and in componentUnset, which skips the rows Stage 4 hides. The precondition kinds
+// read the tree rendered with opts over the loaded file. It errors when the answers do not resolve or the render fails.
 func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding, error) {
 	answers, err := render.Answers(b, p)
 	if err != nil {
@@ -52,7 +54,9 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding
 		var fs []Finding
 		switch {
 		case r.Distinct != nil:
-			fs, err = distinct(b, r, p, answers)
+			if allHold(b, r.When, p, answers) {
+				fs, err = distinct(b, r, p, answers)
+			}
 		case r.DIDWebHost != nil:
 			fs = didWebHost(r, answers)
 		// Before the plain when case: a memoryLimit rule's when is only its precondition.
@@ -67,6 +71,10 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding
 		case r.NoProxyCoverage != nil:
 			if allHold(b, r.When, p, answers) {
 				fs, err = noProxyCoverage(b, r, p, answers, values)
+			}
+		case r.ComponentUnset != nil:
+			if allHold(b, r.When, p, answers) {
+				fs, err = componentUnset(b, r, p, answers)
 			}
 		case r.ValueSet != nil:
 			if allHold(b, r.When, p, answers) && valueSet(r, values) {
@@ -101,36 +109,86 @@ func finding(r model.CheckRule, field, related, message string) Finding {
 	}
 }
 
-// distinct returns one finding per pair of r's foundations resolving to the same host. It points at the pinned
-// one of the pair when exactly one is given, else at the later one.
+// distinct returns one finding per pair of r's foundations resolving to the same value: hosts compare normalized,
+// dbName values exactly, since quoted PostgreSQL identifiers are case-sensitive. It points at the pinned one of the
+// pair when exactly one is given, else at the later one.
 func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any) ([]Finding, error) {
 	ids := b.DistinctIDs(r)
+	resolve := host
+	if f, _ := b.Foundation(ids[0]); f.Type == model.TypeDBName {
+		resolve = exact
+	}
 	var out []Finding
 	for i, first := range ids {
-		h, ok := host(answers, first)
+		v, ok := resolve(answers, first)
 		if !ok {
 			continue
 		}
 		for _, second := range ids[i+1:] {
-			if h2, ok := host(answers, second); !ok || h2 != h {
+			if v2, ok := resolve(answers, second); !ok || v2 != v {
 				continue
 			}
 			msg, err := r.RenderMessage(map[string]string{
-				model.MessageFirst: label(b, first), model.MessageSecond: label(b, second), model.MessageHost: h,
+				model.MessageFirst: label(b, first), model.MessageSecond: label(b, second),
+				model.MessageHost: v, model.MessageValue: v,
 			})
 			if err != nil {
 				return nil, err
 			}
 			field, related := second, first
-			if _, firstGiven := p.Answers[first]; firstGiven {
-				if _, secondGiven := p.Answers[second]; !secondGiven {
-					field, related = first, second
-				}
+			if given(p, first) && !given(p, second) {
+				field, related = first, second
 			}
-			out = append(out, finding(r, model.AnswerFieldPrefix+field, model.AnswerFieldPrefix+related, msg))
+			out = append(out, finding(r, fieldOf(field), fieldOf(related), msg))
 		}
 	}
 	return out, nil
+}
+
+// componentUnset returns one finding per components row of r's dependency that asks r's question, whose features
+// are all on, whose question's when holds, and whose expanded answer does not resolve. It points at that row's field.
+func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any) ([]Finding, error) {
+	cu := r.ComponentUnset
+	d, _ := b.Dependency(cu.Dependency)
+	var out []Finding
+	for _, row := range d.Components {
+		if !slices.Contains(row.Questions, cu.Question) {
+			continue
+		}
+		id := model.InfraComponentQuestionID(d.ID, cu.Question, row.ID)
+		f, _ := b.Foundation(id)
+		if _, ok := answers[id]; ok || !featuresOn(p, f.Features) || !conditionsHold(f.AskedWhen, answers) {
+			continue
+		}
+		msg, err := r.RenderMessage(map[string]string{
+			model.MessageComponent: row.Label, model.MessageField: perComponentLabel(d, cu.Question),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, finding(r, fieldOf(id), "", msg))
+	}
+	return out, nil
+}
+
+// conditionsHold reports whether every condition holds over the resolved answers.
+func conditionsHold(cs []model.TargetCondition, answers map[string]any) bool {
+	return !slices.ContainsFunc(cs, func(c model.TargetCondition) bool { return !c.Holds(answers) })
+}
+
+// featuresOn reports whether every feature of ids is enabled in p.
+func featuresOn(p profile.Profile, ids []string) bool {
+	return !slices.ContainsFunc(ids, func(id string) bool { return !p.Features[id].Enabled })
+}
+
+// perComponentLabel is the label of perComponent question q of d; the bundle validated that one mode declares it.
+func perComponentLabel(d model.Dependency, q string) string {
+	for _, m := range d.Modes {
+		if i := slices.IndexFunc(m.PerComponent, func(pq model.Question) bool { return pq.ID == q }); i >= 0 {
+			return m.PerComponent[i].Label
+		}
+	}
+	return q
 }
 
 // didWebHost returns a finding when the resolved DID is a did:web whose host is not the resolved document host.
@@ -160,15 +218,53 @@ func host(answers map[string]any, id string) (string, bool) {
 	return normalize(s), ok
 }
 
+// exact returns the resolved answer id unchanged; false when it is unanswered.
+func exact(answers map[string]any, id string) (string, bool) {
+	s, ok := answers[id].(string)
+	return s, ok
+}
+
 // normalize makes host names compare equal regardless of case and a trailing root dot.
 func normalize(h string) string {
 	return strings.ToLower(strings.TrimSuffix(h, rootDot))
 }
 
-// label is the label of foundation id as the bundle declares it.
+// label is the label of foundation id as the bundle declares it, or for an expanded perComponent answer, the label
+// of its components row.
 func label(b model.Bundle, id string) string {
-	i := slices.IndexFunc(b.Foundations, func(f model.Foundation) bool { return f.ID == id })
-	return b.Foundations[i].Label
+	if i := slices.IndexFunc(b.Foundations, func(f model.Foundation) bool { return f.ID == id }); i >= 0 {
+		return b.Foundations[i].Label
+	}
+	for _, d := range b.Dependencies() {
+		for _, row := range d.Components {
+			for _, q := range row.Questions {
+				if model.InfraComponentQuestionID(d.ID, q, row.ID) == id {
+					return row.Label
+				}
+			}
+		}
+	}
+	return id
+}
+
+// fieldOf is the open-field id of answer id: its infrastructure field for a synthetic answer, else answers.<id>.
+func fieldOf(id string) string {
+	if field, ok := model.InfraAnswerField(id); ok {
+		return field
+	}
+	return model.AnswerFieldPrefix + id
+}
+
+// given reports whether p answers id itself, rather than id deriving from a default.
+func given(p profile.Profile, id string) bool {
+	field, ok := model.InfraAnswerField(id)
+	if !ok {
+		_, ok = p.Answers[id]
+		return ok
+	}
+	dep, local, _ := strings.Cut(strings.TrimPrefix(field, model.InfrastructureFieldPrefix), idSeparator)
+	_, ok = p.Infrastructure[dep].Answers[local]
+	return ok
 }
 
 // allHold reports whether every condition of ws holds.
@@ -176,14 +272,17 @@ func allHold(b model.Bundle, ws []model.RuleWhen, p profile.Profile, answers map
 	return !slices.ContainsFunc(ws, func(w model.RuleWhen) bool { return !holds(b, w, p, answers) })
 }
 
-// holds reports whether w's field resolves to w.Equals, or for Unset or Set whether the answer is absent or
-// resolves; an unanswered or non-string field never equals anything.
+// holds reports whether w's field resolves to w.Equals, for NotEquals whether it does not resolve to it, or for
+// Unset or Set whether the answer is absent or resolves; an unanswered or non-string field never equals anything.
 func holds(b model.Bundle, w model.RuleWhen, p profile.Profile, answers map[string]any) bool {
 	if w.Unset || w.Set {
 		_, ok := answers[answerID(b, w.Field)]
 		return ok == w.Set
 	}
 	v, ok := value(b, w.Field, p, answers)
+	if w.NotEquals != "" {
+		return !ok || v != w.NotEquals
+	}
 	return ok && v == w.Equals
 }
 

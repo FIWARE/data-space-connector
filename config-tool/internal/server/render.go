@@ -212,7 +212,7 @@ func (s *Server) handleFoundations(w http.ResponseWriter, r *http.Request) {
 		// Declared foundations compile, so the compiled one exists.
 		c, _ := b.Foundation(f.ID)
 		body.Foundations = append(body.Foundations, foundationBody{
-			ID: f.ID, Stage: f.Stage, Type: f.Type, Group: c.Group, Default: f.Default, DefaultWhen: c.DefaultWhen, Prefix: f.Prefix, Options: append([]model.Option{}, f.Options...),
+			ID: f.ID, Stage: f.Stage, Type: f.Type, Group: c.Group, Default: f.Default, DefaultWhen: f.DefaultWhen, Prefix: f.Prefix, Options: append([]model.Option{}, f.Options...),
 			Label: f.Label, Help: f.Help, Doc: f.Doc,
 			Targets: targets, Count: len(targets), Components: components, Features: append([]string{}, f.Features...),
 		})

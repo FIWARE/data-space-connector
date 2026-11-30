@@ -148,10 +148,11 @@ func resolve(b model.Bundle, p profile.Profile) (resolution, error) {
 		f, _ := b.Foundation(id)
 		v, ok := given[id]
 		if !ok {
-			if !defaults(f, r) {
+			d, ok := activeDefault(f, r)
+			if !ok {
 				continue
 			}
-			s, err := model.Execute(f.DefaultTemplate(), r.ns)
+			s, err := model.Execute(d.Template(), r.ns)
 			if err != nil {
 				return resolution{}, fmt.Errorf("render: default of %s: %w", id, err)
 			}
@@ -169,13 +170,9 @@ func resolve(b model.Bundle, p profile.Profile) (resolution, error) {
 	return r, nil
 }
 
-// defaults reports whether f's default applies: it has one, its default refs are resolved, and DefaultWhen and
-// AskedWhen hold.
-func defaults(f model.CompiledFoundation, r resolution) bool {
-	if f.DefaultTemplate() == nil || !r.resolved(f.DefaultRefs()) || !holdAll(f.AskedWhen, r.answers) {
-		return false
-	}
-	return f.DefaultWhen == nil || f.DefaultWhen.Holds(r.answers)
+// activeDefault is the default of f that applies over r; false when none does.
+func activeDefault(f model.CompiledFoundation, r resolution) (model.CompiledDefault, bool) {
+	return f.ActiveDefault(r.answers, r.resolved)
 }
 
 // checkPrefix refuses v when it does not start with f's prefix; a prefix over unresolved answers is not checked.

@@ -4,8 +4,10 @@
 #
 # The foundations list (ADR 0020) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
 #   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
-#   type     string | hostname | domain | did | url | secretName | resourceName | email, each checked with one
-#            pattern; choice, one of its options;
+#   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
+#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI), each
+#            checked with one pattern; port, a string of 1-65535;
+#            choice, one of its options;
 #            bool, true or false; credentialTypes, a list of {type, description?}. Only copy writes a bool or a list
 #   group    organization | dataspace | network (default) | platform | egress: the Stage 3 panel that asks it
 #   options  a choice's {value, label, note}; note is optional text shown at the point of choice
@@ -31,6 +33,7 @@
 #   tpl    renders its one template arg
 #   join   renders every template arg and joins the results with sep
 #   copy   takes the answer its one {{ .id }} arg names, keeping its type
+#   int    renders its one template arg and writes it as a YAML integer, where the chart's key is an int port
 #   const  writes its one scalar arg verbatim; only under a list index, to complete an owned list, with requires,
 #          or in an infrastructure mode, whose condition gates it
 # Helm replaces a list instead of merging it, so a path indexes into a list only when the targets write
@@ -52,11 +55,13 @@
 #   stage     the stage that shows field; it labels and links the finding
 #   field     target.environment, answers.<foundation id> or infrastructure.<dependency>[.<question>] (its mode, or
 #             a question), the open field the finding points at
-#   when      [{field, equals | unset: true}]: all must hold over the resolved answers, so a derived default counts;
-#             field may also be features.<feature id> (equals on|off, absent is off); unset takes answers.<id> and infrastructure.* only
-#   distinct  {prefix}, instead of field and when: an error per pair of hostname foundations whose id starts with
-#             prefix (ending in a dot) and that resolve to the same host, ignoring case and a trailing dot. The
-#             message may use {{ .first }}, {{ .second }} (the pair's labels) and {{ .host }}
+#   when      [{field, equals | notEquals | unset: true}]: all must hold over the resolved answers, so a derived
+#             default counts; notEquals also holds while the field is unset; field may also be
+#             features.<feature id> (equals on|off, absent is off); unset takes answers.<id> and infrastructure.* only
+#   distinct  {prefix}, instead of field, with when as its precondition: an error per pair of foundations of one
+#             type, hostname or dbName, whose id starts with prefix (ending in a dot) and that resolve to the same
+#             value; a host ignores case and a trailing dot, a dbName compares exactly. The message may use
+#             {{ .first }}, {{ .second }} (the pair's labels), {{ .value }} and, for hosts, {{ .host }}
 #   didWebHost {did, host}, instead of field and when: a finding when the did:web DID's host (decoded, without port)
 #             is not the resolved host foundation. Neither kind reads features: every host renders whatever the role
 #   memoryLimit {components}, with field and when as its precondition: one finding naming every listed component
@@ -75,6 +80,10 @@
 #             a loaded value renamed, may use {{ .service }} and {{ .path }}; unrenamed {{ .service }} only
 #   valueSet  {path}, with field and when as its precondition: the message while the final values hold a non-empty
 #             value at path
+#   componentUnset {dependency, question}, with field and when as its precondition: an error per components row of
+#             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
+#             does not resolve while the question's own when holds. The message may use {{ .component }} (the
+#             row's label) and {{ .field }}
 #
 # The infrastructure list (ADR 0026) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
 # infra.<dependency>.mode, a choice without a default, and infra.<dependency>.<question> per question, which
@@ -82,13 +91,25 @@
 #   id           one id segment (certManager): the key in the profile's infrastructure map
 #   title, help, doc
 #   clusterWide  a cluster runs the dependency once; its bundled mode must then carry warning and doc
+#   features     feature ids, display only as on a foundation: Stage 4 hides the dependency, a row or a question
+#                while any of them is off, and a hidden question is not open. Render and rules ignore them (US-5.3)
+#   components   [{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose, targets}]:
+#                the rows a mode's perComponent questions expand over (ADR 0027). questions is the subset of
+#                perComponent ids the row asks; defaults maps a question id to the row's default, which applies
+#                when no gated default of the question holds or the question is in fixedDefaults; secretKeys and
+#                purpose fill the row's Secret requirement; targets are ordinary targets over the row's answers,
+#                rendered only while the mode that declares perComponent is chosen
 #   modes        [{id, label, note, warning, doc, development, productionDoc, targets, questions, perIngress,
-#                perIngressQuestion}]: id is bundled | cluster | external; development (suitable for development
-#                only) needs productionDoc. Every target of a mode, its questions' included, renders only while
-#                the mode is chosen, so two modes may write one path
-#     questions  {id, type, label, help, doc, options, default, when: {question, equals}, readOnly, targets}: as a
-#                foundation; id is one segment, unique across the modes, never mode; when names a question of the
-#                same mode by its local id and gates the question and its targets
+#                perIngressQuestion, perComponent}]: id is bundled | cluster | external; development (suitable for
+#                development only) needs productionDoc. Every target of a mode, its questions' and rows' included,
+#                renders only while the mode is chosen, so two modes may write one path
+#     questions  {id, type, label, help, doc, options, default, defaults, features, when: {question, equals},
+#                readOnly, targets}: as a foundation; id is one segment, unique across the modes, never mode; when
+#                names a question of the same mode by its local id and gates the question and its targets. Unlike a
+#                foundation, any type may have a constant default, since the mode gates every target reading it
+#     perComponent  questions asked once per components row that lists them, as <id>.<row>, read as
+#                {{ .infra.<dependency>.<id>.<row> }}. defaults [{when: {question, equals}, value}] is ordered, and
+#                the first entry whose when holds wins; a secretName question may carry a nameless requirement
 #     perIngress [{key, fn, args, sep}]: a target below every ingresses row's path, rendered only while the row's
 #                owner resolves
 #     perIngressQuestion {id, type, label, help, doc, key, replaces}: asked once per ingresses row, as
@@ -101,7 +122,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 19
+revision: 21
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -496,6 +517,88 @@ rules:
       Let's Encrypt checks each host through the ingress controller. Without its ingress class, the chart assumes
       nginx, and on a cluster with another controller no certificate is ever issued.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
+  - id: postgis-for-scorpio-cluster
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.clusterPostgis
+    when:
+      - {field: features.data.scorpio, equals: "on"}
+      - {field: infrastructure.postgres, equals: cluster}
+      - {field: infrastructure.postgres.clusterPostgis, notEquals: "yes"}
+    message: >-
+      Scorpio needs PostGIS, and the PostgreSQL operator already in the cluster may run an image without it. Confirm
+      that its image ships PostGIS.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  - id: postgis-for-scorpio-external
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.postgis
+    when:
+      - {field: features.data.scorpio, equals: "on"}
+      - {field: infrastructure.postgres, equals: external}
+      - {field: infrastructure.postgres.postgis, notEquals: "yes"}
+    message: >-
+      Scorpio needs PostGIS in its database, and in template1 for the databases it creates per tenant, unless its
+      role is a superuser. Confirm that the server has it.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  # In the shared layout, components with one role write into one schema, where their migration tables collide.
+  - id: distinct-db-users
+    severity: error
+    stage: infrastructure
+    when:
+      - {field: infrastructure.postgres, equals: external}
+      - {field: infrastructure.postgres.layout, equals: shared}
+    distinct: {prefix: infra.postgres.user.}
+    message: >-
+      {{ .first }} and {{ .second }} both connect as {{ .value }}. In the shared layout every component needs a role,
+      and so a schema, of its own.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  # A component without a host keeps the chart's in-cluster postgres, which external switches off.
+  - id: postgres-host-unresolved
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.server
+    when: [{field: infrastructure.postgres, equals: external}]
+    componentUnset: {dependency: postgres, question: host}
+    message: >-
+      {{ .component }} has no database host, so it would connect to the chart's in-cluster server, which this mode
+      does not deploy. Answer the server or the component's {{ .field }}.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  - id: postgres-shared-database-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.sharedDatabase
+    when:
+      - {field: infrastructure.postgres, equals: external}
+      - {field: infrastructure.postgres.layout, equals: shared}
+      - {field: infrastructure.postgres.sharedDatabase, unset: true}
+    message: >-
+      The shared layout needs the shared database. Without it, every component keeps a database of its own.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  # The chart's default deploys no MongoDB, so the marketplace would have no store.
+  - id: mongo-for-local-marketplace
+    severity: error
+    stage: infrastructure
+    field: infrastructure.mongo
+    when:
+      - {field: features.market.local, equals: "on"}
+      - {field: infrastructure.mongo, unset: true}
+    message: >-
+      The local marketplace needs MongoDB. Choose how it runs, even when the loaded file already deploys one: the
+      tool does not take the choice from it.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb
+  - id: mongo-server-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.mongo.server
+    when:
+      - {field: features.market.local, equals: "on"}
+      - {field: infrastructure.mongo, equals: external}
+      - {field: infrastructure.mongo.server, unset: true}
+    message: >-
+      The marketplace has no MongoDB host, so it would connect to the chart's in-cluster server, which this mode does
+      not deploy.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -567,6 +670,13 @@ lists:
       - {name: OTEL_LOGS_EXPORTER, value: none}
   - path: vc-operator.extraEnvVars
     key: name
+  - path: scorpio.additionalEnvVars
+    key: name
+    base:
+      - {name: QUARKUS_OTEL_ENABLED, value: "false"}
+      - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: ""}
+      - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, value: grpc}
+      - {name: QUARKUS_OTEL_SERVICE_NAME, value: scorpio}
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumes
     key: name
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumeMounts
@@ -752,6 +862,315 @@ infrastructure:
           key: 'tls[0].secretName'
           replaces: true
           requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: The TLS certificate and key of a public host.}
+  # ADR 0027. The external rows' targets are the verified key table there. bundled and cluster keep the Zalando CR the
+  # vc-authentication subchart renders from managedPostgres.config and add Scorpio's and the status list server's
+  # role and database, as k3s/provider.yaml does; Scorpio stays on the postgres superuser, which PostGIS needs.
+  - id: postgres
+    title: PostgreSQL
+    help: >-
+      The database server of Keycloak, the Trusted Issuers List, the verifier, the policy administration point,
+      Scorpio, IdentityHub and the status list server.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+    clusterWide: true
+    components:
+      - id: keycloak
+        label: Keycloak
+        features: [identity.issuer]
+        questions: [host, port, database, schema, secret]
+        defaults: {database: keycloakdb, schema: keycloak, secret: "{{ .target.release }}-keycloak-postgres"}
+        secretKeys: [username, password]
+        purpose: >-
+          Keycloak's role (suggested: keycloak) and its password. The role owns its database, or in the shared
+          layout the schema keycloak.
+        targets:
+          - {path: keycloak.database.host, fn: copy, args: ["{{ .infra.postgres.host.keycloak }}"]}
+          - {path: keycloak.database.port, fn: tpl, args: ["{{ .infra.postgres.port.keycloak }}"]}
+          - {path: keycloak.database.name, fn: copy, args: ["{{ .infra.postgres.database.keycloak }}"]}
+          - {path: keycloak.database.schema, fn: copy, args: ["{{ .infra.postgres.schema.keycloak }}"]}
+          - {path: keycloak.database.existingSecret, fn: copy, args: ["{{ .infra.postgres.secret.keycloak }}"]}
+          - {path: keycloak.database.secretKeys.usernameKey, fn: const, args: [username]}
+          - {path: keycloak.database.secretKeys.passwordKey, fn: const, args: [password]}
+      - id: til
+        label: Trusted Issuers List
+        features: [access.verification]
+        questions: [host, port, database, user, secret]
+        defaults: {database: tildb, user: til, secret: "{{ .target.release }}-til-postgres"}
+        secretKeys: [password]
+        purpose: >-
+          The password of the Trusted Issuers List's role, which owns its database, or in the shared layout the
+          schema of the same name.
+        targets:
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.host, fn: copy, args: ["{{ .infra.postgres.host.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.port, fn: int, args: ["{{ .infra.postgres.port.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.name, fn: copy, args: ["{{ .infra.postgres.database.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.username, fn: copy, args: ["{{ .infra.postgres.user.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.existingSecret.enabled, fn: const, args: [true]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.existingSecret.key, fn: const, args: [password]}
+      - id: verifier
+        label: Verifier
+        note: >-
+          The verifier reads its role from the Secret. In the shared layout that role has to be its own, for
+          example ccs, owning the schema of the same name.
+        features: [access.verification]
+        questions: [host, port, database, secret]
+        defaults: {database: ccsdb, secret: "{{ .target.release }}-verifier-postgres"}
+        secretKeys: [username, password]
+        purpose: >-
+          The verifier's role (suggested: ccs) and its password. The role owns its database, or in the shared layout
+          the schema of the same name, so it has to be a role of its own there.
+        targets:
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.host, fn: copy, args: ["{{ .infra.postgres.host.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.port, fn: int, args: ["{{ .infra.postgres.port.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.name, fn: copy, args: ["{{ .infra.postgres.database.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.existingSecret.usernameKey, fn: const, args: [username]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.existingSecret.passwordKey, fn: const, args: [password]}
+      - id: pap
+        label: Policy administration
+        features: [access.policies]
+        questions: [host, port, database, user, secret]
+        defaults: {database: papdb, user: pap, secret: "{{ .target.release }}-pap-postgres"}
+        secretKeys: [password]
+        purpose: >-
+          The password of the policy administration point's role. The role has to own the tables, which the PAP
+          alters at startup: it owns its database, or in the shared layout the schema of the same name.
+        targets:
+          - path: decentralizedIam.odrlAuthorization.odrl-pap.database.url
+            fn: tpl
+            args: ["jdbc:postgresql://{{ .infra.postgres.host.pap }}:{{ .infra.postgres.port.pap }}/{{ .infra.postgres.database.pap }}"]
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.username, fn: copy, args: ["{{ .infra.postgres.user.pap }}"]}
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.existingSecret.enabled, fn: const, args: [true]}
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.pap }}"]}
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.existingSecret.key, fn: const, args: [password]}
+      # The subchart has no port or database key; the image reads DBPORT and DBNAME.
+      - id: scorpio
+        label: Scorpio
+        note: >-
+          Scorpio needs a database of its own in both layouts, with the PostGIS extension in it. It creates one
+          more database per NGSI-LD tenant, so PostGIS also has to be in template1, unless its role is a superuser.
+        features: [data.scorpio]
+        questions: [host, port, database, user, secret]
+        defaults: {database: ngb, user: ngb, secret: "{{ .target.release }}-scorpio-postgres"}
+        fixedDefaults: [database]
+        secretKeys: [password]
+        purpose: >-
+          The password of Scorpio's role, which owns its database and has CREATEDB. Scorpio creates PostGIS in every
+          tenant database, so PostGIS has to be in template1, or the role has to be a superuser.
+        targets:
+          - {path: scorpio.db.dbhost, fn: copy, args: ["{{ .infra.postgres.host.scorpio }}"]}
+          - {path: scorpio.db.user, fn: copy, args: ["{{ .infra.postgres.user.scorpio }}"]}
+          - {path: scorpio.db.existingSecret.enabled, fn: const, args: [true]}
+          - {path: scorpio.db.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.scorpio }}"]}
+          - {path: scorpio.db.existingSecret.key, fn: const, args: [password]}
+          - {path: scorpio.additionalEnvVars, element: {key: DBPORT, value: {value: "{{ .infra.postgres.port.scorpio }}"}}}
+          - {path: scorpio.additionalEnvVars, element: {key: DBNAME, value: {value: "{{ .infra.postgres.database.scorpio }}"}}}
+      - id: identityhub
+        label: IdentityHub
+        note: IdentityHub creates its tables in the schema public, so it needs a database of its own in both layouts.
+        features: [dsp.edc]
+        questions: [host, port, database, user, secret]
+        defaults: {database: ih, user: ih, secret: "{{ .target.release }}-identityhub-postgres"}
+        fixedDefaults: [database]
+        secretKeys: [password]
+        purpose: The password of IdentityHub's role, which owns its database.
+        targets:
+          - {path: identityhub.postgresql.host, fn: copy, args: ["{{ .infra.postgres.host.identityhub }}"]}
+          - {path: identityhub.postgresql.port, fn: tpl, args: ["{{ .infra.postgres.port.identityhub }}"]}
+          - {path: identityhub.postgresql.database, fn: copy, args: ["{{ .infra.postgres.database.identityhub }}"]}
+          - {path: identityhub.postgresql.auth.username, fn: copy, args: ["{{ .infra.postgres.user.identityhub }}"]}
+          - {path: identityhub.postgresql.auth.existingSecret, fn: copy, args: ["{{ .infra.postgres.secret.identityhub }}"]}
+          - {path: identityhub.postgresql.auth.existingSecretPasswordKey, fn: const, args: [password]}
+      - id: statusList
+        label: Status list
+        features: [identity.statuslist]
+        questions: [host, port, database, user, secret]
+        defaults: {database: statuslistdb, user: statuslist, secret: "{{ .target.release }}-status-list-postgres"}
+        secretKeys: [password]
+        purpose: >-
+          The password of the status list server's role, which owns its database, or in the shared layout the
+          schema of the same name.
+        targets:
+          - {path: statusListServer.postgresql.host, fn: copy, args: ["{{ .infra.postgres.host.statusList }}"]}
+          - {path: statusListServer.postgresql.port, fn: tpl, args: ["{{ .infra.postgres.port.statusList }}"]}
+          - {path: statusListServer.postgresql.database, fn: copy, args: ["{{ .infra.postgres.database.statusList }}"]}
+          - {path: statusListServer.postgresql.auth.username, fn: copy, args: ["{{ .infra.postgres.user.statusList }}"]}
+          - {path: statusListServer.postgresql.auth.existingSecret, fn: copy, args: ["{{ .infra.postgres.secret.statusList }}"]}
+          - {path: statusListServer.postgresql.auth.existingSecretPasswordKey, fn: const, args: [password]}
+    modes:
+      - id: bundled
+        label: Install the PostgreSQL operator with the connector
+        development: true
+        productionDoc: doc/deployment-integration/roles/provider/README.md#databases
+        warning: >-
+          A cluster can only have one PostgreSQL operator. Install it with the connector only if no other release or
+          installation runs it.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [true]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public]}
+          # The operator's Secret for the statuslist role of the cluster the CR names postgres.
+          - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
+      - id: cluster
+        label: Use the PostgreSQL operator already in the cluster
+        targets:
+          - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public]}
+          - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
+        questions:
+          - id: clusterPostgis
+            type: choice
+            label: PostGIS
+            features: [data.scorpio]
+            help: >-
+              Scorpio needs the PostGIS extension. The tool requests it in the managed cluster's database ngb, which
+              only works when the cluster's operator image ships PostGIS. The operator's default image (Spilo) does;
+              a custom docker_image may not.
+            options:
+              - {value: "yes", label: The operator's image ships PostGIS}
+              - {value: "no", label: "No, or not known"}
+      - id: external
+        label: Use an existing PostgreSQL server
+        targets:
+          - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [false]}
+        questions:
+          - id: layout
+            type: choice
+            label: Layout
+            default: perComponent
+            help: >-
+              In the shared layout, every component connects with a role of its own, and the server's administrator
+              creates a schema of the same name that the role owns (CREATE SCHEMA <role> AUTHORIZATION <role>).
+              PostgreSQL's default search_path then puts each component's tables in its own schema. Scorpio and
+              IdentityHub create their tables in public, so they still need a database of their own on the server.
+            options:
+              - {value: perComponent, label: One database per component}
+              - value: shared
+                label: One shared database, with a role and a schema per component
+                note: Scorpio and IdentityHub keep databases of their own.
+          - id: server
+            type: hostname
+            label: Server
+            help: The host name of the PostgreSQL server. Each component may override it.
+          - {id: serverPort, type: port, label: Port, default: "5432", help: The server's port. Each component may override it.}
+          - id: sharedDatabase
+            type: dbName
+            label: Shared database
+            help: The database every component shares, except Scorpio and IdentityHub.
+            when: {question: layout, equals: shared}
+          - id: postgis
+            type: choice
+            label: PostGIS
+            features: [data.scorpio]
+            help: >-
+              Scorpio needs the PostGIS extension in its own database, and in template1 for the databases it creates
+              per NGSI-LD tenant, unless its role is a superuser. The tool cannot check the server.
+            options:
+              - {value: "yes", label: PostGIS is installed}
+              - {value: "no", label: "No, or not known"}
+        perComponent:
+          - {id: host, type: hostname, label: Host, default: "{{ .infra.postgres.server }}"}
+          - {id: port, type: port, label: Port, default: "{{ .infra.postgres.serverPort }}"}
+          - id: database
+            type: dbName
+            label: Database
+            defaults:
+              - {when: {question: layout, equals: shared}, value: "{{ .infra.postgres.sharedDatabase }}"}
+          - {id: user, type: dbName, label: User}
+          - {id: schema, type: dbName, label: Schema, when: {question: layout, equals: shared}}
+          - id: secret
+            type: secretName
+            label: Secret
+            help: An existing Secret that holds the component's credentials. The tool never asks for a password.
+            requirement: {kind: secret}
+  # ADR 0027. external follows LOCAL_MARKETPLACE.md#using-an-existing-mongodb, except generatePasswords: the chart
+  # creates the password Secrets only while managedMongo is enabled, so the key has no effect there.
+  - id: mongo
+    title: MongoDB
+    help: The database server of the local marketplace's charging backend and logic proxy.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb
+    clusterWide: true
+    features: [market.local]
+    components:
+      - id: charging
+        label: Charging backend
+        questions: [database, user, secret]
+        defaults: {database: charging_db, user: charging, secret: "{{ .target.release }}-charging-mongo"}
+        secretKeys: [password]
+        purpose: The password of the charging backend's user, which has readWrite on its database.
+        targets:
+          - {path: marketplace.bizEcosystemChargingBackend.db.host, fn: copy, args: ["{{ .infra.mongo.server }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.port, fn: int, args: ["{{ .infra.mongo.serverPort }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.database, fn: copy, args: ["{{ .infra.mongo.database.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.user, fn: copy, args: ["{{ .infra.mongo.user.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.existingSecret, fn: copy, args: ["{{ .infra.mongo.secret.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.secretKey, fn: const, args: [password]}
+      - id: logicProxy
+        label: Logic proxy
+        questions: [database, user, secret]
+        defaults: {database: belp_db, user: belp, secret: "{{ .target.release }}-logic-proxy-mongo"}
+        secretKeys: [password]
+        purpose: "The password of the logic proxy's user, which has readWrite on its database. The logic proxy does not URL-encode it, so it must not contain @ : / ? # [ ] or %."
+        targets:
+          - {path: marketplace.bizEcosystemLogicProxy.db.host, fn: copy, args: ["{{ .infra.mongo.server }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.port, fn: int, args: ["{{ .infra.mongo.serverPort }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.database, fn: copy, args: ["{{ .infra.mongo.database.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.user, fn: copy, args: ["{{ .infra.mongo.user.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.existingSecret, fn: copy, args: ["{{ .infra.mongo.secret.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.secretKey, fn: const, args: [password]}
+    modes:
+      - id: bundled
+        label: Install the MongoDB operator with the connector
+        development: true
+        productionDoc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
+        warning: >-
+          A cluster can only have one MongoDB operator. Install it with the connector only if no other release or
+          installation runs it.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [true]}
+          - {path: managedMongo.enabled, fn: const, args: [true]}
+      - id: cluster
+        label: Use the MongoDB operator already in the cluster
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [false]}
+          - {path: managedMongo.enabled, fn: const, args: [true]}
+      - id: external
+        label: Use an existing MongoDB server
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [false]}
+          - {path: managedMongo.enabled, fn: const, args: [false]}
+        questions:
+          - id: server
+            type: hostname
+            label: Server
+            help: The host name of the MongoDB server.
+          - id: serverPort
+            type: port
+            label: Port
+            default: "27017"
+            help: >-
+              The server's port. The marketplace's wait-for-mongodb init container ignores it and probes 27017, so on
+              another port the pods start only after that check times out (5 minutes).
+        perComponent:
+          - {id: database, type: mongoDatabase, label: Database}
+          - {id: user, type: mongoUser, label: User}
+          - id: secret
+            type: secretName
+            label: Secret
+            help: An existing Secret that holds the component's password. The tool never asks for a password.
+            requirement: {kind: secret}
 foundations:
   - id: org.displayName
     stage: foundations

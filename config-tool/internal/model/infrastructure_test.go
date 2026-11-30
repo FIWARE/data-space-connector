@@ -47,7 +47,7 @@ func TestInfrastructureCompile(t *testing.T) {
 		t.Errorf("FoundationOrder = %v, want every compiled id, each after its refs", order)
 	}
 	mode, ok := b.Foundation(modeAnswer)
-	if !ok || mode.Type != TypeChoice || mode.Stage != StageInfrastructure || mode.DefaultTemplate() != nil {
+	if !ok || mode.Type != TypeChoice || mode.Stage != StageInfrastructure || mode.HasDefault() {
 		t.Fatalf("Foundation(%s) = %+v, %v; want a choice of stage infrastructure without a default", modeAnswer, mode, ok)
 	}
 	if got := mode.optionValues(); !reflect.DeepEqual(got, knownModes) {
@@ -118,28 +118,35 @@ func TestInfrastructureReplacedDefaults(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.id, func(t *testing.T) {
 			f, _ := b.Foundation(tc.id)
-			if f.DefaultTemplate() == nil || !reflect.DeepEqual(f.DefaultRefs(), tc.refs) {
-				t.Fatalf("default %v with refs %v, want one with refs %v", f.DefaultTemplate(), f.DefaultRefs(), tc.refs)
+			if !f.HasDefault() || !reflect.DeepEqual(f.DefaultRefs(), tc.refs) {
+				t.Fatalf("default %v with refs %v, want one with refs %v", firstDefault(f).Template(), f.DefaultRefs(), tc.refs)
 			}
 			if want := []TargetCondition{{ID: modeAnswer, Equals: ModeExternal}}; !reflect.DeepEqual(f.AskedWhen, want) {
 				t.Errorf("AskedWhen = %v, want %v", f.AskedWhen, want)
 			}
-			if got, err := Execute(f.DefaultTemplate(), answers); err != nil || got != tc.want {
+			if got, err := Execute(firstDefault(f).Template(), answers); err != nil || got != tc.want {
 				t.Errorf("default = %q, %v; want %q", got, err, tc.want)
 			}
-			if got := f.DefaultSource(); got != tc.source {
-				t.Errorf("DefaultSource() = %q, want %q", got, tc.source)
+			if got := firstDefault(f).Source(); got != tc.source {
+				t.Errorf("default source = %q, want %q", got, tc.source)
 			}
 		})
 	}
 }
 
 func TestInfrastructureValidation(t *testing.T) {
-	valid, err := os.ReadFile(validInfrastructure)
+	testOverrides(t, validInfrastructure, invalidInfrastructure)
+}
+
+// testOverrides runs each case of the file invalid: it replaces top-level sections of the bundle valid and expects
+// Versions to refuse the result with an error containing the case's err.
+func testOverrides(t *testing.T, validFile, invalidFile string) {
+	t.Helper()
+	valid, err := os.ReadFile(validFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(invalidInfrastructure)
+	data, err := os.ReadFile(invalidFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +168,7 @@ func TestInfrastructureValidation(t *testing.T) {
 			for k, v := range tc.Override {
 				i := slices.IndexFunc(root.Content, func(n *yaml.Node) bool { return n.Value == k })
 				if i < 0 || i%2 != 0 {
-					t.Fatalf("override %q is no top-level key of %s", k, validInfrastructure)
+					t.Fatalf("override %q is no top-level key of %s", k, validFile)
 				}
 				root.Content[i+1] = &v
 			}

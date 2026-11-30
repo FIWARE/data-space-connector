@@ -76,6 +76,8 @@ a { color: var(--accent); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
 .row > label:first-child { width: 110px; color: var(--fg-dim); }
 .row input[type="text"], .row select { min-width: 280px; padding: 5px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; color: var(--fg); }
+.component-row { border-top: 1px solid var(--line); padding-top: 6px; }
+.component-row h5 { margin: 4px 0; font-size: 12px; }
 .row .inline { display: inline-flex; align-items: center; gap: 4px; }
 .field-error { flex-basis: 100%; margin: 2px 0 0 120px; color: var(--err); font-size: 12.5px; }
 .panel > .field-error, .start > .field-error { margin-left: 0; }

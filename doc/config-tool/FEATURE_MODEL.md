@@ -226,7 +226,7 @@ Every dependency the chart shares with the cluster carries a mode instead of a b
 | Dependency | `bundled` — installed with the connector | `cluster` — already in the cluster | `external` — outside Kubernetes |
 |---|---|---|---|
 | **PostgreSQL** | `…managedPostgres.enabled: true` + `postgres-operator.enabled: true` | operator off, `managedPostgres` on — the operator is someone else's release | both off; host, port, database, user and existing Secret per component (Keycloak, TIL, verifier, PAP, Scorpio, IdentityHub, status list) |
-| **MongoDB** | `mongo-operator.enabled: true` + `managedMongo.enabled: true` | operator off, `managedMongo` on | both off; connection string + Secret for the BAE |
+| **MongoDB** | `mongo-operator.enabled: true` + `managedMongo.enabled: true` | operator off, `managedMongo` on | both off; host and port, plus database, user and existing Secret per BAE component (charging backend, logic proxy) |
 | **cert-manager** | `cert-manager.enabled: true` + `certManagerResources` issuers | subchart off, issuer name referenced | both off; the name of a TLS Secret per host |
 | **Ingress / DNS** | — | ingress class + annotations; external-dns annotations if present | hostnames point somewhere the user manages; the tool only emits the hosts |
 | **Vault** | `vault.enabled: true` + unsealer | address of the existing in-cluster Vault | external address, auth method, Secret |
@@ -305,8 +305,8 @@ already refuses a key that is not in `values.yaml`, so this is the same gate CI 
 | Public hostnames must differ per component, and resolve inside the cluster | [Hairpin DNS](../deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster) |
 | Only one release per cluster may own `postgres-operator`, `mongo-operator` or `cert-manager` | Cluster-wide resources belong to one release |
 | `identity.issuer`: the keystore path must be under `/opt/keycloak/data/<realm>/` | KC ≥ 26.6.4 reads realm keystores only from there |
-| `market.local` on ⇒ MongoDB mode ≠ *none* | The BAE has no other store |
-| `data.scorpio` with an existing PostgreSQL ⇒ PostGIS required | Scorpio's queries need it |
+| `market.local` on ⇒ MongoDB mode ≠ *none* (shipped: `mongo-for-local-marketplace`, an error) | The BAE has no other store |
+| `data.scorpio` with a PostgreSQL that is not `bundled` ⇒ PostGIS confirmed (shipped: `postgis-for-scorpio-cluster` and `-external`, errors) | Scorpio's queries need it |
 | `dsp.edc` on ⇒ a secret store chosen, and `identity.did` replaced by the IdentityHub | DCP serves the DID document from the IdentityHub |
 | `environment: production` ⇒ `did:web`, a non-self-signed issuer, memory limits on the Java components | [Sizing](../deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components) |
 | A private CA ⇒ every component that calls a public host must trust it (shipped: `ca-coverage`) | The per-component table in PREREQUISITES |

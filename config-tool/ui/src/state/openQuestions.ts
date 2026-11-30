@@ -175,8 +175,8 @@ export function openQuestions(state: AppState): OpenQuestion[] {
 function infraOpen(state: AppState): InfraFieldId[] {
   const marked = state.open.filter(isInfraFieldId)
   if (!state.dependencies) return marked
-  const { infrastructure, values, target } = state.answers
-  const ctx = infraContext(values, state.foundations, reservedRefs(target))
+  const { infrastructure, target } = state.answers
+  const ctx = infraContext(state.answers, state.foundations, reservedRefs(target), state.dependencies)
   const unanswered = new Set(unansweredInfra(infrastructure, state.dependencies, ctx))
   return shownFields(infrastructure, state.dependencies, ctx).filter((id) => unanswered.has(id) || marked.includes(id))
 }
@@ -200,8 +200,8 @@ export function foundationIssues(state: AppState): Issues {
 
 /** The Infrastructure stage's counters: its open questions and the shown answers with a format error. */
 export function infrastructureIssues(state: AppState): Issues {
-  const { infrastructure, values, target } = state.answers
-  const ctx = infraContext(values, state.foundations, reservedRefs(target))
+  const { infrastructure, target } = state.answers
+  const ctx = infraContext(state.answers, state.foundations, reservedRefs(target), state.dependencies)
   const errors = Object.keys(shownInfraErrors(infrastructure, state.dependencies, ctx)).length
   return { warnings: 0, errors, open: openCount(state, StageId.Infrastructure) }
 }

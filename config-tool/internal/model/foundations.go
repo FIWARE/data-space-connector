@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"text/template/parse"
@@ -48,6 +49,15 @@ const (
 	// TypeEmail is local@domain, the domain a TypeDomain that is no RFC 2606 example or test name, so a chart's
 	// placeholder contact can never pass.
 	TypeEmail FoundationType = "email"
+	// TypePort is a TCP port, 1 to 65535, kept as a string so templates and conditions read it like any answer.
+	TypePort FoundationType = "port"
+	// TypeDBName is a PostgreSQL identifier: a letter or '_', then letters, digits and '_'. It compares exactly,
+	// because a quoted PostgreSQL role name is case-sensitive.
+	TypeDBName FoundationType = "dbName"
+	// TypeMongoDatabase is a MongoDB database name: at most 63 bytes, none of MongoDB's forbidden characters nor '#', '%'.
+	TypeMongoDatabase FoundationType = "mongoDatabase"
+	// TypeMongoUser is a MongoDB user name that is safe in an unescaped connection URI.
+	TypeMongoUser FoundationType = "mongoUser"
 )
 
 // FoundationGroup is the Stage 3 panel a foundation is asked in.
@@ -75,6 +85,8 @@ const (
 	FnCopy Fn = "copy"
 	// FnConst writes its one scalar arg verbatim; only inside an owned list, with requires or with When.
 	FnConst Fn = "const"
+	// FnInt renders its one template arg and writes the result as a YAML integer.
+	FnInt Fn = "int"
 )
 
 // maxHostnameLength is the DNS limit on a full host name.
@@ -82,6 +94,24 @@ const maxHostnameLength = 253
 
 // maxEmailLocalLength is RFC 5321's limit on the local part of a mailbox.
 const maxEmailLocalLength = 64
+
+const (
+	// maxPort is the highest TCP port; a port answer is at least 1.
+	maxPort = 65535
+	// portPattern is a decimal without a leading zero; maxPort bounds its value.
+	portPattern = `^[1-9][0-9]{0,4}$`
+	// dbNamePattern is an unquoted identifier of at most 63 bytes, PostgreSQL's NAMEDATALEN-1.
+	dbNamePattern = `^[A-Za-z_][A-Za-z0-9_]{0,62}$`
+	// maxMongoDatabaseLength is MongoDB's limit on a database name, in bytes.
+	maxMongoDatabaseLength = 63
+	// mongoDatabasePattern refuses the characters MongoDB forbids in a database name on any platform
+	// ('/', '\', '.', ' ', '"', '$', '*', '<', '>', ':', '|', '?'), control characters, and '#' and '%',
+	// because the logic proxy appends the name to its connection URI unescaped.
+	mongoDatabasePattern = `^[^/\\. "$*<>:|?#%\x00-\x1f\x7f]+$`
+	// mongoUserPattern refuses whitespace, control characters and the URI delimiters '@ : / ? # [ ] %':
+	// the logic proxy puts the user into its connection URI unescaped.
+	mongoUserPattern = `^[^\s\x00-\x1f\x7f@:/?#\[\]%]+$`
+)
 
 const (
 	// maxURLLength caps a url answer at the length browsers and proxies reliably accept.
@@ -105,8 +135,8 @@ var (
 )
 
 var (
-	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail}
-	knownFns   = []Fn{FnTpl, FnJoin, FnCopy, FnConst}
+	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail, TypePort, TypeDBName, TypeMongoDatabase, TypeMongoUser}
+	knownFns   = []Fn{FnTpl, FnJoin, FnCopy, FnConst, FnInt}
 	// knownFoundationGroups are the Stage 3 panels, in screen order.
 	knownFoundationGroups = []FoundationGroup{GroupOrganization, GroupDataspace, GroupNetwork, GroupPlatform, GroupEgress}
 	// reservedRefs are read-only refs a default may read that no foundation declares; the render seeds them.
@@ -121,6 +151,10 @@ var (
 	credentialType = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
 	// emailLocal is a dot-atom local part without the characters a chart template would have to escape.
 	emailLocal = regexp.MustCompile(`^[A-Za-z0-9_%+-]+(\.[A-Za-z0-9_%+-]+)*$`)
+	port       = regexp.MustCompile(portPattern)
+	dbName     = regexp.MustCompile(dbNamePattern)
+	mongoDB    = regexp.MustCompile(mongoDatabasePattern)
+	mongoUser  = regexp.MustCompile(mongoUserPattern)
 )
 
 // Reserved refs seeded from the Stage 1 target besides FieldTargetEnvironment (ADR 0025).
@@ -229,10 +263,9 @@ type CompiledFoundation struct {
 	Stage Stage
 	Type  FoundationType
 	Group FoundationGroup
-	// Refs are the answer ids Default, DefaultWhen and Prefix reference, sorted; nil without any. They
-	// order the foundations and leave out reserved refs; DefaultRefs alone gates the default.
-	Refs        []string
-	DefaultWhen *Condition
+	// Refs are the answer ids the defaults, their conditions, AskedWhen and Prefix reference, sorted; nil without
+	// any. They order the foundations and leave out reserved refs; ActiveDefault decides which default applies.
+	Refs []string
 	// AskedWhen are the conditions an infrastructure question is asked under; its default derives only while all
 	// hold. Nil for a declared foundation.
 	AskedWhen []TargetCondition
@@ -240,24 +273,62 @@ type CompiledFoundation struct {
 	Targets   []CompiledTarget
 	// Features gate the foundation's display only; nil when it is always shown.
 	Features []string
-	deflt    *template.Template
-	// defaultSource is the text deflt was parsed from.
-	defaultSource string
-	prefix        *template.Template
-	// defaultRefs and prefixRefs split Refs by source, so a bad reference is reported where it is.
-	defaultRefs, prefixRefs []string
-	// defaultGate is defaultRefs plus the reserved refs of Default and the DefaultWhen id: what decides the default.
+	// defaults are tried in order: the first whose When holds and whose refs resolve gives the default.
+	defaults []CompiledDefault
+	prefix   *template.Template
+	// prefixRefs are the answer ids Prefix references, so a bad reference is reported where it is.
+	prefixRefs []string
+	// defaultGate is the union of every default's gate plus the AskedWhen ids; see DefaultRefs.
 	defaultGate []string
 }
 
-// DefaultTemplate is the parsed Default; nil when the foundation has none.
-func (f CompiledFoundation) DefaultTemplate() *template.Template {
-	return f.deflt
+// CompiledDefault is one entry of a foundation's ordered defaults: a template, or a constant, applied while When holds.
+type CompiledDefault struct {
+	// When gates the entry; nil applies it whenever its refs resolve.
+	When   *Condition
+	tpl    *template.Template
+	source string
+	// refs are the answer ids the template reads; gate adds its reserved refs and the When id.
+	refs, gate []string
 }
 
-// DefaultSource is the template text DefaultTemplate was parsed from; empty when there is no default.
-func (f CompiledFoundation) DefaultSource() string {
-	return f.defaultSource
+// Template is the parsed entry.
+func (d CompiledDefault) Template() *template.Template {
+	return d.tpl
+}
+
+// Source is the text Template was parsed from.
+func (d CompiledDefault) Source() string {
+	return d.source
+}
+
+// Refs are the ids the entry reads, reserved refs and the When id included, sorted; nil for an ungated constant.
+func (d CompiledDefault) Refs() []string {
+	return d.gate
+}
+
+// Defaults are the foundation's defaults in the order they are tried; nil without any.
+func (f CompiledFoundation) Defaults() []CompiledDefault {
+	return slices.Clone(f.defaults)
+}
+
+// HasDefault reports whether f declares any default.
+func (f CompiledFoundation) HasDefault() bool {
+	return len(f.defaults) > 0
+}
+
+// ActiveDefault is the default that derives f's answer: the first entry whose When holds over answers and whose
+// Refs resolve, while every AskedWhen holds. False when none applies. resolved decides how reserved refs count.
+func (f CompiledFoundation) ActiveDefault(answers map[string]any, resolved func(ids []string) bool) (CompiledDefault, bool) {
+	if slices.ContainsFunc(f.AskedWhen, func(c TargetCondition) bool { return !c.Holds(answers) }) {
+		return CompiledDefault{}, false
+	}
+	for _, d := range f.defaults {
+		if (d.When == nil || d.When.Holds(answers)) && resolved(d.gate) {
+			return d, true
+		}
+	}
+	return CompiledDefault{}, false
 }
 
 // PrefixTemplate is the parsed Prefix; nil when the foundation has none.
@@ -265,8 +336,8 @@ func (f CompiledFoundation) PrefixTemplate() *template.Template {
 	return f.prefix
 }
 
-// DefaultRefs are the ids Default and DefaultWhen reference, reserved refs included, sorted; nil without any.
-// Unlike Refs they leave out the prefix refs, which check a value but never gate its default.
+// DefaultRefs are the ids any default or its condition references, reserved refs and the AskedWhen ids included,
+// sorted; nil without any. It is a union for reachability, not a gate: each entry is gated by its own Refs.
 func (f CompiledFoundation) DefaultRefs() []string {
 	return f.defaultGate
 }
@@ -408,6 +479,22 @@ func (t FoundationType) Check(v any) error {
 		return checkURL(s)
 	case TypeEmail:
 		return checkEmail(s)
+	case TypePort:
+		if n, err := strconv.Atoi(s); !port.MatchString(s) || err != nil || n > maxPort {
+			return fmt.Errorf("must be a port number from 1 to %d, without leading zeros", maxPort)
+		}
+	case TypeDBName:
+		if !dbName.MatchString(s) {
+			return fmt.Errorf("must be a database identifier: a letter or '_', then letters, digits and '_', at most 63 characters")
+		}
+	case TypeMongoDatabase:
+		if len(s) > maxMongoDatabaseLength || !mongoDB.MatchString(s) {
+			return fmt.Errorf(`must be a MongoDB database name of at most %d bytes, without spaces, control characters or any of / \ . " $ * < > : | ? # %%`, maxMongoDatabaseLength)
+		}
+	case TypeMongoUser:
+		if !mongoUser.MatchString(s) {
+			return fmt.Errorf("must be a MongoDB user name without whitespace, control characters or any of @ : / ? # [ ] %%")
+		}
 	case TypeChoice:
 		return fmt.Errorf("a %s is checked against its foundation's options", t)
 	default:
@@ -490,13 +577,10 @@ func checkCredentialTypes(v any) error {
 	return nil
 }
 
-// compileFoundations validates the foundations list against the lists and the resources table and returns the
-// list compiled with its topological order.
-func compileFoundations(fs []Foundation, lists []CompiledList, table *ResourceTable, topLevelKeys []string) ([]CompiledFoundation, []string, error) {
+// compileFoundations validates the foundations list against the resources table and returns the list compiled
+// with its topological order. Its elements are checked against the lists table with the infrastructure's.
+func compileFoundations(fs []Foundation, table *ResourceTable, topLevelKeys []string) ([]CompiledFoundation, []string, error) {
 	if len(fs) == 0 {
-		if err := checkElements(nil, lists); err != nil {
-			return nil, nil, err
-		}
 		return nil, nil, checkResources(table, nil, topLevelKeys)
 	}
 	compiled := make([]CompiledFoundation, len(fs))
@@ -523,9 +607,6 @@ func compileFoundations(fs []Foundation, lists []CompiledList, table *ResourceTa
 		return nil, nil, err
 	}
 	if err := checkTargetPaths(compiled); err != nil {
-		return nil, nil, err
-	}
-	if err := checkElements(compiled, lists); err != nil {
 		return nil, nil, err
 	}
 	order, err := topoOrder(compiled)
@@ -563,33 +644,8 @@ func compileFoundation(f Foundation, topLevelKeys []string) (CompiledFoundation,
 		return CompiledFoundation{}, fmt.Errorf("a %s takes no default, defaultWhen or prefix", f.Type)
 	}
 	c := CompiledFoundation{ID: f.ID, Stage: f.Stage, Type: f.Type, Group: group, Options: f.Options, Features: f.Features}
-	var defaultReserved []string
-	if f.Default != "" {
-		t, refs, err := parseTemplate(f.ID, f.Default)
-		if err != nil {
-			return CompiledFoundation{}, fmt.Errorf("default: %w", err)
-		}
-		// A constant default would hide a typo in a derived one; only a choice's pick may be constant.
-		if len(refs) == 0 && f.Type != TypeChoice {
-			return CompiledFoundation{}, fmt.Errorf("default references no answer")
-		}
-		if len(refs) == 0 && !slices.Contains(c.optionValues(), f.Default) {
-			return CompiledFoundation{}, fmt.Errorf("default %q is not one of the options", f.Default)
-		}
-		c.deflt, c.defaultSource = t, f.Default
-		c.defaultRefs, defaultReserved = splitReserved(refs)
-	}
-	if w := f.DefaultWhen; w != nil {
-		if f.Default == "" {
-			return CompiledFoundation{}, fmt.Errorf("defaultWhen needs a default")
-		}
-		if w.ID == "" {
-			return CompiledFoundation{}, fmt.Errorf("defaultWhen: id is missing")
-		}
-		if (w.Equals == "") == !w.Set {
-			return CompiledFoundation{}, fmt.Errorf("defaultWhen: give exactly one of equals and set: true")
-		}
-		c.DefaultWhen = &Condition{ID: w.ID, Equals: w.Equals, Set: w.Set}
+	if f.DefaultWhen != nil && f.Default == "" {
+		return CompiledFoundation{}, fmt.Errorf("defaultWhen needs a default")
 	}
 	if f.Prefix != "" {
 		t, refs, err := parseTemplate(f.ID+":prefix", f.Prefix)
@@ -604,22 +660,13 @@ func compileFoundation(f Foundation, topLevelKeys []string) (CompiledFoundation,
 		}
 		c.prefix, c.prefixRefs = t, refs
 	}
-	gate := map[string]bool{}
-	for _, r := range c.defaultRefs {
-		gate[r] = true
+	var entries []defaultEntry
+	if f.Default != "" {
+		entries = []defaultEntry{{name: "default", value: f.Default, when: f.DefaultWhen}}
 	}
-	if c.DefaultWhen != nil {
-		gate[c.DefaultWhen.ID] = true
+	if err := c.setDefaults(entries, false); err != nil {
+		return CompiledFoundation{}, err
 	}
-	refs := maps.Clone(gate)
-	for _, r := range defaultReserved {
-		gate[r] = true
-	}
-	c.defaultGate = sortedSet(gate)
-	for _, r := range c.prefixRefs {
-		refs[r] = true
-	}
-	c.Refs = sortedSet(refs)
 	for i, t := range f.Targets {
 		ct, err := compileTarget(f.ID, t, nil, topLevelKeys)
 		if err != nil {
@@ -628,6 +675,95 @@ func compileFoundation(f Foundation, topLevelKeys []string) (CompiledFoundation,
 		c.Targets = append(c.Targets, ct)
 	}
 	return c, nil
+}
+
+// defaultEntry is one default as declared: a template, or a constant where the foundation allows one, applied while
+// when holds; name says where it is declared.
+type defaultEntry struct {
+	name, value string
+	when        *Condition
+}
+
+// setDefaults compiles entries as f's defaults, in order, and recomputes Refs and the default gate. constant allows
+// a constant default on a type other than choice.
+func (f *CompiledFoundation) setDefaults(entries []defaultEntry, constant bool) error {
+	f.defaults = nil
+	for _, e := range entries {
+		d, err := f.compileDefault(e, constant)
+		if err != nil {
+			return err
+		}
+		f.defaults = append(f.defaults, d)
+	}
+	f.updateRefs()
+	return nil
+}
+
+// compileDefault compiles e for f. A constant must be one of a choice's options, or, where constant allows it, a
+// valid answer of f's type.
+func (f CompiledFoundation) compileDefault(e defaultEntry, constant bool) (CompiledDefault, error) {
+	if !f.Type.IsString() {
+		return CompiledDefault{}, fmt.Errorf("a %s takes no default, defaultWhen or prefix", f.Type)
+	}
+	t, refs, err := parseTemplate(f.ID, e.value)
+	if err != nil {
+		return CompiledDefault{}, fmt.Errorf("%s: %w", e.name, err)
+	}
+	switch {
+	case len(refs) > 0:
+	case f.Type == TypeChoice && !slices.Contains(f.optionValues(), e.value):
+		return CompiledDefault{}, fmt.Errorf("%s %q is not one of the options", e.name, e.value)
+	case f.Type == TypeChoice:
+	// A constant default would hide a typo in a derived one, unless a mode already gates every target of the answer.
+	case !constant:
+		return CompiledDefault{}, fmt.Errorf("%s references no answer", e.name)
+	default:
+		if err := f.Type.Check(e.value); err != nil {
+			return CompiledDefault{}, fmt.Errorf("%s %q %w", e.name, e.value, err)
+		}
+	}
+	d := CompiledDefault{tpl: t, source: e.value}
+	d.refs, _ = splitReserved(refs)
+	gate := map[string]bool{}
+	for _, r := range refs {
+		gate[r] = true
+	}
+	if w := e.when; w != nil {
+		if w.ID == "" {
+			return CompiledDefault{}, fmt.Errorf("defaultWhen: id is missing")
+		}
+		if (w.Equals == "") == !w.Set {
+			return CompiledDefault{}, fmt.Errorf("defaultWhen: give exactly one of equals and set: true")
+		}
+		d.When = &Condition{ID: w.ID, Equals: w.Equals, Set: w.Set}
+		gate[w.ID] = true
+	}
+	d.gate = sortedSet(gate)
+	return d, nil
+}
+
+// updateRefs recomputes Refs and the default gate from the defaults, AskedWhen and the prefix.
+func (f *CompiledFoundation) updateRefs() {
+	refs, gate := map[string]bool{}, map[string]bool{}
+	for _, d := range f.defaults {
+		for _, r := range d.refs {
+			refs[r] = true
+		}
+		if d.When != nil {
+			refs[d.When.ID] = true
+		}
+		for _, r := range d.gate {
+			gate[r] = true
+		}
+	}
+	for _, c := range f.AskedWhen {
+		refs[c.ID], gate[c.ID] = true, true
+	}
+	f.defaultGate = sortedSet(gate)
+	for _, r := range f.prefixRefs {
+		refs[r] = true
+	}
+	f.Refs = sortedSet(refs)
 }
 
 // checkFoundationFeatures refuses a feature id that is repeated or names no catalogue feature of chart.
@@ -731,7 +867,7 @@ func compileTarget(id string, t Target, when []TargetCondition, topLevelKeys []s
 		}
 		c.Value = t.Args[0]
 		return c, nil
-	case FnTpl, FnCopy:
+	case FnTpl, FnCopy, FnInt:
 		if len(t.Args) != 1 {
 			return CompiledTarget{}, fmt.Errorf("%s takes exactly one template arg", t.Fn)
 		}
@@ -939,22 +1075,24 @@ func checkRefs(fs []CompiledFoundation) error {
 		return nil
 	}
 	for i, f := range fs {
-		for _, r := range f.defaultRefs {
-			if err := check(i, "default", r, false); err != nil {
-				return err
+		for _, d := range f.defaults {
+			for _, r := range d.refs {
+				if err := check(i, "default", r, false); err != nil {
+					return err
+				}
+			}
+			if w := d.When; w != nil {
+				if err := check(i, "defaultWhen", w.ID, w.Set); err != nil {
+					return err
+				}
+				if o, _ := find(w.ID); !w.Set && o.Type == TypeChoice && !slices.Contains(o.optionValues(), w.Equals) {
+					return fmt.Errorf("foundations[%d] (%s): defaultWhen: %q is not an option of %s", i, f.ID, w.Equals, w.ID)
+				}
 			}
 		}
 		for _, r := range f.prefixRefs {
 			if err := check(i, "prefix", r, false); err != nil {
 				return err
-			}
-		}
-		if w := f.DefaultWhen; w != nil {
-			if err := check(i, "defaultWhen", w.ID, w.Set); err != nil {
-				return err
-			}
-			if o, _ := find(w.ID); !w.Set && o.Type == TypeChoice && !slices.Contains(o.optionValues(), w.Equals) {
-				return fmt.Errorf("foundations[%d] (%s): defaultWhen: %q is not an option of %s", i, f.ID, w.Equals, w.ID)
 			}
 		}
 		for j, t := range f.Targets {

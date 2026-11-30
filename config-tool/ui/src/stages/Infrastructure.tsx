@@ -1,7 +1,7 @@
 /** S4 Infrastructure: per dependency, how it is provided (three modes) and what the chosen mode asks (ADR 0026). */
 import { useEffect, useRef, useState } from 'react'
 import type { Foundation } from '../api/foundations'
-import type { Dependency, InfraQuestion, Mode } from '../api/infrastructure'
+import type { Dependency, InfraQuestion, Mode, QuestionComponent } from '../api/infrastructure'
 import { toProfile } from '../api/profile'
 import { fetchRender, type Finding } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
@@ -17,6 +17,7 @@ import {
   infraContext,
   pendingIngressQuestions,
   questionValue,
+  shownDependencies,
   shownQuestions,
   type InfraContext,
 } from '../state/infrastructure'
@@ -28,6 +29,8 @@ import { describedBy, findingNoteId } from './foundationText'
 import { RENDER_DEBOUNCE_MS } from './Foundations'
 import {
   aboutLink,
+  COMPONENTS_HEADING,
+  COMPONENTS_HINT,
   DERIVED_BADGE,
   DERIVED_PENDING,
   DEVELOPMENT_BADGE,
@@ -51,7 +54,7 @@ function asFoundation(q: InfraQuestion, label: string, help: string): Foundation
     stage: StageId.Infrastructure,
     type: q.type,
     group: 'platform',
-    default: q.default,
+    default: q.defaults[0]?.value ?? '',
     defaultWhen: null,
     prefix: '',
     options: q.options,
@@ -115,7 +118,7 @@ function QuestionField(props: QuestionProps) {
   const foundation = asFoundation(q, label, help)
   if (q.type === 'choice') return <ChoiceField foundation={foundation} findings={findings} binding={binding} />
   const derived = derivedValue(q, ctx)
-  if (q.default === '') return <AnswerField foundation={foundation} findings={findings} binding={binding} />
+  if (q.defaults.length === 0) return <AnswerField foundation={foundation} findings={findings} binding={binding} />
   const change = (value: string) => {
     const same = value === derived
     setDraft(same ? undefined : value)
@@ -139,10 +142,26 @@ function QuestionField(props: QuestionProps) {
   )
 }
 
-/** The active mode's shown questions: plain ones first, then each per-ingress question as one group of rows. */
+/** The shown perComponent questions grouped by their row, in row order. */
+function componentRows(shown: readonly InfraQuestion[]): [QuestionComponent, InfraQuestion[]][] {
+  const rows = new Map<string, [QuestionComponent, InfraQuestion[]]>()
+  for (const q of shown) {
+    if (!q.component) continue
+    const row = rows.get(q.component.id) ?? [q.component, []]
+    row[1].push(q)
+    rows.set(q.component.id, row)
+  }
+  return [...rows.values()]
+}
+
+/** The active mode's shown questions: plain ones first, then each per-ingress question as one group of rows, then one
+ *  row of fields per component with the row's note inline. */
 function ModeQuestions({ dep, mode, choice, ctx, findings }: { dep: Dependency; mode: Mode; choice: InfraChoice; ctx: InfraContext; findings: readonly Finding[] }) {
   const shown = shownQuestions(mode, choice, ctx)
-  const plain = shown.filter((q) => !q.ingress)
+  const plain = shown.filter((q) => !q.ingress && !q.component)
+  const components = componentRows(shown)
+  // A column's help is the same in every row, so it is shown once above them.
+  const columnHelp = [...new Set(shown.filter((q) => q.component && q.help).map((q) => q.help))]
   const perIngress = shown.filter((q) => q.ingress)
   const pending = pendingIngressQuestions(mode, choice, ctx)
   const group = perIngress[0] ?? pending[0]
@@ -164,6 +183,30 @@ function ModeQuestions({ dep, mode, choice, ctx, findings }: { dep: Dependency; 
           {pending.length > 0 && <p className="hint">{pendingIngressesText(pending.map((q) => q.ingress?.label ?? q.label))}</p>}
         </div>
       )}
+      {components.length > 0 && (
+        <div role="group" aria-labelledby={`${dep.id}-per-component`}>
+          <h4 id={`${dep.id}-per-component`}>{COMPONENTS_HEADING}</h4>
+          <p className="hint">
+            {COMPONENTS_HINT} {columnHelp.join(' ')} {SECRETS_NOTE}
+          </p>
+          {components.map(([c, questions]) => {
+            const headingId = `${dep.id}-component-${c.id}`
+            return (
+              <div key={c.id} className="component-row" role="group" aria-labelledby={headingId}>
+                <h5 id={headingId}>{c.label}</h5>
+                {c.note && (
+                  <p className="hint" role="note">
+                    {c.note}
+                  </p>
+                )}
+                {questions.map((q) => (
+                  <QuestionField key={q.id} {...props(q)} label={q.label} help="" />
+                ))}
+              </div>
+            )
+          })}
+        </div>
+      )}
     </>
   )
 }
@@ -176,7 +219,9 @@ function DependencyCard({ dep, ctx, findings }: { dep: Dependency; ctx: InfraCon
   const field = infraModeFieldId(dep.id)
   const id = fieldElementId(field)
   const legendId = `${id}-legend`
-  const own = findings.filter((f) => f.field === field)
+  // A finding on a field the card does not show (a hidden question, a whole row) appears with the mode's own.
+  const fields = new Set<string>(mode ? shownQuestions(mode, choice, ctx).map((q) => infraQuestionFieldId(dep.id, q.id)) : [])
+  const own = findings.filter((f) => f.field === field || (f.field.startsWith(`${field}.`) && !fields.has(f.field)))
   return (
     <section className="panel" aria-labelledby={legendId}>
       {/* tabIndex lets a Review link focus the group. */}
@@ -302,9 +347,9 @@ export function Infrastructure() {
     dispatch({ type: 'focusDone' })
   }, [state.focus, state.dependencies, state.answers.infrastructure, dispatch])
 
-  const { values, target } = state.answers
-  const ctx = infraContext(values, state.foundations, reservedRefs(target))
-  const dependencies = state.dependencies
+  const { target } = state.answers
+  const ctx = infraContext(state.answers, state.foundations, reservedRefs(target), state.dependencies)
+  const dependencies = state.dependencies && shownDependencies(state.dependencies, ctx)
   return (
     <section>
       <h1>{INFRASTRUCTURE_HEADING}</h1>

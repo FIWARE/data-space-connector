@@ -1,7 +1,7 @@
 # Each case is a distinct or didWebHost rules list Versions refuses over the foundations of hosts.yaml, with a
 # fragment of the error it must report.
-- name: when and distinct
-  err: "a rule has exactly one of when, distinct and didWebHost"
+- name: distinct with when and a field
+  err: "field is for when only"
   rules:
     - {id: r, severity: error, stage: foundations, field: answers.host.a, when: [{field: answers.host.a, unset: true}], distinct: {prefix: host.}, message: M, doc: doc/a.md}
 - name: distinct and didWebHost
@@ -41,7 +41,7 @@
   rules:
     - {id: r, severity: error, stage: foundations, distinct: {prefix: edge.}, message: M, doc: doc/a.md}
 - name: distinct message with an unknown key
-  err: "message: {{ .third }} is not one of first, second, host"
+  err: "message: {{ .third }} is not one of first, second, host, value"
   rules:
     - {id: r, severity: error, stage: foundations, distinct: {prefix: host.}, message: "{{ .first }} and {{ .third }}", doc: doc/a.md}
 - name: distinct message with a function

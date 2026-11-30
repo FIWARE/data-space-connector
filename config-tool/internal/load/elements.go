@@ -21,6 +21,7 @@ const (
 	noteNotRendered  = "is not what %s writes here"
 	noteMissing      = "the element lacks %s, which %s writes"
 	noteInactive     = "%s is not answered, so %s does not write here"
+	noteGated        = "written only while %s is %s"
 	noteCollision    = "%s is withheld: %s takes %s %v in %s"
 	noteEdited       = "%s is withheld: %s is not a list"
 	noteConflict     = "%s is withheld: the chart writes its own while %s are set"
@@ -98,8 +99,9 @@ func missingLeaf(doc *roundtrip.Document, elem roundtrip.Path, e *model.Compiled
 }
 
 // deactivate marks every active rule whose target the render would leave out under answers, as composeLists and
-// eachLeaves do: a ref or requires that does not resolve, also on another target of its mechanism. It reports
-// whether it marked one; the load then classifies again, as the marked rules' answers no longer count.
+// eachLeaves do: a ref or requires that does not resolve or a When that does not hold, also on another target of
+// its mechanism. It reports whether it marked one; the load then classifies again, as the marked rules' answers no
+// longer count.
 func deactivate(rules []elementRule, b model.Bundle, answers map[string]*Answer) bool {
 	resolved := resolvable(b, answers)
 	changed := false
@@ -107,17 +109,18 @@ func deactivate(rules []elementRule, b model.Bundle, answers map[string]*Answer)
 		if r.inactive != "" {
 			continue
 		}
-		id, ok := unresolved(b, r.target, resolved)
+		note, ok := unresolved(b, r.target, r.foundation, resolved)
 		if !ok {
 			continue
 		}
-		rules[i].inactive, changed = fmt.Sprintf(noteInactive, id, r.foundation), true
+		rules[i].inactive, changed = note, true
 	}
 	return changed
 }
 
-// unresolved returns the first answer id t or a target of its mechanism needs that is not in resolved.
-func unresolved(b model.Bundle, t model.CompiledTarget, resolved map[string]any) (string, bool) {
+// unresolved returns the note on why foundation's target t, or a target of its mechanism, is not written under
+// resolved: a When condition that does not hold, else a ref or requires that does not resolve.
+func unresolved(b model.Bundle, t model.CompiledTarget, foundation string, resolved map[string]any) (string, bool) {
 	targets := []model.CompiledTarget{t}
 	if t.Mechanism != "" {
 		targets = nil
@@ -130,9 +133,16 @@ func unresolved(b model.Bundle, t model.CompiledTarget, resolved map[string]any)
 		}
 	}
 	for _, o := range targets {
+		// The load derives no mode (ADR 0026), so a mode-gated element only holds once its mode is answered. The
+		// When goes first: a row element's refs only derive under its mode, so the mode is what the note names.
+		for _, c := range o.When {
+			if !c.Holds(resolved) {
+				return fmt.Sprintf(noteGated, c.ID, c.Equals), true
+			}
+		}
 		for _, id := range slices.Concat(o.Refs, o.Requires) {
 			if _, ok := resolved[id]; !ok {
-				return id, true
+				return fmt.Sprintf(noteInactive, id, foundation), true
 			}
 		}
 	}
@@ -165,7 +175,7 @@ func withhold(doc *roundtrip.Document, root roundtrip.Path, rules []elementRule,
 		}
 		for _, f := range b.CompiledFoundations() {
 			for _, t := range f.Targets {
-				if _, unready := unresolved(b, t, resolved); t.Mechanism == m.ID && !unready {
+				if _, unready := unresolved(b, t, f.ID, resolved); t.Mechanism == m.ID && !unready {
 					withheld(f.ID, t, noteConflict, strings.Join(paths, ", "))
 				}
 			}
@@ -178,7 +188,7 @@ func withhold(doc *roundtrip.Document, root roundtrip.Path, rules []elementRule,
 				if t.Element == nil || !slices.Equal(t.Path, l.Path) || off[groupOf(f.ID, t)] {
 					continue
 				}
-				if _, ok := unresolved(b, t, resolved); !ok {
+				if _, ok := unresolved(b, t, f.ID, resolved); !ok {
 					owned = append(owned, elementRule{foundation: f.ID, target: t})
 				}
 			}
@@ -270,12 +280,10 @@ func resolvable(b model.Bundle, answers map[string]*Answer) map[string]any {
 	}
 	for _, id := range b.FoundationOrder() {
 		f, _ := b.Foundation(id)
-		if _, ok := out[id]; ok || f.DefaultTemplate() == nil {
+		if _, ok := out[id]; ok {
 			continue
 		}
-		if !slices.ContainsFunc(f.DefaultRefs(), unset) &&
-			(f.DefaultWhen == nil || f.DefaultWhen.Holds(out)) &&
-			!slices.ContainsFunc(f.AskedWhen, func(c model.TargetCondition) bool { return !c.Holds(out) }) {
+		if _, ok := f.ActiveDefault(out, func(ids []string) bool { return !slices.ContainsFunc(ids, unset) }); ok {
 			out[id] = nil
 		}
 	}
