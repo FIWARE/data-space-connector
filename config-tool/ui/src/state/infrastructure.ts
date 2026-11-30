@@ -200,12 +200,13 @@ export function unansweredInfra(infrastructure: Record<string, InfraChoice>, dep
   })
 }
 
-/** `infrastructure` with `dependency`'s mode set; the answers of every mode are kept for a switch back. */
+/** `infrastructure` with `dependency`'s mode set as the user's; the answers of every mode are kept for a switch back. */
 export function setInfraMode(infrastructure: Record<string, InfraChoice>, dependency: string, mode: string): Record<string, InfraChoice> {
-  return { ...infrastructure, [dependency]: { ...choiceOf(infrastructure, dependency), mode } }
+  return { ...infrastructure, [dependency]: { mode, answers: choiceOf(infrastructure, dependency).answers } }
 }
 
-/** `infrastructure` with a question answered; an empty value is no answer, so the question's default applies again. */
+/** `infrastructure` with a question answered, making the choice the user's; an empty value is no answer, so the
+ *  question's default applies again. */
 export function setInfraAnswer(
   infrastructure: Record<string, InfraChoice>,
   dependency: string,
@@ -215,7 +216,7 @@ export function setInfraAnswer(
   const choice = choiceOf(infrastructure, dependency)
   const answers = Object.fromEntries(Object.entries(choice.answers).filter(([id]) => id !== question))
   if (value !== '') answers[question] = value
-  return { ...infrastructure, [dependency]: { ...choice, answers } }
+  return { ...infrastructure, [dependency]: { mode: choice.mode, answers } }
 }
 
 /** `infrastructure` without the dependencies, modes and questions `dependencies` does not declare; unchanged when
@@ -232,7 +233,8 @@ export function declaredInfrastructure(infrastructure: Record<string, InfraChoic
     const answers = Object.fromEntries(Object.entries(choice.answers).filter(([q]) => questionOf(dep, q) !== undefined))
     const mode = activeMode(dep, choice) ? choice.mode : ''
     pruned ||= mode !== choice.mode || Object.keys(answers).length !== Object.keys(choice.answers).length
-    kept[id] = { mode, answers }
+    // A detected source needs its mode, so it goes with a pruned one.
+    kept[id] = mode !== '' && choice.source ? { mode, source: choice.source, answers } : { mode, answers }
   }
   return pruned ? kept : infrastructure
 }

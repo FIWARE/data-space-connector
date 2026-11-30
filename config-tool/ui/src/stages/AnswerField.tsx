@@ -74,7 +74,8 @@ export function FieldNotes({ foundation, id, error, own }: { foundation: Foundat
 
 /** One answer the user gives: input, error, findings, help, doc link, "ask later" and its fan-out; `reset` drops it in
  *  favour of its derived default. `value`/`onChange` replace the stored answer, for an edit not yet given; `children`
- *  sit next to the input. `binding` stores the answer elsewhere than in the Stage 3 answers. */
+ *  sit next to the input. `binding` stores the answer elsewhere than in the Stage 3 answers. `suggestions` are offered
+ *  as choices (a datalist) while the field stays a free entry. */
 export function AnswerField({
   foundation,
   findings,
@@ -83,6 +84,7 @@ export function AnswerField({
   onChange,
   children,
   binding,
+  suggestions = [],
 }: {
   foundation: Foundation
   findings: readonly Finding[]
@@ -91,6 +93,7 @@ export function AnswerField({
   onChange?: (value: string) => void
   children?: ReactNode
   binding?: FieldBinding
+  suggestions?: readonly string[]
 }) {
   const { state, dispatch } = useStore()
   const field = binding?.field ?? answerFieldId(foundation.id)
@@ -104,6 +107,7 @@ export function AnswerField({
       <input
         id={id}
         value={value ?? stored ?? ''}
+        list={suggestions.length > 0 ? `${id}-suggestions` : undefined}
         aria-invalid={error !== undefined}
         aria-describedby={describedBy(id, error, own)}
         onChange={(e) => {
@@ -112,6 +116,13 @@ export function AnswerField({
           else dispatch({ type: 'setAnswer', id: foundation.id, value: e.target.value })
         }}
       />
+      {suggestions.length > 0 && (
+        <datalist id={`${id}-suggestions`}>
+          {suggestions.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      )}
       {children}
       {reset && (
         <button type="button" className="link" onClick={reset}>

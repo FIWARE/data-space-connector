@@ -182,6 +182,11 @@ func (s *Server) queriedBundle(w http.ResponseWriter, r *http.Request) (model.Bu
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return model.Bundle{}, false
 	}
+	return queriedBundleIn(w, r, bundles)
+}
+
+// queriedBundleIn is queriedBundle over bundles the caller already loaded.
+func queriedBundleIn(w http.ResponseWriter, r *http.Request, bundles []model.Bundle) (model.Bundle, bool) {
 	chart, version := r.URL.Query().Get(queryChart), r.URL.Query().Get(queryVersion)
 	i := slices.IndexFunc(bundles, func(b model.Bundle) bool {
 		return b.Chart == chart && (b.Version == version || version == "" && b.Latest)

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 
@@ -20,8 +21,10 @@ type dependencyBody struct {
 	Doc         string `json:"doc"`
 	ClusterWide bool   `json:"clusterWide"`
 	// Features hide the dependency on Stage 4 while any is off; display only.
-	Features []string   `json:"features"`
-	Modes    []modeBody `json:"modes"`
+	Features []string `json:"features"`
+	// DetectAnswers are the questions a cluster scan fills; resetting a detected choice removes them (ADR 0028).
+	DetectAnswers []string   `json:"detectAnswers"`
+	Modes         []modeBody `json:"modes"`
 }
 
 type modeBody struct {
@@ -97,7 +100,10 @@ func (s *Server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
 	for _, d := range deps {
 		dep := dependencyBody{
 			ID: d.ID, Title: d.Title, Help: d.Help, Doc: d.Doc, ClusterWide: d.ClusterWide,
-			Features: orEmpty(d.Features), Modes: make([]modeBody, 0, len(d.Modes)),
+			Features: orEmpty(d.Features), DetectAnswers: []string{}, Modes: make([]modeBody, 0, len(d.Modes)),
+		}
+		if d.Detect != nil && len(d.Detect.Answers) > 0 {
+			dep.DetectAnswers = slices.Sorted(maps.Keys(d.Detect.Answers))
 		}
 		for _, m := range d.Modes {
 			dep.Modes = append(dep.Modes, newModeBody(b, d, m))

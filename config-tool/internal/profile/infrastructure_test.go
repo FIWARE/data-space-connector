@@ -115,6 +115,9 @@ func TestValidateInfrastructure(t *testing.T) {
 		{"option not offered", choice(model.ModeBundled, map[string]any{"type": "staging"}), []string{infraField + ".type"}},
 		{"read-only question answered", choice(model.ModeBundled, map[string]any{"namespace": "other"}), []string{infraField + ".namespace"}},
 		{"reserved email", choice(model.ModeBundled, map[string]any{"acmeEmail": "admins@example.com"}), []string{infraField + ".acmeEmail"}},
+		{"detected mode", map[string]InfraChoice{depCertManager: {Mode: model.ModeCluster, Source: SourceDetected}}, nil},
+		{"detected without a mode", map[string]InfraChoice{depCertManager: {Source: SourceDetected}}, []string{infraField + sourceSuffix}},
+		{"source other than detected", map[string]InfraChoice{depCertManager: {Mode: model.ModeCluster, Source: "user"}}, []string{infraField + sourceSuffix}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -221,6 +224,73 @@ func TestInfraSettersKeepOtherModesAnswers(t *testing.T) {
 	fresh := Profile{}.SetInfraAnswer(depCertManager, "issuer", "letsencrypt")
 	if got := fresh.Infrastructure[depCertManager]; got.Mode != "" || got.Answers["issuer"] != "letsencrypt" {
 		t.Errorf("on an empty profile = %+v, want the answer and no mode", got)
+	}
+}
+
+// TestInfrastructureSourceRoundTrip saves source: detected beside the mode, through YAML and JSON alike.
+func TestInfrastructureSourceRoundTrip(t *testing.T) {
+	shipped := infraBundles(t)
+	plain, err := os.ReadFile(infraProfileFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Replace(plain, []byte("    mode: cluster\n"), []byte("    mode: cluster\n    source: detected\n"), 1)
+	detected := infraProfile(t)
+	c := detected.Infrastructure[depCertManager]
+	c.Source = SourceDetected
+	detected.Infrastructure[depCertManager] = c
+	viaJSON, err := json.Marshal(detected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fromAPI Profile
+	if err := json.Unmarshal(viaJSON, &fromAPI); err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]Profile{"yaml": detected, "json": fromAPI} {
+		t.Run(name, func(t *testing.T) {
+			if errs := p.Validate(shipped); len(errs) != 0 {
+				t.Errorf("Validate = %v, want no errors", errs)
+			}
+			saved, err := Marshal(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(saved, want) {
+				t.Errorf("saved =\n%s\nwant\n%s", saved, want)
+			}
+			reopened, err := Unmarshal(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := reopened.Infrastructure[depCertManager].Source; got != SourceDetected {
+				t.Errorf("reopened source = %q, want %q", got, SourceDetected)
+			}
+		})
+	}
+}
+
+// TestInfraSettersDropSource makes any user edit of a detected choice the user's.
+func TestInfraSettersDropSource(t *testing.T) {
+	tests := []struct {
+		name string
+		edit func(Profile) Profile
+	}{
+		{"mode", func(p Profile) Profile { return p.SetInfraMode(depCertManager, model.ModeCluster) }},
+		{"answer", func(p Profile) Profile { return p.SetInfraAnswer(depCertManager, "issuer", "letsencrypt") }},
+		{"answer removed", func(p Profile) Profile { return p.SetInfraAnswer(depCertManager, "issuer", nil) }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := Profile{Infrastructure: map[string]InfraChoice{depCertManager: {Mode: model.ModeCluster, Source: SourceDetected}}}
+			got := tc.edit(p).Infrastructure[depCertManager]
+			if got.Source != "" || got.Mode != model.ModeCluster {
+				t.Errorf("after the edit = %+v, want mode %s and no source", got, model.ModeCluster)
+			}
+			if p.Infrastructure[depCertManager].Source != SourceDetected {
+				t.Error("the setter modified its receiver")
+			}
+		})
 	}
 }
 

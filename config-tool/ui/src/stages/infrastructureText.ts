@@ -1,4 +1,6 @@
 /** The Infrastructure stage's copy (ADR 0026); every dependency, mode and question text is bundle data. */
+import { DEPLOYMENTS_RESOURCE, FindingKind, ProbeId, ProbeStatus, type ProbeResult, type ScanFinding, type ScanReason, type ScanResult } from '../api/scan'
+
 export const INFRASTRUCTURE_HEADING = 'Infrastructure — what is already there, what should be installed'
 export const DEVELOPMENT_BADGE = 'suitable for development'
 export const PRODUCTION_LINK = 'For production ↗'
@@ -29,4 +31,160 @@ export function aboutLink(title: string): string {
 /** Names the ingresses whose rows wait for their host: an answer renders nothing until Stage 3 resolves it. */
 export function pendingIngressesText(labels: readonly string[]): string {
   return `Asked once the host is known (Stage 3): ${labels.join(', ')}.`
+}
+
+/** The detection panel's copy (ADR 0028); names, namespaces and versions come from the scan. */
+export const DETECTION_HEADING = 'Detected in the cluster'
+export const READ_ONLY_LINE = 'Detection only reads the cluster (get and list). Nothing is written to it until you press Install.'
+export const SCAN_AGAIN = 'Scan again'
+export const NO_TARGET_TEXT = 'Choose on Target where the values go to detect what is in the cluster.'
+export const FILE_ONLY_TEXT = 'File only — there is no cluster to look at; every mode is offered.'
+export const NO_CONTEXT_TEXT = 'No kube context chosen on Target.'
+export const NO_RELEASE_TEXT = 'Enter the release name and namespace on Target to detect what is in the cluster.'
+export const RELEASES_DRIVER_NOTE = 'Releases stored with HELM_DRIVER=configmap or sql are not seen.'
+
+const PROBE_LABELS: Record<string, string> = {
+  [ProbeId.CertManager]: 'cert-manager',
+  [ProbeId.PostgresOperator]: 'PostgreSQL operator (Zalando)',
+  [ProbeId.MongoOperator]: 'MongoDB operator',
+  [ProbeId.IngressClasses]: 'IngressClasses',
+  [ProbeId.StorageClasses]: 'StorageClasses',
+  [ProbeId.OTel]: 'OpenTelemetry CRDs',
+  [ProbeId.Releases]: 'Connector and trust-anchor releases',
+}
+
+const STATUS_TEXT: Record<ProbeStatus, string> = {
+  found: 'found',
+  notFound: 'not found',
+  denied: 'could not read',
+  failed: 'failed',
+}
+
+const REASON_TEXT: Record<ScanReason, string> = {
+  unreachable: 'the cluster did not answer',
+  unauthorized: 'the credentials were refused',
+  forbidden: 'the kube context may not list it',
+  timeout: 'it took too long',
+  failed: 'the cluster reported an error',
+  kubeconfig: 'the kubeconfig cannot be used',
+}
+
+/** A probe's name on the panel. */
+export function probeLabel(probe: string): string {
+  return PROBE_LABELS[probe] ?? probe
+}
+
+/** One progress line, e.g. "cert-manager: found". */
+export function progressText(probe: string, status: ProbeStatus): string {
+  return `${probeLabel(probe)}: ${STATUS_TEXT[status] ?? status}`
+}
+
+/** The progress summary while a scan runs. */
+export function scanningText(context: string, done: number, total: number): string {
+  return `Scanning ${context}… ${done} of ${total} checks done.`
+}
+
+/** Why a probe or a part of one gave no answer. */
+export function reasonText(reason: ScanReason | undefined): string {
+  return REASON_TEXT[reason ?? 'failed'] ?? REASON_TEXT.failed
+}
+
+/** The heading of the found lines. */
+export function foundInText(context: string): string {
+  return `Found in ${context}:`
+}
+
+/** The probes that found nothing. */
+export function notFoundText(probes: readonly string[]): string {
+  return `Not found: ${probes.map(probeLabel).join(', ')}.`
+}
+
+/** A probe the kube context may not read, or a part of a found one, e.g. "Could not read: cert-manager (issuers…)". */
+export function couldNotReadText(probe: string, detail: string): string {
+  return `Could not read: ${probeLabel(probe)} (${detail}).`
+}
+
+/** A probe that failed for another reason. */
+export function couldNotCheckText(probe: string, reason: ScanReason | undefined): string {
+  return `Could not check ${probeLabel(probe)}: ${reasonText(reason)}.`
+}
+
+/** The scan request itself failed (a server error, not a cluster outcome). */
+export function scanFailedText(error: string): string {
+  return `The scan did not run: ${error}. Every mode is offered.`
+}
+
+/** Stands in for the server's reason sentence when a result carries none. */
+export const UNKNOWN_REASON = 'The cluster call failed.'
+
+/** An unreachable context; `reason` is the server's fixed sentence, `kept` when choices an earlier scan of it
+ *  pre-selected stay. */
+export function unreachableText(context: string, reason: string, kept: boolean): string {
+  const tail = kept
+    ? `Every mode is offered. The choices an earlier scan of ${context} pre-selected stay, marked on their cards.`
+    : 'Every mode is offered, nothing is pre-selected.'
+  return `Could not reach ${context}: ${reason} ${tail}`
+}
+
+/** The badge on a card whose mode a scan pre-selected. */
+export function detectedBadge(context: string): string {
+  return `pre-selected by detection in ${context}`
+}
+
+function named(f: ScanFinding): string {
+  return f.namespace ? `${f.namespace}/${f.name}` : f.name
+}
+
+function classes(items: readonly ScanFinding[], detail: string): string {
+  return items.map((f) => `${f.name} (${f.default ? 'default; ' : ''}${detail} ${f.detail ?? ''})`).join(', ')
+}
+
+function controllers(label: string, p: ProbeResult): string {
+  const seen = (p.items ?? []).filter((f) => f.kind === FindingKind.Controller)
+  if (seen.length === 0) {
+    const why = p.denied?.includes(DEPLOYMENTS_RESOURCE) ? 'its Deployments could not be read' : 'none is running'
+    return `${label}: its API is served, but no controller was seen (${why}), so nothing is pre-selected`
+  }
+  return seen
+    .map((c) => `${label}${c.version ? ` ${c.version}` : ''} found in ${c.namespace ?? ''}${c.ownRelease ? ' (installed by this release)' : ''}`)
+    .join('; ')
+}
+
+function issuers(p: ProbeResult): string {
+  const items = p.items ?? []
+  const cluster = items.filter((f) => f.kind === FindingKind.ClusterIssuer).map(named)
+  const own = items.filter((f) => f.kind === FindingKind.Issuer).map(named)
+  return [cluster.length > 0 ? `ClusterIssuers: ${cluster.join(', ')}` : '', own.length > 0 ? `Issuers: ${own.join(', ')}` : '']
+    .filter(Boolean)
+    .map((part) => `, ${part}`)
+    .join('')
+}
+
+/** The line a found probe gives, e.g. "cert-manager v1.21.0 found in cert-manager, ClusterIssuers: a, b". */
+export function foundText(p: ProbeResult): string {
+  const label = probeLabel(p.id)
+  const items = p.items ?? []
+  switch (p.id) {
+    case ProbeId.CertManager:
+      return `${controllers(label, p)}${issuers(p)}`
+    case ProbeId.PostgresOperator:
+    case ProbeId.MongoOperator:
+      return controllers(label, p)
+    case ProbeId.IngressClasses:
+      return `${label}: ${classes(items, 'controller')}`
+    case ProbeId.StorageClasses:
+      return `${label}: ${classes(items, 'provisioner')}`
+    case ProbeId.OTel:
+      return `${label}: ${items.map((f) => `${f.name}${f.version ? ` (${f.version})` : ''}`).join(', ')}`
+    case ProbeId.Releases:
+      return `Releases: ${items.map((f) => `${f.name} in ${f.namespace ?? ''} (${f.detail ?? ''} ${f.version ?? ''}, ${f.state ?? ''})`).join(', ')}`
+    default:
+      return `${label}: ${items.map(named).join(', ')}`
+  }
+}
+
+/** The found line of the probe behind `dependency`'s suggestion, if the scan found it. */
+export function detectionLine(result: ScanResult | undefined, dependency: string): string | undefined {
+  const probe = result?.probes.find((p) => p.id === result.suggestions[dependency]?.probe)
+  return probe?.status === ProbeStatus.Found ? foundText(probe) : undefined
 }

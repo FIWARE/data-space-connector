@@ -1,5 +1,5 @@
 /** Save, open and list `.dscprofile.yaml` profiles through the loopback API (ADR 0015). */
-import { emptyAnswers, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type Target } from '../state/answers'
+import { emptyAnswers, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type InfraSource, type Target } from '../state/answers'
 import { reservedRefs, validAnswers } from '../state/foundations'
 import { validInfrastructure } from '../state/infrastructure'
 import { isFieldId, type FieldId } from '../state/openQuestions'
@@ -45,7 +45,7 @@ export interface Profile {
   features?: Record<string, FeatureState>
   answers: Record<string, unknown> | null
   /** Stage 4's choices by dependency id; `answers` is left out while a dependency has none. */
-  infrastructure?: Record<string, { mode: string; answers?: Record<string, unknown> }>
+  infrastructure?: Record<string, { mode: string; source?: InfraSource; answers?: Record<string, unknown> }>
   open: { field: string }[] | null
   source?: ProfileSource
   secrets: Record<string, unknown> | null
@@ -102,8 +102,14 @@ function isAnswerValue(v: unknown): v is AnswerValue {
   return typeof v === 'string' || typeof v === 'boolean' || Array.isArray(v)
 }
 
+// The source must survive: a dropped one would turn a detected choice into a sticky user choice.
 function infraChoices(infrastructure: Profile['infrastructure']): Record<string, InfraChoice> {
-  return Object.fromEntries(Object.entries(infrastructure ?? {}).map(([dep, c]) => [dep, { mode: c.mode, answers: answerValues(c.answers ?? null) }]))
+  return Object.fromEntries(
+    Object.entries(infrastructure ?? {}).map(([dep, c]) => {
+      const answers = answerValues(c.answers ?? null)
+      return [dep, c.source ? { mode: c.mode, source: c.source, answers } : { mode: c.mode, answers }]
+    }),
+  )
 }
 
 /** The answers and markers a profile restores; the server has validated its open ids already. */

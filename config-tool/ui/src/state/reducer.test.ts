@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { VersionSource } from '../api/load'
 import { toProfile, type Profile } from '../api/profile'
 import type { RoleChange } from '../api/roles'
-import { FOUNDATIONS, REPORT, TRIAL } from '../test/api'
-import { emptyAnswers, Environment, TargetType } from './answers'
+import { DetectAction, type ScanResult, type Suggestion } from '../api/scan'
+import { CERT_MANAGER, FOUNDATIONS, MONGO, POSTGRES, REPORT, TRIAL } from '../test/api'
+import { emptyAnswers, Environment, INFRA_SOURCE_DETECTED, TargetType, type InfraChoice } from './answers'
 import { tirCheckOf, TIR_ADDRESS_ID, type TirCheck } from './dataspace'
 import { initialState, reducer, type Action, type AppState } from './reducer'
+import { ScanStatus, type ScanKey } from './scan'
 import { StageId } from './stageIds'
 
 const KUBECONFIG = '/home/me/.kube/config'
@@ -434,5 +436,138 @@ describe('reducer: TIR check', () => {
     const set = reducer(initialState, { type: 'setAnswer', id: 'dataspace.credentialTypes', value: types })
     expect(set.answers.values['dataspace.credentialTypes']).toEqual(types)
     expect(reducer(set, { type: 'setAnswer', id: 'dataspace.credentialTypes', value: [] }).answers.values).toEqual({})
+  })
+})
+
+describe('reducer: cluster detection', () => {
+  const DETECTED = INFRA_SOURCE_DETECTED
+  const SET_CLUSTER: Suggestion = { action: DetectAction.Set, mode: 'cluster', answers: { issuer: 'a' }, options: { issuer: ['a'] }, probe: 'certManager' }
+  const SET_TWO: Suggestion = { action: DetectAction.Set, mode: 'cluster', options: { issuer: ['b', 'c'] }, probe: 'certManager' }
+  const SET_OWN: Suggestion = { action: DetectAction.Set, mode: 'bundled', probe: 'certManager' }
+  const CLEAR: Suggestion = { action: DetectAction.Clear, probe: 'certManager' }
+  const KEEP: Suggestion = { action: DetectAction.Keep, probe: 'certManager' }
+  const DETECTED_A: InfraChoice = { mode: 'cluster', source: DETECTED, answers: { issuer: 'a' } }
+  const USER: InfraChoice = { mode: 'external', answers: {} }
+  const KEY: ScanKey = { kubeconfig: KUBECONFIG, context: 'kind-a', release: 'provider', namespace: 'provider', chart: 'data-space-connector', chartVersion: '10.16.0' }
+  const RESULT: ScanResult = { reachable: true, context: 'kind-a', probes: [], suggestions: {} }
+  const SCANNED: AppState = {
+    ...BUSY,
+    dependencies: [CERT_MANAGER, POSTGRES, MONGO],
+    answers: {
+      ...BUSY.answers,
+      role: 'provider',
+      features: { 'market.local': { enabled: false, source: 'preset' } },
+      target: { ...BUSY.answers.target, context: 'kind-a', releaseName: 'provider', chart: KEY.chart, chartVersion: KEY.chartVersion },
+    },
+    session: { kubeconfig: KUBECONFIG, scan: { key: KEY, id: 'scan-1', status: ScanStatus.Done, progress: [], result: RESULT } },
+  }
+  const withChoices = (infrastructure: Record<string, InfraChoice>): AppState => ({ ...SCANNED, answers: { ...SCANNED.answers, infrastructure } })
+  const detect = (state: AppState, suggestions: Record<string, Suggestion>, hidden: string[] = []) =>
+    reducer(state, { type: 'applyDetection', suggestions, hidden }).answers.infrastructure
+  // Profile validation refuses a source without a mode (Step 4).
+  const noSourceWithoutMode = (infrastructure: Record<string, InfraChoice>) =>
+    expect(Object.values(infrastructure).filter((c) => c.source !== undefined && c.mode === '')).toEqual([])
+
+  it.each<[string, Record<string, InfraChoice>, Record<string, Suggestion>, string[], Record<string, InfraChoice>]>([
+    ['an undeclared dependency', {}, { vault: SET_CLUSTER }, [], {}],
+    ['unset + set', {}, { certManager: SET_CLUSTER }, [], { certManager: DETECTED_A }],
+    ['detected + set', { certManager: { ...DETECTED_A, answers: { issuer: 'old' } } }, { certManager: SET_CLUSTER }, [], { certManager: DETECTED_A }],
+    ['detected + set with two issuers', { certManager: DETECTED_A }, { certManager: SET_TWO }, [], { certManager: { mode: 'cluster', source: DETECTED, answers: {} } }],
+    ['detected + own-release set', { certManager: DETECTED_A }, { certManager: SET_OWN }, [], { certManager: { mode: 'bundled', source: DETECTED, answers: {} } }],
+    ['detected + clear', { certManager: DETECTED_A }, { certManager: CLEAR }, [], {}],
+    ['detected with a kept answer + clear', { certManager: { ...DETECTED_A, answers: { issuer: 'a', type: 'prod' } } }, { certManager: CLEAR }, [], { certManager: { mode: '', answers: { type: 'prod' } } }],
+    ['detected + keep', { certManager: DETECTED_A }, { certManager: KEEP }, [], { certManager: DETECTED_A }],
+    ['a user choice + set', { certManager: USER }, { certManager: SET_CLUSTER }, [], { certManager: USER }],
+    ['a user choice + clear', { certManager: USER }, { certManager: CLEAR }, [], { certManager: USER }],
+    ['hidden, unset + set', {}, { mongo: { ...SET_OWN, mode: 'cluster', probe: 'mongoOperator' } }, ['mongo'], {}],
+    ['hidden, detected + set', { mongo: { mode: 'cluster', source: DETECTED, answers: {} } }, { mongo: { ...SET_OWN, probe: 'mongoOperator' } }, ['mongo'], {}],
+    ['hidden, detected + keep', { mongo: { mode: 'cluster', source: DETECTED, answers: {} } }, { mongo: { ...KEEP, probe: 'mongoOperator' } }, ['mongo'], {}],
+    ['hidden, a user choice', { mongo: { mode: 'bundled', answers: {} } }, { mongo: { ...CLEAR, probe: 'mongoOperator' } }, ['mongo'], { mongo: { mode: 'bundled', answers: {} } }],
+  ])('merges detection: %s', (_name, before, suggestions, hidden, want) => {
+    const got = detect(withChoices(before), suggestions, hidden)
+    expect(got).toEqual(want)
+    noSourceWithoutMode(got)
+  })
+
+  it.each(['denied', 'failed', 'controller not seen', 'unreachable'])('keeps a detected choice on a %s keep', (probe) => {
+    const state = withChoices({ certManager: DETECTED_A })
+    expect(reducer(state, { type: 'applyDetection', suggestions: { certManager: { ...KEEP, probe } }, hidden: [] })).toBe(state)
+  })
+
+  it('writes nothing before the dependencies are loaded', () => {
+    expect(detect({ ...withChoices({}), dependencies: undefined }, { certManager: SET_CLUSTER })).toEqual({})
+  })
+
+  const MIXED = withChoices({ certManager: DETECTED_A, postgres: { mode: 'bundled', answers: {} } })
+  it.each<[string, Action, boolean]>([
+    ['another context', { type: 'setTarget', target: { context: 'kind-b' } }, true],
+    ['a switch to file', { type: 'setTarget', target: { type: TargetType.File } }, true],
+    ['another kubeconfig', { type: 'setSession', session: { kubeconfig: '/other/config' } }, true],
+    ['another release name', { type: 'setTarget', target: { releaseName: 'other' } }, false],
+    ['another namespace', { type: 'setTarget', target: { namespace: 'other' } }, false],
+  ])('clears the scan on %s; reset detected choices: %s', (_name, action, reset) => {
+    const next = reducer(MIXED, action)
+    expect(next.session.scan).toBeUndefined()
+    expect(next.answers.infrastructure).toEqual(reset ? { postgres: { mode: 'bundled', answers: {} } } : MIXED.answers.infrastructure)
+    noSourceWithoutMode(next.answers.infrastructure)
+  })
+
+  it.each<[string, Action]>([
+    ['the chart version', { type: 'setTarget', target: { chartVersion: '10.15.0' } }],
+    ['the chart', { type: 'setTarget', target: { chart: 'trust-anchor' } }],
+  ])('clears the scan on a change of %s', (_name, action) => {
+    expect(reducer(MIXED, action).session.scan).toBeUndefined()
+  })
+
+  it('clears the scan and every choice on a preset that switches the chart', () => {
+    const ta = 'trust-anchor'
+    const profile: Profile = { ...SAVED_PROFILE, model: { chart: ta, version: '1.3.6', revision: 1 }, target: { ...MIXED.answers.target, chart: ta, chartVersion: '' }, role: 'operator' }
+    const chartSwitch = { fromChart: KEY.chart, fromVersion: KEY.chartVersion, toChart: ta, droppedChoices: [], carriedAnswers: [], droppedAnswers: [] }
+    const next = reducer(MIXED, { type: 'roleApplied', profile, chartSwitch, change: null })
+    expect(next.session.scan).toBeUndefined()
+    expect(next.answers.infrastructure).toEqual({})
+  })
+
+  it.each<[string, Action]>([
+    ['the environment', { type: 'setTarget', target: { environment: Environment.Development } }],
+    ['create namespace', { type: 'setTarget', target: { createNamespace: true } }],
+    ['the same kubeconfig', { type: 'setSession', session: { kubeconfig: KUBECONFIG } }],
+  ])('keeps the scan and the detected choices on a change of %s', (_name, action) => {
+    const next = reducer(MIXED, action)
+    expect(next.session.scan).toBe(MIXED.session.scan)
+    expect(next.answers.infrastructure).toBe(MIXED.answers.infrastructure)
+  })
+
+  it('resets a detected mongo choice when a feature change hides it, and keeps a user one', () => {
+    const shown = { 'market.local': { enabled: true, source: 'user' } } as const
+    const base = withChoices({ mongo: { mode: 'cluster', source: DETECTED, answers: {} } })
+    const detected = { ...base, answers: { ...base.answers, features: shown } }
+    const hidden = { 'market.local': { enabled: false, source: 'user' } } as const
+    expect(reducer(detected, { type: 'featuresChanged', features: hidden }).answers.infrastructure).toEqual({})
+    const user = { ...detected, answers: { ...detected.answers, infrastructure: { mongo: { mode: 'cluster', answers: {} } } } }
+    expect(reducer(user, { type: 'featuresChanged', features: hidden }).answers.infrastructure).toEqual({ mongo: { mode: 'cluster', answers: {} } })
+  })
+
+  it.each<[string, Action]>([
+    ['a mode', { type: 'setInfraMode', dependency: 'certManager', mode: 'bundled' }],
+    ['an answer', { type: 'setInfraAnswer', dependency: 'certManager', question: 'issuer', value: 'mine' }],
+  ])('drops the source on a user edit of %s', (_name, action) => {
+    expect(reducer(withChoices({ certManager: DETECTED_A }), action).answers.infrastructure.certManager?.source).toBeUndefined()
+  })
+
+  it('keeps the source when loading prunes an answer, and drops it with a pruned mode', () => {
+    const stale = withChoices({ certManager: { ...DETECTED_A, answers: { issuer: 'a', gone: 'x' } }, postgres: { mode: 'gone', source: DETECTED, answers: {} } })
+    const next = reducer(stale, { type: 'infrastructureLoaded', dependencies: [CERT_MANAGER, POSTGRES, MONGO] })
+    expect(next.answers.infrastructure).toEqual({ certManager: DETECTED_A, postgres: { mode: '', answers: {} } })
+  })
+
+  it('ignores progress and results of another scan', () => {
+    const scanning = reducer(SCANNED, { type: 'scanStarted', key: KEY, id: 'scan-2' })
+    expect(reducer(scanning, { type: 'scanProbe', id: 'scan-1', probe: 'otel', status: 'found' })).toBe(scanning)
+    expect(reducer(scanning, { type: 'scanFinished', id: 'scan-1', result: RESULT })).toBe(scanning)
+    const probed = reducer(scanning, { type: 'scanProbe', id: 'scan-2', probe: 'otel', status: 'found' })
+    expect(probed.session.scan?.progress).toEqual([{ probe: 'otel', status: 'found' }])
+    const unreachable = reducer(probed, { type: 'scanFinished', id: 'scan-2', result: { ...RESULT, reachable: false, reason: 'timeout' } })
+    expect(unreachable.session.scan?.status).toBe(ScanStatus.Unreachable)
   })
 })

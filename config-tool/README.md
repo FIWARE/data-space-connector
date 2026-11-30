@@ -84,7 +84,10 @@ epic decides how rendered keys merge with overrides (ADR 0015).
   When no default file exists, S1 says so and asks for a path.
   A relative typed path is resolved against the directory `dsc-config` was started in, and S1
   shows the absolute file it read.
-- Only two requests ever leave the machine, and only when the user presses their button on the Stage 3 *Data space*
+- Stage 4 connects to the chosen context to scan it, read-only: every request is a `GET` (the transport refuses any
+  other method), errors come back as fixed categories without server URLs or user names, and nothing is cached on disk
+  ([Cluster detection](#cluster-detection)).
+- Besides the scan, only two requests ever leave the machine, and only when the user presses their button on the Stage 3 *Data space*
   panel: *Check* (one GET to the TIR address) and *Import* (one GET of a data space's descriptor). Both live in
   `internal/server`, take the proxy from `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`, time out after 10 s and never put the
   URL into an error. The import reads at most 64 KiB and follows up to 5 redirects, none that changes the scheme
@@ -102,7 +105,8 @@ internal/version    core: build identity stamped through -ldflags
 internal/model      core: question-model bundles per chart version
 internal/profile    core: the answer set and its .dscprofile.yaml format (ADR 0015)
 internal/atomicfile core: temp-file-and-rename writes that keep the file mode
-internal/cluster    core: kube context names from kubeconfig files, read-only
+internal/cluster    core: kube context names from kubeconfig files, and the read-only cluster scan (ADR 0028)
+internal/detect     core: scan findings to Stage 4 mode suggestions, from the bundle's detect: (ADR 0028)
 internal/render     core: answers to a values tree with provenance, fan-out and diff (ADR 0020)
 internal/roundtrip  core: parse / classify / merge / write of a values.yaml, byte-preserving
 internal/load       core: owned / recognized / unknown classification and the load report
@@ -668,6 +672,12 @@ question ids (`issuer`, `secret.keycloak`), never in `answers`. Validation refus
 dependency does not offer and a question no mode declares, and checks each value against its question's type. The
 answers of an inactive mode stay, so switching back restores them; only the active mode renders.
 
+A cluster scan (ADR 0028) can pre-select a mode. The bundle's `detect: {probe, mode, ownRelease, answers}` on a
+dependency maps a probe of `internal/cluster` to it: `ownRelease` while the target release runs the controller,
+`mode` while only other releases' controllers are seen, and an answer from a probe attribute found exactly once. Core
+`internal/detect.Suggest` turns a scan into `set`, `clear` or `keep` per dependency. A pre-selected choice is saved
+with `source: detected` (it requires a mode; any user edit drops it). Render ignores the source.
+
 Every place that names a field uses one scheme: `infrastructure.<dep>` is the mode, `infrastructure.<dep>.<question>`
 a question (`model.InfraFieldAnswer` / `InfraAnswerField`). Field errors, *Ask later*, findings and Review links use
 it. `answers.infra.*` is refused. An unanswered read-only question does not count as open.
@@ -696,6 +706,116 @@ type, label, help, doc, options, defaults, when, readOnly, features, ingress, co
 to `<question>.<ingressId>` and `ingress` naming the row (`{id, label, owner}`). A `perComponent` question appears
 once per row that asks it, with `component: {id, label, note, features}`. Stage 4 does not count a hidden question as
 open. The answers travel in the profile, so `PUT /api/profile` validates them and `POST /api/render` renders them.
+
+### Cluster detection
+
+When the target is a cluster and a context, release name and namespace are chosen on Target, Stage 4 scans that context
+on entry and on *Scan again* ([ADR 0028](../doc/adr/0028-config-tool-cluster-scan.md)). A finding pre-selects a
+dependency's mode and marks the card *pre-selected by detection in `<context>`*; every pre-selection stays editable.
+
+**What is probed.** Each probe fails on its own (`found`, `notFound`, `denied`, `failed`):
+
+| Probe | Looks at | Feeds |
+|---|---|---|
+| `certManager` | API group `cert-manager.io`, its controller Deployment, ClusterIssuers, Issuers | `certManager` mode, `issuer` |
+| `postgresOperator` | API group `acid.zalan.do`, the Zalando operator Deployment | `postgres` mode |
+| `mongoOperator` | API group `mongodbcommunity.mongodb.com`, the community operator Deployment | `mongo` mode |
+| `ingressClasses` | IngressClasses, the default one, the controller | summary only |
+| `storageClasses` | StorageClasses, the default one, the provisioner | summary only |
+| `otel` | the `opentelemetry.io` CRDs that are served | summary only |
+| `releases` | Helm release Secrets (`owner=helm`) of `data-space-connector` and `trust-anchor` | summary only |
+
+A served API group is `found`. The controller Deployment adds namespace, version and its
+`meta.helm.sh/release-{name,namespace}` annotations: a controller of the target release pre-selects `bundled`, one of
+another release (or an unmanaged one) pre-selects `cluster`, and a served CRD with no controller seen pre-selects
+nothing. The issuer is filled only when exactly one ClusterIssuer is found; several are offered as suggestions.
+
+**Read-only, and checked.** `Connect` wraps the client transport in a guard that refuses every method but `GET` and
+`HEAD`; probes only call `Get`, `List` and discovery, and discovery stays in memory. Three tests in `internal/cluster`
+hold this: `TestProbesOnlyGetAndList` (every fake-clientset action is `get` or `list`),
+`TestScanThroughConnectIsReadOnlyAndPrivate` (a full scan against an `httptest` API server sees only `GET`) and
+`TestNoWriteCallsInPackage` (an AST check refuses `Create`/`Update`/`Patch`/`Delete`/`Apply`/`Watch` in the package).
+Release payloads are decoded in memory, page by page, into name, namespace, revision, status and chart name and
+version only; they are never kept, returned or logged. Errors are categories (`unreachable`, `unauthorized`,
+`forbidden`, `timeout`, `failed`) with fixed texts, never client-go's error text.
+
+**Minimal `ClusterRole`.** Discovery and `/version` need no extra rights. This role lets every probe but `releases` run:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: dsc-config-scan
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["clusterissuers", "issuers"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingressclasses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+```
+
+With it, `releases` reports `denied`. To see releases, add `list` on `secrets` (`apiGroups: [""]`). **That grants every
+Secret in every namespace**, every Helm release's rendered values and passwords included, because RBAC cannot narrow a
+list by label; the tool reads only the metadata above, but the permission is the holder's. Releases stored with
+`HELM_DRIVER=configmap` or `sql` are never seen.
+
+**`detect:` in the bundle.** A dependency maps a probe to its modes:
+
+```yaml
+detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: clusterIssuer}}
+```
+
+`mode` is pre-selected when another release (or none) runs the controller, `ownRelease` when the target release does;
+`answers` fill a question of `mode` from a probe attribute. The probe vocabulary is `model.DetectProbes`; an unknown
+probe or attribute, a mode the dependency does not offer, or a read-only or foreign question fails the bundle.
+`detect.Suggest` turns a scan into one action per dependency: `set` (mode and answers), `clear` (probe `notFound`:
+a detected choice is reset) or `keep` (denied, failed, no controller seen, unreachable: no change).
+
+**`source: detected`.** A pre-selected choice is saved as `infrastructure.<dep>.source: detected` (still `format: 1`).
+Any edit of the dependency, mode or answer, drops it, and a re-scan only ever changes choices that have no mode or are
+still `detected`. A hidden dependency (its feature off) is never pre-selected. Changing the kubeconfig or context, or
+switching the target to File, resets every detected choice; a new release or namespace keeps them until the re-scan.
+
+**Degraded paths.** A File target, a cluster target without a context, an unusable kubeconfig, an unreachable context
+or a timeout never block: Stage 4 says why, offers every mode and pre-selects nothing new. Choices an earlier scan of
+the same context pre-selected stay, and the stage says so. None of these is an open question or a finding.
+
+**API.** `GET /api/cluster/scan?kubeconfig=&context=&release=&namespace=&chart=&version=&id=` returns `{reachable,
+reason, reasonText, context, probes, suggestions}`. `id` is a client nonce (letters, digits, `-`, at most 64) that the
+WebSocket events echo: `scanProbe` `{id, probe, status}` as each probe finishes, then `scanDone` `{id}`. Bad parameters
+give 400 and an unknown chart or version 404; an unusable kubeconfig or an unreachable cluster is a normal outcome,
+200 with `reachable: false`. The whole request is bounded by 30 s. Server tests swap `Server.clusterClients` for the
+client-go fakes and never reach a cluster.
+
+**Live check.** `internal/cluster/live_test.go` (build tag `livecluster`, never part of `go test ./...`) scans a real
+cluster and expects cert-manager with one named ClusterIssuer, and `detect.Suggest` to give `cluster` with that issuer.
+With Docker, `kind` and Helm:
+
+```sh
+kind create cluster --name dsc-scan --kubeconfig /tmp/kind-kubeconfig
+export KUBECONFIG=/tmp/kind-kubeconfig
+helm repo add jetstack https://charts.jetstack.io
+helm install cert-manager jetstack/cert-manager --version v1.21.3 \
+  --namespace cert-manager --create-namespace --set crds.enabled=true --wait
+kubectl apply -f - <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-issuer
+spec:
+  selfSigned: {}
+YAML
+DSC_SCAN_CONTEXT=kind-dsc-scan DSC_SCAN_EXPECT_ISSUER=selfsigned-issuer \
+  go test -tags livecluster -run TestLiveCertManager -count=1 -v ./internal/cluster/
+kind delete cluster --name dsc-scan
+```
 
 ## Features (Stage 5)
 
