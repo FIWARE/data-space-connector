@@ -2,6 +2,7 @@ package render
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -385,5 +386,31 @@ func TestAnswerListsSkipInfrastructure(t *testing.T) {
 				t.Errorf("Rederived = %+v, want %s", diff.Rederived, hostKeycloak)
 			}
 		})
+	}
+}
+
+// TestRenderIgnoresSource renders a detected choice exactly as the same choice made by the user.
+func TestRenderIgnoresSource(t *testing.T) {
+	p, err := profile.ReadFile(providerProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := providerBundle(t)
+	plain, err := Render(b, p, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detected := p
+	detected.Infrastructure = map[string]profile.InfraChoice{}
+	for dep, c := range p.Infrastructure {
+		c.Source = profile.SourceDetected
+		detected.Infrastructure[dep] = c
+	}
+	got, err := Render(b, detected, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detected.Infrastructure) == 0 || !reflect.DeepEqual(got, plain) {
+		t.Errorf("render with source detected differs from the render without it (%d choices)", len(detected.Infrastructure))
 	}
 }

@@ -313,3 +313,85 @@
             label: Cluster
             questions: [{id: secret, type: secretName, label: Secret}]
             requirements: [{kind: secret, name: "{{ .infra.db.secret }}", purpose: P}]
+- name: detect with an unknown probe
+  err: 'infrastructure[0] (db): detect: probe "postgres" is not one of'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        detect: {probe: postgres, mode: cluster, ownRelease: bundled}
+        modes: [{id: bundled, label: Bundled}, {id: cluster, label: Cluster}]
+- name: detect with a detect-only probe
+  err: 'infrastructure[0] (db): detect: probe "storageClasses" is detect-only and feeds no mode'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        detect: {probe: storageClasses, mode: cluster, ownRelease: bundled}
+        modes: [{id: bundled, label: Bundled}, {id: cluster, label: Cluster}]
+- name: detect mode the dependency does not offer
+  err: 'infrastructure[0] (db): detect: mode "cluster" is no mode of the dependency'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled}
+        modes: [{id: bundled, label: Bundled}, {id: external, label: External}]
+- name: detect without ownRelease
+  err: 'infrastructure[0] (db): detect: ownRelease is missing'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        detect: {probe: postgresOperator, mode: cluster}
+        modes: [{id: bundled, label: Bundled}, {id: cluster, label: Cluster}]
+- name: detect ownRelease the dependency does not offer
+  err: 'infrastructure[0] (db): detect: ownRelease "bundled" is no mode of the dependency'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled}
+        modes: [{id: cluster, label: Cluster}, {id: external, label: External}]
+- name: detect answer that is no question of the mode
+  err: 'infrastructure[0] (tls): detect: answers: "type" is no question of mode cluster'
+  override:
+    infrastructure:
+      - id: tls
+        title: TLS
+        detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {type: clusterIssuer}}
+        modes:
+          - {id: bundled, label: Bundled, questions: [{id: type, type: string, label: Type}]}
+          - {id: cluster, label: Cluster, questions: [{id: issuer, type: resourceName, label: ClusterIssuer}]}
+- name: detect answer that is read-only
+  err: 'infrastructure[0] (tls): detect: answers: question "issuer" is read-only'
+  override:
+    infrastructure:
+      - id: tls
+        title: TLS
+        detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: clusterIssuer}}
+        modes:
+          - {id: bundled, label: Bundled}
+          - id: cluster
+            label: Cluster
+            questions: [{id: issuer, type: resourceName, label: ClusterIssuer, readOnly: true, default: ca-issuer}]
+- name: detect attribute the probe does not offer
+  err: 'infrastructure[0] (tls): detect: answers: issuer: probe certManager offers no attribute "issuer"'
+  override:
+    infrastructure:
+      - id: tls
+        title: TLS
+        detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: issuer}}
+        modes:
+          - {id: bundled, label: Bundled}
+          - {id: cluster, label: Cluster, questions: [{id: issuer, type: resourceName, label: ClusterIssuer}]}
+- name: detect attribute of another probe
+  err: 'infrastructure[0] (db): detect: answers: host: probe postgresOperator offers no attribute "clusterIssuer"'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled, answers: {host: clusterIssuer}}
+        modes:
+          - {id: bundled, label: Bundled}
+          - {id: cluster, label: Cluster, questions: [{id: host, type: hostname, label: Host}]}
