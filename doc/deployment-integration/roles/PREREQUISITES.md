@@ -120,6 +120,8 @@ postgres-operator:
   enabled: false
 ```
 
+The connector chart's own `mongo-operator.enabled` and `cert-manager.enabled` are already `false` by default; keep them off in every participant's release.
+
 The local deployment follows the same pattern with the connector chart itself: [`k3s/operators.yaml`](../../../k3s/operators.yaml) installs the Postgres and MongoDB operators and cert-manager as a release of their own, with every other component disabled, and the participants' profiles turn them off. It is a test setup; in a production cluster, the upstream charts keep the operators' lifecycle independent of the connector's.
 
 ## cert-manager

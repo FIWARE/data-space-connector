@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -105,14 +106,19 @@ func TestInstallCommandsInDoc(t *testing.T) {
 	_, specs := installSpecs(t)
 	for _, tc := range []struct {
 		doc, heading string
-		deps         []string
+		// deps nil means every install entry of the bundle, so a new one fails until the doc prints it.
+		deps []string
 	}{
-		{doc: rolesDoc + "PREREQUISITES.md", heading: "### Installing the operators once", deps: []string{"certManager", "postgres", "mongo"}},
+		{doc: rolesDoc + "PREREQUISITES.md", heading: "### Installing the operators once"},
 		{doc: rolesDoc + "provider/LOCAL_MARKETPLACE.md", heading: "#### The operator, for a MongoDB deployed by the chart", deps: []string{"mongo"}},
 	} {
 		t.Run(tc.doc, func(t *testing.T) {
 			cmds := shellCommands(t, tc.doc, tc.heading)
-			for _, id := range tc.deps {
+			deps := tc.deps
+			if deps == nil {
+				deps = slices.Sorted(maps.Keys(specs))
+			}
+			for _, id := range deps {
 				s, ok := specs[id]
 				if !ok {
 					t.Fatalf("%s has no install entry", id)
