@@ -850,6 +850,7 @@ infrastructure:
     components:
       - id: keycloak
         label: Keycloak
+        features: [identity.issuer]
         questions: [host, port, database, schema, secret]
         defaults: {database: keycloakdb, schema: keycloak, secret: "{{ .target.release }}-keycloak-postgres"}
         secretKeys: [username, password]

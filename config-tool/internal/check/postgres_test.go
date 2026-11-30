@@ -23,14 +23,15 @@ const (
 	pgHostUnresolved = "postgres-host-unresolved"
 	pgSharedUnset    = "postgres-shared-database-unset"
 	pgDistinctUsers  = "distinct-db-users"
+	issuerFeature    = "identity.issuer"
 )
 
 // pgRules are the rules these tests look at; the profile may trigger others.
 var pgRules = []string{postgisCluster, postgisExternal, pgHostUnresolved, pgSharedUnset, pgDistinctUsers}
 
-// pgRows maps each components row of the shipped postgres dependency to its feature; Keycloak has none.
+// pgRows maps each components row of the shipped postgres dependency to its feature.
 var pgRows = map[string]string{
-	"keycloak": "", "til": "access.verification", "verifier": "access.verification", "pap": "access.policies",
+	"keycloak": issuerFeature, "til": "access.verification", "verifier": "access.verification", "pap": "access.policies",
 	"scorpio": scorpioFeature, "identityhub": "dsp.edc", "statusList": "identity.statuslist",
 }
 
@@ -44,9 +45,7 @@ var pgLabels = map[string]string{
 func pgProfile(mode string, answers map[string]any, off ...string) profile.Profile {
 	p := profile.Profile{Features: map[string]profile.FeatureState{}}
 	for _, f := range pgRows {
-		if f != "" {
-			p.Features[f] = profile.FeatureState{Enabled: !slices.Contains(off, f)}
-		}
+		p.Features[f] = profile.FeatureState{Enabled: !slices.Contains(off, f)}
 	}
 	if mode != "" {
 		p.Infrastructure = map[string]profile.InfraChoice{pgDep: {Mode: mode, Answers: answers}}
@@ -113,6 +112,8 @@ func TestPostgresRules(t *testing.T) {
 			labels: slices.Collect(maps.Values(pgLabels))},
 		{name: "external, a host on every row", p: pgProfile(model.ModeExternal, pgAnswers(rowHosts(""), confirmed))},
 		{name: "external, a hidden row without a host", p: pgProfile(model.ModeExternal, rowHosts("scorpio"), scorpioFeature)},
+		{name: "external, Keycloak hidden without a host",
+			p: pgProfile(model.ModeExternal, pgAnswers(rowHosts("keycloak"), confirmed), issuerFeature)},
 		{name: "shared, shared database unset", p: pgProfile(model.ModeExternal, pgAnswers(server, confirmed, map[string]any{"layout": "shared"})),
 			want: []string{pgSharedUnset + " " + pgField + ".sharedDatabase"}},
 		{name: "shared, default users", p: pgProfile(model.ModeExternal, pgAnswers(server, confirmed, shared))},
