@@ -52,6 +52,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/model", s.handleModel)
 	mux.HandleFunc("GET /api/cluster/contexts", handleContexts)
+	mux.HandleFunc("GET /api/cluster/scan", s.handleScan)
 	mux.HandleFunc("PUT /api/profile", s.handleSaveProfile)
 	mux.HandleFunc("POST /api/profile/open", s.handleOpenProfile)
 	mux.HandleFunc("GET /api/profile/recent", s.handleRecentProfiles)

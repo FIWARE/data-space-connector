@@ -108,6 +108,8 @@ whose annotations match them is `OwnRelease`.
 - **Errors** are categories: `unreachable`, `unauthorized`, `forbidden`, `timeout`, `failed`, each with a fixed message
   naming the verb and resource (`list deployments.apps in all namespaces was forbidden`). Raw client-go error text is
   never returned, because it contains the server URL and, for a 403, the user name.
+  A kubeconfig that cannot be read, or lacks the context, is one more category, `kubeconfig`, so the scan endpoint
+  never returns the path or parser text either.
 - **The result** holds names, namespaces, versions and booleans only.
 
 ### 6. Each probe fails on its own, and the deadlines bind
