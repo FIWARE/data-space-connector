@@ -217,7 +217,9 @@ Add `internal/cluster/connect.go`:
 - **Read-only transport:** `cfg.Wrap(readOnlyTransport)`, as the last change to the config, never a plain assignment
   to `WrapTransport`, so it chains onto any existing wrapper and is the outermost one of the `WrapTransport` chain
   (client-go's auth and user-agent wrappers still sit outside it, decision 4). It refuses every method but
-  `GET`/`HEAD` with `ErrWriteRefused`. Set `rest.Config.Timeout` from a named constant.
+  `GET`/`HEAD` with `ErrWriteRefused`. Set `rest.Config.Timeout` from a named constant. A `RoundTripper` cannot be
+  written without naming `net/http` types, so the guard sits alone in `readonly.go`, and `internal/layering_test.go`
+  allows exactly that file to import exactly `net/http`.
 - **`classify(err) Category`** maps client-go and network errors to `unreachable`, `unauthorized`, `forbidden`,
   `timeout` or `failed` (`apierrors.IsForbidden`, `IsUnauthorized`, `net.Error` timeouts, `context.DeadlineExceeded`).
   Each category has a fixed message as a named constant.

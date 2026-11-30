@@ -79,6 +79,9 @@ whose annotations match them is `OwnRelease`.
   before any earlier-configured wrapper and the transport. client-go's own wrappers (auth, user agent, impersonation,
   an AuthProvider's `Wrap`) sit outside it, farther from the wire, which the guarantee does not need. It refuses every
   method except `GET` and `HEAD`, so a write cannot leave the process even through a future bug.
+- The guard has to be an `http.RoundTripper`, so its file, `internal/cluster/readonly.go`, is the one core file that
+  `internal/layering_test.go` lets import `net/http` (that import path only, that file only). The core still serves no
+  HTTP.
 - Probes only call `List` and discovery. No watch, no `Create`/`Update`/`Patch`/`Delete`/`Apply`.
 - Three tests check it: the fake clientsets record actions and every verb must be `get` or `list`; an end-to-end test
   against an `httptest` API server checks that every request method is `GET`; a static AST test refuses those method
