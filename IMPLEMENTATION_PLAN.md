@@ -1,473 +1,349 @@
-# Implementation Plan: [E4 Infrastructure] US-4.2 — Reuse an existing database (PostgreSQL per component, MongoDB)
+# Implementation Plan: [E4 Infrastructure] US-4.3 — Detect what is in the cluster (read-only scan)
 
 ## Overview
-Add PostgreSQL and MongoDB to Stage 4 as `infrastructure:` dependencies with the three modes US-4.1 shipped
-(ADR 0026). `external` asks host, port, database, user and the name of an existing Secret **per component**, never a
-password. A per-dependency `components:` table and `perComponent:` questions make this possible. The other engine
-changes are small: gated defaults, two types, `fn: int`, `notEquals`, a `distinct` rule widened to user names, and a
-`componentUnset` rule kind. The rest is bundle data:
-- the two layouts: one database per component, or a shared one with a role and a schema per component;
-- the managed cluster's Scorpio and status list databases with PostGIS in `bundled`/`cluster`;
-- the PostGIS statement and rule for every mode that is not `bundled` (`cluster` and `external`), the
-  unanswered-server rules for `external`, and the MongoDB rule for the local marketplace;
-- one Secret requirement per component that lists the keys the component reads.
+Give `dsc-config` a read-only cluster scan for Stage 4. The scan uses the kube context chosen on Stage 1 and reports
+cert-manager and its issuers, the Zalando and MongoDB operators, IngressClasses, StorageClasses, the OpenTelemetry CRDs
+and existing connector and trust-anchor releases. A finding pre-selects a dependency's mode, as bundle data, and marks
+it as pre-selected. Every pre-selection stays editable, and a user's change survives a re-scan. Without a reachable
+cluster, every mode is offered, nothing is pre-selected, and the screen says why.
 
-## Ground truth (verified on `config-tool` @ 7340838)
+## Ground truth (verified on `config-tool` @ 9cf8efc)
 
-All paths start at the root of the `data-space-connector` chart. The line numbers refer to its `values.yaml`.
+- **`internal/cluster`** (`cluster.go`) only reads kubeconfig files and returns context names:
+  - `readRegular` refuses non-regular files and files over `maxKubeconfigBytes` (8 MiB);
+  - `fromPrecedence` merges only `Contexts` and `CurrentContext`, not clusters or users;
+  - `Kubeconfig` carries no credentials or server URLs.
 
-| Component (row id) | External-mode keys | Secret keys the component reads |
-|---|---|---|
-| Keycloak (`keycloak`) | `keycloak.database.{host,port(string),name,existingSecret,schema}`, `keycloak.database.secretKeys.{usernameKey,passwordKey}` (L476-488; `port` and `schema` verified in subchart `cloudpirates/keycloak` 0.22.0, where `schema` sets `KC_DB_SCHEMA`). No user key: with `existingSecret` set, the subchart reads `KC_DB_USERNAME` from the Secret, and `database.username` only fills the Secret the subchart generates when `existingSecret` is empty | `username`, `password` |
-| TIL (`til`) | `decentralizedIam.vcAuthentication.trusted-issuers-list.database.{host,port(int),name,username}`, `.existingSecret.{enabled,name,key}` (L76-91) | `password` |
-| Verifier (`verifier`) | `decentralizedIam.vcAuthentication.vcverifier.deployment.database.{host,name}`, `.existingSecret.{name,usernameKey,passwordKey}` (L118-124); no user key. Verified in Step 1: `.port` is an int (the image's `Port int`, written to its YAML config) | `username`, `password` |
-| ODRL PAP (`pap`) | `decentralizedIam.odrlAuthorization.odrl-pap.database.url` (`jdbc:postgresql://<host>:<port>/<db>`), `.username`, `.existingSecret.{enabled,name,key}` (L246-253) | `password` |
-| Scorpio (`scorpio`) | `scorpio.db.{dbhost,user}`, `scorpio.db.existingSecret.{enabled,name,key}` (L304-310). Verified: subchart `scorpio-broker-aaio` 0.5.1 has no port or database key, but the image the umbrella runs (`scorpiobroker/all-in-one-runner:java-4.1.10`, Quarkus) reads `DBPORT` (default `5432`) and `DBNAME` (default `ngb`). The tool sets both as keyed elements of `scorpio.additionalEnvVars` (key `name`, L355-369, base: the four `QUARKUS_OTEL_*` entries), with string values | `password` |
-| IdentityHub (`identityhub`) | `identityhub.postgresql.{host,port(string),database}`, `.auth.{username,existingSecret,existingSecretPasswordKey}` (L3493-3506). Verified in Step 1: the image pins schema `public` (Flyway `defaultSchema`) | `password` |
-| Status list (`statusList`) | `statusListServer.postgresql.{host,port(string),database}`, `.auth.{username,existingSecret,existingSecretPasswordKey}` (L1647-1668); `url` stays untouched | `password` |
-| BAE charging (`charging`) | `marketplace.bizEcosystemChargingBackend.existingSecret`, `.db.{host,database,user,secretKey}` (L2205-2241). Verified in Step 1: the subchart has `.db.port` (int, default `27017`) | `password` |
-| BAE logic proxy (`logicProxy`) | `marketplace.bizEcosystemLogicProxy.existingSecret`, `.db.{host,port(int),database,user,secretKey}` (L2293-2303) | `password` |
+  `client-go`/`apimachinery` v0.37.2 are in `go.mod`. `k8s.io/apiextensions-apiserver` is **not**, so CRD presence goes
+  through discovery (`ServerResourcesForGroupVersion`), not through the CRD API. The fakes
+  (`k8s.io/client-go/kubernetes/fake`, `dynamic/fake`, `discovery/fake`) come with `client-go`.
+- **WebSocket:** `internal/server/progress.go` has `Progress.Publish(Event{Type, Version, Payload})` and fans out to
+  `/api/ws` (`api.go` `handleWebSocket`). `ui/src/api/client.ts` exports `connectProgress`, which no screen uses yet.
+- **Routes:** `GET /api/cluster/contexts` (`handleContexts`) takes `?kubeconfig=`. The UI keeps the kubeconfig path in
+  session state only (`ui/src/state/answers.ts` `Session.kubeconfig`), and the profile keeps the context name
+  (`profile.Target.Context`). `Target.Type` is `file` or `cluster`, and only `cluster` has a context.
+- **Infrastructure (ADR 0026/0027):** the dependencies in `model/10.16.0/bundle.yaml` (`revision: 21`) are
+  `certManager`, `postgres` and `mongo`, each with modes `bundled`/`cluster`/`external`. certManager `cluster` asks
+  `issuer` (a ClusterIssuer; "a namespaced Issuer is not offered"). postgres `cluster` asks `clusterPostgis`, and mongo
+  `cluster` asks nothing. The bundle is decoded with `KnownFields(true)`.
+- **Profile:** `profile.InfraChoice{Mode, Answers}` (`internal/profile/infrastructure.go`) has no source.
+  Features already carry one (`FeatureSource` preset/loaded/user, ADR 0015 §7 and 0018), and that is the model to copy.
+  The UI mirror is `InfraChoice` in `ui/src/state/answers.ts`, edited by `setInfraMode`/`setInfraAnswer` in
+  `ui/src/state/infrastructure.ts`, reducer actions of the same names.
+- **Layering:** `internal/layering_test.go` refuses a direct `net/http` import in the core and allows it in core
+  tests (`httptest`). `client-go` pulls `net/http` in transitively, which is allowed.
+- **Release labels:** Helm 3 release Secrets (type `helm.sh/release.v1`) carry the labels `owner=helm`, `name`,
+  `status` and `version`. The chart name is only in the payload `data.release`, which is base64 of gzip of JSON, with
+  `chart.metadata.{name,version}`. The objects of our charts carry `helm.sh/chart` (`dsc.labels`, `trust-anchor.labels`),
+  but no object is rendered in every configuration, so those labels cannot replace the payload.
 
-- **PostgreSQL switches:**
-  - `decentralizedIam.vcAuthentication.postgres-operator.enabled`. The umbrella chart has no top-level `postgres-operator` key, and the umbrella values do not set this one, so the subchart default applies.
-  - `decentralizedIam.vcAuthentication.managedPostgres.enabled`, `true` by default (L34).
-  - `k3s/provider.yaml` sets operator `false` and managed `true`. That is the **`cluster`** mode.
-- **MongoDB switches:**
-  - `mongo-operator.enabled`, `false` by default (L2126).
-  - `managedMongo.enabled`, `false` by default (L2131).
-  - `k3s/provider.yaml` sets operator `false` and managed `true`. That is the **`cluster`** mode.
-  - An unset Mongo mode therefore leaves the BAE without a store. That is what *none* means in the rule.
-- **Mongo `external`** follows `doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb`, which also sets `marketplace.generatePasswords: false`.
-- **The managed cluster's databases:** `bundled` and `cluster` keep the Zalando CR that this chart renders from
-  `decentralizedIam.vcAuthentication.managedPostgres.config`.
-  - Its default (L36-63) declares users and databases for TIL (`tildb`), verifier (`ccsdb`), PAP (`papdb`), Keycloak
-    (`keycloakdb`), IdentityHub (`ih`) and the issuer. It has none for Scorpio and none for the status list server.
-  - `k3s/provider.yaml` L20-31 adds `users.{ngb,statuslist}: [createdb]`, `databases.{ngb: ngb, statuslistdb: statuslist}`
-    and `preparedDatabases.ngb.extensions.postgis: public`. `provider/README.md` L116 documents this as the way Scorpio
-    gets PostGIS.
-  - So in these two modes the tool writes these keys itself (decision 6). They are map keys and merge with the chart's maps.
-- **PostGIS:**
-  - In `bundled`/`cluster` the tool renders the PostGIS extension through `preparedDatabases` (see above). That only
-    requests the extension, and creating it fails if the operator's image lacks PostGIS.
-  - `PREREQUISITES.md#databases` states that an existing PostgreSQL needs PostGIS in Scorpio's database. The ticket
-    asks for the statement and an error rule whenever PostgreSQL is **not `bundled`**, so `cluster` (an operator that
-    someone else installed, with a `docker_image` the tool cannot see) asks as well as `external`.
-- **Question ids** are unique per dependency across all its modes (`checkQuestionID` with the dependency-wide `seen`
-  map in `compileInfrastructure`), so `cluster` and `external` cannot share one `postgis` question.
-- **Unanswered server:** `external` switches `managedPostgres`/`managedMongo` off, but a component whose `host` target
-  does not render keeps the chart's in-cluster default (`postgres`, `mongodb-svc`), which no longer exists. The bundle
-  already guards this kind of gap with an error rule (`acme-email-for-prod-issuer`: mode plus `unset`).
-- **Shared database:** the chart's external defaults use the user `postgres` for every component. With one database and
-  equal users, every component writes into `public`, so the Flyway/Liquibase history tables and the EDC tables of the
-  IdentityHub and the status list server collide. Of the components, only Keycloak exposes a schema key
-  (`database.schema`, verified in Step 1).
-- **Scorpio pins `public` and creates databases** (verified in the `java-4.1.10` image):
-  - Its Flyway migrations qualify their DDL with `public.` (e.g. `CREATE TABLE public.subscriptions`,
-    `ALTER TABLE public.entity`), so a schema per role cannot separate it. It needs a database of its own in every
-    layout.
-  - `ClientManager` runs `create database "…"` once per NGSI-LD tenant, so its role needs `CREATEDB`.
-  - Each migration runs `CREATE EXTENSION IF NOT EXISTS postgis`. A tenant database is a copy of `template1`, and
-    PostGIS is not a trusted extension. So either PostGIS already exists in `template1`, or Scorpio's role must be a
-    superuser. This is why `k3s/provider.yaml` keeps Scorpio on the `postgres` superuser: `preparedDatabases` prepares
-    `ngb` only.
-- **Subchart keys to verify:** the subcharts are not vendored. To read them, run
-  `helm dependency build` into a copy under `/tmp`, never into the repo. Step 1 verifies the keys marked "has to be
-  verified" above and puts the final table into the ADR.
+## Design decisions (recorded in ADR 0028, Step 1)
 
-## Design decisions (recorded in ADR 0027, Step 1)
+1. **Probes are code, and the mapping to modes is data.** `internal/cluster` holds one probe per finding kind:
+   `certManager`, `postgresOperator`, `mongoOperator`, `ingressClasses`, `storageClasses`, `otel` and `releases`. The
+   probe vocabulary, meaning the probe ids and the attributes each one can feed into an answer, is a closed list in
+   `internal/model` (`model.DetectProbes`, for example `certManager: [clusterIssuer]`). `cluster` imports it, so the
+   bundle can be validated without importing `client-go` into `model`. The upstream signatures (API group, resource,
+   Deployment labels) are named constants in `internal/cluster`. They describe upstream software, not this chart version.
+2. **`detect:` on a bundle dependency** maps findings to a mode:
+   `detect: {probe, mode, answers: {<question id>: <attribute>}}`. Model validation refuses:
+   - an unknown probe, or one that feeds no mode (the detect-only probes);
+   - a mode the dependency does not offer;
+   - an answer key that is not a question of that mode, or one that is read-only;
+   - an attribute the probe does not offer.
 
-1. **The `components:` table on a dependency and `perComponent:` questions on a mode.** They are the per-dependency
-   counterpart of `ingresses:` / `perIngressQuestion`.
-   - **Row fields:** `{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose, targets}`.
-   - **Expansion:** each `perComponent` question expands per row as `infra.<dep>.<q>.<row>`, for example
-     `infra.postgres.host.keycloak`.
-   - **`questions`** is the subset of per-component questions the row asks. Keycloak and the verifier read the user
-     name from the Secret (`usernameKey`), so both omit `user`. Their Secret requirement lists `username`.
-   - **`targets`** are ordinary targets over the row's expanded answers, gated on the mode like every other mode target.
-     This keeps the different key shapes (a JDBC URL, an int or string port, Secret key names) as data.
-   - **Shared ids:** the shared questions use ids that cannot nest with the expanded ones (`server`, `serverPort`,
-   `sharedDatabase`). The existing nesting check refuses `host` next to `host.keycloak`.
-2. **Gated defaults.** A per-component question carries an ordered `defaults: [{when: {question, equals}, value}]`.
-   The first entry whose `when` holds wins. If none holds, the row's `defaults[<question id>]` applies, and after that
-   the question's own `default`. This is how the layout drives the defaults:
-   - `database.<row>` defaults to `{{ .infra.postgres.sharedDatabase }}` while `layout` is `shared`, and otherwise to
-     the row's database (the chart's name: `keycloakdb`, `tildb`, `ccsdb`, `papdb`, `ngb`, `ih`, `statuslistdb`).
-   - **`fixedDefaults`** lists question ids whose gated defaults the row skips, so the row's own default applies in
-     every layout. Scorpio and IdentityHub have `fixedDefaults: [database]` and keep `ngb`/`ih` in `shared` (decision 10).
-   - `host.<row>` and `port.<row>` default to `server` and `serverPort`.
-   - `user.<row>` defaults to the row's role, named as in the managed cluster: `til`, `pap`, `ngb` (Scorpio), `ih`
-     (IdentityHub), `statuslist`. These defaults differ deliberately from the chart's `postgres`, so that the shared
-     layout keeps the components apart (decision 10). Keycloak (`keycloak`) and the verifier (`ccs`) take their role
-     from the Secret, and the row's `purpose` names the suggested role.
-   - `schema.<row>` (Keycloak only, decision 10) defaults to `keycloak` while `layout` is `shared`, and is not asked otherwise.
-   - `secret.<row>` defaults to `{{ .target.release }}-<row>-postgres`.
+   10.16.0 gets three entries:
+   - `certManager` ← `certManager`, mode `cluster`, `answers: {issuer: clusterIssuer}`;
+   - `postgres` ← `postgresOperator`, mode `cluster`;
+   - `mongo` ← `mongoOperator`, mode `cluster`.
 
-   The compiled foundation's single `Default`/`DefaultWhen` becomes an ordered list. The existing foundations compile to
-   a one-element list, so their behaviour does not change.
-3. **Constant defaults on infrastructure questions.** A non-choice infrastructure question may have a constant default
-   (`5432`, `keycloakdb`). The mode gates every target of the question, so a constant default never renders unless the
-   user chose that mode. Stage 3 foundations keep the existing refusal.
-4. **New types and a new fn.**
-   - `port`: a string answer of 1–65535, so templates and conditions keep working.
-   - `dbName`: a PostgreSQL/MongoDB identifier, `^[A-Za-z_][A-Za-z0-9_]{0,62}$`.
-   - `fn: int` renders one template and writes it as a YAML integer. It is used wherever the chart's default port is
-     an int (TIL, verifier, both BAE components; verified in Step 1). Ports kept as strings (Keycloak, whose subchart
-     schema types it `string`, Scorpio's `DBPORT`, IdentityHub, status list) use `tpl`.
-5. **Display-only `features:`** on a dependency, a row and a question. This mirrors US-3.4: Stage 4 hides the item
-   while any of its features is off, and a hidden question is not open. Render and rules stay ungated until US-5.3.
-   Two uses:
-   - MongoDB is `features: [market.local]`.
-   - The PostGIS questions (`clusterPostgis`, `postgis`) are `features: [data.scorpio]`.
-6. **PostGIS and the managed cluster's databases.**
-   - **`bundled` and `cluster`:** the tool renders the CR that the operator reconciles, so it creates the databases
-     and requests the extension itself. It writes, under `decentralizedIam.vcAuthentication.managedPostgres.config`,
-     `users.ngb` and `users.statuslist` (owned one-element lists `[createdb]`, a `const` under index 0, because the chart
-     declares neither list), `databases.ngb: ngb`, `databases.statuslistdb: statuslist` and
-     `preparedDatabases.ngb.extensions.postgis: public`, exactly as `k3s/provider.yaml` does.
-   - **Credentials in `bundled`/`cluster`:** creating the `statuslist` role is not enough. The status list server only
-     reads a password when `statusListServer.postgresql.auth.existingSecret` is set (chart default `""`,
-     `status-list-server-deployment.yaml` L50/L62), so it would connect as `statuslist` with an empty password. The tool
-     therefore also writes `statusListServer.postgresql.auth.existingSecret` as the operator's Secret for that role,
-     `statuslist.postgres.credentials.postgresql.acid.zalan.do`, as `k3s/provider.yaml` L1798-1806 does. It is a `const`:
-     Step 1 verified that the managed cluster's name is fixed to `postgres`. The other `auth` leaves already
-     match by default (`username: statuslist`, `existingSecretPasswordKey: password`). IdentityHub already defaults to
-     `ih.postgres.credentials…`. Scorpio stays on the chart's `postgres` superuser Secret, as `k3s/provider.yaml` does.
-     It cannot switch to the `ngb` role: that role only has `createdb`, so it could not create PostGIS in the tenant
-     databases Scorpio creates (see ground truth). The ADR records this.
-   - These targets are gated on the mode only. Until US-5.3 gates render by feature, they are also written while Scorpio or the status list server
-     is off, which leaves an empty, unused database. That is harmless, and the ADR names US-5.3 as the story that
-     removes it.
-   - **The PostGIS confirmation follows the ticket: every mode that is not `bundled` asks.** In `bundled` this
-     release installs the operator, whose image (Spilo) ships PostGIS, so there is nothing to confirm.
-     - **`cluster`:** a choice question `clusterPostgis` (`yes`/`no`, no default, `features: [data.scorpio]`). Its help
-       says that the tool requests the extension in the managed cluster, and that the cluster's operator image must
-       ship PostGIS for that to work (Spilo does; a custom `docker_image` may not). Its own id, because question ids are
-       unique per dependency.
-     - **`external`:** a choice question `postgis` (`yes`/`no`, no default, `features: [data.scorpio]`). The help states
-       the requirement at the point of entry, and so does the Scorpio row's `note`.
-   - Two error rules, one per mode, because a rule's `when` is an AND-list and the two modes read different
-     questions:
-     - `postgis-for-scorpio-cluster` fires while `data.scorpio` is on, the mode is `cluster`, and `clusterPostgis` is
-       not `yes`;
-     - `postgis-for-scorpio-external` fires while `data.scorpio` is on, the mode is `external`, and `postgis` is not
-       `yes`. The extension belongs in Scorpio's own database (`database.scorpio`, `ngb` by default) in both layouts,
-       and in `template1` for the tenant databases, unless Scorpio's role is a superuser. The `postgis` help and
-       the Scorpio row's `note` say so.
-   - This needs `notEquals` in `RuleWhen`: the condition holds while the field is unset or resolves to another value.
-   - A confirmation is required, because an unconditional error would make Scorpio on a non-bundled database
-     impossible to generate.
-7. **MongoDB rule.** `mongo-for-local-marketplace` (error) fires while `market.local` is on and
-   `infrastructure.mongo` is unset. Load does not derive the mode (ADR 0026), so a loaded file that runs MongoDB still
-   needs one explicit choice. The message says so.
-8. **Secret records.** The `perComponent` question of type `secretName` carries a nameless `requirement:`, as
-   `perIngressQuestion` does. It expands per row with the row's `secretKeys` and `purpose`, gated on the mode and on the
-   answer resolving. `requirements.Secrets` already merges the rows and lists each Secret once, which is what US-7.3 and
-   US-8.10 consume. The tool's own key-name leaves (`passwordKey`, `usernameKey`, `key`, `secretKey`) are written as
-   constants, so the record always matches what the component reads.
-9. **Trust-anchor bundle (`model/1.3.6`) is out of scope.** The Operator role follows later.
-10. **Separation in the `shared` layout: one role and one schema per component.** The ticket asks for "one shared
-    database with a schema/user per component".
-    - **Mechanism:** each component connects with a role of its own. The user's DBA creates, for each role, a schema
-      of the same name that the role owns (`CREATE SCHEMA <role> AUTHORIZATION <role>`). PostgreSQL's default
-      `search_path` is `"$user", public`, so each component creates its tables in its own schema, without a schema
-      key in the chart. The `layout` help and the README state this, including the DBA statement.
-    - **Exceptions get a database of their own.** The mechanism only holds for a component that does not pin its
-      schema: no `public.`-qualified DDL, no `currentSchema` in its JDBC URL, no Flyway/Liquibase `schemas` or
-      `defaultSchema`. Scorpio and IdentityHub pin `public` (verified in Step 1; the other five images do not):
-      - If the component takes a database name, the row keeps `database` with `fixedDefaults: [database]`, so it keeps
-        its own default in `shared`. Scorpio keeps `ngb` through `DBNAME`, IdentityHub keeps `ih`.
-      - If it takes none, the row omits `database`, and its `purpose` names the fixed database.
-      - The row's `note` says that it needs its own database on the shared server. The `layout` help and the README
-        name every exception, because the DBA creates that database next to the shared one.
-    - **Privileges:** a row's `purpose` names the role and every privilege the component needs beyond owning its
-      schema or database. For Scorpio that is `CREATEDB`, plus PostGIS in `template1` or a superuser role (see ground
-      truth). Step 1 records the others.
-    - **Defaults:** the per-row user defaults of decision 2 are distinct, so the default answers already separate the
-      components.
-    - **Keycloak** also exposes `database.schema`. In `shared` the row asks `schema` (default `keycloak`), so Keycloak
-      is separated even though the tool cannot see the role in its Secret. Step 1 checks the other components for a
-      schema key. A row that has one asks `schema` the same way, and the ADR lists them.
-    - **Verifier:** the tool cannot see its role, which comes from the Secret. Its `note` and its Secret `purpose` say
-      that in `shared` the Secret's `username` has to be a role of its own (suggested: `ccs`).
-    - **Rule `distinct-db-users`** (error, stage `infrastructure`): fires while the mode is `external` and `layout` is
-      `shared`, for every pair of `user.<row>` answers that resolve to the same value. It reuses the `distinct` kind,
-      widened in Step 2 in three ways:
-      - it accepts `dbName` foundations, besides `hostname`. All matched foundations have one type, and `dbName`
-        compares exactly, because PostgreSQL role names are case-sensitive once quoted;
-      - it takes `when` as a precondition;
-      - its message gains the key `value`, beside `host`.
-      Until US-5.3, the rule also compares the rows of components whose feature is off. Such a collision is only
-      possible after a manual override, and the message names both rows.
-11. **An unanswered server in `external` is an error.** It mirrors `acme-email-for-prod-issuer`.
-    - **PostgreSQL, rule `postgres-host-unresolved`** (error, stage `infrastructure`). It fires once per component row
-      whose `host.<row>` does not resolve while the mode is `external`. A row answer resolves it, and so does the
-      `server` default. So an explicit host on every shown row passes without `server`, and an unanswered `server`
-      with no row host fails. The finding names the row.
-    - **New precondition kind `componentUnset: {dependency, question}`**, with `when` and `field` (the mode) as its
-      precondition, like `valueSet`. It reports one finding for each row of the dependency's `components:` that asks
-      `question`, has all of its `features` on, and has an expanded answer `infra.<dep>.<question>.<row>` that does
-      not resolve. Message keys: `component` (row label), `field`. Skipping a row whose feature is off matches
-      decision 5: Stage 4 hides that row, and a hidden field must not block `generate`. A plain `when` rule cannot do
-      this without one copy per row.
-    - **Shared database, rule `postgres-shared-database-unset`** (error). It fires while the mode is `external`,
-      `layout` is `shared`, and `sharedDatabase` is unset. Without it, decision 2's gated default for
-      `database.<row>` would fall through to the row's own database name, and the components would silently not share
-      a database. Rows with `fixedDefaults: [database]` are meant to keep their own database, so the rule does not
-      concern them.
-    - **MongoDB, rule `mongo-server-unset`** (error, a plain `when` rule). It fires while `market.local` is on, the
-      mode is `external`, and `server` is unset. Both rows read `db.host` from `server`, so one condition covers them.
+   An attribute fills its answer only when the scan found exactly one value. With several ClusterIssuers, the answer
+   stays open and the found names are offered as suggestions, as in the mockup's `ClusterIssuer [ … ▾ ]`.
+3. **When a probe is found.** It is `found` when its API group/resource is served (discovery). The operator
+   Deployment, listed cluster-wide by label, adds the namespace and version when it is visible. A served CRD with no
+   visible Deployment is still `found`, and the finding says "controller not seen", because a denied Deployment list
+   must not hide the CRD. Pre-selection follows `found`. The finding line tells the user when to doubt it.
+4. **Read-only by construction and verifiably:**
+   - The scan's `rest.Config` gets a `WrapTransport` that refuses every method except `GET` (and `HEAD`). A write
+     cannot leave the process even through a future bug.
+   - Probes only call `Get`/`List` and discovery. No watch, no `Create`/`Update`/`Patch`/`Delete`/`Apply`.
+   - Three tests check this: the fake clientsets record actions and every verb must be `get` or `list`; an
+     end-to-end test against an `httptest` API server checks that every request method is `GET`; and a static AST
+     test refuses those method names in the package's non-test files.
+   - Discovery runs in memory (`discovery.NewDiscoveryClientForConfig`), never through the on-disk cache, so the scan
+     writes no file. Exec credential plugins of the kubeconfig still run, because authentication needs them.
+5. **No secret leaves the scan.**
+   - **Release Secrets:** the probe lists Secrets with the label selector `owner=helm`, so the filtering happens on the
+     server. For each `(namespace, name)` it keeps the highest `version`. It decodes `data.release` in memory, into a
+     struct that declares only the release name, namespace, revision, status and `chart.metadata.{name,version}`,
+     through a gzip reader capped by a named constant. The decoded values and the raw payload are never kept,
+     returned or logged.
+   - **Releases reported:** only those whose chart name is one the tool has bundles for (`model.Charts`):
+     `data-space-connector` and `trust-anchor`.
+   - **Errors:** an error is reported as a category (`unreachable`, `unauthorized`, `forbidden`, `timeout`, `failed`),
+     each with a fixed message naming the verb and resource. Raw client-go error text is never returned, because it
+     contains the server URL and, for 403, the user name.
+   - **The result** contains names, namespaces, versions and booleans only.
+6. **Each probe fails on its own.**
+   - First `GET /version` checks reachability, with a short timeout. Failure gives
+     `Result{Reachable: false, Reason}`, and no probe runs.
+   - Then the probes run concurrently under one overall timeout. Each one returns `{id, status: found|notFound|denied|failed, …}`.
+     A denied or failed probe never fails the scan. A probe whose sub-list is denied, such as cert-manager's
+     `Issuer`s, reports what it saw plus the denied part.
+   - The core reports each finished probe through an `OnProbe` callback. The server publishes it on the WebSocket.
+     The core knows nothing of HTTP.
+7. **Who decided a mode:** `InfraChoice.Source`, persisted in the profile as `source: detected` and still `format: 1`.
+   An absent source means the choice is the user's or was loaded. Only `detected` is a valid value, and it requires a mode.
+   - Any user edit of the dependency (mode or answer) drops the source.
+   - The scan's suggestions are applied only to a dependency that has no mode, or whose source is `detected`.
+     Such a dependency gets the suggested mode and answers, with source `detected`.
+   - When a re-scan no longer finds a `detected` dependency, it is reset to no mode, and the answers that detection
+     filled (the `detect.answers` keys) are removed.
+   - An unreachable or failed scan changes no choice.
+
+   The rule is pure. It lives in a core package `internal/detect` (`Suggest(bundle, result)` → per-dependency
+   `{mode, answers, options}`), and the UI reducer applies it (`applyDetection`), as it already edits the
+   infrastructure map. The reducer has table tests that mirror the Go tests of `Suggest`.
+8. **Degraded paths never block:**
+   - Target `file`: no scan;
+   - cluster target without a context: no scan;
+   - an unreadable kubeconfig, an unreachable context, a scan timeout: Stage 4 shows the reason, offers every mode
+     and pre-selects nothing.
+
+   None of these is an open question, a finding or an error that blocks `generate`.
+9. **Detect-only findings:** IngressClasses (with the default one and the controller), StorageClasses (with the
+   default one and the provisioner), the OTel CRDs and the releases map to no Stage 4 dependency yet. They are reported
+   on the Stage 4 summary. US-4.4, US-4.6 and US-8.6/8.8 consume them later, through the same `Result`.
+10. **API:** `GET /api/cluster/scan?kubeconfig=&context=&chart=&version=&id=` returns
+    `{reachable, reason, context, probes[], suggestions{}}`.
+    - `id` is a client nonce that the WebSocket events echo:
+      - `scanProbe` with `{id, probe, status}` for each probe as it finishes;
+      - `scanDone` with `{id}` at the end.
+    - Bad parameters give 400. An unknown chart or version gives 404. An unreadable kubeconfig or an unreachable
+      cluster gives **200** with `reachable: false`, because it is a normal outcome, not an API failure.
+    - The server reaches the cluster through a swappable `Server.clusterClients` factory, as `Server.outbound` does
+      for HTTP, so server tests use the fakes and never a real cluster.
 
 ## Steps
 
-### Step 1: ADR 0027 and the verified key table
-Write `doc/adr/0027-config-tool-databases.md` (status Proposed) covering decisions 1–11 above, and add it to the index
-in `doc/adr/README.md`. Build the dependencies into `/tmp` (`cp -r charts/data-space-connector /tmp/dsc &&
-helm dependency build /tmp/dsc`) and read the subcharts' values and templates for:
-- the Keycloak keys, already verified while fixing the plan review (`cloudpirates/keycloak` 0.22.0: `database.port`
-  is a string the template `toString`s, `database.schema` sets `KC_DB_SCHEMA`, and with `existingSecret` the user name
-  comes from the Secret); record them;
-- the Scorpio findings, already verified while fixing the plan review (chart 0.5.1 and the image
-  `all-in-one-runner:java-4.1.10`): `DBPORT`/`DBNAME` through `additionalEnvVars`, `public.`-qualified migrations,
-  one `create database` per tenant, and `CREATE EXTENSION IF NOT EXISTS postgis` in every migration; record them;
-- the verifier's `database.port`;
-- a schema key in the TIL, verifier, PAP, IdentityHub and status list server charts (decision 10);
-- whether the image of each of those five pins its schema: `public.`-qualified DDL in its migrations, `currentSchema`
-  in its JDBC URL, or Flyway/Liquibase `schemas`/`defaultSchema` (read the config files in the image, as was done for
-  Scorpio). Each one that does becomes an exception under decision 10, and the ADR lists it;
-- the privileges each component's role needs beyond owning its schema or database (for example `CREATEDB`), for the
-  rows' `purpose`;
-- whether the BAE `db.host` accepts `host:port`, and if not, the port key;
-- whether `templates/mongodb.yaml`'s generated passwords are gated on `managedMongo.enabled`;
-- the managed cluster's name in the Zalando CR (fixed `postgres`, or derived), which fixes the operator Secret names
-  `<role>.<cluster>.credentials.postgresql.acid.zalan.do` used in decision 6.
+### Step 1: ADR 0028 — read-only cluster scan and detected pre-selection
+Write `doc/adr/0028-config-tool-cluster-scan.md` (status Proposed) covering decisions 1–10, and update the index in
+`doc/adr/README.md`, which says that ADRs 0009 to 0027 belong to the config tool, so that it reaches 0028.
+- **Probe table:** the probe id, the API calls (verb + group/version/resource, scope), the signature constants, the
+  attributes it offers, and the RBAC each call needs.
+- **For the upstream signatures**, verify the Deployment labels of the cert-manager, Zalando postgres-operator and
+  MongoDB community-operator charts with `helm template` into `/tmp`, never in the repo, and record them.
+- **A minimal read-only `ClusterRole`** a user can grant for a full scan, in the ADR and later in the README.
 
-Put the final per-component key table, with the int-or-string type of each port, into the ADR. Where a key does not
-exist, the row omits that question and the ADR says why. A missing database key follows decision 10's fallback, so the
-component keeps its own database in both layouts. No code changes.
+No code changes.
 **Acceptance:**
-- The ADR states every target path the later steps write, and each path is verified against the chart.
+- The ADR names every API call the scan makes, and every one of them is `get` or `list`.
 - `.github/scripts/check-links.sh` passes on the new file, or at least every relative link resolves.
 
-### Step 2: Model — `components:` and `perComponent:`, gated defaults, types, `fn: int`, `notEquals`
-In `config-tool/internal/model`:
-- **`infrastructure.go`:**
-  - Add `Dependency.Components []Component`, `Dependency.Features`, `Mode.PerComponent []Question` and `Question.Defaults []GatedDefault`.
-  - `Component` has the fields `{ID, Label, Note, Features, Questions, Defaults map[string]string, FixedDefaults, SecretKeys,
-    Purpose, Targets}`.
-  - Add `Question.Features` and a nameless `Question.Requirement` (for `perComponent` questions only).
-  - Add `compileComponents`, which expands each question per row (`InfraComponentQuestionID(dep, q, row)`). It reuses
-    the per-ingress id and nesting checks.
-  - The row targets compile through `compileInfraTarget` with the mode condition.
-  - The validations refuse:
-    - an unknown question in a row's `questions`;
-    - a `defaults` key that is no per-component question of the row;
-    - a `fixedDefaults` entry that the row does not ask, that has no gated `defaults`, or that has no row default;
-    - `perComponent` questions without `components`;
-    - a row target reading an answer that is not its own row's, its dependency's or a reserved one.
-- **`foundations.go`:**
-  - Replace `CompiledFoundation.Default`/`DefaultWhen` with an ordered `Defaults` list (keep the accessors that callers
-    use) and update `DefaultRefs`/`defaultGate`.
-  - Allow a constant default for non-choice questions compiled from `infrastructure:`.
-  - Add the types `port` and `dbName` with their patterns as named constants, and `IsString` true for both.
-  - Add `fn: int`.
-- **`checkrules.go`:**
-  - Add `RuleWhen.NotEquals` (exactly one of `equals`/`notEquals`/`unset`/`set`, and values validated like `equals`).
-  - Widen `distinct` (decision 10): `checkDistinct` accepts `hostname` or `dbName` foundations, all of one type; a
-    `distinct` rule may carry `when` as its precondition; `distinctKeys` gains `value`. Check that
-    `checkRuleFoundation` accepts the synthetic infrastructure foundations shown in stage `infrastructure`.
-  - Add the precondition kind `componentUnset: {dependency, question}` (decision 11). It needs `when` and `field`. It
-    refuses an unknown dependency, a dependency without `components:`, and a `question` that is no `perComponent`
-    question of it. Its message keys are `component` and `field`.
-- **`requirements.go`:** expand the per-component requirement (row `SecretKeys`, row `Purpose`, gated on the mode and
-  on the answer).
+### Step 2: `internal/cluster` — connect read-only to a chosen context
+Add `internal/cluster/connect.go`:
+- **`Connect(kubeconfigPath, context string) (Clients, error)`.** `Clients` is
+  `{Core kubernetes.Interface, Dynamic dynamic.Interface, Discovery discovery.DiscoveryInterface}`.
+  - It reads the files through the existing `readRegular`, so the regular-file and 8 MiB rules stay.
+  - For the default precedence, `fromPrecedence` now also merges `Clusters` and `AuthInfos`, first wins as in
+    clientcmd. The merge stays in one function, shared with `Contexts`, so `Contexts` behaves exactly as before.
+  - It sets `LocationOfOrigin` and calls `clientcmd.ResolveLocalPaths`, so relative certificate paths resolve against
+    the file.
+  - It builds the config with `clientcmd.NewNonInteractiveClientConfig` for the named context. An empty or unknown
+    context is `ErrNoContext`.
+- **Read-only transport:** `rest.Config.WrapTransport` installs `readOnlyTransport`, which refuses every method but
+  `GET`/`HEAD` with `ErrWriteRefused`. Set `rest.Config.Timeout` from a named constant.
+- **`classify(err) Category`** maps client-go and network errors to `unreachable`, `unauthorized`, `forbidden`,
+  `timeout` or `failed` (`apierrors.IsForbidden`, `IsUnauthorized`, `net.Error` timeouts, `context.DeadlineExceeded`).
+  Each category has a fixed message as a named constant.
 
-Tests are table-driven and use fixture bundles under `internal/model/testdata/`. They cover:
-- the expansion ids;
-- each refusal above, with the error naming the item;
-- gated-default order, and a `fixedDefaults` row skipping the gated entries;
-- a constant default allowed on an infra question but refused on a Stage 3 foundation;
-- the `port` and `dbName` patterns;
-- that `notEquals` compiles;
-- a `distinct` rule over `dbName` foundations with a `when` compiles, and one that mixes `hostname` and `dbName` is
-  refused;
-- a `componentUnset` rule compiles, and each of its refusals names the rule.
+Update the package doc, which today says "never connects": the package now connects read-only, only from `Connect`.
+**Tests** (table-driven, `httptest` allowed in core tests):
+- `Connect` against an `httptest` TLS server, through a kubeconfig written to `t.TempDir()`: an explicit file, the
+  default precedence with the cluster in one file and the user in another, an unknown context, and a relative CA path;
+- a kubeconfig over 8 MiB, and a FIFO (`cluster_unix_test.go`), are still refused;
+- `readOnlyTransport` passes `GET` and refuses `POST`/`PUT`/`PATCH`/`DELETE` without sending them (the test server
+  counts requests);
+- `classify` over each error kind, and no message contains the server URL;
+- the existing `Contexts` tests stay green.
 
-`Bundle.CompiledFoundations()` contains the expanded ids, and `b.Foundations` stays unchanged. The pin test from
-ADR 0026 still passes. The bundle data is untouched and the revision stays the same.
-**Acceptance:** `go test ./internal/model/...` and `make lint` are green.
+**Acceptance:** `go test ./internal/cluster/...` and `make lint` are green, and `internal/layering_test.go` passes.
 
-### Step 3: Render, check and requirements engine support
-- **`internal/render`:**
-  - Derive defaults from the ordered list: the first entry whose condition holds and whose refs resolve. A row's
-    `fixedDefaults` compile its expanded question without the gated entries.
-  - Implement `fn: int`. It errors at render time when the result is not an integer, so a bundle bug surfaces in tests.
-  - Make sure topological order includes the refs of all gated defaults.
-- **`internal/check`:**
-  - Evaluate `notEquals`. It holds when the field is unset, or when its value is not a string or not equal to the
-    given value.
-  - Evaluate a `distinct` rule's `when` before comparing. Compare `dbName` values exactly, and hostnames as today.
-  - Evaluate `componentUnset`: while its precondition holds, one finding per row that asks the question, has all its
-    features on, and whose expanded answer is absent from the resolved answers.
-- **`internal/requirements`:** list the per-component Secret rows.
-- **`internal/profile`:** validation accepts the expanded `infrastructure.<dep>.<q>.<row>` answers (check
-  `Bundle.InfraFieldAnswer`, which splits at the first dot).
+### Step 3: `internal/cluster` — the probes and `Scan`
+- **In `internal/model`:** add `detect.go` with the probe vocabulary `DetectProbes`, per probe the attributes it
+  offers and whether it can feed a mode, with ids as named constants. Only the vocabulary goes here. The bundle's
+  `detect:` comes in Step 4.
+- **Add `internal/cluster/scan.go`:**
+  - `Scan(ctx, Clients, ScanOptions) Result`. `ScanOptions` holds `ReleaseCharts []string`,
+    `OnProbe func(ProbeResult)`, and the timeouts as named constants with overridable fields for tests.
+  - `Result{Reachable bool, Reason Category, Probes []ProbeResult}`. Each `ProbeResult` has `ID`, `Status`
+    (`found`/`notFound`/`denied`/`failed`), `Denied []string` (the parts it could not read, by resource) and
+    `Items []Finding`. A `Finding` has `Kind`, `Name`, `Namespace`, `Version`, `Default bool` and `Detail`, the last
+    a fixed-vocabulary value such as the controller or provisioner, and every field is a name. `Attributes` gives a
+    `map[attribute][]string` for `detect`.
+  - Reachability is `Discovery.ServerVersion()` under a short timeout. Then the probes run concurrently
+    (`sync.WaitGroup`) under the overall timeout, and `Probes` is sorted by id so the result is deterministic.
+- **Add one file per probe group, each with only `Get`/`List`/discovery:**
+  - `probe_certmanager.go`:
+    - the `cert-manager.io/v1` resources;
+    - the controller Deployment, by label and cluster-wide, which gives its namespace and version (label
+      `app.kubernetes.io/version`, else the image tag);
+    - `ClusterIssuer`s and `Issuer`s through the dynamic client, with the namespace and Ready condition of each.
+  - `probe_operators.go`: Zalando (`acid.zalan.do/v1` `postgresqls`) and MongoDB community
+    (`mongodbcommunity.mongodb.com/v1`), each with its operator Deployment.
+  - `probe_classes.go`: `networking.k8s.io/v1` IngressClasses (default annotation, controller) and `storage.k8s.io/v1`
+    StorageClasses (default annotation, provisioner).
+  - `probe_otel.go`: the `opentelemetry.io` group, in both `v1beta1` and `v1alpha1`, giving the served resources
+    (`opentelemetrycollectors`, `instrumentations`, …).
+  - `probe_releases.go`: decision 5, with the decompressed size cap as a named constant.
 
-Tests are table-driven over a fixture bundle with one dependency, two rows and a layout question. They cover:
-- the layout switching the derived `database.<row>`, except on a row with `fixedDefaults: [database]`;
-- a given row answer overriding every default;
-- `int` against `tpl` port output types;
-- a requirement appearing only in its mode and only while the Secret answer resolves;
-- `notEquals` holding for unset, other and equal values;
-- `distinct` over `dbName` firing only while its `when` holds;
-- `componentUnset` firing for an unresolved row, not for a row resolved by a row answer or by a default, not for a
-  row whose feature is off, and not while its precondition fails.
-
-**Acceptance:** `go test ./...` and `make lint` are green, and the existing render, provider and certManager tests
-are unchanged and passing.
-
-### Step 4: PostgreSQL in the bundle, with PostGIS
-Append dependency `postgres` to `infrastructure:` in `config-tool/model/10.16.0/bundle.yaml` and bump `revision`.
-Update the header comment block to document `components`, `perComponent`, `defaults`, `features`, the new types,
-`fn: int`, `notEquals` and `componentUnset`.
-- **The dependency:** title `PostgreSQL`, `clusterWide: true`, doc `PREREQUISITES.md#databases`.
-- **`bundled`:** `development: true`, with `productionDoc: doc/deployment-integration/roles/provider/README.md#databases`,
-  plus `warning` and `doc` `PREREQUISITES.md#installing-the-operators-once`. Targets: operator `true`, managed `true`,
-  the managed cluster's Scorpio and status list entries with PostGIS, and the status list server's
-  `auth.existingSecret` for the operator's `statuslist` Secret (decision 6).
-- **`cluster`:** operator `false`, managed `true`, and the same managed-cluster entries and status list Secret.
-  Question: `clusterPostgis` (choice `yes`/`no`, no default, `features: [data.scorpio]`), with decision 6's help.
-- **`external`:** operator `false`, managed `false`.
-  - Questions: `layout` (choice `perComponent` | `shared`, default `perComponent`; the help states decision 10's
-    role-and-schema mechanism and names Scorpio and IdentityHub as the exceptions that need their own database), `server` (hostname), `serverPort`
-    (port, default `5432`), `sharedDatabase` (dbName, `when: {question: layout, equals: shared}`) and `postgis`
-    (choice `yes`/`no`, no default, `features: [data.scorpio]`).
-  - `perComponent`: `host`, `port`, `database`, `user` (dbName), `schema` (dbName, `when: {question: layout, equals:
-    shared}`) and `secret`. `secret` is of type `secretName` and carries `requirement: {kind: secret}`. Only rows with a
-    schema key (Keycloak only, per Step 1) list `schema`. Keycloak and the verifier do not list `user`.
-- **`components`:** the 7 rows of the ground-truth table, with each row's `features` (Keycloak `identity.issuer`, TIL
-  and verifier `access.verification`, PAP `access.policies`, Scorpio `data.scorpio`, IdentityHub `dsp.edc`, status list
-  `identity.statuslist`), its `defaults`, `secretKeys`, `purpose` and targets, exactly as verified in Step 1. The
-  verifier row gets a `note` that states the role it needs in `shared`.
-  - **Scorpio row:** `fixedDefaults: [database]` (default `ngb`). Targets: `scorpio.db.{dbhost,user}`,
-    `scorpio.db.existingSecret.{enabled,name,key}`, and keyed elements `DBNAME` and `DBPORT` (both `tpl`, string values)
-    of `scorpio.additionalEnvVars`. Add that list to `lists:` with key `name` and the four `QUARKUS_OTEL_*` entries of
-    `values.yaml` as `base`, which the existing base pin test then checks. Its `note` says that Scorpio needs a database
-    of its own in both layouts, with PostGIS in it, and its `purpose` names `CREATEDB`, plus PostGIS in `template1`
-    or a superuser role (decision 10).
-  - **IdentityHub row:** `fixedDefaults: [database]` (default `ih`). Its `note` says that it needs a database of its
-    own in both layouts, and its `purpose` that the role owns that database (Flyway creates its tables in `public`).
-  - **Other rows' `purpose`:** the per-row privileges table of ADR 0027.
-- **Rules:** `postgis-for-scorpio-cluster` and `postgis-for-scorpio-external` (decision 6), `distinct-db-users`
-  (decision 10), `postgres-host-unresolved` (`componentUnset: {dependency: postgres, question: host}`) and
-  `postgres-shared-database-unset` (decision 11), all with stage `infrastructure` and doc `PREREQUISITES.md#databases`.
-- **Provider profile:** add `postgres: {mode: cluster}` to `internal/render/testdata/provider.dscprofile.yaml` and bump its
-  `revision`. Assert that the rendered switches and the managed cluster's `users.{ngb,statuslist}`,
-  `databases.{ngb,statuslistdb}`, `preparedDatabases.ngb.extensions.postgis` and
-  `statusListServer.postgresql.auth.existingSecret` equal `k3s/provider.yaml`'s. These leaves become owned, so drop any
-  exclusion row in `internal/render/provider_test.go` that covered them. Add new rows only if
-  `checkKeySet` reports new carriers (`volume.storageClass` stays unowned).
-- **Tests:**
-  - `internal/render/postgres_test.go`, table-driven over mode × layout. Each mode renders exactly its declared keys
-    (the switch values, the managed-cluster entries and the status list `auth.existingSecret` for `bundled`/`cluster`;
-    for `external`, every row's paths with the derived values, Keycloak's `database.schema` in `shared` only, and
-    Scorpio's `DBNAME` and IdentityHub's `database` staying `ngb`/`ih` in `shared` while the other rows take `sharedDatabase`) and
-    writes none of the other modes' keys. An unset mode writes nothing.
-  - `internal/check/postgres_test.go`:
-    - the failure the PostGIS rules were written for: Scorpio on, `cluster` with `clusterPostgis` unset or `no`, and
-      `external` with `postgis` unset or `no`, each give an error that blocks generate. The `yes` cases, Scorpio
-      off, and `bundled` give no finding;
-    - `postgres-host-unresolved`: `external` with `server` unset and no row hosts gives one error per shown row,
-      naming it. `server` set, an explicit host on every shown row without `server`, a hidden row (feature off)
-      without a host, `bundled` and `cluster` give no finding;
-    - `postgres-shared-database-unset`: `external`, `shared`, `sharedDatabase` unset gives an error; `perComponent`
-      or a set `sharedDatabase` gives none;
-    - `distinct-db-users`: `shared` with two rows overridden to the same user gives an error naming both rows. The
-      defaults, and the same override in `perComponent`, give no finding.
-  - `internal/requirements`: the 7 Secrets with their keys in `external`, and none in `bundled` or `cluster`.
+**Tests** (`scan_test.go`, table-driven over the fakes; build the discovery fake's `Resources` from a helper):
+- **One case per probe:** found, not found, and the exact finding fields. cert-manager has 0, 1 and 2 ClusterIssuers
+  and one namespaced Issuer. The default IngressClass and StorageClass are marked. The release cases cover the
+  highest revision winning, a foreign chart being ignored, and a corrupt payload reported as `failed` for that probe only.
+- **RBAC denied:** a `PrependReactor("list", "secrets", …)` returning `apierrors.NewForbidden`. `releases` is `denied`,
+  every other probe still reports, and the scan succeeds. Add one case for a denied `issuers` list inside an otherwise
+  found cert-manager.
+- **Unreachable:** `ServerVersion` errors, so `Reachable` is false, no probe runs and `OnProbe` is never called.
+- **Timeout:** one probe blocks until its context ends, so it is `failed` with `timeout`, and the others report.
+- **No write verb (`readonly_test.go`):**
+  - run every probe case and assert that every recorded action of the core and dynamic fakes has verb `get` or `list`;
+  - an end-to-end `Scan` through `Connect` against an `httptest` API server that serves canned discovery and list
+    JSON, where every request must be `GET` with no `watch=true`;
+  - a `go/ast` walk over the non-test files of `internal/cluster`, which refuses any call to a selector named `Create`,
+    `Update`, `UpdateStatus`, `Patch`, `Apply`, `Delete`, `DeleteCollection` or `Watch`.
+- **Privacy:** the JSON of a `Result` built from a release Secret whose values hold a sentinel password does not
+  contain the sentinel or the server URL.
 
 **Acceptance:** `go test ./...` and `make lint` are green.
 
-### Step 5: MongoDB in the bundle, with the local-marketplace rule
-Append dependency `mongo` (title `MongoDB`, `clusterWide: true`, `features: [market.local]`, doc
-`doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb`) and bump `revision`.
-- **`bundled`:** `mongo-operator.enabled: true`, `managedMongo.enabled: true`, with `development`, `productionDoc`
-  (`LOCAL_MARKETPLACE.md#using-an-existing-mongodb`), `warning` and `doc`.
-- **`cluster`:** operator `false`, managed `true`.
-- **`external`:** operator `false`, managed `false`. Not `marketplace.generatePasswords`: Step 1 found the generated
-  Secrets gated on `managedMongo.enabled`, so the key has no effect here.
-  - Questions: `server` (hostname) and `serverPort` (port, default `27017`).
-  - `perComponent`: `database`, `user` and `secret` (with a requirement).
-  - Rows `charging` (`charging_db`/`charging`) and `logicProxy` (`belp_db`/`belp`), with targets per Step 1. That is
-    `db.host` from `server`, `db.port` from `serverPort` (`fn: int`), `existingSecret`, and `db.secretKey: password`.
-    The `serverPort` help says that the BAE's `wait-for-mongodb` init container ignores the port (ADR 0027).
-- **Rules:** `mongo-for-local-marketplace` (decision 7) and `mongo-server-unset` (decision 11).
-- **Provider profile:** add `mongo: {mode: cluster}` and assert the switches against `k3s/provider.yaml`.
-- **Tests:**
-  - `internal/render/mongo_test.go`, mode-table as in Step 4.
-  - `internal/check/mongo_test.go`:
-    - `market.local` on with an unset mode gives an error. A set mode, or `market.local` off, gives no finding.
-    - `mongo-server-unset`: `external` with `server` unset gives an error that blocks generate. A set `server`,
-      `bundled`, `cluster`, or `market.local` off give no finding.
-  - Requirements: 2 Secrets with key `password` in `external` only.
+### Step 4: Bundle `detect:`, `internal/detect`, profile `source: detected`
+- **`internal/model/infrastructure.go`:** add `Dependency.Detect *Detect` (`{Probe, Mode, Answers map[string]string}`)
+  with decision 2's validations. Each error names the dependency.
+- **`model/10.16.0/bundle.yaml`:** add the three `detect:` entries of decision 2, document `detect` in the header
+  comment block (the infrastructure section), and bump `revision` to 22. The `1.3.6` trust-anchor bundle stays
+  untouched.
+- **New core package `internal/detect`:**
+  - `Suggest(b *model.Bundle, r cluster.Result) map[string]Suggestion`, with
+    `Suggestion{Mode, Answers map[string]string, Options map[string][]string, Probe string}`.
+  - A dependency whose probe is `found` gets its mode. An attribute with exactly one value fills its answer, and
+    `Options` always lists the values.
+  - An unreachable result yields no suggestions.
+  - Also `Apply(p profile.Profile, b *model.Bundle, s map[string]Suggestion) profile.Profile`, decision 7's rule, so
+    that the rule has one Go reference implementation, which the UI reducer mirrors.
+- **`internal/profile/infrastructure.go`:**
+  - `InfraChoice.Source` (`json:"source,omitempty" yaml:"source,omitempty"`), with the constant `SourceDetected`;
+  - `SetInfraMode`/`SetInfraAnswer` clear the source;
+  - `validateInfrastructure` refuses a source other than `detected`, and a `detected` source without a mode
+    (`infrastructure.<dep>.source`);
+  - the profile stays `format: 1`, and a profile without `source` still decodes and saves byte-identically.
+- **Tests** (table-driven):
+  - the model's `detect` refusals, one row each;
+  - `Suggest` over results: found, not found, denied, one or two issuers, unreachable;
+  - `Apply`: unset → detected; detected → updated or cleared on a re-scan; a user-chosen mode or a user-edited answer
+    is never touched; an unreachable result changes nothing;
+  - profile validation and round-trip with and without `source`;
+  - `internal/render` ignores `source`: the rendered values of a profile are the same with and without it.
+
+**Acceptance:** `go test ./...` and `make lint` are green, and the existing model, profile and render tests are unchanged.
+
+### Step 5: `GET /api/cluster/scan` with WebSocket progress
+Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
+- **Query:** `kubeconfig` (the existing `queryKubeconfig`), `context`, `chart`, `version` and `id`. Validate them
+  (`id` ≤ a named length, `[A-Za-z0-9-]`).
+- **Server-side steps:**
+  - resolve the bundle from `s.models`;
+  - call `s.clusterClients(kubeconfig, context)`, by default `cluster.Connect`;
+  - run `cluster.Scan` under a request-scoped timeout (a named constant), with `ReleaseCharts` from `model.Charts`
+    and an `OnProbe` that publishes `Event{Type: "scanProbe", Payload: {id, probe, status}}`;
+  - publish `scanDone`.
+- **Response:** `{reachable, reason, reasonText, context, probes, suggestions}`. `suggestions` comes from
+  `detect.Suggest`.
+- **Errors:** a kubeconfig or connect error maps to `reachable: false` with its category, and is never a 5xx with raw
+  text.
+- **Tests** (`scan_test.go`, using a fake factory with the fake clientsets):
+  - a found cert-manager gives a `certManager` suggestion with `issuer`;
+  - a denied probe is reported while the others report;
+  - an unreachable cluster and a missing kubeconfig give 200 with `reachable: false` and no suggestions;
+  - a bad `id` or `context` gives 400, and an unknown chart gives 404;
+  - the token guard applies;
+  - a test WebSocket subscriber receives one `scanProbe` per probe and then `scanDone` with the request's `id`;
+  - no response body contains the fake server URL.
 
 **Acceptance:** `go test ./...` and `make lint` are green.
 
-### Step 6: API and Stage 4 UI — layout, per-component table, PostGIS at the point of entry
-- **`internal/server/infrastructure.go`:**
-  - `GET /api/infrastructure` returns `features` per dependency, row and question.
-  - For a `perComponent` question it returns one entry per row it applies to, carrying `component: {id, label, note,
-    features}`, alongside the existing `ingress`.
-  - It still never returns synthetic foundations. Extend `infrastructure_test.go`.
-- **UI:**
-  - **`ui/src/api/infrastructure.ts`:** the new fields.
-  - **`ui/src/stages/Infrastructure.tsx` + `infrastructureText.ts`:**
-    - Hide a dependency, row or question whose features are off (MongoDB without `market.local`), and do not count it
-      as open.
-    - Show the shared questions first, then a per-component table: one row per component, with columns host, port,
-      database, user and Secret. A derived value shows as derived, and the user can override it.
-    - Show the row `note` inline. For Scorpio, the PostGIS statement sits next to the fields where the database is entered.
-    - Show the PostGIS question with its help directly under the `cluster` mode (`clusterPostgis`) and under the
-      `external` mode (`postgis`).
-    - Show the `schema` column only in the `shared` layout, and only for the rows that ask it.
-    - Show the rule findings of stage `infrastructure` on the card, as the certManager findings already appear.
-  - All text is bundle data or UI copy, and no field asks for a password.
-- **Tests:**
-  - `Infrastructure.test.tsx`:
-    - the layout switch changes the displayed database defaults;
-    - the Scorpio note and the PostGIS question are visible when `data.scorpio` is on, and hidden when it is off;
-    - `cluster` and `external` each show their PostGIS question when `data.scorpio` is on, and `bundled` shows none;
-    - MongoDB is hidden without `market.local`;
-    - a per-component override reaches the profile under `infrastructure.postgres.answers["host.keycloak"]`.
-  - API client tests.
+### Step 6: Stage 4 UI — detection summary, pre-selection marks, degraded paths
+- **`ui/src/api/scan.ts` (+ test):** the types and `fetchScan(params, signal)`.
+- **`ui/src/state/`:**
+  - `InfraChoice.source?: 'detected'`;
+  - `Session.scan`, holding the last result and the kubeconfig and context it was taken for, with status
+    idle/scanning/done/unreachable;
+  - reducer actions `scanStarted`, `scanProbe`, `scanFinished` and `applyDetection`. `applyDetection` mirrors
+    `detect.Apply`, and its table test mirrors the Go cases;
+  - `setInfraMode`/`setInfraAnswer` drop `source`;
+  - a context or kubeconfig change on Target clears `Session.scan`;
+  - opening a profile keeps `source`.
+- **`ui/src/stages/Infrastructure.tsx` + `infrastructureText.ts`** (every text is UI copy or bundle data):
+  - **The detection panel at the top**, per MOCKUPS S4:
+    - "Found in `<context>`: …" and "Not found: …" lines from the probes, for example *cert-manager v1.21 found in
+      `cert-manager`, ClusterIssuers: `a`, `b`*, with IngressClasses and StorageClasses (default marked), the OTel CRDs
+      and the existing releases (name, namespace, chart and version);
+    - a "Could not read: …" line for each denied part;
+    - a **[Scan again]** button;
+    - while scanning, the per-probe progress from `connectProgress`, filtered by the request's `id`, with an
+      `aria-live` region.
+  - **A permanent read-only line:** *Detection only reads the cluster (get and list). Nothing is written to it until
+    you press Install.*
+  - **Auto-scan** when Stage 4 is shown with a cluster target and a context and no scan exists for that pair.
+  - **Degraded messages**, with no error styling and nothing blocking:
+    - *File only — there is no cluster to look at; every mode is offered*;
+    - *No kube context chosen on Target*;
+    - *Could not reach `<context>`: `<reasonText>`. Every mode is offered, nothing is pre-selected.*
+  - **On a dependency card with `source: detected`:** a "pre-selected by detection" badge with the finding line. Any
+    edit removes the badge.
+  - **A question with suggestion `options`**, such as the certManager `issuer`: the found names are offered as
+    choices (a `datalist`), and the field stays a free entry.
+- **Tests** (`Infrastructure.test.tsx`, `reducer.test.ts`, `scan.test.ts`):
+  - a cert-manager scan pre-selects `cluster` with the issuer and shows the badge and the found line;
+  - two issuers are offered and none is filled;
+  - a user mode change survives a re-scan;
+  - a detected mode is cleared when a re-scan no longer finds it;
+  - the File-only, no-context and unreachable messages show, nothing is pre-selected, and nothing counts as open;
+  - the read-only line is always shown on a cluster target;
+  - a denied probe shows its "could not read" line;
+  - progress events with a foreign `id` are ignored.
 
 **Acceptance:** `make ui`, `npm test`, `go test ./...` and `make lint` are green.
 
-### Step 7: No-credential test, documentation, AGENTS.md
-- **`internal/render/credentials_test.go`:** one test, table-driven over `postgres` and `mongo`.
-  - Every question of every mode, its `perComponent` questions included, has a type in {`hostname`, `port`, `dbName`,
-    `secretName`, `choice`}.
-  - A profile with distinct sentinel values in `external` is rendered and saved with `profile.Write`. Every rendered
-    leaf under the dependencies' target paths must be one of the sentinels, a value derived from them (the JDBC URL,
-    `host:port`), or a declared constant (`true`/`false`, the Secret key names).
-  - No other string reaches the profile bytes or the values. Assert in particular that no key ending in `password`
-    receives a value. `existingSecret*Key`, `key` and `secretKey` hold only key names.
-- **Docs:**
-  - `config-tool/README.md`: Stage 4 now covers PostgreSQL and MongoDB, the layouts, PostGIS, the rules and the Secret
-    records.
-  - `doc/config-tool/FEATURE_MODEL.md#integration-modes`: the MongoDB row becomes host/port plus database, user and
-    Secret per BAE component, instead of a connection string.
-  - Set ADR 0027 to Accepted.
-- **Root `AGENTS.md`:** mark US-4.2 shipped in one dense line.
-  Step agents must not edit `AGENTS.md`, so this goes to a plan-mode agent through `[plan-update]`. Replace the
-  US-4.2 bullet with:
+### Step 7: Documentation, live-cluster check, ADR accepted
+- **`config-tool/README.md`:** a "Cluster detection (Stage 4)" section covering:
+  - what is probed;
+  - the read-only guarantee and its three tests;
+  - the minimal `ClusterRole` from ADR 0028;
+  - `detect:` in the bundle;
+  - `source: detected`;
+  - the degraded paths;
+  - `GET /api/cluster/scan` and the `scanProbe`/`scanDone` events.
+- **`doc/config-tool/USER_JOURNEY.md#stage-4--infrastructure` and `MOCKUPS.md#s4--infrastructure`:** only where the
+  shipped behaviour differs, for example the read-only line and the several-issuers case.
+- **A live check**, opt-in and never in `go test ./...`:
+  - `internal/cluster/live_test.go` behind the build tag `livecluster`. It uses `$KUBECONFIG` and `$DSC_SCAN_CONTEXT`
+    and asserts that cert-manager is found with the issuer named by `$DSC_SCAN_EXPECT_ISSUER`, and that the
+    `detect.Suggest` result is `cluster` plus that issuer.
+  - Run it once against a `kind` or k3d cluster in Docker, with cert-manager installed from its Helm chart and one
+    self-signed `ClusterIssuer`. Document the commands in the README and record the run in the PR.
+- **ADR 0028** to Accepted.
+- **Root `AGENTS.md`:** step agents must not edit it, so the line goes to a plan-mode agent through
+  `[plan-update]`. Replace the US-4.3 bullet with:
   ```
-  - US-4.2 (#132, shipped, ADR 0027): `postgres`/`mongo` deps; a dependency's `components:` rows plus a mode's
-    `perComponent:` questions expand to `infra.<dep>.<q>.<row>` (gated `defaults`, `fixedDefaults`, display-only
-    `features`). `external` asks host, port, database, user and an existing Secret per component, never a password
-    (`internal/render/credentials_test.go`). Layout `perComponent`/`shared` (a role and schema each; Scorpio and
-    IdentityHub keep their own databases). PostGIS is confirmed outside `bundled`; rule kinds `notEquals`, `componentUnset`.
+  - US-4.3 (#133, shipped, ADR 0028): read-only scan in core `internal/cluster` (`Connect` + `Scan`, GET-only transport,
+    probes certManager/postgresOperator/mongoOperator/ingressClasses/storageClasses/otel/releases, each failing on its
+    own); bundle `detect: {probe, mode, answers}` → core `internal/detect` (`Suggest`, `Apply`); profile
+    `infrastructure.<dep>.source: detected` until the user edits it. `GET /api/cluster/scan` + WS `scanProbe`/`scanDone`.
+    Release payloads are decoded in memory only; errors are categories, never raw client-go text.
   ```
 
 **Acceptance:**
 - `make test` (`go test ./...` and `npm test`) and `make lint` are green.
+- The live check passed once against a cluster with cert-manager installed.
 - `.github/scripts/check-links.sh` passes, or every new relative link resolves.

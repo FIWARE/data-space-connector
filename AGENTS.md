@@ -239,9 +239,14 @@ pom.xml                       # drives local-deploy + integration tests
   foundations `infra.<dep>.mode` / `infra.<dep>.<q>` with `When`-gated targets; `external` per-host Secret names
   `replaces` the host foundations' `tls[0].secretName`. Profile: `infrastructure: {<dep>: {mode, answers}}`.
   Synthetic foundations are in `CompiledFoundations()`, never in the Stage 3 `b.Foundations` list.
-- US-4.2 (#132, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0027): `postgres`/`mongo` infrastructure deps. A dependency's
-  `components:` table plus a mode's `perComponent:` questions expand to `infra.<dep>.<q>.<row>`; `external` asks host,
-  port, database, user and an existing Secret name per component, never a password. Layout (per-component/shared), PostGIS rule.
+- US-4.2 (#132, shipped, ADR 0027): `postgres`/`mongo` deps; a dependency's `components:` rows plus a mode's
+  `perComponent:` questions expand to `infra.<dep>.<q>.<row>` (gated `defaults`, `fixedDefaults`, display-only
+  `features`). `external` asks host, port, database, user and an existing Secret per component, never a password
+  (`internal/render/credentials_test.go`). Layout `perComponent`/`shared` (a role and schema each; Scorpio and
+  IdentityHub keep their own databases). PostGIS is confirmed outside `bundled`; rule kinds `notEquals`, `componentUnset`.
+- US-4.3 (#133, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0028): read-only cluster scan in `internal/cluster`
+  (GET-only transport, per-probe failure, release payloads decoded in memory only, errors as categories without
+  URLs). Bundle `detect:` maps a probe to a mode; core `internal/detect`; profile `infrastructure.<dep>.source: detected`.
 
 ## Documentation
 
