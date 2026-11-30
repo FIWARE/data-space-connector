@@ -94,6 +94,8 @@ const (
 	Forbidden    Category = "forbidden"
 	Timeout      Category = "timeout"
 	Failed       Category = "failed"
+	// Unconfigured is a failed Connect: the kubeconfig is unreadable or does not define the context.
+	Unconfigured Category = "kubeconfig"
 )
 
 // The fixed message of each category.
@@ -103,6 +105,7 @@ const (
 	forbiddenMessage    = "The credentials of this context are not allowed to read this."
 	timeoutMessage      = "The cluster did not answer in time."
 	failedMessage       = "The cluster call failed."
+	unconfiguredMessage = "The kubeconfig could not be read, or it does not define this context."
 )
 
 // Message is the fixed, user-facing text of c.
@@ -116,6 +119,8 @@ func (c Category) Message() string {
 		return forbiddenMessage
 	case Timeout:
 		return timeoutMessage
+	case Unconfigured:
+		return unconfiguredMessage
 	default:
 		return failedMessage
 	}

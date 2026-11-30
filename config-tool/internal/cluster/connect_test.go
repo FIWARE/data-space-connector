@@ -465,7 +465,7 @@ func TestClassify(t *testing.T) {
 
 func TestCategoryMessagesAreDistinct(t *testing.T) {
 	seen := map[string]Category{}
-	for _, c := range []Category{Unreachable, Unauthorized, Forbidden, Timeout, Failed} {
+	for _, c := range []Category{Unreachable, Unauthorized, Forbidden, Timeout, Failed, Unconfigured} {
 		msg := c.Message()
 		if msg == "" {
 			t.Errorf("%q has no message", c)

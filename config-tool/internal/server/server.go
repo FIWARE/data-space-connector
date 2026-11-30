@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/cluster"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/recent"
@@ -52,8 +53,10 @@ type Server struct {
 	recent *recent.Store
 	// outbound carries the only calls that leave the machine, each one a user's button press; tests swap it.
 	outbound http.RoundTripper
-	progress *Progress
-	http     *http.Server
+	// clusterClients reaches the cluster of a scan, read-only; tests swap it for the client-go fakes.
+	clusterClients clusterClientsFunc
+	progress       *Progress
+	http           *http.Server
 	// shutdown is cancelled when the server shuts down, which ends open WebSockets.
 	shutdown context.Context
 	cancel   context.CancelFunc
@@ -95,20 +98,21 @@ func New(ui fs.FS) (*Server, error) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	hostPort := func(host string) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
 	s := &Server{
-		listener:    ln,
-		port:        port,
-		token:       token,
-		cookieName:  cookiePrefix + strconv.Itoa(port),
-		origins:     map[string]bool{"http://" + hostPort(loopbackHost): true, "http://" + hostPort(localhost): true},
-		hosts:       map[string]bool{hostPort(loopbackHost): true, hostPort(localhost): true},
-		ui:          ui,
-		models:      bundles.FS,
-		trial:       trialdata.FS,
-		outbound:    newOutbound(),
-		progress:    NewProgress(),
-		now:         time.Now,
-		sessions:    map[string]struct{}{},
-		launchCodes: map[string]time.Time{},
+		listener:       ln,
+		port:           port,
+		token:          token,
+		cookieName:     cookiePrefix + strconv.Itoa(port),
+		origins:        map[string]bool{"http://" + hostPort(loopbackHost): true, "http://" + hostPort(localhost): true},
+		hosts:          map[string]bool{hostPort(loopbackHost): true, hostPort(localhost): true},
+		ui:             ui,
+		models:         bundles.FS,
+		trial:          trialdata.FS,
+		outbound:       newOutbound(),
+		clusterClients: cluster.Connect,
+		progress:       NewProgress(),
+		now:            time.Now,
+		sessions:       map[string]struct{}{},
+		launchCodes:    map[string]time.Time{},
 	}
 	if dir, err := recent.DefaultDir(); err == nil {
 		s.recent = &recent.Store{Dir: dir}
