@@ -27,10 +27,11 @@ const (
 // infrastructureJSON is the decoded GET /api/infrastructure response.
 type infrastructureJSON struct {
 	Dependencies []struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		Doc         string `json:"doc"`
-		ClusterWide bool   `json:"clusterWide"`
+		ID          string   `json:"id"`
+		Title       string   `json:"title"`
+		Doc         string   `json:"doc"`
+		ClusterWide bool     `json:"clusterWide"`
+		Features    []string `json:"features"`
 		Modes       []struct {
 			ID      string `json:"id"`
 			Label   string `json:"label"`
@@ -42,8 +43,12 @@ type infrastructureJSON struct {
 			Questions []struct {
 				ID       string `json:"id"`
 				Type     string `json:"type"`
-				Default  string `json:"default"`
-				ReadOnly bool   `json:"readOnly"`
+				Defaults []struct {
+					Value string           `json:"value"`
+					When  *model.Condition `json:"when"`
+				} `json:"defaults"`
+				Features []string `json:"features"`
+				ReadOnly bool     `json:"readOnly"`
 				When     *struct {
 					Question string `json:"question"`
 					Equals   string `json:"equals"`
@@ -53,6 +58,12 @@ type infrastructureJSON struct {
 					Label string `json:"label"`
 					Owner string `json:"owner"`
 				} `json:"ingress"`
+				Component *struct {
+					ID       string   `json:"id"`
+					Label    string   `json:"label"`
+					Note     string   `json:"note"`
+					Features []string `json:"features"`
+				} `json:"component"`
 			} `json:"questions"`
 		} `json:"modes"`
 	} `json:"dependencies"`
@@ -157,7 +168,7 @@ func TestInfrastructureEndpointShape(t *testing.T) {
 	if acme.Type != string(model.TypeEmail) || acme.When == nil || acme.When.Question != "type" || acme.When.Equals != "prod" {
 		t.Errorf("acmeEmail = %+v, want an email asked when type equals prod", acme)
 	}
-	if ns := bundled.Questions[byID["namespace"]]; !ns.ReadOnly || ns.Default == "" {
+	if ns := bundled.Questions[byID["namespace"]]; !ns.ReadOnly || len(ns.Defaults) != 1 {
 		t.Errorf("namespace = %+v, want read-only with a default", ns)
 	}
 	if len(cluster.Questions) != 1 || cluster.Questions[0].ID != "issuer" || cluster.Questions[0].Ingress != nil {
@@ -175,21 +186,117 @@ func TestInfrastructureEndpointShape(t *testing.T) {
 			if q.Ingress.Owner != "host.keycloak" {
 				t.Errorf("keycloak ingress owner = %q, want host.keycloak", q.Ingress.Owner)
 			}
-			if !strings.Contains(q.Default, ".host.keycloak") || !strings.HasSuffix(q.Default, "-tls") {
-				t.Errorf("keycloak secret default = %q, want the host foundation's <host>-tls template", q.Default)
+			if len(q.Defaults) != 1 || !strings.Contains(q.Defaults[0].Value, ".host.keycloak") || !strings.HasSuffix(q.Defaults[0].Value, "-tls") {
+				t.Errorf("keycloak secret defaults = %+v, want the host foundation's <host>-tls template", q.Defaults)
 			}
 		case "apisix":
 			if q.Ingress.Owner != "domain.base" {
 				t.Errorf("apisix ingress owner = %q, want domain.base", q.Ingress.Owner)
 			}
-			if q.Default != "apisix-provider-tls" {
-				t.Errorf("apisix secret default = %q, want the replaced const", q.Default)
+			if len(q.Defaults) != 1 || q.Defaults[0].Value != "apisix-provider-tls" {
+				t.Errorf("apisix secret defaults = %+v, want the replaced const", q.Defaults)
 			}
 		}
 	}
 	b := latestBundle(t, mustBundles(t, ps.srv), load.DefaultChart)
 	if len(ingresses) != len(b.Ingresses) {
 		t.Errorf("external asks for ingresses %v, want one per row of %d", ingresses, len(b.Ingresses))
+	}
+}
+
+func TestInfrastructureEndpointComponents(t *testing.T) {
+	ps := newProfileSession(t)
+	_, got := ps.getInfrastructure(load.DefaultChart, latestChart)
+	deps := map[string]int{}
+	for i, d := range got.Dependencies {
+		deps[d.ID] = i
+		if d.Features == nil {
+			t.Errorf("%s features = null, want a list", d.ID)
+		}
+	}
+	if m := got.Dependencies[deps["mongo"]]; !slices.Equal(m.Features, []string{"market.local"}) {
+		t.Errorf("mongo features = %v, want [market.local]", m.Features)
+	}
+	pg := got.Dependencies[deps["postgres"]]
+	questions := map[string]map[string]int{}
+	for _, m := range pg.Modes {
+		questions[m.ID] = map[string]int{}
+		for i, q := range m.Questions {
+			questions[m.ID][q.ID] = i
+			if q.Features == nil || q.Defaults == nil {
+				t.Errorf("%s/%s: features %v, defaults %v, want lists", m.ID, q.ID, q.Features, q.Defaults)
+			}
+		}
+	}
+	modes := map[string]int{}
+	for i, m := range pg.Modes {
+		modes[m.ID] = i
+	}
+	for _, tc := range []struct{ mode, id string }{{modeCluster, "clusterPostgis"}, {modeExternal, "postgis"}} {
+		i, ok := questions[tc.mode][tc.id]
+		if !ok {
+			t.Errorf("mode %s lacks %s", tc.mode, tc.id)
+			continue
+		}
+		if q := pg.Modes[modes[tc.mode]].Questions[i]; q.Type != string(model.TypeChoice) || !slices.Equal(q.Features, []string{"data.scorpio"}) {
+			t.Errorf("%s = %+v, want a choice gated on data.scorpio", tc.id, q)
+		}
+	}
+	if len(questions[modeBundled]) != 0 {
+		t.Errorf("bundled asks %v, want nothing", questions[modeBundled])
+	}
+	external := pg.Modes[modes[modeExternal]]
+	question := func(id string) (int, bool) {
+		i, ok := questions[modeExternal][id]
+		return i, ok
+	}
+	tests := []struct {
+		name, id, component string
+		wantDefaults        []string
+		wantGated           bool
+		wantFeature         string
+	}{
+		{name: "row host follows the server", id: "host.keycloak", component: "keycloak", wantDefaults: []string{"{{ .infra.postgres.server }}"}, wantFeature: "identity.issuer"},
+		{name: "shared layout gates the database", id: "database.keycloak", component: "keycloak", wantDefaults: []string{"{{ .infra.postgres.sharedDatabase }}", "keycloakdb"}, wantGated: true},
+		{name: "fixed default skips the gate", id: "database.scorpio", component: "scorpio", wantDefaults: []string{"ngb"}, wantFeature: "data.scorpio"},
+		{name: "user only where the row asks it", id: "user.til", component: "til", wantDefaults: []string{"til"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			i, ok := question(tc.id)
+			if !ok {
+				t.Fatalf("external lacks %s", tc.id)
+			}
+			q := external.Questions[i]
+			if q.Component == nil || q.Component.ID != tc.component || q.Component.Label == "" || q.Ingress != nil {
+				t.Fatalf("%s component = %+v, want row %s", tc.id, q.Component, tc.component)
+			}
+			var values []string
+			for _, d := range q.Defaults {
+				values = append(values, d.Value)
+			}
+			if !slices.Equal(values, tc.wantDefaults) {
+				t.Errorf("defaults = %v, want %v", values, tc.wantDefaults)
+			}
+			if gated := len(q.Defaults) > 0 && q.Defaults[0].When != nil; gated != tc.wantGated {
+				t.Errorf("first default gated = %v, want %v", gated, tc.wantGated)
+			} else if gated && (q.Defaults[0].When.ID != model.InfraQuestionID("postgres", "layout") || q.Defaults[0].When.Equals != "shared") {
+				t.Errorf("gate = %+v, want layout equals shared", q.Defaults[0].When)
+			}
+			if tc.wantFeature != "" && !slices.Contains(q.Features, tc.wantFeature) {
+				t.Errorf("features = %v, want %s among them", q.Features, tc.wantFeature)
+			}
+		})
+	}
+	if _, ok := question("user.keycloak"); ok {
+		t.Error("external asks user.keycloak, though Keycloak reads its user from the Secret")
+	}
+	if i, ok := question("schema.keycloak"); !ok || external.Questions[i].When == nil || external.Questions[i].When.Equals != "shared" {
+		t.Error("schema.keycloak is not asked only in the shared layout")
+	}
+	i, _ := question("host.scorpio")
+	if note := external.Questions[i].Component.Note; !strings.Contains(note, "PostGIS") {
+		t.Errorf("scorpio note = %q, want the PostGIS statement", note)
 	}
 }
 

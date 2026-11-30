@@ -5,7 +5,7 @@ import type { FeatureState, Profile, ProfileResponse, RecentProfiles } from '../
 import type { FeatureChoice, FeaturesResult, FeatureToggle } from '../api/features'
 import type { Foundation, FoundationList, ResourceTable } from '../api/foundations'
 import type { ImportPreview, ImportResult, TIRCheckResult } from '../api/dataspace'
-import type { Dependency, InfraQuestion, InfrastructureList } from '../api/infrastructure'
+import type { Dependency, InfraQuestion, InfrastructureList, QuestionComponent } from '../api/infrastructure'
 import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, RenderResult } from '../api/render'
 import type { Feature, Offer, PresetResult, RoleCatalogue, RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
@@ -712,9 +712,12 @@ const DATASPACE_DEFAULTS: Required<DataspaceFakes> = {
   import: (body) => ({ url: `${body.url.replace(/\/$/, '')}${DESCRIPTOR_PATH}`, preview: importPreview(body.profile) }),
 }
 
-/** A question of the fake cert-manager; every field not given is empty. */
-function infraQuestion(q: Partial<InfraQuestion> & Pick<InfraQuestion, 'id' | 'type' | 'label'>): InfraQuestion {
-  return { help: '', doc: '', options: [], default: '', when: null, readOnly: false, ingress: null, ...q }
+type FakeQuestion = Partial<InfraQuestion> & Pick<InfraQuestion, 'id' | 'type' | 'label'> & { default?: string }
+
+/** A question of a fake dependency; `default` is shorthand for one ungated default, every field not given is empty. */
+function infraQuestion({ default: value, ...q }: FakeQuestion): InfraQuestion {
+  const defaults = value === undefined ? [] : [{ value, when: null }]
+  return { help: '', doc: '', options: [], defaults, features: [], when: null, readOnly: false, ingress: null, component: null, ...q }
 }
 
 /** The per-ingress Secret question of the fake cert-manager's external mode, expanded for one ingress. */
@@ -736,6 +739,7 @@ export const CERT_MANAGER: Dependency = {
   help: 'Who issues the TLS certificates of the public hosts.',
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#cert-manager',
   clusterWide: true,
+  features: [],
   modes: [
     {
       id: 'bundled',
@@ -797,6 +801,111 @@ export const CERT_MANAGER: Dependency = {
         secretQuestion('keycloak', 'Keycloak', 'host.keycloak', '{{ .host.keycloak }}-tls'),
       ],
     },
+  ],
+}
+
+const LAYOUT_SHARED = { id: 'infra.postgres.layout', equals: 'shared' }
+
+/** One perComponent question of the fake PostgreSQL, expanded for `component`; its features include the row's. */
+function componentQuestion(component: QuestionComponent, q: FakeQuestion): InfraQuestion {
+  return infraQuestion({ ...q, id: `${q.id}.${component.id}`, features: component.features, component })
+}
+
+const KEYCLOAK_ROW: QuestionComponent = { id: 'keycloak', label: 'Keycloak', note: '', features: ['identity.issuer'] }
+const SCORPIO_ROW: QuestionComponent = {
+  id: 'scorpio',
+  label: 'Scorpio',
+  note: 'Scorpio needs the PostGIS extension in its database, and a database of its own in both layouts.',
+  features: ['data.scorpio'],
+}
+
+function postgisQuestion(id: string, help: string): InfraQuestion {
+  return infraQuestion({
+    id,
+    type: 'choice',
+    label: 'PostGIS',
+    help,
+    features: ['data.scorpio'],
+    options: [
+      { value: 'yes', label: 'PostGIS is installed', note: '' },
+      { value: 'no', label: 'No, or not known', note: '' },
+    ],
+  })
+}
+
+const NO_MODE_TEXT = { note: '', warning: '', doc: '', development: false, productionDoc: '' }
+
+/** PostgreSQL as the 10.16.0 bundle declares it, with two of its component rows (Keycloak and Scorpio). */
+export const POSTGRES: Dependency = {
+  id: 'postgres',
+  title: 'PostgreSQL',
+  help: 'The database server of the components.',
+  doc: 'doc/deployment-integration/roles/PREREQUISITES.md#databases',
+  clusterWide: true,
+  features: [],
+  modes: [
+    { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the PostgreSQL operator with the connector', keys: [], questions: [] },
+    {
+      ...NO_MODE_TEXT,
+      id: 'cluster',
+      label: 'Use the PostgreSQL operator already in the cluster',
+      keys: [],
+      questions: [postgisQuestion('clusterPostgis', "The operator's image has to ship PostGIS.")],
+    },
+    {
+      ...NO_MODE_TEXT,
+      id: 'external',
+      label: 'Use an existing PostgreSQL server',
+      keys: [{ path: 'keycloak.database.host', component: 'keycloak' }],
+      questions: [
+        infraQuestion({
+          id: 'layout',
+          type: 'choice',
+          label: 'Layout',
+          default: 'perComponent',
+          options: [
+            { value: 'perComponent', label: 'One database per component', note: '' },
+            { value: 'shared', label: 'One shared database, with a role and a schema per component', note: '' },
+          ],
+        }),
+        infraQuestion({ id: 'server', type: 'hostname', label: 'Server' }),
+        infraQuestion({ id: 'serverPort', type: 'port', label: 'Port', default: '5432' }),
+        infraQuestion({ id: 'sharedDatabase', type: 'dbName', label: 'Shared database', when: { question: 'layout', equals: 'shared' } }),
+        postgisQuestion('postgis', 'Scorpio needs the PostGIS extension in its own database.'),
+        ...[KEYCLOAK_ROW, SCORPIO_ROW].flatMap((row) => [
+          componentQuestion(row, { id: 'host', type: 'hostname', label: 'Host', default: '{{ .infra.postgres.server }}' }),
+          componentQuestion(row, { id: 'port', type: 'port', label: 'Port', default: '{{ .infra.postgres.serverPort }}' }),
+        ]),
+        componentQuestion(KEYCLOAK_ROW, {
+          id: 'database',
+          type: 'dbName',
+          label: 'Database',
+          defaults: [
+            { value: '{{ .infra.postgres.sharedDatabase }}', when: LAYOUT_SHARED },
+            { value: 'keycloakdb', when: null },
+          ],
+        }),
+        componentQuestion(KEYCLOAK_ROW, { id: 'schema', type: 'dbName', label: 'Schema', default: 'keycloak', when: { question: 'layout', equals: 'shared' } }),
+        componentQuestion(KEYCLOAK_ROW, { id: 'secret', type: 'secretName', label: 'Secret', default: '{{ .target.release }}-keycloak-postgres' }),
+        componentQuestion(SCORPIO_ROW, { id: 'database', type: 'dbName', label: 'Database', default: 'ngb' }),
+        componentQuestion(SCORPIO_ROW, { id: 'user', type: 'dbName', label: 'User', default: 'ngb' }),
+        componentQuestion(SCORPIO_ROW, { id: 'secret', type: 'secretName', label: 'Secret', default: '{{ .target.release }}-scorpio-postgres' }),
+      ],
+    },
+  ],
+}
+
+/** MongoDB as the 10.16.0 bundle declares it, shown only with the local marketplace; its modes ask nothing here. */
+export const MONGO: Dependency = {
+  id: 'mongo',
+  title: 'MongoDB',
+  help: "The database server of the local marketplace's charging backend and logic proxy.",
+  doc: 'doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb',
+  clusterWide: true,
+  features: ['market.local'],
+  modes: [
+    { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the MongoDB operator with the connector', keys: [], questions: [] },
+    { ...NO_MODE_TEXT, id: 'cluster', label: 'Use the MongoDB operator already in the cluster', keys: [], questions: [] },
   ],
 }
 

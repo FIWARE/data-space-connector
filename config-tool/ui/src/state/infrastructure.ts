@@ -1,20 +1,93 @@
 /** Stage 4's state over `profile.infrastructure`: the active mode, which questions it asks and their resolved values. */
-import type { Foundation } from '../api/foundations'
+import type { Condition, Foundation } from '../api/foundations'
 import type { Dependency, InfraQuestion, Mode } from '../api/infrastructure'
-import type { AnswerValue, InfraChoice } from './answers'
-import { checkAnswer, fill, resolvedAnswer, textAnswer, validAnswers, type ReservedRefs } from './foundations'
+import type { Answers, AnswerValue, InfraChoice } from './answers'
+import { checkAnswer, featureOff, fill, resolvedAnswer, textAnswer, validAnswers, type ReservedRefs } from './foundations'
 import { infraModeFieldId, infraQuestionFieldId, type InfraFieldId } from './openQuestions'
 
-/** What an infrastructure default may refer to: the Stage 3 answers the render is sent and the reserved refs. */
+/** The prefix of an infrastructure answer's id in templates and conditions, `model.InfraIDPrefix` in Go. */
+export const INFRA_ID_PREFIX = 'infra.'
+
+/** What an infrastructure default may refer to: the Stage 3 answers the render is sent, the reserved refs and the
+ *  resolved infrastructure answers by infra id; `features` decide what Stage 4 hides. */
 export interface InfraContext {
   values: Record<string, AnswerValue>
   foundations: readonly Foundation[]
   reserved: ReservedRefs
+  infra: Readonly<Record<string, string>>
+  features: Pick<Answers, 'role' | 'features'>
 }
 
-/** The context the defaults resolve in; only well-formed Stage 3 answers count, as only those are rendered. */
-export function infraContext(values: Record<string, AnswerValue>, foundations: readonly Foundation[] = [], reserved: ReservedRefs): InfraContext {
-  return { values: validAnswers(values, foundations, reserved), foundations, reserved }
+/** The context the defaults resolve in; only well-formed answers count, as only those are rendered. */
+export function infraContext(answers: Answers, foundations: readonly Foundation[] = [], reserved: ReservedRefs, dependencies: readonly Dependency[] = []): InfraContext {
+  const base = { values: validAnswers(answers.values, foundations, reserved), foundations, reserved, infra: {}, features: answers }
+  return { ...base, infra: resolveInfra(answers.infrastructure, dependencies, base) }
+}
+
+/** The infra id of question `question` of `dependency`, `model.InfraQuestionID` in Go. */
+export function infraId(dependency: string, question: string): string {
+  return `${INFRA_ID_PREFIX}${dependency}.${question}`
+}
+
+const INFRA_REFERENCE = /\{\{\s*\.(infra\.[\w.]+)\s*\}\}/g
+
+// Every question's answer by infra id: the well-formed given one, else its first default that applies; a default may
+// refer to other questions, which resolve first.
+function resolveInfra(infrastructure: Record<string, InfraChoice>, dependencies: readonly Dependency[], base: InfraContext): Record<string, string> {
+  const questions = new Map<string, InfraQuestion>()
+  const given = new Map<string, string>()
+  for (const dep of dependencies) {
+    const { answers } = choiceOf(infrastructure, dep.id)
+    for (const q of dep.modes.flatMap((m) => m.questions)) {
+      const id = infraId(dep.id, q.id)
+      questions.set(id, q)
+      const value = textAnswer(answers[q.id])
+      if (!q.readOnly && value !== undefined && checkAnswer(q.type, value, q.options) === undefined) given.set(id, value)
+    }
+  }
+  const resolved: Record<string, string> = {}
+  const visiting = new Set<string>()
+  const ref = (id: string): string | undefined => (id.startsWith(INFRA_ID_PREFIX) ? resolve(id) : stage3Ref(id, base))
+  const resolve = (id: string): string | undefined => {
+    const q = questions.get(id)
+    if (id in resolved || !q || visiting.has(id)) return resolved[id]
+    visiting.add(id)
+    const value = given.get(id) ?? defaultOf(q, base, ref)
+    visiting.delete(id)
+    if (value !== undefined) resolved[id] = value
+    return value
+  }
+  questions.forEach((_, id) => resolve(id))
+  return resolved
+}
+
+function stage3Ref(id: string, ctx: InfraContext): string | undefined {
+  return ctx.reserved[id] ?? resolvedAnswer(id, ctx.values, ctx.foundations, ctx.reserved)
+}
+
+function conditionHolds(when: Condition, ref: (id: string) => string | undefined): boolean {
+  const value = ref(when.id)
+  return when.set ? value !== undefined : value === when.equals
+}
+
+// The first default of q whose when holds and whose references resolve, filled; ref resolves an id of either stage.
+function defaultOf(q: InfraQuestion, ctx: InfraContext, ref: (id: string) => string | undefined): string | undefined {
+  for (const d of q.defaults) {
+    if (d.when && !conditionHolds(d.when, ref)) continue
+    const infra: Record<string, string> = {}
+    for (const [, id = ''] of d.value.matchAll(INFRA_REFERENCE)) {
+      const value = ref(id)
+      if (value !== undefined) infra[id] = value
+    }
+    const value = fill(d.value, ctx.values, ctx.foundations, { ...ctx.reserved, ...infra })
+    if (value !== undefined) return value
+  }
+  return undefined
+}
+
+/** Whether a feature `item` is gated on is off, which hides it on Stage 4 (display only, the render ignores it). */
+export function infraHidden(item: { features: readonly string[] }, ctx: InfraContext): boolean {
+  return featureOff({ features: [...item.features] }, ctx.features)
 }
 
 const NO_CHOICE: InfraChoice = { mode: '', answers: {} }
@@ -34,9 +107,9 @@ export function questionOf(dep: Dependency, id: string): InfraQuestion | undefin
   return dep.modes.flatMap((m) => m.questions).find((q) => q.id === id)
 }
 
-/** The value the question's default derives to; undefined without a default or while a reference is unresolved. */
+/** The value the question's defaults derive; undefined without one that applies or while its references are unresolved. */
 export function derivedValue(q: InfraQuestion, ctx: InfraContext): string | undefined {
-  return q.default === '' ? undefined : fill(q.default, ctx.values, ctx.foundations, ctx.reserved)
+  return defaultOf(q, ctx, (id) => (id.startsWith(INFRA_ID_PREFIX) ? ctx.infra[id] : stage3Ref(id, ctx)))
 }
 
 /** The given answer, else the derived one; a read-only question never takes a given answer. */
@@ -45,15 +118,20 @@ export function questionValue(q: InfraQuestion, choice: InfraChoice, ctx: InfraC
   return given ?? derivedValue(q, ctx)
 }
 
-/** The questions `mode` asks right now: those whose `when` holds over the resolved answers of the same mode, and
- *  per-ingress ones only while their ingress's owner resolves, as only then does the answer render. */
+/** The questions `mode` asks right now: those whose features are on and whose `when` holds over the resolved answers
+ *  of the same mode, and per-ingress ones only while their ingress's owner resolves, as only then does the answer render. */
 export function shownQuestions(mode: Mode, choice: InfraChoice, ctx: InfraContext): InfraQuestion[] {
-  return mode.questions.filter((q) => whenHolds(mode, q, choice, ctx) && ownerResolves(q, ctx))
+  return mode.questions.filter((q) => !infraHidden(q, ctx) && whenHolds(mode, q, choice, ctx) && ownerResolves(q, ctx))
 }
 
 /** The per-ingress questions of `mode` held back because their ingress's owner (a Stage 3 host) is unresolved. */
 export function pendingIngressQuestions(mode: Mode, choice: InfraChoice, ctx: InfraContext): InfraQuestion[] {
-  return mode.questions.filter((q) => whenHolds(mode, q, choice, ctx) && !ownerResolves(q, ctx))
+  return mode.questions.filter((q) => !infraHidden(q, ctx) && whenHolds(mode, q, choice, ctx) && !ownerResolves(q, ctx))
+}
+
+/** The dependencies Stage 4 shows: those whose features are on. */
+export function shownDependencies(dependencies: readonly Dependency[], ctx: InfraContext): Dependency[] {
+  return dependencies.filter((d) => !infraHidden(d, ctx))
 }
 
 function whenHolds(mode: Mode, q: InfraQuestion, choice: InfraChoice, ctx: InfraContext): boolean {
@@ -99,9 +177,9 @@ export function validInfrastructure(infrastructure: Record<string, InfraChoice>,
   )
 }
 
-/** Every Stage 4 field asked right now, in screen order: each mode, then its active mode's shown questions. */
+/** Every Stage 4 field asked right now, in screen order: each shown dependency's mode, then its active mode's shown questions. */
 export function shownFields(infrastructure: Record<string, InfraChoice>, dependencies: readonly Dependency[], ctx: InfraContext): InfraFieldId[] {
-  return dependencies.flatMap((dep) => {
+  return shownDependencies(dependencies, ctx).flatMap((dep) => {
     const choice = choiceOf(infrastructure, dep.id)
     const mode = activeMode(dep, choice)
     const questions = mode ? shownQuestions(mode, choice, ctx) : []
@@ -112,7 +190,7 @@ export function shownFields(infrastructure: Record<string, InfraChoice>, depende
 /** The Stage 4 fields that are unanswered: an unchosen mode, a shown question with neither a given nor a derived answer.
  *  A read-only question cannot be answered here, so only its marker counts it; its unresolved ref is counted where asked. */
 export function unansweredInfra(infrastructure: Record<string, InfraChoice>, dependencies: readonly Dependency[], ctx: InfraContext): InfraFieldId[] {
-  return dependencies.flatMap((dep) => {
+  return shownDependencies(dependencies, ctx).flatMap((dep) => {
     const choice = choiceOf(infrastructure, dep.id)
     const mode = activeMode(dep, choice)
     if (!mode) return [infraModeFieldId(dep.id)]

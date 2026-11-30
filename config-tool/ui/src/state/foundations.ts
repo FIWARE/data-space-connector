@@ -10,6 +10,10 @@ export const MAX_URL_LENGTH = 2048
 export const MAX_CREDENTIAL_TYPES = 64
 /** Longest local part of an email answer, `maxEmailLocalLength` in Go. */
 export const MAX_EMAIL_LOCAL_LENGTH = 64
+/** Highest TCP port, `maxPort` in Go. */
+export const MAX_PORT = 65535
+/** MongoDB's limit on a database name in bytes, `maxMongoDatabaseLength` in Go. */
+export const MAX_MONGO_DATABASE_LENGTH = 63
 
 export const MSG_PLAIN_LINE = `must be a single non-empty line without leading or trailing spaces, control characters, '"', '\\', '<' or '>'`
 export const MSG_HOSTNAME = `must be a host name of lowercase letters, digits, '-' and '.', at most ${MAX_HOSTNAME_LENGTH} characters`
@@ -20,6 +24,10 @@ export const MSG_EMAIL_LOCAL = `must be an e-mail address local@domain, the loca
 export const MSG_EMAIL_DOMAIN = "must be an e-mail address whose domain has at least two labels of lowercase letters, digits and '-'"
 export const MSG_EMAIL_RESERVED = 'must not use an RFC 2606 example or test domain, which no mail reaches'
 export const MSG_STRING = 'must be a string'
+export const MSG_PORT = `must be a port number from 1 to ${MAX_PORT}, without leading zeros`
+export const MSG_DB_NAME = "must be a database identifier: a letter or '_', then letters, digits and '_', at most 63 characters"
+export const MSG_MONGO_DATABASE = `must be a MongoDB database name of at most ${MAX_MONGO_DATABASE_LENGTH} bytes, without spaces, control characters or any of / \\ . " $ * < > : | ? # %`
+export const MSG_MONGO_USER = 'must be a MongoDB user name without whitespace, control characters or any of @ : / ? # [ ] %'
 export const MSG_URL =
   `must be an absolute http or https URL with a host, without user info, fragment, spaces, control characters, '"', '\\', '<' or '>'`
 export const MSG_URL_LENGTH = `must be a URL of at most ${MAX_URL_LENGTH} bytes`
@@ -42,6 +50,13 @@ export function msgChoice(options: readonly FoundationOption[]): string {
 // Go's \s is ASCII-only, so it is spelled out rather than taking JavaScript's Unicode \s.
 // eslint-disable-next-line no-control-regex -- mirrors model.plainLine in Go
 const PLAIN_LINE = /^[^\t\n\f\r \x00-\x1f\x7f"\\<>]([^\x00-\x1f\x7f"\\<>]*[^\t\n\f\r \x00-\x1f\x7f"\\<>])?$/u
+const PORT = /^[1-9][0-9]{0,4}$/
+const DB_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/
+// eslint-disable-next-line no-control-regex -- mirrors model.mongoDatabasePattern in Go
+const MONGO_DATABASE = /^[^/\\. "$*<>:|?#%\x00-\x1f\x7f]+$/
+// Go's \s adds only the space to \x00-\x1f, so it is spelled out as in PLAIN_LINE.
+// eslint-disable-next-line no-control-regex -- mirrors model.mongoUserPattern in Go
+const MONGO_USER = /^[^ \x00-\x1f\x7f@:/?#[\]%]+$/
 const HOSTNAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/
 // DID Core's idchar, ALPHA / DIGIT / "." / "-" / "_" / pct-encoded, as `didIDChar` in Go.
 const DID_ID_CHAR = '(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})'
@@ -120,6 +135,12 @@ export function checkAnswer(type: FoundationType, value: AnswerValue, options: r
   if (type === 'choice') return options.some((o) => o.value === value) ? undefined : msgChoice(options)
   if (type === 'did') return DID.test(value) ? undefined : MSG_DID
   if (type === 'email') return checkEmail(value)
+  if (type === 'port') return PORT.test(value) && Number(value) <= MAX_PORT ? undefined : MSG_PORT
+  if (type === 'dbName') return DB_NAME.test(value) ? undefined : MSG_DB_NAME
+  if (type === 'mongoDatabase') {
+    return new TextEncoder().encode(value).length <= MAX_MONGO_DATABASE_LENGTH && MONGO_DATABASE.test(value) ? undefined : MSG_MONGO_DATABASE
+  }
+  if (type === 'mongoUser') return MONGO_USER.test(value) ? undefined : MSG_MONGO_USER
   if (value.length > MAX_HOSTNAME_LENGTH || !HOSTNAME.test(value)) return NAME_ERRORS[type] ?? MSG_HOSTNAME
   if (type === 'domain' && !value.includes('.')) return MSG_DOMAIN
   return undefined
