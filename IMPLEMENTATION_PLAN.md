@@ -137,6 +137,15 @@ cluster, every mode is offered, nothing is pre-selected, and the screen says why
      guards who decided: `set`/`clear` touch a dependency that has no mode or whose source is `detected`, never a
      user's or a loaded choice. There is no second Go implementation of that merge (no `detect.Apply`): no production
      path besides the UI applies detection, and the decisions themselves live once, in `Suggest`.
+   - **What the merge writes:**
+     - `set` sets the mode and `source: detected`, and *replaces* the `detect.answers` keys: it sets those the
+       suggestion carries and removes the rest. So a re-scan that finds two ClusterIssuers where the last one found
+       one removes the stale `issuer`, and an own-release `set` (`bundled`, no answers) removes it too. Answers
+       outside `detect.answers` (other modes' answers the choice already kept) stay.
+     - **A reset** (`clear`, and the hidden-dependency and other-cluster resets below) removes the mode, the
+       `source` and the `detect.answers` keys, and deletes the dependency's entry when no answer is left. A reset
+       never leaves a `source` behind, so it can never produce the `detected` source without a mode that profile
+       validation refuses (Step 4).
    - The reducer also guards *which* dependency and *which* cluster:
      - **Hidden dependencies:** a dependency that Stage 4 hides (`infraHidden`: its `features:` gate is off, such as
        `mongo` without `market.local`) never gets a `set`, and a `detected` choice on it is reset as by `clear`. A
@@ -358,10 +367,14 @@ Add `internal/server/scan.go` and register `GET /api/cluster/scan` in `api.go`.
   - reducer actions `scanStarted`, `scanProbe`, `scanFinished` and `applyDetection`. `applyDetection` merges the
     `Suggest` actions (decision 7) and is the only implementation of that merge. It takes the suggestions and the
     ids of the dependencies Stage 4 hides (`infraHidden` with the current features). Its table test: unset + `set` →
-    detected; detected + `set` → updated; detected + `clear` → no mode, detected answers removed; detected + `keep`
+    detected; detected + `set` → updated; detected with `issuer: a` + `set` with two issuers (no answer, options
+    `b`, `c`) → `issuer` removed, both offered; detected `cluster` with `issuer: a` + own-release `set` `bundled` →
+    `issuer` removed; detected + `clear` → no mode, no `source`, detected answers removed, and the entry gone when
+    nothing is left (a kept answer of another mode keeps the entry, without `source`); detected + `keep`
     (denied, failed, controller not seen, unreachable) → unchanged; a user's or a loaded choice + any action →
     unchanged; a hidden dependency: unset + `set` → still unset, detected + `set` or `keep` → reset as by `clear`,
-    a user's choice → unchanged. A second table, over Target changes:
+    a user's choice → unchanged. Every reset row also asserts that no choice is left with a `source` but no mode,
+    the shape Step 4's `validateInfrastructure` refuses. A second table, over Target changes:
     - kubeconfig or context changed, or the target switched to `file`: `Session.scan` is cleared and every
       `detected` choice is reset as by `clear`, while a user's or loaded choice stays;
     - release name or namespace changed: `Session.scan` is cleared and `detected` choices stay;
