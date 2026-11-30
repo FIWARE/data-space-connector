@@ -562,6 +562,51 @@ The first dependency is cert-manager, id `certManager`:
 `Issuer` is not offered; a hand-set `cert-manager.io/issuer` stays an override. In `external`, each Secret is listed
 once in *Create before installing* and NEXT_STEPS.md with the keys `tls.crt` and `tls.key`. The tool never creates it.
 
+### PostgreSQL and MongoDB
+
+PostgreSQL (`postgres`) and MongoDB (`mongo`) follow
+[ADR 0027](../doc/adr/0027-config-tool-databases.md). MongoDB is shown only while `market.local` is on.
+
+| Dependency | `bundled` | `cluster` | `external` |
+|---|---|---|---|
+| `postgres` | operator and `managedPostgres` on | operator off, `managedPostgres` on | both off; per component host, port, database, user and Secret |
+| `mongo` | `mongo-operator` and `managedMongo` on | operator off, `managedMongo` on | both off; `server`, `serverPort` (`27017`), per component database, user and Secret |
+
+In `bundled` and `cluster` the tool adds Scorpio's (`ngb`, with PostGIS through `preparedDatabases`) and the status
+list's (`statuslistdb`) users and databases to the managed cluster's CR, and points the status list server at the
+operator's Secret for its role, as `k3s/provider.yaml` does.
+
+In `external` every component is a row: Keycloak, TIL, verifier, PAP, Scorpio, IdentityHub and the status list server
+for PostgreSQL, the BAE charging backend and logic proxy for MongoDB. `host` and `port` default to the shared `server`
+and `serverPort`, and each row may override them. Database and user default to the chart's and the managed cluster's names.
+Keycloak and the verifier read their user from the Secret, so they are not asked for one. The tool never asks for a
+password. Each row's Secret is listed once in *Create before installing* and NEXT_STEPS.md with the keys the
+component reads (`password`, plus `username` for Keycloak and the verifier). Ports are written as int or string, as
+each chart expects. The PAP gets a JDBC URL, and Scorpio's port and database go into `DBPORT`/`DBNAME` in
+`scorpio.additionalEnvVars`.
+
+The PostgreSQL `layout` is `perComponent` (one database each) or `shared`. In `shared`, every component other than
+Scorpio and IdentityHub uses `sharedDatabase` and is kept apart by a role of its own. The server's administrator
+creates a schema of the same name that the role owns (`CREATE SCHEMA <role> AUTHORIZATION <role>`), and PostgreSQL's
+default `search_path` puts the tables there. Keycloak also gets `database.schema` (default `keycloak`). Scorpio and
+IdentityHub create their tables in `public`, so they keep their own databases (`ngb`, `ih`). Scorpio's role needs
+`CREATEDB`, and PostGIS in `template1` or superuser rights, because it creates one database per NGSI-LD tenant.
+
+Rules, all errors in stage `infrastructure`:
+
+| Rule | Fires while |
+|---|---|
+| `postgis-for-scorpio-cluster` / `-external` | `data.scorpio` is on, the mode is `cluster`/`external` and `clusterPostgis`/`postgis` is not `yes` |
+| `postgres-host-unresolved` | `external`, once per shown row whose host resolves neither from the row nor from `server` |
+| `postgres-shared-database-unset` | `external`, `shared`, no `sharedDatabase` |
+| `distinct-db-users` | `external`, `shared`, two rows resolve to the same user |
+| `mongo-for-local-marketplace` | `market.local` is on and no MongoDB mode is chosen (load does not derive it) |
+| `mongo-server-unset` | `market.local` is on, `external`, no `server` |
+
+`internal/render/credentials_test.go` checks the no-password rule: every question is a host name, port, database or
+user name, Secret name or choice, and every value an `external` profile renders is derived from its answers or is a
+declared constant.
+
 ### The `infrastructure:` and `ingresses:` sections
 
 ```yaml
@@ -590,11 +635,17 @@ infrastructure:
            requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: ...}}
 ```
 
-A dependency is `{id, title, help, doc, clusterWide, modes}`. A mode is `{id, label, note, warning, doc, development,
-productionDoc, targets, questions, perIngress, perIngressQuestion, requirements}`; `development: true` marks it
-*suitable for development* and requires `productionDoc`. A question has a foundation's fields plus `when` and
-`readOnly`. `when: {question, equals}` names another question of the same mode, holds only while that answer resolves
-to `equals`, and does not chain.
+A dependency is `{id, title, help, doc, clusterWide, features, components, modes}`. A mode is `{id, label, note, warning,
+doc, development, productionDoc, targets, questions, perIngress, perIngressQuestion, perComponent, requirements}`;
+`development: true` marks it *suitable for development* and requires `productionDoc`. A question has a foundation's
+fields plus `when`, `readOnly`, `features` and the gated `defaults: [{when, value}]`, of which the first that holds
+wins. A `components:` row is `{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose,
+targets}`. Each `perComponent` question it asks expands to `infra.<dep>.<question>.<row>`. The row's `defaults` apply
+after the question's gated ones, and `fixedDefaults` skips those. A `secretName` question's `requirement` becomes one
+Secret per row with its `secretKeys` and `purpose`. `features` hide an item in Stage 4 only, and render ignores them
+until US-5.3. Infrastructure questions may have a constant default, because the mode gates every target.
+`when: {question, equals}` names another question of the same mode, holds only while that answer resolves to
+`equals`, and does not chain.
 
 The bundle compiles each dependency into synthetic foundations under the reserved prefix `infra.`: `infra.<dep>.mode`
 (a choice without default), `infra.<dep>.<question>` and, per `ingresses:` row, `infra.<dep>.<question>.<ingressId>`.
@@ -621,6 +672,11 @@ Every place that names a field uses one scheme: `infrastructure.<dep>` is the mo
 a question (`model.InfraFieldAnswer` / `InfraAnswerField`). Field errors, *Ask later*, findings and Review links use
 it. `answers.infra.*` is refused. An unanswered read-only question does not count as open.
 
+The types `port` (1-65535, kept as a string), `dbName` (`^[A-Za-z_][A-Za-z0-9_]{0,62}$`), `mongoDatabase` and
+`mongoUser` come with US-4.2, as does `fn: int`, which writes a template's result as a YAML integer. Rules gain
+`notEquals` (holds while the field is unset or resolves to another value), `componentUnset` (one finding per row) and a
+`distinct` kind that also compares `dbName` answers under a `when`.
+
 The type `email` is new (`local@domain`; the domain may not be an RFC 2606 example or test name, so
 `admins@example.com` cannot be typed); names of Kubernetes objects use `resourceName` and `secretName`. In `bundled` with `prod`, two error rules block `generate` while the answer is unset, because the chart
 default would apply and no certificate would ever be issued: `acme-email-for-prod-issuer` (the chart's
@@ -632,12 +688,14 @@ Loading a values file does not derive infrastructure answers: several modes writ
 ambiguous. Owned infra leaves stay owned and are listed as underived; the mode comes from the saved profile. Detection
 is US-4.6.
 
-`GET /api/infrastructure?chart=&version=` lists the dependencies (`{id, title, help, doc, clusterWide, modes}`, empty
-for a bundle without any; 404 for an unknown bundle). A mode carries `{id, label, note, warning, doc, development,
-productionDoc, keys, questions}`, where `keys` are the chart keys it may write. A question carries `{id, type, label,
-help, doc, options, default, when, readOnly, ingress}`; a per-ingress question appears once per `ingresses:` row, its
-id expanded to `<question>.<ingressId>` and `ingress` naming the row (`{id, label, owner}`). The answers travel in the
-profile, so `PUT /api/profile` validates them and `POST /api/render` renders them.
+`GET /api/infrastructure?chart=&version=` lists the dependencies (`{id, title, help, doc, clusterWide, features,
+modes}`, empty for a bundle without any; 404 for an unknown bundle). A mode carries `{id, label, note, warning, doc,
+development, productionDoc, keys, questions}`, where `keys` are the chart keys it may write. A question carries `{id,
+type, label, help, doc, options, defaults, when, readOnly, features, ingress, component}`, where `defaults` lists
+`{value, when}` in the order they are tried. A per-ingress question appears once per `ingresses:` row, its id expanded
+to `<question>.<ingressId>` and `ingress` naming the row (`{id, label, owner}`). A `perComponent` question appears
+once per row that asks it, with `component: {id, label, note, features}`. Stage 4 does not count a hidden question as
+open. The answers travel in the profile, so `PUT /api/profile` validates them and `POST /api/render` renders them.
 
 ## Features (Stage 5)
 
