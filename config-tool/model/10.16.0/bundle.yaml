@@ -5,8 +5,9 @@
 # The foundations list (ADR 0020) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
 #   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
 #   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
-#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI), each
-#            checked with one pattern; port, a string of 1-65535;
+#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI) |
+#            secretKey (a Secret data key) | realm (a Keycloak realm name), each checked with one pattern; port, a
+#            string of 1-65535;
 #            choice, one of its options;
 #            bool, true or false; credentialTypes, a list of {type, description?}. Only copy writes a bool or a list
 #   group    organization | dataspace | network (default) | platform | egress: the Stage 3 panel that asks it
@@ -21,6 +22,7 @@
 #   targets  {path, fn, args, sep, requires}; a target referencing an unanswered id, or one whose requires are
 #            not all resolved, writes nothing. The list forms (ADR 0025):
 #            element {key, value}: one element of a list the lists table declares, found by its key field;
+#              an element whose key is a base element's takes that element's place (ADR 0030)
 #              mechanism names the elements that render together, or not at all after a unique collision or a
 #              conflict from the mechanisms table
 #            each, within: a key path written into every loaded element of the list at path that holds the
@@ -84,6 +86,11 @@
 #             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
 #             does not resolve while the question's own when holds. The message may use {{ .component }} (the
 #             row's label) and {{ .field }}
+#   inClusterReference {hosts, except, skip}, with field and when as its precondition: a finding per final-values
+#             location (a string leaf, a map key, a string in a JSON leaf) naming a resolved host as a hostname
+#             (ADR 0030). hosts and except are templates over answers and the reserved refs; an unresolved one is
+#             dropped, and a host equal to an except entry's hostname, ignoring case, is not searched. skip lists
+#             chart paths whose subtrees are not searched. The message may use {{ .path }} and {{ .host }}
 #
 # The infrastructure list (ADR 0026) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
 # infra.<dependency>.mode, a choice without a default, and infra.<dependency>.<question> per question, which
@@ -109,9 +116,15 @@
 #                it, set entries in order; {{ .target.namespace }} is the only template content a set entry may hold.
 #                internal/model/prerequisites_doc_test.go keeps the commands verbatim in the doc
 #   modes        [{id, label, note, warning, doc, development, productionDoc, targets, questions, perIngress,
-#                perIngressQuestion, perComponent}]: id is bundled | cluster | external; development (suitable for
-#                development only) needs productionDoc. Every target of a mode, its questions' and rows' included,
-#                renders only while the mode is chosen, so two modes may write one path
+#                perIngressQuestion, perComponent, excludes, omits}]: id is bundled | cluster | external; development
+#                (suitable for development only) needs productionDoc. Every target of a mode, its questions' and rows'
+#                included, renders only while the mode is chosen, so two modes may write one path or one element
+#                key. A mode's, a question's or a row's target may write an element, never each or mechanism. Two
+#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030)
+#     excludes   feature ids the chosen mode forces off and stops offering, closed over requires; computed, never
+#                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0030)
+#     omits      Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns; the
+#                answer stays, and an owned list closes the gap of an omitted element
 #     questions  {id, type, label, help, doc, options, default, defaults, features, when: {question, equals},
 #                readOnly, targets}: as a foundation; id is one segment, unique across the modes, never mode; when
 #                names a question of the same mode by its local id and gates the question and its targets. Unlike a
@@ -120,7 +133,7 @@
 #                {{ .infra.<dependency>.<id>.<row> }}. defaults [{when: {question, equals}, value}] is ordered, and
 #                the first entry whose when holds wins; a secretName question may carry a nameless requirement
 #     perIngress [{key, fn, args, sep}]: a target below every ingresses row's path, rendered only while the row's
-#                owner resolves
+#                owner resolves; it and perIngressQuestion are gated on the owner's features too
 #     perIngressQuestion {id, type, label, help, doc, key, replaces}: asked once per ingresses row, as
 #                <id>.<ingress id>, and copied to key below the row's path. replaces writes over the owner's
 #                unconditional target at that path, whose template or constant becomes the default
@@ -758,7 +771,7 @@ noProxyServices:
 # Cluster objects the rendered values reference and the user creates before installing; NEXT_STEPS.md lists them.
 #   kind     secret
 #   name     a template over answers; the requirement applies only while all of them resolve
-#   key      the data key the object must hold
+#   key      the data key the object must hold, or keys several; each may be a template over answers like name
 requirements:
   - {kind: secret, name: "{{ .ca.privateSecret }}", key: ca.crt,
      purpose: The PEM bundle of the private CA that signs the public hosts.}

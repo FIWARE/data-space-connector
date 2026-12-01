@@ -94,7 +94,7 @@ func (s Stage) Rank() int {
 
 // CheckRule is an L2 rule as written in a bundle's rules list. It has exactly one kind: When (a finding on
 // Field while every condition holds), Distinct, DIDWebHost, or one of the precondition kinds (MemoryLimit,
-// CACoverage, NoProxyCoverage, ValueSet, ComponentUnset), which need When as their precondition and Field; Distinct
+// CACoverage, NoProxyCoverage, ValueSet, ComponentUnset, InClusterReference), which need When as their precondition and Field; Distinct
 // and DIDWebHost name their field in the finding, and Distinct may take When as its precondition.
 type CheckRule struct {
 	ID              string               `yaml:"id"`
@@ -109,8 +109,10 @@ type CheckRule struct {
 	NoProxyCoverage *RuleNoProxyCoverage `yaml:"noProxyCoverage"`
 	ValueSet        *RuleValueSet        `yaml:"valueSet"`
 	ComponentUnset  *RuleComponentUnset  `yaml:"componentUnset"`
-	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage or componentUnset rule,
-	// where it is a template over the keys its kind documents.
+	// InClusterReference finds final values that still name a component a mode no longer deploys (ADR 0030).
+	InClusterReference *RuleInClusterReference `yaml:"inClusterReference"`
+	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset or
+	// inClusterReference rule, where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc string `yaml:"doc"`
@@ -175,7 +177,8 @@ func (b Bundle) DistinctIDs(r CheckRule) []string {
 
 // RenderMessage returns r's message, with data filled in for a rule whose kind makes it a template.
 func (r CheckRule) RenderMessage(data map[string]string) (string, error) {
-	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil && r.ComponentUnset == nil {
+	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil && r.ComponentUnset == nil &&
+		r.InClusterReference == nil {
 		return r.Message, nil
 	}
 	return RenderTemplate(r.ID, r.Message, data)
@@ -302,7 +305,7 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	}
 	switch {
 	case kinds == 0:
-		return errors.New("when, distinct, didWebHost, memoryLimit, caCoverage, noProxyCoverage, valueSet or componentUnset is missing")
+		return errors.New("when, distinct, didWebHost, memoryLimit, caCoverage, noProxyCoverage, valueSet, componentUnset or inClusterReference is missing")
 	case kinds > 1 && pre != "":
 		return fmt.Errorf("%s combines with when only, not with distinct, didWebHost or another kind", pre)
 	case kinds > 1:
@@ -333,6 +336,8 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 			err = checkValueSet(r, c.topLevelKeys)
 		case r.ComponentUnset != nil:
 			err = checkComponentUnset(r, c.deps)
+		case r.InClusterReference != nil:
+			err = checkInClusterReference(r, c)
 		}
 	}
 	if err != nil {
@@ -346,7 +351,7 @@ func (r CheckRule) preconditionKinds() []string {
 	return []string{
 		kindIf(r.MemoryLimit != nil, "memoryLimit"), kindIf(r.CACoverage != nil, "caCoverage"),
 		kindIf(r.NoProxyCoverage != nil, "noProxyCoverage"), kindIf(r.ValueSet != nil, "valueSet"),
-		kindIf(r.ComponentUnset != nil, "componentUnset"),
+		kindIf(r.ComponentUnset != nil, "componentUnset"), kindIf(r.InClusterReference != nil, "inClusterReference"),
 	}
 }
 

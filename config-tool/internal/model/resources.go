@@ -105,12 +105,13 @@ func addResourceTargets(fs []CompiledFoundation, t *ResourceTable) error {
 				{ResourceLimits, ResourceMemory, spec.Limits.Memory},
 			} {
 				fs[i].Targets = append(fs[i].Targets, CompiledTarget{
-					Path:  slices.Concat(p, roundtrip.Path{roundtrip.Key(q.kind), roundtrip.Key(q.name)}),
-					Fn:    FnConst,
-					Value: q.value,
-					Refs:  []string{t.Answer},
-					Only:  name,
-					Block: p,
+					Path:     slices.Concat(p, roundtrip.Path{roundtrip.Key(q.kind), roundtrip.Key(q.name)}),
+					Fn:       FnConst,
+					Value:    q.value,
+					Refs:     []string{t.Answer},
+					Only:     name,
+					Block:    p,
+					Features: fs[i].Features,
 				})
 			}
 		}

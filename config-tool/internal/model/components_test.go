@@ -181,7 +181,7 @@ func TestComponentRequirements(t *testing.T) {
 		t.Errorf("Requirements = %+v, want %+v", got, want)
 	}
 	answers := map[string]any{dbMode: ModeExternal, "infra.db.secret.app": "dsc-app-db"}
-	if name, ok, err := b.Requirements()[0].Resolve(answers); err != nil || !ok || name != "dsc-app-db" {
+	if name, _, ok, err := b.Requirements()[0].Resolve(answers); err != nil || !ok || name != "dsc-app-db" {
 		t.Errorf("Resolve = %q, %v, %v; want the answer as the name", name, ok, err)
 	}
 }

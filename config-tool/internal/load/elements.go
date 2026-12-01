@@ -38,6 +38,9 @@ type elementRule struct {
 	// inactive is the note on a rule whose target the render leaves out for an unresolved answer; it lands on the
 	// key leaf, or on the each leaf.
 	inactive string
+	// base is set on an element equal to the chart's base element of its key, which the owned element replaces
+	// (ADR 0030): it matches the chart, so it is neither a hand edit nor a source for an answer.
+	base bool
 }
 
 // elementRules lists the loaded nodes b's element and each targets write, in bundle order.
@@ -59,7 +62,7 @@ func elementRules(doc *roundtrip.Document, b model.Bundle, root roundtrip.Path) 
 					k, err := doc.Lookup(append(slices.Clone(elem), roundtrip.Key(t.Element.KeyField)))
 					if err == nil && k.Kind == yaml.ScalarNode && k.ShortTag() == strTag && k.Value == t.Element.Key {
 						rules = append(rules, elementRule{at: elem, foundation: f.ID, target: t,
-							missing: missingLeaf(doc, elem, t.Element, f.ID)})
+							missing: missingLeaf(doc, elem, t.Element, f.ID), base: isBase(b, t.Path, n.Content[j])})
 					}
 					continue
 				}
@@ -71,6 +74,13 @@ func elementRules(doc *roundtrip.Document, b model.Bundle, root roundtrip.Path) 
 		}
 	}
 	return rules
+}
+
+// isBase reports whether the loaded element n of the list at p equals the chart's base element of its key.
+func isBase(b model.Bundle, p roundtrip.Path, n *yaml.Node) bool {
+	l, ok := b.List(p)
+	var e any
+	return ok && n.Decode(&e) == nil && l.IsBase(e)
 }
 
 // EachBlocked reports whether a loaded node strictly between t.Within and the each leaf below elem is not a
@@ -290,8 +300,12 @@ func resolvable(b model.Bundle, answers map[string]*Answer) map[string]any {
 	return out
 }
 
-// element returns the rule whose element holds p, or whose each leaf is p, and p's path below it.
+// element returns the rule whose element holds p, or whose each leaf is p, and p's path below it. Of the
+// mode-exclusive owners of one element key, an active one wins; else the first, noting why each is inactive.
 func (c *classifier) element(p roundtrip.Path) (elementRule, roundtrip.Path, bool) {
+	found := false
+	var match elementRule
+	var notes []string
 	for _, r := range c.elements {
 		if len(p) < len(r.at) || !slices.Equal(p[:len(r.at)], r.at) {
 			continue
@@ -299,9 +313,21 @@ func (c *classifier) element(p roundtrip.Path) (elementRule, roundtrip.Path, boo
 		if r.target.Each != nil && len(p) != len(r.at) {
 			continue
 		}
-		return r, p[len(r.at):], true
+		if r.inactive == "" {
+			return r, p[len(r.at):], true
+		}
+		if !found {
+			match, found = r, true
+		}
+		if !slices.Contains(notes, r.inactive) {
+			notes = append(notes, r.inactive)
+		}
 	}
-	return elementRule{}, nil, false
+	if !found {
+		return elementRule{}, nil, false
+	}
+	match.inactive = strings.Join(notes, "; ")
+	return match, p[len(match.at):], true
 }
 
 // deriveElement back-derives the answers r's target rendered as n and reports whether n is that rendering. The

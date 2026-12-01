@@ -259,3 +259,82 @@ func TestLoadComponentElementWithoutMode(t *testing.T) {
 		t.Errorf("owned = %v, answers = %v, unknown = %v; want only unknown = %v", r.Report.Owned, r.Report.Answers, unknown, want)
 	}
 }
+
+func TestLoadElementOverBase(t *testing.T) {
+	const other = "http://collector:4318"
+	data, err := os.ReadFile("../render/testdata/elements-over-base.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs, err := model.Versions(fstest.MapFS{fixtureVersion + "/bundle.yaml": {Data: data}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, root := bs[0], roundtrip.Path{}
+	// A base element derives no answer, so the owned element is inactive and the loaded one stays, without a note.
+	tests := []struct {
+		name           string
+		src            string
+		owned, answers int
+	}{
+		{"base element matches the chart", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: \"\"}\n", 0, 0},
+		{"other element derives the answer", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: " + other + "}\n", 2, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := Load([]byte(tc.src), "values.yaml", bs, Options{Root: &root, Bundle: &b})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Report.Owned) != tc.owned || len(r.Report.Answers) != tc.answers {
+				t.Errorf("owned = %v, answers = %v; want %d owned and %d answers", r.Report.Owned, r.Report.Answers, tc.owned, tc.answers)
+			}
+			for _, e := range r.Report.Unknown {
+				if e.Note != "" {
+					t.Errorf("%s note = %q, want none", e.Path, e.Note)
+				}
+			}
+		})
+	}
+}
+
+// TestLoadModeElementOverBase pins two modes' elements of one key over a base element. The load derives no mode
+// (ADR 0026), so both are gated: a base-equal loaded element matches the chart and gets no note, another one is a
+// foreign leaf that names both modes, and neither derives an answer; the render replaces or pins them under a mode.
+func TestLoadModeElementOverBase(t *testing.T) {
+	const other = "http://collector:4318"
+	data, err := os.ReadFile("../render/testdata/elements-over-base-mode.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs, err := model.Versions(fstest.MapFS{fixtureVersion + "/bundle.yaml": {Data: data}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, root := bs[0], roundtrip.Path{}
+	tests := []struct {
+		name    string
+		src     string
+		unknown map[string]string
+	}{
+		{"base element matches the chart", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: \"\"}\n",
+			map[string]string{"scorpio.env[0].name": "", "scorpio.env[0].value": ""}},
+		{"other element is gated on the mode", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: " + other + "}\n",
+			map[string]string{"scorpio.env[0].name": "written only while infra.otlp.mode is bundled; written only while infra.otlp.mode is external", "scorpio.env[0].value": ""}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := Load([]byte(tc.src), "values.yaml", bs, Options{Root: &root, Bundle: &b})
+			if err != nil {
+				t.Fatal(err)
+			}
+			unknown := map[string]string{}
+			for _, e := range r.Report.Unknown {
+				unknown[e.Path] = e.Note
+			}
+			if len(r.Report.Owned) > 0 || len(r.Report.Answers) > 0 || !reflect.DeepEqual(unknown, tc.unknown) {
+				t.Errorf("owned = %v, answers = %v, unknown = %v; want only unknown = %v", r.Report.Owned, r.Report.Answers, unknown, tc.unknown)
+			}
+		})
+	}
+}

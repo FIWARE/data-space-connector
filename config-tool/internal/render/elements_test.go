@@ -677,3 +677,113 @@ func TestDiffPinnedElement(t *testing.T) {
 		t.Errorf("change = %s\nwant     %s", data, want)
 	}
 }
+
+func TestElementOverBase(t *testing.T) {
+	const (
+		fixture  = "testdata/elements-over-base.yaml"
+		endpoint = "https://otel.example.org:4318"
+		other    = "http://collector:4318"
+	)
+	enabled := map[string]any{"name": "OTEL_ENABLED", "value": "false"}
+	owned := map[string]any{"name": "OTEL_ENDPOINT", "value": endpoint}
+	logLevel := map[string]any{"name": "LOG_LEVEL", "value": "info"}
+	tests := []struct {
+		name       string
+		src        string
+		want       []any
+		wantPinned bool
+	}{
+		{"nothing loaded replaces in place", "", []any{enabled, owned, logLevel}, false},
+		{"loaded base element is replaced", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: \"\"}\n",
+			[]any{owned}, false},
+		{"loaded other element is pinned", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: " + other + "}\n",
+			[]any{map[string]any{"name": "OTEL_ENDPOINT", "value": other}}, true},
+	}
+	b := modelFixture(t, fixture)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var opts Options
+			if tc.src != "" {
+				root := roundtrip.Path{}
+				r, err := load.Load([]byte(tc.src), "values.yaml", []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Overrides = r
+			}
+			tree, err := Render(b, profile.Profile{Answers: map[string]any{"otlp.endpoint": endpoint}}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := at(t, tree, "scorpio.env"); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("scorpio.env = %v, want %v", got, tc.want)
+			}
+			pinned := slices.ContainsFunc(tree.Leaves, func(l Leaf) bool { return l.Provenance.Pinned })
+			if pinned != tc.wantPinned {
+				t.Errorf("pinned = %v, want %v", pinned, tc.wantPinned)
+			}
+		})
+	}
+}
+
+// TestModeElementOverBase pins two modes' elements of one key over a base element: each renders only under its
+// mode, in the base element's place, and with no mode nothing is written, so a loaded list stays as loaded.
+func TestModeElementOverBase(t *testing.T) {
+	const (
+		fixture  = "testdata/elements-over-base-mode.yaml"
+		endpoint = "https://otel.example.org:4318"
+		other    = "http://collector:4318"
+		baseSrc  = "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: \"\"}\n"
+		otherSrc = "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: " + other + "}\n"
+	)
+	enabled := map[string]any{"name": "OTEL_ENABLED", "value": "false"}
+	owned := map[string]any{"name": "OTEL_ENDPOINT", "value": endpoint}
+	inCluster := map[string]any{"name": "OTEL_ENDPOINT", "value": "http://otel-collector:4317"}
+	loaded := map[string]any{"name": "OTEL_ENDPOINT", "value": other}
+	logLevel := map[string]any{"name": "LOG_LEVEL", "value": "info"}
+	tests := []struct {
+		name       string
+		mode       string
+		src        string
+		want       any
+		wantPinned bool
+	}{
+		{"external, nothing loaded, replaces in place", model.ModeExternal, "", []any{enabled, owned, logLevel}, false},
+		{"external, loaded base element is replaced", model.ModeExternal, baseSrc, []any{owned}, false},
+		{"external, loaded other element is pinned", model.ModeExternal, otherSrc, []any{loaded}, true},
+		{"bundled, nothing loaded, replaces in place", model.ModeBundled, "", []any{enabled, inCluster, logLevel}, false},
+		{"bundled, loaded base element is replaced", model.ModeBundled, baseSrc, []any{inCluster}, false},
+		{"bundled, loaded other element is pinned", model.ModeBundled, otherSrc, []any{loaded}, true},
+		{"no mode, nothing loaded, writes nothing", "", "", nil, false},
+		{"no mode, loaded other element is not touched", "", otherSrc, nil, false},
+	}
+	b := modelFixture(t, fixture)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var opts Options
+			if tc.src != "" {
+				root := roundtrip.Path{}
+				r, err := load.Load([]byte(tc.src), "values.yaml", []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Overrides = r
+			}
+			p := profile.Profile{}
+			if tc.mode != "" {
+				p.Infrastructure = map[string]profile.InfraChoice{"otlp": {Mode: tc.mode, Answers: map[string]any{"endpoint": endpoint}}}
+			}
+			tree, err := Render(b, p, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := at(t, tree, "scorpio.env"); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("scorpio.env = %v, want %v", got, tc.want)
+			}
+			pinned := slices.ContainsFunc(tree.Leaves, func(l Leaf) bool { return l.Provenance.Pinned })
+			if pinned != tc.wantPinned {
+				t.Errorf("pinned = %v, want %v", pinned, tc.wantPinned)
+			}
+		})
+	}
+}

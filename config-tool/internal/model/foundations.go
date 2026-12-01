@@ -58,6 +58,10 @@ const (
 	TypeMongoDatabase FoundationType = "mongoDatabase"
 	// TypeMongoUser is a MongoDB user name that is safe in an unescaped connection URI.
 	TypeMongoUser FoundationType = "mongoUser"
+	// TypeSecretKey is a data key of a Kubernetes Secret, such as the key a token sits under.
+	TypeSecretKey FoundationType = "secretKey"
+	// TypeRealm is a Keycloak realm name.
+	TypeRealm FoundationType = "realm"
 )
 
 // FoundationGroup is the Stage 3 panel a foundation is asked in.
@@ -111,6 +115,12 @@ const (
 	// mongoUserPattern refuses whitespace, control characters and the URI delimiters '@ : / ? # [ ] %':
 	// the logic proxy puts the user into its connection URI unescaped.
 	mongoUserPattern = `^[^\s\x00-\x1f\x7f@:/?#\[\]%]+$`
+	// secretKeyPattern is Kubernetes' Secret data key character set; realm names share it.
+	secretKeyPattern = `^[-._a-zA-Z0-9]+$`
+	// maxSecretKeyLength is Kubernetes' limit on a Secret data key.
+	maxSecretKeyLength = 253
+	// maxRealmLength is Keycloak's limit on a realm name.
+	maxRealmLength = 255
 )
 
 const (
@@ -135,7 +145,7 @@ var (
 )
 
 var (
-	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail, TypePort, TypeDBName, TypeMongoDatabase, TypeMongoUser}
+	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail, TypePort, TypeDBName, TypeMongoDatabase, TypeMongoUser, TypeSecretKey, TypeRealm}
 	knownFns   = []Fn{FnTpl, FnJoin, FnCopy, FnConst, FnInt}
 	// knownFoundationGroups are the Stage 3 panels, in screen order.
 	knownFoundationGroups = []FoundationGroup{GroupOrganization, GroupDataspace, GroupNetwork, GroupPlatform, GroupEgress}
@@ -155,6 +165,7 @@ var (
 	dbName     = regexp.MustCompile(dbNamePattern)
 	mongoDB    = regexp.MustCompile(mongoDatabasePattern)
 	mongoUser  = regexp.MustCompile(mongoUserPattern)
+	secretKey  = regexp.MustCompile(secretKeyPattern)
 )
 
 // Reserved refs seeded from the Stage 1 target besides FieldTargetEnvironment (ADR 0025).
@@ -393,6 +404,8 @@ type CompiledTarget struct {
 	When []TargetCondition
 	// Replaces writes over the unconditional target at the same path, which then does not render.
 	Replaces bool
+	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
+	Features []string
 	tpls     []*template.Template
 }
 
@@ -494,6 +507,14 @@ func (t FoundationType) Check(v any) error {
 	case TypeMongoUser:
 		if !mongoUser.MatchString(s) {
 			return fmt.Errorf("must be a MongoDB user name without whitespace, control characters or any of @ : / ? # [ ] %%")
+		}
+	case TypeSecretKey:
+		if len(s) > maxSecretKeyLength || !secretKey.MatchString(s) {
+			return fmt.Errorf("must be a Secret key of letters, digits, '-', '_' and '.', at most %d characters", maxSecretKeyLength)
+		}
+	case TypeRealm:
+		if len(s) > maxRealmLength || !secretKey.MatchString(s) {
+			return fmt.Errorf("must be a realm name of letters, digits, '-', '_' and '.', at most %d characters", maxRealmLength)
 		}
 	case TypeChoice:
 		return fmt.Errorf("a %s is checked against its foundation's options", t)
@@ -672,6 +693,7 @@ func compileFoundation(f Foundation, topLevelKeys []string) (CompiledFoundation,
 		if err != nil {
 			return CompiledFoundation{}, fmt.Errorf("targets[%d]: %w", i, err)
 		}
+		ct.Features = c.Features
 		c.Targets = append(c.Targets, ct)
 	}
 	return c, nil
@@ -1217,9 +1239,11 @@ func checkTargetPaths(fs []CompiledFoundation) error {
 // mayShare reports whether target a of foundation fa and target b of fb may write one leaf: one replaces the other,
 // unconditional one, or both condition one id on distinct values, so they never render together.
 func mayShare(fa string, a CompiledTarget, fb string, b CompiledTarget) bool {
-	if (a.Replaces && b.unconditional()) || (b.Replaces && a.unconditional()) {
-		return true
-	}
+	return (a.Replaces && b.unconditional()) || (b.Replaces && a.unconditional()) || exclusive(fa, a, fb, b)
+}
+
+// exclusive reports whether targets a of fa and b of fb condition one id on distinct values, so never render together.
+func exclusive(fa string, a CompiledTarget, fb string, b CompiledTarget) bool {
 	ca := a.conditions(fa)
 	return slices.ContainsFunc(b.conditions(fb), func(d TargetCondition) bool {
 		return slices.ContainsFunc(ca, func(c TargetCondition) bool { return c.ID == d.ID && c.Equals != d.Equals })
