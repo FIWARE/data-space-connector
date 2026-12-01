@@ -55,8 +55,8 @@ Nothing can generate these; they belong to systems the connector only talks to.
 |---|---|
 | An existing PostgreSQL, per component (Keycloak, TIL, verifier, PAP, Scorpio, IdentityHub, status list) | `username`, `password` |
 | An existing MongoDB | connection string or `username`/`password` |
-| An existing Vault | token, AppRole id and secret, or a Kubernetes auth role |
-| An external OTLP endpoint | authorization header |
+| An existing Vault | the token under `<tokenKey>` (default `token`); AppRole and Kubernetes auth are not offered yet, the chart has no keys for them |
+| An external OTLP endpoint | the authorization header under `OTEL_EXPORTER_OTLP_HEADERS` and `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS` (`authorization=Bearer …`), and `KC_TRACING_HEADER_AUTHORIZATION` (`Bearer …`) for Keycloak; added to the workloads' `envFrom` by hand |
 | Image registries | a `kubernetes.io/dockerconfigjson` pull secret |
 | A private CA | the CA bundle (not secret, but handled on the same screen) |
 | SMTP, for the consent authority | `username`, `password` |
