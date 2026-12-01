@@ -33,6 +33,7 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0027](0027-config-tool-databases.md) | Ask PostgreSQL and MongoDB per component through a components table, keep a shared database apart by one role and schema per component, and confirm PostGIS for Scorpio outside `bundled` | Proposed | |
 | [0028](0028-config-tool-cluster-scan.md) | Scan the cluster read-only, map findings to modes as bundle data, and mark detected pre-selections | Accepted | |
 | [0029](0029-config-tool-prerequisite-recommendations.md) | Recommend the install command of a missing prerequisite from a structured bundle spec, checked against the doc, and never run it | Accepted | |
+| [0030](0030-config-tool-external-dependencies.md) | Point Vault, the OTLP collector and Keycloak at external services by endpoint and Secret name only, and report what still names the in-cluster component | Proposed | |
 
 ADRs 0002 and 0003 constrain the consent-facade's own API, so they are **mirrored** in
 [consent-facade](https://github.com/SEAMWARE/consent-facade) under `doc/adr/` with the same numbers. This repository holds the
@@ -42,4 +43,4 @@ Design document ADRs 0001-0005 belong to:
 [`../CONSENT_MANAGEMENT.md`](../CONSENT_MANAGEMENT.md). ADR 0006 belongs to
 [`../deployment-integration/eidas/README.md`](../deployment-integration/eidas/README.md). ADR 0007 belongs to
 [`../deployment-integration/local-deployment/LOCAL.MD`](../deployment-integration/local-deployment/LOCAL.MD). ADRs 0009 to
-0029 belong to [`../config-tool/`](../config-tool/README.md).
+0030 belong to [`../config-tool/`](../config-tool/README.md).
