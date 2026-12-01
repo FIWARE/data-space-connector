@@ -635,7 +635,7 @@ rules:
     message: >-
       {{ .path }} still names {{ .host }}, the connector's own Keycloak, which this mode does not deploy. Point it at
       the existing Keycloak's issuer.
-    doc: doc/deployment-integration/roles/provider/README.md#keycloak
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
   - id: otlp-external-references
     severity: warning
     stage: infrastructure
@@ -1453,7 +1453,7 @@ infrastructure:
   - id: keycloak
     title: Credential issuer (Keycloak)
     help: The Keycloak that issues the organization's Verifiable Credentials.
-    doc: doc/deployment-integration/roles/provider/README.md#keycloak
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
     features: [identity.issuer]
     modes:
       - id: bundled
