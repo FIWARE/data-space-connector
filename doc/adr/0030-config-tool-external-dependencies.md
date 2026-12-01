@@ -38,9 +38,23 @@ lists and the APISIX route to `<release>-vault:8200` in `k3s/provider.yaml`.
   `identityhub-cm.yaml`, `identityhub-deployment.yaml`). The fdsc-edc subchart reads its own copy of the block, so
   the tool writes both. The unsealer (`vault.unattended.*`) and `vault.server.dev.*` stay untouched.
 - **OTLP option b.** The chart has no headers key, so the header Secret is an answer and a requirement, and no chart
-  key is invented for it. The Secret holds the same value (`authorization=Bearer …`) under two keys, so one `envFrom`
-  serves both kinds of workload: `OTEL_EXPORTER_OTLP_HEADERS` for the OTel Java agent and SDK workloads, and
-  `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS` for Scorpio.
+  key is invented for it. The Secret holds the authorization header under one key per kind of reader, so one
+  `envFrom` serves every workload: `OTEL_EXPORTER_OTLP_HEADERS` (`authorization=Bearer …`) for the OTel Java agent
+  and SDK workloads, `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS` (the same value) for Scorpio, and
+  `KC_TRACING_HEADER_AUTHORIZATION` (`Bearer …`, without the header name) for Keycloak. Keycloak needs its own key
+  because it is Quarkus-based and reads its own `tracing-*` options (`tracing-header-<header>`), not the OTel
+  variables.
+- **OTLP `insecure` has no default.** The bundle refuses defaults on non-string types, so the plan's `default: false`
+  cannot be expressed, and an open answer keeps the chart's plaintext default (`tracing.exporter.otlp.insecure: true`,
+  fdsc-edc's `OTEL_EXPORTER_OTLP_INSECURE: "true"`). The help text says to answer No for an `https://` endpoint, and
+  the warning `otlp-insecure-unset` fires while the answer is open.
+- **An unanswered essential question blocks `generate`.** An `external` mode switches the subchart off even when its
+  endpoint or Secret is unanswered, and the chart's defaults then name the in-cluster component; for Vault, the
+  clear-text `token: "root"` lands in a ConfigMap and is sent to the external Vault. Following `postgres-host-unresolved`
+  and `mongo-server-unset` (ADR 0027), the errors `vault-address-unset`, `vault-secret-unset` and `otlp-endpoint-unset`
+  refuse that state, gated on the dependency's feature like `mongo-server-unset`. Keycloak's `url` and `realm` only
+  warn (`keycloak-url-unset`, `keycloak-realm-unset`): nothing rendered reads them, but Stage 6 derives the issuer
+  from them.
 - **Keycloak is answers only.** Nothing the tool renders references a Keycloak Secret, so none is registered. The
   client credential belongs to US-5.5, which configures against the issuer through core `internal/issuer`.
 - **No `cluster` mode.** An existing in-cluster Vault or collector is an `external` one with a Service URL; it needs

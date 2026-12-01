@@ -36,7 +36,7 @@ const (
 	// TypeURL is an absolute http or https URL with a host, without userinfo, fragment, whitespace or any
 	// character TypeString refuses.
 	TypeURL FoundationType = "url"
-	// TypeBool is a yes/no answer; only a copy target may write it.
+	// TypeBool is a yes/no answer; only a copy target or an element's text (true or false) may write it.
 	TypeBool FoundationType = "bool"
 	// TypeCredentialTypes is a list of {type, description?} mappings with unique types; only a copy target
 	// may write it.
@@ -1074,7 +1074,8 @@ func checkIDNesting(fs []CompiledFoundation) error {
 	return nil
 }
 
-// checkRefs refuses a reference to an undeclared id, a bool or list referenced other than by copy, and a
+// checkRefs refuses a reference to an undeclared id, a list referenced other than by copy, a bool other than by copy
+// or an element, and a
 // defaultWhen or when comparing a choice with a value it does not offer; topoOrder refuses a foundation that depends
 // on its own answer.
 func checkRefs(fs []CompiledFoundation) error {
@@ -1085,13 +1086,14 @@ func checkRefs(fs []CompiledFoundation) error {
 		}
 		return fs[i], true
 	}
-	// check refuses ref r from where unless it names a declared answer, a string one unless anyType.
-	check := func(i int, where, r string, anyType bool) error {
+	// check refuses ref r from where unless it names a declared answer, a string one unless anyType, or a bool if
+	// boolText: an element's value is text, so a bool renders there as true or false.
+	check := func(i int, where, r string, anyType, boolText bool) error {
 		o, ok := find(r)
 		if !ok {
 			return fmt.Errorf("foundations[%d] (%s): %s references unknown answer %q", i, fs[i].ID, where, r)
 		}
-		if !anyType && !o.Type.IsString() {
+		if !anyType && !o.Type.IsString() && !(boolText && o.Type == TypeBool) {
 			return fmt.Errorf("foundations[%d] (%s): %s references %s, a %s, which only a %s target may take", i, fs[i].ID, where, r, o.Type, FnCopy)
 		}
 		return nil
@@ -1099,12 +1101,12 @@ func checkRefs(fs []CompiledFoundation) error {
 	for i, f := range fs {
 		for _, d := range f.defaults {
 			for _, r := range d.refs {
-				if err := check(i, "default", r, false); err != nil {
+				if err := check(i, "default", r, false, false); err != nil {
 					return err
 				}
 			}
 			if w := d.When; w != nil {
-				if err := check(i, "defaultWhen", w.ID, w.Set); err != nil {
+				if err := check(i, "defaultWhen", w.ID, w.Set, false); err != nil {
 					return err
 				}
 				if o, _ := find(w.ID); !w.Set && o.Type == TypeChoice && !slices.Contains(o.optionValues(), w.Equals) {
@@ -1113,23 +1115,23 @@ func checkRefs(fs []CompiledFoundation) error {
 			}
 		}
 		for _, r := range f.prefixRefs {
-			if err := check(i, "prefix", r, false); err != nil {
+			if err := check(i, "prefix", r, false, false); err != nil {
 				return err
 			}
 		}
 		for j, t := range f.Targets {
 			for _, r := range t.Refs {
-				if err := check(i, fmt.Sprintf("targets[%d]", j), r, t.Fn == FnCopy); err != nil {
+				if err := check(i, fmt.Sprintf("targets[%d]", j), r, t.Fn == FnCopy, t.Element != nil); err != nil {
 					return err
 				}
 			}
 			for _, r := range t.Requires {
-				if err := check(i, fmt.Sprintf("targets[%d] requires", j), r, true); err != nil {
+				if err := check(i, fmt.Sprintf("targets[%d] requires", j), r, true, false); err != nil {
 					return err
 				}
 			}
 			for _, c := range t.When {
-				if err := check(i, fmt.Sprintf("targets[%d] when", j), c.ID, true); err != nil {
+				if err := check(i, fmt.Sprintf("targets[%d] when", j), c.ID, true, false); err != nil {
 					return err
 				}
 				// TargetCondition.Holds compares with a string, so a condition on a bool or a list never holds.
