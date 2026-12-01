@@ -21,7 +21,9 @@ that Keycloak `external` registers no Secret, although the ticket says every ext
   join), which would expose a public host for a Vault that is no longer in the cluster. Omitting it drops those
   targets, its open question and its part in `host-collision` (Steps 1 and 3). The APISIX ingress has one TLS Secret
   (`ingresses:` row `apisix`, owner `domain.base`), so no per-host Secret exists for `host.vault` and the requirements
-  list does not change.
+  list does not change. A loaded APISIX route to the in-cluster Vault (k3s/provider.yaml:656, upstream node
+  `provider-vault:8200`) is not owned and survives. It is harmless once the host is gone, and the
+  `vault-external-references` warning (Step 2) tells the user to remove it by hand.
 - **OTLP `external` (option b).** The tool asks for the endpoint, the protocol, `insecure` and the name of the Secret
   that holds the authorization header. It writes `opentelemetry-collector.enabled: false` and
   `tracing.exporter.otlp.{endpoint,protocol,insecure}`. That block reaches only the templates that call
@@ -34,6 +36,20 @@ that Keycloak `external` registers no Secret, although the ticket says every ext
     `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL}`;
   - `fdsc-edc.common.deployment.additionalEnvVars`: `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL,INSECURE}`, because its
     chart default sets `INSECURE` to `"true"`.
+
+  Every one of these keys is already an element of the chart's list (`ENDPOINT` with value `""`, see the `base` of
+  the existing `scorpio` and LogicProxy rows). `model.checkElements` refuses an element target whose key is a base
+  element (`internal/model/lists.go:306`), so Step 1 lets an owned element replace the base element of its key in
+  place. These lists are keyed-element lists, not owned indexed lists, so a loaded list merges and is never pinned
+  whole (`compose` in `internal/render/elements.go`):
+  - nothing loaded: the chart base with the owned elements replacing their keys in place;
+  - a loaded sequence (`k3s/monitoring.yaml:239-253` replaces both marketplace lists with two elements each): its
+    elements stay, and the owned keys it lacks are appended. So the endpoint does reach those workloads;
+  - a loaded element of an owned key with another value: pinned, reported as `pinned` in the Review diff
+    (`render.Diff`, `Change.Element`). When that value names the in-cluster collector, the `otlp-external-references`
+    warning names it too. A loaded element equal to the chart's base element of that key is not a hand edit, so
+    the owned element replaces it (Step 1);
+  - a loaded non-sequence: every element is withheld (`edited`, `Tree.Withheld`), which Stage 4 shows (Step 4).
 
   The elements that switch a workload's tracing on (`QUARKUS_OTEL_ENABLED`, `OTEL_SDK_DISABLED`) are not written; they
   belong to `obs.tracing` (US-5.3), like `tracing.enabled`. The chart has **no** headers key, so the Secret name stays
@@ -51,6 +67,14 @@ that Keycloak `external` registers no Secret, although the ticket says every ext
   requirements and the checks skip everything gated on an excluded feature (Step 3), and the UI hides it from the same
   compiled list (Step 4). No Keycloak Secret is registered: nothing the tool renders references one. The client
   credential belongs to US-5.5, which configures against the issuer. ADR 0030 records this.
+  Keys the tool does not own still name the in-cluster Keycloak: `vcCredentials.issuers[*].{issuerURL,tokenURL}`
+  (k3s/provider.yaml:1718, 1720), the dashboard's `fdsc-dashboard.auth.config.providers[id=keycloak].issuer` and
+  `fdsc-dashboard.keycloak.url` (1853, 1861) and `identityhub.bootstrap.kidCheck.keycloakUrl`. `identity.vcoperator`
+  stays offered, because the operator can issue against an external Keycloak, so `excludes` is the wrong tool. The
+  tool neither rewrites nor drops these keys. Instead a warning rule (`keycloak-external-references`, new rule kind
+  `inClusterReference`, Steps 1 and 2) names each final-values location that still points at the Keycloak Service
+  `<release>-keycloak` or at the resolved `host.keycloak`. Writing them from `internal/issuer` is US-5.5's to decide;
+  once it does, the rule stops firing because the values no longer match.
 - **Who owns the subchart switches.** The feature catalogue gives the top-level key `keycloak` to `identity.issuer` and
   `opentelemetry-collector` to `obs.tracing`. The rule is about the subchart *switch* (`<key>.enabled`) only: a
   dependency must not write the switch of a top-level key a feature owns in the same state, or US-5.3's feature render
@@ -118,7 +142,27 @@ the new code with fixtures in `internal/model/testdata/`.
 - **Features on compiled targets and requirements.** Today only display carries a question's, row's, ingress's or
   foundation's merged `features`. Copy that list onto every `CompiledTarget` and `CompiledRequirement` compiled from
   it, so Step 3 can skip them under exclusion. This changes no behaviour yet.
-- Document the three additions in the field glossary at the top of `model/10.16.0/bundle.yaml`. Comments only: no
+- **An owned element over a base element.** In `internal/model/lists.go` `checkElements`, drop the refusal of an
+  element whose key is a base element's key (line 306), and skip that base element in the `unique` comparison. Two
+  owned elements of one key stay refused. In `internal/render/elements.go` `compose`:
+  - with nothing loaded, the owned element takes its base element's place, so the chart's order is kept;
+  - with a loaded sequence, a loaded element equal to the base element of its key counts as unedited, so the owned
+    element replaces it instead of being pinned.
+
+  The load classifier (`internal/load/elements.go`) treats such a loaded element as matching the chart, so it is
+  neither a hand edit nor a source for back-deriving an answer. Existing rows have no element over a base key, so
+  their output does not change.
+- **Rule kind `inClusterReference`** in `internal/model/checkrules.go` and `internal/check`: `{hosts, skip}`, with
+  field and when as its precondition. `hosts` are templates over answers and the reserved refs (`target.release`),
+  and a host whose refs do not resolve is dropped. `skip` lists chart paths whose subtrees are not searched (the
+  disabled subchart's own key). It yields one finding of the rule's severity per final-values location that names
+  a resolved host as a hostname: a string leaf, a map key (APISIX upstream `nodes`) or a string inside a JSON-encoded
+  leaf. A hostname match is bounded by start, `/`, `@`, a quote or whitespace before, and by `:`, `/`, `.`, a quote or
+  the end after, so `<release>-keycloak-postgres` does not match `<release>-keycloak`. It searches the same final
+  values as `valueSet`. The message may use `{{ .path }}` and `{{ .host }}`. Model validation refuses an empty
+  `hosts`, an unknown ref, a `skip` path outside the chart and a combination with `distinct`/`field`-less forms, as
+  `valueSet` does.
+- Document these additions in the field glossary at the top of `model/10.16.0/bundle.yaml`. Comments only: no
   entries and no revision bump.
 - Write `doc/adr/0030-config-tool-external-dependencies.md` in the format of ADR 0027/0029. It records:
   - the token-only Vault and the double write to `vault.hashicorp` and `fdsc-edc.common.config.vault.hashicorp`;
@@ -126,7 +170,12 @@ the new code with fixtures in `internal/model/testdata/`.
   - Keycloak as answers only, with the `excludes` mechanism, its closure over `requires`, the computed exclusion,
     the render/requirements/check skip of excluded items (Step 3) and no Secret until US-5.5;
   - `omits` for a component no feature owns (`host.vault` under Vault `external`), and owned-list compaction;
-  - the subchart env elements OTLP `external` writes, and the two header keys of its Secret;
+  - the subchart env elements OTLP `external` writes, the two header keys of its Secret, the owned element over a
+    base element, and how a loaded list merges (appended, replaced in place, pinned per element, withheld when
+    edited);
+  - that keys the tool does not own and that still name a component a mode no longer deploys (the in-cluster
+    Keycloak in `vcCredentials`, the dashboard and `kidCheck`; the collector; the Vault APISIX route) are left as they
+    are and reported by `inClusterReference` warnings, and that `identity.vcoperator` stays offered;
   - who owns the subchart switches (`keycloak`, `opentelemetry-collector`, `vault`), that the rule covers the switch
     only and not other keys below a feature-owned top-level key, and how US-5.3 composes with `external` (see the
     Overview);
@@ -141,6 +190,12 @@ the new code with fixtures in `internal/model/testdata/`.
     reserved ref, an unknown ref, resolve and skip), every `excludes` refusal, the `requires` closure (direct,
     transitive, and a dependent that the same dependency lists in `features:` refused), `Bundle.Excluded`, every
     `omits` refusal, `Bundle.Omitted`, and the features copied onto compiled targets and requirements.
+  - The element-over-base rows: model accepts it and still refuses two owned elements of one key. Render with
+    nothing loaded replaces in place, a loaded base-equal element is replaced, and a loaded different element is
+    pinned. A fixture covers each.
+  - `inClusterReference`: model refusals. `internal/check` table: a string leaf, a URL with a port, a
+    `.svc.cluster.local` form, a map key, a JSON-encoded string, a non-match on a longer name
+    (`<release>-keycloak-postgres`), a skipped subtree and an unresolved host.
   - `go test ./...` and `make lint` are green.
 
 ### Step 2: Bundle entries for vault, otlp and keycloak, with render, requirements and credential tests
@@ -174,8 +229,8 @@ role matrix, and pick the feature set that matches.
     `lists:`. Add rows for `tm-forum-api.defaultConfig.additionalEnvVars`,
     `marketplace.bizEcosystemChargingBackend.extraEnvVars` and `fdsc-edc.common.deployment.additionalEnvVars`, with
     `base` copied from the chart's `values.yaml`, so the existing base test (`internal/render/proxy_test.go`) pins
-    them. Check whether fdsc-edc's per-deployment `additionalEnvVars` replaces the `common` list. If it does, the
-    purpose text names that case.
+    them. The elements replace the base elements of their keys in place (Step 1). Check whether fdsc-edc's
+    per-deployment `additionalEnvVars` replaces the `common` list. If it does, the purpose text names that case.
   - `headersSecret` (`secretName`): no target.
   - A requirement `{name: "{{ .infra.otlp.headersSecret }}", keys: [OTEL_EXPORTER_OTLP_HEADERS,
     QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS]}`, both with the same `authorization=…` value. Its purpose says the chart
@@ -199,13 +254,28 @@ role matrix, and pick the feature set that matches.
 
   Defaults are templates over the same dependency's answers.
 
+**Rules.** Three `inClusterReference` warnings in `rules:`, stage `infrastructure`, field `infrastructure.<dep>`:
+- `keycloak-external-references`: when `infrastructure.keycloak` equals `external`; hosts
+  `{{ .target.release }}-keycloak` and `{{ .host.keycloak }}`; skip `keycloak`. The message names the path and says
+  to point it at the existing Keycloak's issuer.
+- `otlp-external-references`: when `infrastructure.otlp` equals `external`; host
+  `{{ .target.release }}-opentelemetry-collector`; skip `opentelemetry-collector`. It catches a pinned endpoint
+  element, the APISIX `opentelemetry` plugin's `collector.address` (k3s/monitoring.yaml:225) and the
+  `audit_otlp_endpoint` inside the consent plugin's JSON (k3s/provider.yaml:550, 554).
+- `vault-external-references`: when `infrastructure.vault` equals `external`; host `{{ .target.release }}-vault`;
+  skip `vault`. It catches the loaded APISIX route to Vault (k3s/provider.yaml:656).
+
 Tests, table-driven:
 - `internal/render/external_test.go`: with each dependency in `external` and every question answered, the render
   writes exactly the listed paths and the subchart switch `false`. With the mode `bundled`, Vault writes only
   `vault.enabled: true`, and `otlp` and `keycloak` write nothing. With no mode, it writes nothing for the
   dependency. Keycloak `external` writes only `keycloak.enabled`. Vault writes both the top-level and the `fdsc-edc`
   mirror, and never `*.token`. OTLP `external` writes the endpoint and protocol elements into all six env lists
-  (plus fdsc-edc's `INSECURE`), and keeps every other base element of those lists. A model test asserts, for the three new dependencies, that no mode target writes
+  (plus fdsc-edc's `INSECURE`) in the base element's place, and keeps every other base element of those lists.
+  Loading `k3s/monitoring.yaml` with `otlp` `external`: both marketplace lists hold their two loaded elements
+  followed by the endpoint and protocol elements, and nothing is pinned or withheld. A loaded endpoint element with
+  another value stays pinned and shows as `pinned` in `render.Diff`. A model test asserts, for the three new
+  dependencies, that no mode target writes
   `<key>.enabled` for a top-level key some catalogue feature lists in `keys:`, except an `external` switch to `false`
   whose mode excludes that feature or whose dependency is gated on it (`keycloak`, `opentelemetry-collector`).
 - Extend `TestDatabasesTakeNoCredentials` in `internal/render/credentials_test.go`. Rename it if it now covers more,
@@ -222,7 +292,17 @@ Tests, table-driven:
   row naming US-4.5:
   - `internal/render/provider_test.go` (`TestProviderKeySet` and the rest), including the new env element leaves;
   - `internal/model` coverage and role-matrix tests;
-  - the `internal/check` and `internal/load` corpus tests.
+  - the `internal/check` and `internal/load` corpus tests. Their classification does not change: the load
+    classifier only touches elements whose key a target writes (`elementRules`), and no `k3s/*.yaml` file holds any of
+    `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL,INSECURE}` or `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_{ENDPOINT,PROTOCOL}`
+    (monitoring.yaml's lists hold `OTEL_SDK_DISABLED` and `OTEL_SERVICE_NAME` only). The provider fixture profile
+    sets no `otlp` mode, so `TestProviderKeySet` renders no new element. A load test pins monitoring.yaml's classes.
+- `internal/check`: the three reference rules over the loaded `k3s/provider.yaml` (plus `k3s/monitoring.yaml` for
+  OTLP). With the mode `external`, Keycloak warns at `vcCredentials.issuers[0].issuerURL`, `…tokenURL`, the
+  dashboard provider's `issuer` and `fdsc-dashboard.keycloak.url`, and nothing under `keycloak.*`. OTLP warns at the
+  APISIX collector address and both consent-plugin JSON leaves. Vault warns at the APISIX route's upstream node.
+  With the mode `bundled` or unset, none fires, and after the user edits a value to the external host, its warning
+  goes.
 - Check that `vault.enabled`, `opentelemetry-collector.enabled` and `keycloak.enabled` interact correctly with
   the `noProxyServices` `enabledKeys` and the `caCoverage` rule components (`keycloak` drops out when disabled).
   Add a test where the behaviour changes.
@@ -333,6 +413,9 @@ Tests, table-driven:
     Secret must hold the keys …", with the purpose from bundle data. For a templated key, show the live answer.
     Below a mode that excludes features, add a note that it turns issuance off, with the feature titles from bundle
     data. The Keycloak external questions render through the existing field components (`url`, `realm`).
+  - Stage 4, below the OTLP `external` mode: the render's `Tree.Withheld` entries whose list is one the mode writes
+    into (an `edited` loaded list), with the wording `egressText.ts` already uses for withheld elements. The
+    `*-external-references` warnings reach Stage 4 through the existing findings display; no new UI is needed.
   - `ui/src/stages/Features.tsx`: an excluded feature shows as not offered, with "Provided by the existing
     Keycloak (Stage 4)" UI copy and a link to Stage 4. Its toggle is disabled.
   - Vitest, table-driven where possible: `Infrastructure.test.tsx` (keys shown per dependency, templated key
@@ -351,7 +434,8 @@ Tests, table-driven:
   - the three dependencies with their modes, questions and rendered keys;
   - the no-credential rule and the requirement keys;
   - the issuance exclusion and `internal/issuer`;
-  - the new types, templated requirement keys and `omits`;
+  - the new types, templated requirement keys, `omits`, the owned element over a base element and the
+    `inClusterReference` rule kind with its three warnings (what the user fixes by hand);
   - the bundle revision 24.
 - `doc/config-tool/FEATURE_MODEL.md#integration-modes`: update the Vault, Observability and Keycloak rows to what
   shipped. That means token auth only with `host.vault` omitted, OTLP rewiring the umbrella's `tracing` block and the
