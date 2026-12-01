@@ -76,6 +76,10 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding
 			if allHold(b, r.When, p, answers) {
 				fs, err = componentUnset(b, r, p, answers)
 			}
+		case r.InClusterReference != nil:
+			if allHold(b, r.When, p, answers) {
+				fs, err = inClusterReference(b, r, p, answers, values)
+			}
 		case r.ValueSet != nil:
 			if allHold(b, r.When, p, answers) && valueSet(r, values) {
 				fs = []Finding{finding(r, r.Field, "", r.Message)}
