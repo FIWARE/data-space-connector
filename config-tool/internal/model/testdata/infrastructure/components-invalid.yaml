@@ -121,18 +121,6 @@
               - {path: broker.env, element: {key: DBHOST, value: {value: "{{ .infra.db.host.broker }}"}}}
               - {path: broker.extra, element: {key: DBHOST, value: {value: "{{ .infra.db.host.broker }}"}}}
         modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
-- name: row element shadowing a base element
-  err: 'element LOG_LEVEL is base[0] of list "broker.env"'
-  override:
-    infrastructure:
-      - id: db
-        title: DB
-        components:
-          - id: broker
-            label: Broker
-            questions: [host]
-            targets: [{path: broker.env, element: {key: LOG_LEVEL, value: {value: "{{ .infra.db.host.broker }}"}}}]
-        modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
 - name: row each target
   err: 'components[0] (broker): targets[0]: each targets are not allowed on a components row'
   override:

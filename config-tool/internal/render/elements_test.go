@@ -677,3 +677,51 @@ func TestDiffPinnedElement(t *testing.T) {
 		t.Errorf("change = %s\nwant     %s", data, want)
 	}
 }
+
+func TestElementOverBase(t *testing.T) {
+	const (
+		fixture  = "testdata/elements-over-base.yaml"
+		endpoint = "https://otel.example.org:4318"
+		other    = "http://collector:4318"
+	)
+	enabled := map[string]any{"name": "OTEL_ENABLED", "value": "false"}
+	owned := map[string]any{"name": "OTEL_ENDPOINT", "value": endpoint}
+	logLevel := map[string]any{"name": "LOG_LEVEL", "value": "info"}
+	tests := []struct {
+		name       string
+		src        string
+		want       []any
+		wantPinned bool
+	}{
+		{"nothing loaded replaces in place", "", []any{enabled, owned, logLevel}, false},
+		{"loaded base element is replaced", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: \"\"}\n",
+			[]any{owned}, false},
+		{"loaded other element is pinned", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: " + other + "}\n",
+			[]any{map[string]any{"name": "OTEL_ENDPOINT", "value": other}}, true},
+	}
+	b := modelFixture(t, fixture)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var opts Options
+			if tc.src != "" {
+				root := roundtrip.Path{}
+				r, err := load.Load([]byte(tc.src), "values.yaml", []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Overrides = r
+			}
+			tree, err := Render(b, profile.Profile{Answers: map[string]any{"otlp.endpoint": endpoint}}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := at(t, tree, "scorpio.env"); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("scorpio.env = %v, want %v", got, tc.want)
+			}
+			pinned := slices.ContainsFunc(tree.Leaves, func(l Leaf) bool { return l.Provenance.Pinned })
+			if pinned != tc.wantPinned {
+				t.Errorf("pinned = %v, want %v", pinned, tc.wantPinned)
+			}
+		})
+	}
+}

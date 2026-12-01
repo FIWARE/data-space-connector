@@ -61,11 +61,12 @@
   lists: [{path: keycloak.env, key: name}]
   foundations:
     - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.env, element: {key: A, value: {name: B, value: "{{ .a }}"}}}]}
-- name: element is a base element
-  err: "element A is base[0]"
+- name: base element replaced twice
+  err: "element A of list \"keycloak.env\" is already written by foundations[0]"
   lists: [{path: keycloak.env, key: name, base: [{name: A}]}]
   foundations:
     - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.env, element: {key: A, value: {value: "{{ .a }}"}}}]}
+    - {id: b, stage: foundations, type: string, label: B, targets: [{path: keycloak.env, element: {key: A, value: {value: "{{ .b }}"}}}]}
 - name: element key owned twice
   err: "element A of list \"keycloak.env\" is already written by foundations[0]"
   lists: [{path: keycloak.env, key: name}]

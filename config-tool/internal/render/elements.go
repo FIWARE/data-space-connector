@@ -198,21 +198,28 @@ func loadedList(o *load.Result, p roundtrip.Path) (listState, []any) {
 }
 
 // compose is the list written for l: the loaded elements with owned keys replaced in place and the other owned
-// elements appended, or, when nothing is loaded there, the base followed by the owned elements in bundle order.
+// elements appended, or, when nothing is loaded there, the base with owned keys replaced in place followed by the
+// other owned elements in bundle order. A loaded element equal to the base element of its key is no hand edit, so
+// the owned element replaces it instead of being pinned (ADR 0030).
 func compose(l model.CompiledList, state listState, loaded []any, owned []*ownedElement) []entry {
 	var out []entry
 	placed := map[string]bool{}
+	ownerOf := func(e any) *ownedElement {
+		key, _ := l.KeyOf(e)
+		if i := slices.IndexFunc(owned, func(o *ownedElement) bool { return o.key == key }); i >= 0 {
+			return owned[i]
+		}
+		return nil
+	}
 	if state == listLoaded {
 		for _, e := range loaded {
-			key, _ := l.KeyOf(e)
-			i := slices.IndexFunc(owned, func(o *ownedElement) bool { return o.key == key })
-			if i < 0 {
+			o := ownerOf(e)
+			if o == nil {
 				out = append(out, entry{value: e, origin: OriginLoaded})
 				continue
 			}
-			o := owned[i]
 			placed[o.key] = true
-			if reflect.DeepEqual(e, any(o.value)) {
+			if reflect.DeepEqual(e, any(o.value)) || l.IsBase(e) {
 				out = append(out, entry{value: o.value, owner: o})
 			} else {
 				out = append(out, entry{value: e, owner: o, pinned: true})
@@ -220,6 +227,11 @@ func compose(l model.CompiledList, state listState, loaded []any, owned []*owned
 		}
 	} else {
 		for _, e := range l.Base {
+			if o := ownerOf(e); o != nil {
+				placed[o.key] = true
+				out = append(out, entry{value: o.value, owner: o})
+				continue
+			}
 			out = append(out, entry{value: e, origin: OriginBase})
 		}
 	}

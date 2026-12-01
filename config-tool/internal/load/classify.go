@@ -78,6 +78,13 @@ func (c *classifier) owned(p roundtrip.Path) bool {
 // matches is owned by its key, as no marker can sit on a sequence item.
 func (c *classifier) ownedPass(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 	if r, sub, ok := c.element(p); ok {
+		if r.base {
+			// The owned element replaces it only while it renders; otherwise the loaded element stays as it is.
+			if r.inactive == "" {
+				c.elementOwned[p.String()] = true
+			}
+			return roundtrip.ClassOwned
+		}
 		c.deriveElement(p, r, sub, n)
 		return roundtrip.ClassOwned
 	}
