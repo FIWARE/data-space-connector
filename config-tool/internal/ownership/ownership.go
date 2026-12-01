@@ -63,16 +63,18 @@ func OtherReleases(scan *cluster.Result, t profile.Target) []Release {
 }
 
 // Refusals returns, keyed by dependency id, every cluster-wide dependency with a bundled mode that the target must
-// not bundle, whatever its current mode. A controller of the target release always keeps bundled.
+// not bundle, whatever its current mode. A controller of the target release always keeps bundled. Controllers are
+// judged against p.Target, like releases, never OwnRelease, so a scan taken without or with other names stays valid.
 func Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[string]Refusal {
 	out := map[string]Refusal{}
 	others := OtherReleases(scan, p.Target)
+	own := func(f cluster.Finding) bool { return ownController(f, p.Target) }
 	for _, d := range b.Infrastructure {
 		if _, ok := d.Mode(model.ModeBundled); !d.ClusterWide || !ok {
 			continue
 		}
 		probe, scanned := dependencyProbe(scan, d)
-		if scanned && slices.ContainsFunc(probe.Items, cluster.Finding.IsOwnController) {
+		if scanned && slices.ContainsFunc(probe.Items, own) {
 			continue
 		}
 		r := Refusal{Dependency: d.ID}
@@ -81,7 +83,7 @@ func Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[strin
 		}
 		if scanned {
 			for _, f := range probe.Items {
-				if f.IsForeignController() {
+				if f.Kind == cluster.KindController && !own(f) {
 					r.Controllers = append(r.Controllers, f)
 				}
 			}
@@ -97,10 +99,22 @@ func Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[strin
 		}
 		// Only another release's annotations, or no served CRD, show that the target does not run the controller.
 		r.Verified = scanned && (probe.Status == cluster.StatusNotFound ||
-			slices.ContainsFunc(r.Controllers, cluster.Finding.IsOtherReleaseController))
+			slices.ContainsFunc(r.Controllers, annotated))
 		out[d.ID] = r
 	}
 	return out
+}
+
+// ownController reports whether f is a controller annotated with target t; a target without a name owns nothing.
+func ownController(f cluster.Finding, t profile.Target) bool {
+	return f.Kind == cluster.KindController && t.ReleaseName != "" &&
+		f.ReleaseName == t.ReleaseName && f.ReleaseNamespace == t.Namespace
+}
+
+// annotated reports whether f carries Helm release annotations; for a controller that is not the target's own, the
+// only evidence that the target does not run it.
+func annotated(f cluster.Finding) bool {
+	return f.ReleaseName != ""
 }
 
 // dependencyProbe returns the probe result of d's detect entry; false without a reachable scan reporting it.

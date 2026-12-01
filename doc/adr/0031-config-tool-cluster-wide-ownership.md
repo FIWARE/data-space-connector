@@ -42,19 +42,20 @@ Core package `internal/ownership` (no `net/http`) returns `Refusals(b, p, scan)`
 - `declared`: the user ticked *Another connector or Trust Anchor already runs in this cluster* on Stage 1
   (`target.sharedCluster`). This covers *File only* targets, the CLI, and scans whose `releases` probe was denied.
 
-A controller of the target release (`Finding.IsOwnController`) always keeps `bundled`, even with other participants
-present: reopening the release that installed an operator never removes it. Releases are compared with the profile's
-target, not with the probe's `OwnRelease` mark, so a lookup made before any name is typed (§ 7) stays valid.
+A controller of the target release always keeps `bundled`, even with other participants present: reopening the
+release that installed an operator never removes it. Releases and controllers are compared with the profile's target
+(a controller is own when its Helm annotations name the target's namespace and release), not with the probe's
+`OwnRelease` mark, so a lookup made before any name is typed (§ 7), or a scan taken for other names, stays valid.
 
-The own/foreign tests live once on `cluster.Finding` (`IsOwnController`, `IsForeignController`,
-`IsOtherReleaseController`), shared by `detect`, `prerequisites` and `ownership` instead of three copies.
+`detect` and `prerequisites`, which judge a scan for its own target, share the own/foreign tests on `cluster.Finding`
+(`IsOwnController`, `IsForeignController`) instead of two copies.
 
 ### 2. Only a verified refusal blocks
 
 Following a refusal on the owning release uninstalls the operator, so each `Refusal` carries `Verified`. It is true
 only when the scan shows that the target does not run the controller, and only two observations show that:
 
-- a controller whose annotations name a *different* release (`IsOtherReleaseController`);
+- a controller whose annotations name a release other than the target;
 - the dependency's CRD is not served (probe `notFound`), so nothing runs it.
 
 An unannotated controller is no such evidence (template path, GitOps). Not seeing a controller is no evidence either:

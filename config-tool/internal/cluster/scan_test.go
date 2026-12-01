@@ -527,9 +527,6 @@ func TestOwnRelease(t *testing.T) {
 				if f.ReleaseName != a.annotations[releaseNameAnnotation] || f.ReleaseNamespace != a.annotations[releaseNamespaceAnnotation] {
 					t.Errorf("release annotations = %q/%q, want %v", f.ReleaseNamespace, f.ReleaseName, a.annotations)
 				}
-				if got, want := f.IsOtherReleaseController(), !a.want && a.annotations != nil; got != want {
-					t.Errorf("IsOtherReleaseController = %v, want %v", got, want)
-				}
 			})
 		}
 	}

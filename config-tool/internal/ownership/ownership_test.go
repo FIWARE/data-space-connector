@@ -174,6 +174,12 @@ func TestRefusals(t *testing.T) {
 		{"k3s template path, operators", operatorsTarget,
 			scanOf(append(eachOperator(cluster.StatusFound, unannotated), releaseProbe())...),
 			all(unverified(ReasonForeignController))},
+		{"lookup without names, controllers annotated with the typed target", operatorsTarget,
+			scanOf(append(eachOperator(cluster.StatusFound, byOperators),
+				releaseProbe(rel(operators, operators, connector), rel(provider, provider, connector)))...), nil},
+		{"scan taken for another target, its own controller is foreign now", target(consumer, consumer, connector),
+			scanOf(append(eachOperator(cluster.StatusFound, ownController), releaseProbe(own))...),
+			all(verified(ReasonOtherRelease, ReasonForeignController))},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

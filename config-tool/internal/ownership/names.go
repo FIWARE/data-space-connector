@@ -68,15 +68,15 @@ func collision(r Release, t profile.Target, postgresCluster bool) (Collision, bo
 		return CollisionOtherChart, true
 	case sameName:
 		return CollisionOtherNamespace, true
-	case sameNamespace && namespaceShared(r, t.Chart, postgresCluster):
+	case sameNamespace && namespaceClash(r, t.Chart, postgresCluster):
 		return CollisionNamespaceTaken, true
 	}
 	return "", false
 }
 
-// namespaceShared reports whether r and a release of chart cannot share a namespace: same chart, or both render
+// namespaceClash reports whether r and a release of chart cannot share a namespace: same chart, or both render
 // the CR postgres.
-func namespaceShared(r Release, chart string, postgresCluster bool) bool {
+func namespaceClash(r Release, chart string, postgresCluster bool) bool {
 	return r.Chart == chart || (postgresCluster && r.postgresCluster)
 }
 
@@ -96,7 +96,7 @@ func FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result, postgre
 	}
 	namespace, ns := free(cmp.Or(p.Target.Namespace, seed), profile.MaxNamespaceLength, func(v string) bool {
 		for _, r := range existing {
-			if r.Namespace == v && namespaceShared(r, chart, postgresCluster) {
+			if r.Namespace == v && namespaceClash(r, chart, postgresCluster) {
 				return true
 			}
 		}

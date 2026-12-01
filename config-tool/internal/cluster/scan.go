@@ -105,12 +105,6 @@ func (f Finding) IsForeignController() bool {
 	return f.Kind == KindController && !f.OwnRelease
 }
 
-// IsOtherReleaseController reports whether f is a controller annotated with a release other than the scan's
-// target, the only evidence that the target does not run it (ADR 0031).
-func (f Finding) IsOtherReleaseController() bool {
-	return f.IsForeignController() && f.ReleaseName != ""
-}
-
 // ControllerSeen reports whether the probe saw the controller Deployment of its API group.
 func (p ProbeResult) ControllerSeen() bool {
 	return slices.ContainsFunc(p.Items, func(f Finding) bool { return f.Kind == KindController })
