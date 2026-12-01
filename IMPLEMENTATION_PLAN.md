@@ -84,8 +84,14 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - **Scan stays session state.** Refusals and collisions are computed, never stored. The profile gains the user's own
   answer `target.sharedCluster` (`yaml:"sharedCluster,omitempty"`) and the source value `refused`, and stays
   `format: 1`, like `role`/`features`.
-- **Free names are free cluster-wide.** A namespace is free when no release of a bundled chart lives in it, because
-  two connectors in one namespace share fixed-name objects. A release name is free when no connector or Trust Anchor
+- **Free names are free cluster-wide.** A namespace is free when no release of the *same* chart lives in it, because
+  two releases of one chart in one namespace share fixed-name objects. Every connector renders the ConfigMap
+  `ca-certs-script` (`templates/ca-script.yaml`, ungated), and by default also `dsconfig`, `identityhub*`, `rainbow` and
+  `status-list-server*`. Every Trust Anchor renders the Zalando CR `postgres` (`managedPostgres.enabled`, default
+  `true`). A connector next to a Trust Anchor shares no fixed name by default, which is the repo's own layout:
+  `k3s/deploy.sh` and `pom.xml` install the connector release `consent-authority` into namespace `trust-anchor`, next to
+  the `trust-anchor` release. Their only overlap, the Secret `mongodb-admin-password`, needs `managedMongo.enabled` in
+  both charts (default `false` in both) and is out of scope. A release name is free when no connector or Trust Anchor
   release uses it in *any* namespace. Helm scopes release names per namespace, but the subcharts name cluster-scoped
   objects after the release. Rendering `k3s/provider.yaml` gives `<release>-vc-operator-metrics-auth-role` (ClusterRole
   and ClusterRoleBinding). With the observability or operator subcharts enabled it also gives
@@ -111,7 +117,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - **A collision with an existing release is an error, and reconfiguring is confirmed explicitly.** Rule
   `release-collision` (error, Stage 1) fires when the scan shows a release of a bundled chart that collides with the
   target. It cannot be cleared when the release has the target's name in another namespace, when another release of
-  a bundled chart already lives in the target namespace, or when the release has the target's namespace and name but
+  the *same* chart already lives in the target namespace (a release of the other chart there is no collision, see
+  *Free names are free cluster-wide*), or when the release has the target's namespace and name but
   is of the *other* chart (e.g. a Trust Anchor where a connector is configured). The fix offered for these is the free
   suggestion. When the release has the target's namespace, name *and* chart, it is either the release being reopened
   or a second participant given the same names. That stays an error until the user either confirms *Reconfigure the
@@ -119,7 +126,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   is session state (`AppState.reconfigure`, keyed by namespace/release, dropped with the scan when the target changes)
   and is passed to `POST /api/render` next to the scan. The CLI never scans, so it never sees the rule.
 - **Out of scope:** public-host clashes between participants that share a `domain.base` (the scan does not read
-  Ingresses; `host-collision` stays per-release), the Trust Anchor bundle's own dependencies (`model/1.3.6` has no
+  Ingresses; `host-collision` stays per-release), the `mongodb-admin-password` overlap of a connector and a Trust
+  Anchor that both enable `managedMongo` in one namespace, the Trust Anchor bundle's own dependencies (`model/1.3.6` has no
   `infrastructure:`), and any write to the cluster.
 
 ## Steps
@@ -143,7 +151,7 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   - `Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[string]Refusal`: one entry per
     `clusterWide` dependency that has a `bundled` mode and is refused (rules in *Decisions*), whatever its current mode;
   - `type Collision string` with `CollisionOtherNamespace` (name taken elsewhere), `CollisionNamespaceTaken`
-    (another bundled-chart release in the target namespace), `CollisionOtherChart` and `CollisionSameRelease`
+    (another release of the target's chart in the target namespace; one of the other chart is none), `CollisionOtherChart` and `CollisionSameRelease`
     (the only confirmable one); `Collisions(scan *cluster.Result, t profile.Target) []TargetCollision` with the
     colliding `Release` each;
   - `FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result) (Suggestion, bool)`:
@@ -163,14 +171,16 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   with own release plus another release → false; dependency probe `failed` → false; declared without scan → false.
   Collisions: none, same release,
   same name and namespace of the other chart, name taken in another namespace, namespace taken by a differently named
-  release. FreeTarget: free, taken namespace → `-2`, `-2` also taken → `-3`, release name taken in *another* namespace
+  release of the same chart, a connector target in a namespace holding only a Trust Anchor release (the k3s
+  `consent-authority` beside `trust-anchor`) → none. FreeTarget: free, taken namespace → `-2`, `-2` also taken → `-3`, release name taken in *another* namespace
   → `<name>-2` even though the namespace is free, length truncation for 63/53, the same release (namespace, name and
   chart) → `<name>-2`/`<namespace>-2`, empty names seeded from the role (`provider` free → `provider`; taken →
   `provider-2`), empty names with role `custom` seeded from the chart name.
 - `doc/adr/0031-config-tool-cluster-wide-ownership.md` (format of 0028–0030): context, the three reasons, own-controller
   precedence, verified against unverified refusals (why an owner it cannot rule out is never blocked, and why an
   unseen controller is no evidence), the names-free lookup and its seed, why `otherRelease` refuses even with no operator present, ClusterIssuer names, the release-named
-  cluster-scoped objects that make release names cluster-wide, the four collision kinds and the session-only
+  cluster-scoped objects that make release names cluster-wide, the fixed-name namespaced objects that make a namespace
+  per chart (`ca-certs-script`, `postgres`) and why a connector may share a Trust Anchor's namespace, the four collision kinds and the session-only
   confirmation, the `refused` source, the OTel operator as the fourth dependency, why the scan is never stored, and
   the out-of-scope list. Add it to `doc/adr/README.md`.
 - Acceptance: `cd config-tool && go test ./...` green; `go vet ./...` clean.
@@ -272,8 +282,11 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   namespace empty and stores the result as `Session.lookup`, keyed by kubeconfig and context only, so typing names
   does not drop it (a context change does). Stage 1 uses the current-key Stage 4 scan when one is `done`, else the
   lookup. It then calls `/api/ownership` with the current target and shows:
-  - the releases found (`<name>` in `<namespace>`, chart and version, status). When one exists, the checkbox shows as
-    detected and ticked, but stays a user answer only if the user ticks it;
+  - the releases found (`<name>` in `<namespace>`, chart and version, status), as a read-only *Detected:* list next
+    to the checkbox. The checkbox always renders `target.sharedCluster` only, and a click only toggles that answer: a
+    scan never ticks it or disables it. While a release is listed, the checkbox carries the hint *Already detected;
+    Stage 4 treats the cluster as shared either way*, because the `otherRelease` refusal stays whatever the box says.
+    Unticking it then changes nothing in Stage 4, which is correct, since the release is really there;
   - each collision as an error line next to the namespace or release field, with the free suggestion. For
     `CollisionSameRelease`, the free suggestion is offered next to a *Reconfigure the existing release `<name>`*
     confirmation, which sets `AppState.reconfigure` and clears the error;
@@ -282,7 +295,9 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     the confirmation as today (`scanTargetChanged`), and Stage 4 re-scans. The lookup is kept.
   Wording lives in a `targetText.ts`/existing text module, matching `infrastructureText.ts`. A one-line JSDoc on any new
   component.
-- Vitest (`Target.test.tsx`, reducer tests): checkbox round-trip, list rendering, each collision kind shown as an
+- Vitest (`Target.test.tsx`, reducer tests): checkbox round-trip; a scan that finds a release lists it as *Detected*
+  and leaves `sharedCluster` false and the box unticked, then the user ticks it (`true`, hint shown) and unticks it
+  (`false` again); list rendering, each collision kind shown as an
   error, `CollisionSameRelease` offers both *Reconfigure* and *Use these*, the confirmation clears only
   `CollisionSameRelease` and is dropped on a target change, *Use these* updates the target and clears the scan but
   keeps the lookup, the lookup runs and suggests names while both are empty, a context change drops the lookup, no
