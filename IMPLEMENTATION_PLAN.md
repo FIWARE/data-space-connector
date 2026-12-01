@@ -31,6 +31,19 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
      whose `releases` probe was denied or failed.
   An own controller (`Finding.OwnRelease`, US-4.3's `ownRelease` rule) always keeps `bundled`, so reopening the
   release that installed the operator never removes it, even with other participants present.
+- **A refusal never blocks an owner it cannot rule out.** Following the refusal on the release that installed an
+  operator removes the subchart on the next `helm upgrade`: the controller and webhook go, and for cert-manager so do
+  the ClusterIssuers every participant issues from. So each `Refusal` carries `Verified`. It is true only when the scan
+  shows that the target release does not run the controller: a foreign controller was seen, the dependency's CRD is
+  not served (probe `notFound`, nothing runs it), or the controller lookup ran (probe `found` without
+  `DeploymentsResource` in `Denied`) and found no own controller. Everything else is unverified: no scan (`declared`
+  alone, the CLI, *File only*), an unreachable scan, the dependency's probe `denied`/`failed`, or a denied Deployment
+  list, including when the `releases` probe marks the target's own release `OwnRelease` and another release exists.
+  A verified refusal disables the `bundled` card and makes a loaded or user `bundled` the blocking error
+  `cluster-wide-owner`. An unverified one only pre-selects `cluster` for an unset, `detected` or `refused` choice. It
+  leaves the `bundled` card selectable, and a loaded or user `bundled` gets the warning
+  `cluster-wide-owner-unverified`: ownership could not be verified, keep `bundled` only if this release installed the
+  operator. Warnings never block `generate`.
 - **The OpenTelemetry operator is the fourth cluster-wide dependency.** The chart has an `opentelemetry-operator`
   subchart (`opentelemetry-operator.enabled`, default `false`). It installs the `opentelemetry.io` CRDs, and
   release-named ClusterRoles, ClusterRoleBindings and the `<release>-opentelemetry-operator-mutation` webhook with
@@ -39,7 +52,7 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `obs.tracing`). US-4.3's `otel` probe only reports the served CRDs, so it gains the controller lookup the
   Postgres/Mongo probes already have, and own/foreign controllers then apply to it like to them. A CRD without a
   visible controller (Deployment list denied) is neither own nor foreign, as for the other operators, so only
-  `otherRelease`/`declared` can refuse it.
+  `otherRelease`/`declared` can refuse it, and that refusal is unverified.
 - **cert-manager also owns the issuers.** `templates/cert-manager-issuer.yaml` creates the ClusterIssuers
   `prod-issuer`, `ca-issuer`, `selfsigned-issuer` with fixed names, so two releases with
   `certManagerResources.enabled: true` collide on Helm ownership even without the subchart. `certManager`'s
@@ -48,10 +61,21 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   refusals of all three reasons. Each refused dependency whose choice is unset, `detected` or `refused` gets mode
   `cluster` with the new non-user source `refused` (`profile.SourceRefused`, same rules as `detected`: it requires a
   mode, and any user edit drops it). A `refused` choice whose refusal has gone (checkbox unticked, re-scan) is
-  cleared. A `source: user` or loaded choice is never touched, so a user's `bundled` stays and gets the blocking
-  `cluster-wide-owner` error (UI and CLI; the CLI only sees `declared`, it never scans). Stage 4 applies the merged
-  suggestions of `POST /api/ownership` only, so a tick without a cluster and a scan with another release give the same
-  modes. After the switch, US-4.4's *Install first* card covers the case where no operator runs yet.
+  cleared. A `source: user` or loaded choice is never touched, so a user's `bundled` stays and gets the
+  `cluster-wide-owner` error or the `cluster-wide-owner-unverified` warning (see *A refusal never blocks an owner it
+  cannot rule out*). The CLI only sees `declared`, because it never scans, so it only ever warns. Stage 4 applies the
+  merged suggestions of
+  `POST /api/ownership` only, so a tick without a cluster and a scan with another release give the same modes. The
+  hand answer cannot block a `bundled` the user keeps, because without a cluster nothing shows who owns the operator.
+  This is a deliberate limit on "the same state". After the switch, US-4.4's *Install first* card covers the case where
+  no operator runs yet.
+- **Ownership suggestions apply only to a settled scan.** `useScan` re-scans after every target change, and
+  `scanTargetChanged` drops the scan meanwhile. An ownership request sent in that gap would clear every `refused`
+  choice, and the scan's answer would set them again. So Stage 4 applies `/api/ownership` suggestions only when there
+  is nothing to wait for. That is a *File only* target, a cluster target that cannot be scanned (a `ScanBlocker`), or a
+  scan for the current key whose status is `done`, `unreachable` or `failed`. It never applies them while the scan is
+  `scanning`, or while a scannable key has no scan yet. Each request carries a sequence number, and a response older
+  than the latest request is dropped, so the order of the responses cannot matter.
 - **Scan stays session state.** Refusals and collisions are computed, never stored. The profile gains the user's own
   answer `target.sharedCluster` (`yaml:"sharedCluster,omitempty"`) and the source value `refused`, and stays
   `format: 1`, like `role`/`features`.
@@ -92,7 +116,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - New core package `internal/ownership` (no `net/http`; `layering_test.go` must still pass), one-line GoDoc each:
   - `type Reason string` with `ReasonOtherRelease`, `ReasonForeignController`, `ReasonDeclared`;
   - `type Release struct{ Name, Namespace, Chart, Version, State string }`, which the UI shows;
-  - `type Refusal struct{ Dependency string; Reasons []Reason; Releases []Release; Controllers []cluster.Finding }`;
+  - `type Refusal struct{ Dependency string; Reasons []Reason; Releases []Release; Controllers []cluster.Finding;
+    Verified bool }`, with `Verified` as defined in *Decisions*;
   - `OtherReleases(scan *cluster.Result) []Release`: release findings that are not `OwnRelease` and not
     `uninstalled`, sorted; nil scan, an unreachable scan or a non-found probe give nil;
   - `Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[string]Refusal`: one entry per
@@ -109,12 +134,15 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `prerequisites` and `ownership` all call it and `ownership` can import `detect` (Step 3) without a cycle.
 - Table-driven `ownership_test.go`: no scan, unreachable, releases denied, own release only, other DSC release,
   Trust Anchor release, `uninstalled` release ignored, foreign controller, own controller plus other release (not
-  refused), declared on File target, non-clusterWide dependency never listed. Collisions: none, same release,
+  refused), declared on File target, non-clusterWide dependency never listed. `Verified`: other release with the
+  CRD not served → true; other release with a visible Deployment list and no controller → true; foreign controller →
+  true; denied Deployment list with own release plus another release → false; dependency probe `failed` → false;
+  declared without scan → false. Collisions: none, same release,
   same name and namespace of the other chart, name taken in another namespace, namespace taken by a differently named
   release. FreeTarget: free, taken namespace → `-2`, `-2` also taken → `-3`, release name taken in *another* namespace
   → `<name>-2` even though the namespace is free, length truncation for 63/53.
 - `doc/adr/0031-config-tool-cluster-wide-ownership.md` (format of 0028–0030): context, the three reasons, own-controller
-  precedence, why `otherRelease` refuses even with no operator present, ClusterIssuer names, the release-named
+  precedence, verified against unverified refusals (why an owner it cannot rule out is never blocked), why `otherRelease` refuses even with no operator present, ClusterIssuer names, the release-named
   cluster-scoped objects that make release names cluster-wide, the four collision kinds and the session-only
   confirmation, the `refused` source, the OTel operator as the fourth dependency, why the scan is never stored, and
   the out-of-scope list. Add it to `doc/adr/README.md`.
@@ -149,34 +177,47 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   gets `ActionClear`, unless detection sets it. `detect.Suggestion` gains `Refused []string` (`json:"refused,omitempty"`);
   `detect` must not import `ownership`, so the reasons travel as their string values. The own-controller case is
   unchanged. `/api/scan` keeps returning plain detection; it carries no profile.
-- New rule kinds in `internal/model/checkrules.go`, empty structs validated like the other kinds (severity must be
-  `error`):
-  - `ClusterWideOwner` (yaml `clusterWideOwner`, stage `infrastructure`); message refs `{{ .dependency }}` (title),
-    `{{ .reasons }}` and `{{ .releases }}` (`name in namespace`, joined);
+- New rule kinds in `internal/model/checkrules.go`, empty structs validated like the other kinds, each with the
+  severity named below:
+  - `ClusterWideOwner` (yaml `clusterWideOwner`, stage `infrastructure`, severity must be `error`): a verified
+    refusal; message refs `{{ .dependency }}` (title), `{{ .reasons }}` and `{{ .releases }}` (`name in namespace`,
+    joined);
+  - `ClusterWideOwnerUnverified` (yaml `clusterWideOwnerUnverified`, stage `infrastructure`, severity must be
+    `warning`): an unverified refusal, same message refs;
   - `ReleaseCollision` (yaml `releaseCollision`, stage `target`, field `target.releaseName` or `target.namespace`,
     both added to the addressable fields); message refs `{{ .release }}`, `{{ .namespace }}`, `{{ .chart }}`,
     `{{ .collision }}`.
 - `internal/check/check.go`: `Evaluate(b, p, opts render.Options, env ownership.Env)` with
-  `Env{Scan *cluster.Result; Reconfigure bool}`. `clusterWideOwner` emits one finding per refused dependency whose
-  profile mode is `bundled`, with field `infrastructure.<dep>`. `releaseCollision` emits one per collision, except
+  `Env{Scan *cluster.Result; Reconfigure bool}`. For each refused dependency whose profile mode is `bundled`,
+  `clusterWideOwner` emits a finding when the refusal is `Verified` and `clusterWideOwnerUnverified` emits one when it
+  is not, both with field `infrastructure.<dep>`. Never both. `releaseCollision` emits one per collision, except
   `CollisionSameRelease` while `Reconfigure` is set. Update both callers: `internal/cli/cli.go` passes an empty `Env`
   (only `declared` fires), and `internal/server/render.go` passes the request's. `renderRequest` gains
   `Scan *cluster.Result json:"scan,omitempty"` (documented like `prerequisitesRequest.Scan`) and
   `Reconfigure bool json:"reconfigure,omitempty"`.
-- `model/10.16.0/bundle.yaml`: rules `cluster-wide-owner` (stage infrastructure, doc
-  `doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once`; the message says that another
-  participant's release runs in this cluster, or the operator is already installed, and asks the user to choose
-  *already in the cluster*) and `release-collision` (stage target; the message names the release and asks the user to
+- `model/10.16.0/bundle.yaml`: rules `cluster-wide-owner` (error) and `cluster-wide-owner-unverified` (warning), both
+  stage infrastructure with doc `doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once`.
+  The error says that another participant's release runs in this cluster, or the operator is already installed, and
+  that the scan shows this release does not run it. It asks the user to choose *already in the cluster*. The warning
+  says that another participant runs in this cluster but the tool could not see who runs the operator. It tells the
+  user to keep `bundled` only if this release installed it, because switching to *already in the cluster* uninstalls
+  the operator from this release on the next upgrade (for cert-manager, also the ClusterIssuers the other
+  participants issue from). Then `release-collision` (stage target; the message names the release and asks the user to
   use the suggested free names, or to confirm reconfiguring when it is the same release). Document both kinds in the
   bundle's header comment block next to the other rule kinds.
 - Tests: `internal/ownership` `Suggest` table, including the pinned equivalence *declared without scan ⇒ the same
   modes as a scan with another release*, the untick case (`refused` cleared, a `user` choice kept), and a `detected`
-  `bundled` from an own controller kept. `internal/check` table: refused+bundled → error; refused+cluster → none; own
-  controller → none; declared without scan → error; each collision kind; same release with and without `Reconfigure`.
+  `bundled` from an own controller kept, and an unverified refusal that still pre-selects `cluster` for an unset choice
+  but leaves a loaded `bundled` alone. `internal/check` table: verified refusal + bundled → error only; unverified
+  refusal + bundled → warning only; refused + cluster → none; own controller → none; denied Deployment list with own
+  release plus another release and a loaded `bundled` → warning; declared without scan and a loaded `bundled` →
+  warning; other release with the CRD not served and a user `bundled` → error; each collision kind; same release with and without `Reconfigure`.
   `internal/model` validation of both kinds (`testdata` invalid/valid fixtures). A server test posts a render with a
   scan holding another release.
 - Acceptance: `go test ./...` green. A profile with `infrastructure.postgres.mode: bundled` and `sharedCluster: true`
-  fails `dsc-config generate` with the rule's message.
+  passes `dsc-config generate` and prints the `cluster-wide-owner-unverified` warning. A server render with a scan
+  holding another release and a visible Deployment list without a Postgres controller returns the
+  `cluster-wide-owner` error.
 
 ### Step 4: `POST /api/ownership`
 - `internal/server/ownership.go`, route in `internal/server/api.go`: body `{profile, scan?}` (same validation and
@@ -211,22 +252,31 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 
 ### Step 6: Stage 4 — refused `bundled` with the reason, `cluster` selected
 - `ui/src/stages/Infrastructure.tsx` (+ `infrastructureText.ts`): Stage 4 fetches `/api/ownership` with the profile and the
-  current scan whenever either changes (`sharedCluster` included), debounced like the prerequisites panel. For each
-  refused dependency the `bundled` card is disabled and carries one reason line per `Reason`:
+  current scan whenever either changes (`sharedCluster` included), debounced like the prerequisites panel. It applies
+  the response only to a settled scan and drops responses older than the latest request (*Decisions*). For each
+  verified refusal the `bundled` card is disabled. An unverified refusal leaves it selectable and adds the line
+  *Could not see who runs `<dependency title>`; keep this only if this release installed it*. Either way the card
+  carries one reason line per `Reason`:
   - `otherRelease`: *`<release>` in `<namespace>` already runs a connector or Trust Anchor in this cluster*;
   - `foreignController`: *`<dependency title>` already runs in `<namespace>`*, one line per entry of
     `Refusal.Controllers` (with its version when known), so the copy fits every operator;
   - `declared`: *You said another participant runs in this cluster*;
   each with a link to the mode's `doc`. A dependency the user set to `bundled` also offers *Use the one already in the
-  cluster*, which sets mode `cluster` with `source: user`.
+  cluster*, which sets mode `cluster` with `source: user`. Its text says that if this release installed the operator,
+  switching uninstalls it on the next upgrade (for cert-manager, with the ClusterIssuers the other participants issue
+  from). For an unverified refusal the action needs a confirmation in `ConfirmDialog`.
 - `ui/src/state/scan.ts` `applyDetection`: Stage 4 feeds it the `suggestions` of `/api/ownership` instead of the
-  scan's, so the order of the two responses cannot matter. A suggestion with `refused` sets `source: refused` (the
+  scan's. A helper `scanSettled(answers, session)` next to `currentScanResult` decides when they may be applied
+  (*File only*, a `ScanBlocker`, or a current-key scan that is `done`/`unreachable`/`failed`). A suggestion with `refused` sets `source: refused` (the
   card says *pre-selected because another participant runs here*). `refused` choices are treated like `detected` ones
   (reset by `ActionClear`, dropped on a user edit, reset when the dependency is hidden).
 - Both findings appear through the existing findings list (`Findings.tsx`) with their field anchors. Pass the session
   scan and `reconfigure` in the `/api/render` request body (`useReviewRender.ts` and the render client).
-- Vitest: disabled card with each reason (the `foreignController` line for cert-manager and for an operator), switch
-  action, own-controller case keeps `bundled` enabled, ticking the checkbox with no scan gives the same infrastructure
+- Vitest: disabled card with each reason (the `foreignController` line for cert-manager and for an operator), an
+  unverified refusal leaving a loaded `bundled` selected with the warning line, switch action with its uninstall text
+  and the confirmation when unverified, own-controller case keeps `bundled` enabled, *scan in progress does not clear
+  refused choices* (a target change starts a re-scan, and the ownership response arriving meanwhile changes nothing),
+  a stale ownership response dropped, ticking the checkbox with no scan gives the same infrastructure
   as a scan with another release, unticking clears the `refused` choices only, the render request carries the scan and
   `reconfigure`.
 - Acceptance: `make test` green; manual check with `make build` against a k3s cluster holding `k3s/provider.yaml`
@@ -237,12 +287,13 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   dependencies, the `refused` pre-selection), and a sentence under Stage 1 on the existing-release list, the
   shared-cluster checkbox, the collision error with its confirmation and the free suggestion.
 - `doc/config-tool/FEATURE_MODEL.md` "An operator is cluster-wide": add the as-shipped precision (own controller
-  keeps `bundled`, the refusal selects `cluster` and is an error for a user's `bundled`, the ClusterIssuers and the
+  keeps `bundled`, the refusal selects `cluster`, and for a user's `bundled` it is an error when the scan rules out
+  ownership and a warning otherwise, the ClusterIssuers and the
   OpenTelemetry operator count as cluster-wide).
 - `doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once`: one sentence that dsc-config
   refuses a second owner and that release names must differ across namespaces. `config-tool/README.md`: the new
   endpoint, the profile field and the `refused` source. Release notes entry in `doc/release-notes/10-x.md` only if
   config-tool changes are listed there (follow the precedent of US-4.5).
-- `AGENTS.md`: flip the US-4.6 line from *planned* to *shipped* and mention `otelOperator`, `source: refused` and
-  `release-collision`.
+- `AGENTS.md`: flip the US-4.6 line from *planned* to *shipped* and mention `otelOperator`, `source: refused`,
+  verified/unverified refusals and `release-collision`.
 - Run `.github/scripts/check-links.sh` for the touched docs.
