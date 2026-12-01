@@ -248,11 +248,16 @@ pom.xml                       # drives local-deploy + integration tests
   (GET-only transport, per-probe failure, release payloads decoded in memory only, errors as categories without
   URLs). Bundle `detect:` maps a probe to a mode; core `internal/detect`; profile `infrastructure.<dep>.source: detected`.
   The scan result is UI session state only (`session.scan`), never in the profile.
-- US-4.4 (#134, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0029): bundle `install:` per cluster-wide dependency
+- US-4.4 (#134, shipped, ADR 0029): bundle `install:` per cluster-wide dependency
   (structured; `model.InstallSpec.Commands` composes the helm lines). PREREQUISITES.md § *Installing the operators
   once* is the reference and a test asserts the composed commands appear there verbatim. Core `internal/prerequisites`
   (`Missing`: mode `cluster` and probe not found, or no scan), `POST /api/prerequisites`. Nothing runs a command.
   Chart.yaml pins cert-manager `v1.21.3` (the doc said v1.21.2).
+- US-4.5 (#135, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0030): deps `vault`/`otlp`/`keycloak` (`bundled` +
+  `external`). Vault is token-only; it writes `vault.hashicorp.*` and the `fdsc-edc.common.config.vault.hashicorp.*` mirror and
+  never `token`. OTLP has no chart headers key, so its Secret is a requirement only (`OTEL_EXPORTER_OTLP_HEADERS`). An
+  external Keycloak is answers only plus `keycloak.enabled: false`, and its mode `excludes: [identity.issuer]`
+  (computed, never stored). Core `internal/issuer` serves Stage 6. Requirement keys may be templates.
 
 ## Documentation
 
