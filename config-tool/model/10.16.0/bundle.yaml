@@ -118,8 +118,9 @@
 #   modes        [{id, label, note, warning, doc, development, productionDoc, targets, questions, perIngress,
 #                perIngressQuestion, perComponent, excludes, omits}]: id is bundled | cluster | external; development
 #                (suitable for development only) needs productionDoc. Every target of a mode, its questions' and rows'
-#                included, renders only while the mode is chosen, so two modes may write one path. A mode's, a
-#                question's or a row's target may write an element, never each or mechanism (ADR 0030)
+#                included, renders only while the mode is chosen, so two modes may write one path or one element
+#                key. A mode's, a question's or a row's target may write an element, never each or mechanism. Two
+#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030)
 #     excludes   feature ids the chosen mode forces off and stops offering, closed over requires; computed, never
 #                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0030)
 #     omits      Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns; the

@@ -726,8 +726,8 @@ func TestElementOverBase(t *testing.T) {
 	}
 }
 
-// TestModeElementOverBase pins a mode question's element over a base element: it renders only under its mode, in
-// the base element's place, and otherwise writes nothing, so a loaded list stays as the overrides layer has it.
+// TestModeElementOverBase pins two modes' elements of one key over a base element: each renders only under its
+// mode, in the base element's place, and with no mode nothing is written, so a loaded list stays as loaded.
 func TestModeElementOverBase(t *testing.T) {
 	const (
 		fixture  = "testdata/elements-over-base-mode.yaml"
@@ -738,6 +738,7 @@ func TestModeElementOverBase(t *testing.T) {
 	)
 	enabled := map[string]any{"name": "OTEL_ENABLED", "value": "false"}
 	owned := map[string]any{"name": "OTEL_ENDPOINT", "value": endpoint}
+	inCluster := map[string]any{"name": "OTEL_ENDPOINT", "value": "http://otel-collector:4317"}
 	loaded := map[string]any{"name": "OTEL_ENDPOINT", "value": other}
 	logLevel := map[string]any{"name": "LOG_LEVEL", "value": "info"}
 	tests := []struct {
@@ -750,9 +751,10 @@ func TestModeElementOverBase(t *testing.T) {
 		{"external, nothing loaded, replaces in place", model.ModeExternal, "", []any{enabled, owned, logLevel}, false},
 		{"external, loaded base element is replaced", model.ModeExternal, baseSrc, []any{owned}, false},
 		{"external, loaded other element is pinned", model.ModeExternal, otherSrc, []any{loaded}, true},
-		{"bundled, nothing loaded, writes nothing", model.ModeBundled, "", nil, false},
-		{"bundled, loaded base element is not touched", model.ModeBundled, baseSrc, nil, false},
-		{"bundled, loaded other element is not touched", model.ModeBundled, otherSrc, nil, false},
+		{"bundled, nothing loaded, replaces in place", model.ModeBundled, "", []any{enabled, inCluster, logLevel}, false},
+		{"bundled, loaded base element is replaced", model.ModeBundled, baseSrc, []any{inCluster}, false},
+		{"bundled, loaded other element is pinned", model.ModeBundled, otherSrc, []any{loaded}, true},
+		{"no mode, nothing loaded, writes nothing", "", "", nil, false},
 		{"no mode, loaded other element is not touched", "", otherSrc, nil, false},
 	}
 	b := modelFixture(t, fixture)

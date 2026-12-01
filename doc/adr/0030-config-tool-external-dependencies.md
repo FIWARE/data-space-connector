@@ -88,7 +88,9 @@ OTLP `external` writes `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_{ENDPOINT,PROTOCOL}` i
 `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL}` into the TM Forum, contract-management and both marketplace lists, and
 `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL,INSECURE}` into `fdsc-edc.common.deployment.additionalEnvVars` (its chart
 default sets `INSECURE` to `"true"`). Each key is already a base element of the list ([ADR 0025](0025-config-tool-proxy-and-private-ca.md)),
-so the model now lets an owned element take its base element's place; two owned elements of one key stay refused.
+so the model now lets an owned element take its base element's place. Two owned elements of one key are refused
+unless their targets condition one id on distinct values, as two modes of one dependency do, so they never render
+together; this is the rule `checkTargetPaths` already applies to two writers of one leaf.
 A mode's own targets and its questions' targets may now write such an element, as a components row already could
 ([ADR 0027](0027-config-tool-databases.md)); it renders only while the mode is chosen. `each` and `mechanism` stay Stage 3's.
 These are keyed-element lists, so a loaded list merges and is never pinned whole:
@@ -128,7 +130,9 @@ below a feature-owned key: this ADR writes `tracing.exporter.otlp.*`, the subcha
 `fdsc-edc.common.config.vault.hashicorp.*`. So `bundled` of `keycloak` and `otlp` writes nothing, and `external`
 writes `false` only where the owning feature cannot switch the subchart on (`identity.issuer` is excluded; with an
 external collector `obs.tracing` must not deploy one). US-5.3 composes by writing a switch or the in-cluster
-endpoint only while the feature is on and the dependency is not `external`. No feature owns `vault`, so `bundled`
+endpoint only while the feature is on and the dependency is not `external`. For the env elements that condition must
+be `infra.otlp.mode` equal to `bundled` (a `bundled` mode question, or a `when` on that value): only owners whose
+conditions name one id with distinct values may share an element key, and a "not `external`" condition does not. No feature owns `vault`, so `bundled`
 writes `vault.enabled: true` (the chart default is `false`).
 
 ## Consequences

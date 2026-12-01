@@ -1239,9 +1239,11 @@ func checkTargetPaths(fs []CompiledFoundation) error {
 // mayShare reports whether target a of foundation fa and target b of fb may write one leaf: one replaces the other,
 // unconditional one, or both condition one id on distinct values, so they never render together.
 func mayShare(fa string, a CompiledTarget, fb string, b CompiledTarget) bool {
-	if (a.Replaces && b.unconditional()) || (b.Replaces && a.unconditional()) {
-		return true
-	}
+	return (a.Replaces && b.unconditional()) || (b.Replaces && a.unconditional()) || exclusive(fa, a, fb, b)
+}
+
+// exclusive reports whether targets a of fa and b of fb condition one id on distinct values, so never render together.
+func exclusive(fa string, a CompiledTarget, fb string, b CompiledTarget) bool {
 	ca := a.conditions(fa)
 	return slices.ContainsFunc(b.conditions(fb), func(d TargetCondition) bool {
 		return slices.ContainsFunc(ca, func(c TargetCondition) bool { return c.ID == d.ID && c.Equals != d.Equals })

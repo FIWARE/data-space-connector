@@ -286,13 +286,14 @@ func compileValue(name string, v any, refs map[string]bool) (any, error) {
 }
 
 // checkElements ties element and each targets to the lists table: an element writes into a declared list, under
-// a key no other element has, without its key field in the value and without sharing a unique value with another
-// owned or a base element; an element over a base element's key replaces it in place (ADR 0030); each is refused
-// on a declared list; every list has an element; a mechanism's targets all write elements.
+// a key no other element that may render with it has, without its key field in the value and without sharing a
+// unique value with another owned or a base element; an element over a base element's key replaces it in place
+// (ADR 0030); each is refused on a declared list; every list has an element; a mechanism's targets all write elements.
 func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 	type owned struct {
-		key, where string
-		value      map[string]any
+		key, where, foundation string
+		target                 CompiledTarget
+		value                  map[string]any
 	}
 	byList := make([][]owned, len(lists))
 	for i := range fs {
@@ -314,7 +315,9 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 			if _, ok := t.Element.value[l.Key]; ok {
 				return fmt.Errorf("%s: element value holds the key field %s; element.key sets it", where, l.Key)
 			}
-			for _, o := range byList[k] {
+			// Owners that never render together (two modes of one dependency) may share a key, as a leaf may.
+			rivals := slices.DeleteFunc(slices.Clone(byList[k]), func(o owned) bool { return exclusive(o.foundation, o.target, fs[i].ID, *t) })
+			for _, o := range rivals {
 				if o.key == t.Element.Key {
 					return fmt.Errorf("%s: element %s of list %q is already written by %s", where, t.Element.Key, t.Path, o.where)
 				}
@@ -327,7 +330,7 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 				if _, isTpl := v.(*template.Template); isTpl || !isScalar(v) {
 					return fmt.Errorf("%s: element %s: unique field %s must be a literal scalar", where, t.Element.Key, u)
 				}
-				for _, o := range byList[k] {
+				for _, o := range rivals {
 					if o.value[u] == v {
 						return fmt.Errorf("%s: element %s shares %s %v with %s", where, t.Element.Key, u, v, o.where)
 					}
@@ -337,7 +340,7 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 					return fmt.Errorf("%s: element %s shares %s %v with base[%d] of list %q", where, t.Element.Key, u, v, b, t.Path)
 				}
 			}
-			byList[k] = append(byList[k], owned{key: t.Element.Key, where: where, value: t.Element.value})
+			byList[k] = append(byList[k], owned{key: t.Element.Key, where: where, foundation: fs[i].ID, target: *t, value: t.Element.value})
 		}
 	}
 	for k, l := range lists {

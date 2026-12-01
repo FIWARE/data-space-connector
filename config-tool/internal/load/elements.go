@@ -300,8 +300,12 @@ func resolvable(b model.Bundle, answers map[string]*Answer) map[string]any {
 	return out
 }
 
-// element returns the rule whose element holds p, or whose each leaf is p, and p's path below it.
+// element returns the rule whose element holds p, or whose each leaf is p, and p's path below it. Of the
+// mode-exclusive owners of one element key, an active one wins; else the first, noting why each is inactive.
 func (c *classifier) element(p roundtrip.Path) (elementRule, roundtrip.Path, bool) {
+	found := false
+	var match elementRule
+	var notes []string
 	for _, r := range c.elements {
 		if len(p) < len(r.at) || !slices.Equal(p[:len(r.at)], r.at) {
 			continue
@@ -309,9 +313,21 @@ func (c *classifier) element(p roundtrip.Path) (elementRule, roundtrip.Path, boo
 		if r.target.Each != nil && len(p) != len(r.at) {
 			continue
 		}
-		return r, p[len(r.at):], true
+		if r.inactive == "" {
+			return r, p[len(r.at):], true
+		}
+		if !found {
+			match, found = r, true
+		}
+		if !slices.Contains(notes, r.inactive) {
+			notes = append(notes, r.inactive)
+		}
 	}
-	return elementRule{}, nil, false
+	if !found {
+		return elementRule{}, nil, false
+	}
+	match.inactive = strings.Join(notes, "; ")
+	return match, p[len(match.at):], true
 }
 
 // deriveElement back-derives the answers r's target rendered as n and reports whether n is that rendering. The

@@ -318,3 +318,28 @@
   override:
     rules:
       - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.postgis, when: [{field: infrastructure.db.postgis, notEquals: "yes", equals: "no"}], message: M, doc: doc/a.md}
+- name: two questions of one mode on one element
+  err: 'element OTEL of list "broker.env" is already written by foundations['
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        modes:
+          - id: external
+            label: E
+            questions:
+              - {id: a, type: url, label: A, targets: [{path: broker.env, element: {key: OTEL, value: {value: "{{ .infra.db.a }}"}}}]}
+              - {id: b, type: url, label: B, targets: [{path: broker.env, element: {key: OTEL, value: {value: "{{ .infra.db.b }}"}}}]}
+- name: a mode question on a row's element under the same mode
+  err: 'element DBNAME of list "broker.env" is already written by foundations['
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        components: [{id: broker, label: Broker, questions: [host], targets: [{path: broker.env, element: {key: DBNAME, value: {value: "{{ .infra.db.host.broker }}"}}}]}]
+        modes:
+          - id: external
+            label: E
+            perComponent: [{id: host, type: hostname, label: H}]
+            questions:
+              - {id: name, type: dbName, label: N, targets: [{path: broker.env, element: {key: DBNAME, value: {value: "{{ .infra.db.name }}"}}}]}

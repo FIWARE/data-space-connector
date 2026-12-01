@@ -298,9 +298,9 @@ func TestLoadElementOverBase(t *testing.T) {
 	}
 }
 
-// TestLoadModeElementOverBase pins a mode question's element over a base element. The load derives no mode (ADR
-// 0026), so the element is gated: a base-equal loaded element matches the chart and gets no note, another one is a
-// foreign leaf that names the mode, and neither derives an answer; the render replaces or pins them under the mode.
+// TestLoadModeElementOverBase pins two modes' elements of one key over a base element. The load derives no mode
+// (ADR 0026), so both are gated: a base-equal loaded element matches the chart and gets no note, another one is a
+// foreign leaf that names both modes, and neither derives an answer; the render replaces or pins them under a mode.
 func TestLoadModeElementOverBase(t *testing.T) {
 	const other = "http://collector:4318"
 	data, err := os.ReadFile("../render/testdata/elements-over-base-mode.yaml")
@@ -320,7 +320,7 @@ func TestLoadModeElementOverBase(t *testing.T) {
 		{"base element matches the chart", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: \"\"}\n",
 			map[string]string{"scorpio.env[0].name": "", "scorpio.env[0].value": ""}},
 		{"other element is gated on the mode", "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: " + other + "}\n",
-			map[string]string{"scorpio.env[0].name": "written only while infra.otlp.mode is external", "scorpio.env[0].value": ""}},
+			map[string]string{"scorpio.env[0].name": "written only while infra.otlp.mode is bundled; written only while infra.otlp.mode is external", "scorpio.env[0].value": ""}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
