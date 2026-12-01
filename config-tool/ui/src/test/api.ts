@@ -10,7 +10,8 @@ import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, Ren
 import type { Feature, Offer, PresetResult, RoleCatalogue, RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
-import type { ScanResult } from '../api/scan'
+import type { ProbeResult, ScanReason, ScanResult } from '../api/scan'
+import type { Prerequisite } from '../api/prerequisites'
 import type { ProgressEvent } from '../api/client'
 
 /** The model the real 10.16.0 bundle produces. */
@@ -922,6 +923,12 @@ export function refusedInfrastructure(status: number): string {
 /** The dependencies GET /api/infrastructure answers by default. */
 export const INFRASTRUCTURE: InfrastructureList = { dependencies: [CERT_MANAGER] }
 
+/** The body of POST /api/prerequisites; `scan` is the `cluster.Result` part of a scan only. */
+export interface PrerequisitesBody {
+  profile: Profile
+  scan?: { reachable: boolean; reason?: ScanReason; probes: ProbeResult[] }
+}
+
 /** A reachable scan of `context` that found nothing and suggests nothing. */
 export function emptyScan(context: string): ScanResult {
   return { reachable: true, context, probes: [], suggestions: {} }
@@ -975,6 +982,7 @@ export function mockApi(
   dataspace: DataspaceFakes = {},
   infrastructure: (chart: string, version: string) => FoundationAnswer<InfrastructureList> = () => INFRASTRUCTURE,
   scan: (params: URLSearchParams) => ScanResult | number | Promise<ScanResult | number> = (params) => emptyScan(params.get('context') ?? ''),
+  prerequisites: (body: PrerequisitesBody) => Prerequisite[] | number = () => [],
 ) {
   vi.stubGlobal('WebSocket', FakeProgressSocket)
   const fakes = { ...PROFILE_DEFAULTS, ...profiles }
@@ -1043,6 +1051,10 @@ export function mockApi(
     if (url.pathname === '/api/cluster/scan') {
       const answer = await scan(url.searchParams)
       return typeof answer === 'number' ? json({ error: `scan refused (${answer})` }, answer) : json(answer)
+    }
+    if (url.pathname === '/api/prerequisites' && init?.method === 'POST') {
+      const answer = prerequisites(JSON.parse(String(init.body)) as PrerequisitesBody)
+      return typeof answer === 'number' ? json({ error: `prerequisites refused (${answer})` }, answer) : json({ prerequisites: answer })
     }
     return json({ error: 'not found' }, HTTP_NOT_FOUND)
   })

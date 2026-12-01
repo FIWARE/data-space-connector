@@ -17,17 +17,17 @@ const (
 // InstallSpec is the upstream chart that installs a cluster-wide dependency once, outside any connector release.
 // Commands composes the command lines from it; nothing in the tool runs them (ADR 0029).
 type InstallSpec struct {
-	Repo      string `yaml:"repo"`
-	RepoURL   string `yaml:"repoURL"`
-	Chart     string `yaml:"chart"`
-	Version   string `yaml:"version"`
-	Release   string `yaml:"release"`
-	Namespace string `yaml:"namespace"`
+	Repo      string `yaml:"repo" json:"repo"`
+	RepoURL   string `yaml:"repoURL" json:"repoURL"`
+	Chart     string `yaml:"chart" json:"chart"`
+	Version   string `yaml:"version" json:"version"`
+	Release   string `yaml:"release" json:"release"`
+	Namespace string `yaml:"namespace" json:"namespace"`
 	// Set entries are key=value, quoted as on a shell; installNamespaceRef is the only template content.
-	Set []string `yaml:"set"`
+	Set []string `yaml:"set" json:"set,omitempty"`
 	// Why is one line on why the dependency lives outside the connector's release.
-	Why string `yaml:"why"`
-	Doc string `yaml:"doc"`
+	Why string `yaml:"why" json:"why"`
+	Doc string `yaml:"doc" json:"doc"`
 }
 
 // Commands returns the helm repo add line and the helm install line, in that order. namespace is the connector's
