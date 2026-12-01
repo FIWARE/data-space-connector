@@ -8,22 +8,42 @@ An existing Keycloak also turns the `identity.issuer` feature off and stops offe
 that `requires` it. A core accessor tells Stage 6 (US-5.5) which issuer to configure against.
 
 Scope as the planner understood wistefan's decision on the ticket (2026-12-01). The reviewer could not see that
-comment, so **wistefan confirms the token-only Vault and OTLP option b when accepting this plan**:
+comment, so **wistefan confirms the token-only Vault and OTLP option b when accepting this plan**. He also confirms
+that Keycloak `external` registers no Secret, although the ticket says every external dependency contributes one:
 - **Vault `external`, token auth only.** The tool asks for the address, an existing Secret and the key the token
   sits under. It writes `vault.enabled: false`, `vault.hashicorp.{url,existingSecret,existingSecretTokenKey}` and
   the hand-copied mirror `fdsc-edc.common.config.vault.hashicorp.{url,existingSecret,existingSecretTokenKey}`.
   `token` is never written, so the chart's `"root"` default stays inert, because every template prefers
   `existingSecret` (`_helpers.tpl:620`, `identityhub-cm.yaml:50`, `identityhub-deployment.yaml:293`). The
   unsealer (`vault.unattended.*`) and `vault.server.dev.*` stay untouched. AppRole and Kubernetes auth are out of
-  scope, because the chart has no keys for them.
+  scope, because the chart has no keys for them. The mode also `omits` the `host.vault` foundation. Its targets are
+  the Vault element of the shared APISIX ingress (`hosts[9]`, the `tls[0].hosts[9]` SAN, the `cert-manager.io/alt-names`
+  join), which would expose a public host for a Vault that is no longer in the cluster. Omitting it drops those
+  targets, its open question and its part in `host-collision` (Steps 1 and 3). The APISIX ingress has one TLS Secret
+  (`ingresses:` row `apisix`, owner `domain.base`), so no per-host Secret exists for `host.vault` and the requirements
+  list does not change.
 - **OTLP `external` (option b).** The tool asks for the endpoint, the protocol, `insecure` and the name of the Secret
   that holds the authorization header. It writes `opentelemetry-collector.enabled: false` and
-  `tracing.exporter.otlp.{endpoint,protocol,insecure}`. The chart has **no** headers key, so the Secret name stays an
-  answer and a requirement, and no chart key is invented for it. The Secret's key is `OTEL_EXPORTER_OTLP_HEADERS`
-  (value `authorization=Bearer …`), the standard OTel SDK variable, so the user can mount it through a workload's
-  `envFrom`. NEXT_STEPS says so in the purpose text. *Reviewer: the earlier analysis comment with the exact option-b
+  `tracing.exporter.otlp.{endpoint,protocol,insecure}`. That block reaches only the templates that call
+  `dsc.otel.endpoint`: the umbrella's own workloads, `keycloak-env-secret.yaml` and `otel-instrumentation.yaml`. The
+  subchart workloads carry static env entries in `values.yaml`, so the mode also writes the endpoint and the protocol
+  into each of them as keyed list elements (US-3.6's `lists:`):
+  - `scorpio.additionalEnvVars`: `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_{ENDPOINT,PROTOCOL}`;
+  - `tm-forum-api.defaultConfig.additionalEnvVars`, `contract-management.additionalEnvVars`,
+    `marketplace.bizEcosystemChargingBackend.extraEnvVars` and `marketplace.bizEcosystemLogicProxy.additionalEnvVars`:
+    `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL}`;
+  - `fdsc-edc.common.deployment.additionalEnvVars`: `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL,INSECURE}`, because its
+    chart default sets `INSECURE` to `"true"`.
+
+  The elements that switch a workload's tracing on (`QUARKUS_OTEL_ENABLED`, `OTEL_SDK_DISABLED`) are not written; they
+  belong to `obs.tracing` (US-5.3), like `tracing.enabled`. The chart has **no** headers key, so the Secret name stays
+  an answer and a requirement, and no chart key is invented for it. The Secret holds the same value
+  (`authorization=Bearer …`) under two keys, so one `envFrom` serves both kinds of workload:
+  `OTEL_EXPORTER_OTLP_HEADERS` for the OTel Java agent and SDK workloads, and
+  `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS` for the Quarkus ones (Scorpio). NEXT_STEPS says so in the purpose text,
+  which names the workloads that read each key. *Reviewer: the earlier analysis comment with the exact option-b
   wording was not available to the planner. If option b named a different key or wiring, change only the
-  requirement's key and purpose in Step 2.*
+  requirement's keys and purpose in Step 2.*
 - **Existing Keycloak, answers only.** The tool asks for the base URL, the realm and the credential endpoints, and
   writes only `keycloak.enabled: false`. The mode `excludes` `identity.issuer`, so that feature is forced off and not
   offered. So are `identity.wallets` and `identity.eidas`, which `requires` it. The exclusion is computed and never
@@ -32,8 +52,13 @@ comment, so **wistefan confirms the token-only Vault and OTLP option b when acce
   compiled list (Step 4). No Keycloak Secret is registered: nothing the tool renders references one. The client
   credential belongs to US-5.5, which configures against the issuer. ADR 0030 records this.
 - **Who owns the subchart switches.** The feature catalogue gives the top-level key `keycloak` to `identity.issuer` and
-  `opentelemetry-collector` to `obs.tracing`. A dependency must not write a key a feature owns in the same state, or
-  US-5.3's feature render gating gets a second writer (`checkTargetPaths`) or a fight. So the `bundled` modes of
+  `opentelemetry-collector` to `obs.tracing`. The rule is about the subchart *switch* (`<key>.enabled`) only: a
+  dependency must not write the switch of a top-level key a feature owns in the same state, or US-5.3's feature render
+  gating gets a second writer (`checkTargetPaths`) or a fight. It is not a ban on other keys below a feature-owned
+  top-level key. This plan writes several: `tracing.exporter.otlp.*` (`tracing` is `obs.tracing`'s), the env elements
+  in the subchart lists, and `fdsc-edc.common.config.vault.hashicorp.*` (`fdsc-edc` is `dsp.edc`'s). The existing
+  Postgres and certManager rows already write under `keycloak.*`. Where US-5.3 has `obs.tracing` write the in-cluster
+  endpoint into the same env elements, it does so only while `otlp` is not `external`, as with the switch. So the `bundled` modes of
   `keycloak` and `otlp` write nothing, and `keycloak.enabled: true` is the chart default anyway. Only `external`
   writes `false`, and only in a state where the owning feature cannot switch the subchart on: `identity.issuer` is
   excluded, and with an external collector `obs.tracing` must not deploy the in-cluster one either. US-5.3 composes
@@ -78,6 +103,18 @@ the new code with fixtures in `internal/model/testdata/`.
   Go and the UI read this one list, so neither side recomputes the closure. Add the accessor
   `Bundle.Excluded(modes map[string]string) map[string]string` (dependency id → chosen mode in, excluded feature →
   excluding dependency out; empty when nothing is excluded).
+- **`omits` on a mode**, next to `excludes`: `Mode.Omits []string` (yaml `omits`), the Stage 3 foundation ids whose
+  items a chosen mode drops because the component they configure is not deployed. It is for a component that no
+  feature owns, where `excludes` cannot express it: `vault` `external` omits `host.vault`. At compile time, refuse an
+  unknown id, an id listed twice and a synthetic `infra.*` foundation. Add the accessor
+  `Bundle.Omitted(modes map[string]string) map[string]string` (omitted foundation id → omitting dependency). Unlike
+  `excludes`, an omitted foundation's answer stays in the profile untouched, and nothing is forced off.
+- **Owned lists with an omitted element.** `host.vault` writes element 9 of two owned lists (APISIX `ingress.hosts`
+  and `ingress.tls[0].hosts`), and owned lists must be contiguous (`foundations.go:1210`). The static check stays as
+  it is. Step 3's render compacts instead: in an owned list, every index after an omitted element shifts down by one.
+  A `join` arg whose refs are all omitted foundations is left out, so the alt-names join gets no empty part and no
+  doubled separator. A hand-edited owned list is pinned whole (`render.go:235`), so compaction never reorders a
+  list the user edited.
 - **Features on compiled targets and requirements.** Today only display carries a question's, row's, ingress's or
   foundation's merged `features`. Copy that list onto every `CompiledTarget` and `CompiledRequirement` compiled from
   it, so Step 3 can skip them under exclusion. This changes no behaviour yet.
@@ -88,8 +125,11 @@ the new code with fixtures in `internal/model/testdata/`.
   - OTLP option b, with no chart headers key and the Secret as a requirement only;
   - Keycloak as answers only, with the `excludes` mechanism, its closure over `requires`, the computed exclusion,
     the render/requirements/check skip of excluded items (Step 3) and no Secret until US-5.5;
-  - who owns the subchart switches (`keycloak`, `opentelemetry-collector`, `vault`) and how US-5.3 composes with
-    `external` (see the Overview);
+  - `omits` for a component no feature owns (`host.vault` under Vault `external`), and owned-list compaction;
+  - the subchart env elements OTLP `external` writes, and the two header keys of its Secret;
+  - who owns the subchart switches (`keycloak`, `opentelemetry-collector`, `vault`), that the rule covers the switch
+    only and not other keys below a feature-owned top-level key, and how US-5.3 composes with `external` (see the
+    Overview);
   - templated requirement keys;
   - the two new types;
   - why `cluster` modes (an existing in-cluster Vault or collector) are left out.
@@ -99,8 +139,8 @@ the new code with fixtures in `internal/model/testdata/`.
   - Table-driven tests in `internal/model` (`foundations_test.go`, `requirements_test.go`,
     `infrastructure_test.go`) cover valid and invalid values of both types, templated keys (a valid key, a
     reserved ref, an unknown ref, resolve and skip), every `excludes` refusal, the `requires` closure (direct,
-    transitive, and a dependent that the same dependency lists in `features:` refused), `Bundle.Excluded`, and the
-    features copied onto compiled targets and requirements.
+    transitive, and a dependent that the same dependency lists in `features:` refused), `Bundle.Excluded`, every
+    `omits` refusal, `Bundle.Omitted`, and the features copied onto compiled targets and requirements.
   - `go test ./...` and `make lint` are green.
 
 ### Step 2: Bundle entries for vault, otlp and keycloak, with render, requirements and credential tests
@@ -119,6 +159,7 @@ role matrix, and pick the feature set that matches.
     ["{{ .infra.vault.tokenKey }}"]}`. Its purpose is a Vault token with read/write on the connector's KV paths.
     It names the mount and paths from `vault.hashicorp.paths` (chart defaults), which must already exist on an
     external Vault, because the bundled one's setup does not run there.
+  - `omits: [host.vault]` (see the Overview).
 
 **`otlp`.** Title "Tracing (OTLP collector)", `features: [obs.tracing]`.
 - `bundled`: no targets. The switch belongs to `obs.tracing` (see the Overview).
@@ -127,10 +168,22 @@ role matrix, and pick the feature set that matches.
   - `protocol` (`choice` `grpc` | `http/protobuf`, default `grpc`): copied to `tracing.exporter.otlp.protocol`.
   - `insecure` (`bool`, default `false`, help: only for a plaintext `http://` collector): copied to
     `tracing.exporter.otlp.insecure`.
+  - `endpoint` and `protocol` also go as keyed elements into the six subchart env lists named in the Overview, and
+    `insecure` into fdsc-edc's `OTEL_EXPORTER_OTLP_INSECURE` element. `scorpio.additionalEnvVars`,
+    `contract-management.additionalEnvVars` and `marketplace.bizEcosystemLogicProxy.additionalEnvVars` are already in
+    `lists:`. Add rows for `tm-forum-api.defaultConfig.additionalEnvVars`,
+    `marketplace.bizEcosystemChargingBackend.extraEnvVars` and `fdsc-edc.common.deployment.additionalEnvVars`, with
+    `base` copied from the chart's `values.yaml`, so the existing base test (`internal/render/proxy_test.go`) pins
+    them. Check whether fdsc-edc's per-deployment `additionalEnvVars` replaces the `common` list. If it does, the
+    purpose text names that case.
   - `headersSecret` (`secretName`): no target.
-  - A requirement `{name: "{{ .infra.otlp.headersSecret }}", key: OTEL_EXPORTER_OTLP_HEADERS}`. Its purpose names
-    the `authorization=…` form and says the chart has no key for it, so the user adds the Secret to the workloads'
-    `envFrom`.
+  - A requirement `{name: "{{ .infra.otlp.headersSecret }}", keys: [OTEL_EXPORTER_OTLP_HEADERS,
+    QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS]}`, both with the same `authorization=…` value. Its purpose says the chart
+    has no key for it, so the user adds the Secret to the workloads' `envFrom`. It also names which workloads read
+    which key: the OTel Java agent and SDK ones (fdsc-edc, tm-forum-api, contract-management, marketplace, the
+    umbrella's own) read the first, Scorpio reads the second. Keycloak gets `OTEL_EXPORTER_OTLP_*` from
+    `keycloak-env-secret.yaml`. Before writing its line, check against the Keycloak 26.7 tracing docs which header
+    variable it honours, and list that under the matching key.
 
   `tracing.enabled` is not written; it belongs to the feature (US-5.3).
 
@@ -151,7 +204,8 @@ Tests, table-driven:
   writes exactly the listed paths and the subchart switch `false`. With the mode `bundled`, Vault writes only
   `vault.enabled: true`, and `otlp` and `keycloak` write nothing. With no mode, it writes nothing for the
   dependency. Keycloak `external` writes only `keycloak.enabled`. Vault writes both the top-level and the `fdsc-edc`
-  mirror, and never `*.token`. A model test asserts, for the three new dependencies, that no mode target writes
+  mirror, and never `*.token`. OTLP `external` writes the endpoint and protocol elements into all six env lists
+  (plus fdsc-edc's `INSECURE`), and keeps every other base element of those lists. A model test asserts, for the three new dependencies, that no mode target writes
   `<key>.enabled` for a top-level key some catalogue feature lists in `keys:`, except an `external` switch to `false`
   whose mode excludes that feature or whose dependency is gated on it (`keycloak`, `opentelemetry-collector`).
 - Extend `TestDatabasesTakeNoCredentials` in `internal/render/credentials_test.go`. Rename it if it now covers more,
@@ -162,11 +216,11 @@ Tests, table-driven:
     `existingSecretTokenKey` and `*Key` are exempt, as the password check already handles them.
   - Assert that the profile bytes hold nothing but sentinels and declared constants.
 - `internal/requirements/external_test.go`: in `external`, each of `vault` and `otlp` contributes exactly one
-  Secret with its keys. The Vault key follows the `tokenKey` answer. Without the Secret answer, or in `bundled`,
+  Secret with its keys. The Vault key follows the `tokenKey` answer, and the OTLP Secret carries both header keys. Without the Secret answer, or in `bundled`,
   there is none. Keycloak contributes none. (The exclusion rows of this file come with Step 3.)
 - Keep these green, updating their exclusion or coverage tables where the new mode targets require it, with each
   row naming US-4.5:
-  - `internal/render/provider_test.go` (`TestProviderKeySet` and the rest);
+  - `internal/render/provider_test.go` (`TestProviderKeySet` and the rest), including the new env element leaves;
   - `internal/model` coverage and role-matrix tests;
   - the `internal/check` and `internal/load` corpus tests.
 - Check that `vault.enabled`, `opentelemetry-collector.enabled` and `keycloak.enabled` interact correctly with
@@ -204,6 +258,15 @@ Tests, table-driven:
   - `internal/check`: open questions, `distinct` (the `host.keycloak` collision) and the other rules skip excluded
     items, as `FeaturesOn` already makes rules gated on the feature stop firing.
 
+  The same predicate also skips everything of a foundation that a chosen mode `omits` (`Bundle.Omitted`):
+  - `internal/render` skips its targets, compacts the owned lists they sat in and leaves out `join` args that read
+    only omitted foundations (Step 1). Under Vault `external`, APISIX `ingress.hosts` and `tls[0].hosts` lose the
+    Vault element, and the alt-names join loses `vault.<domain>`.
+  - `internal/check` treats it as not open and leaves it out of `distinct`, so `host.vault` takes no part in
+    `host-collision`.
+  - `internal/requirements.Secrets` needs no new rule for `host.vault`, which has no requirement of its own. The
+    predicate still covers omitted foundations, so a later one with a requirement is skipped too.
+
   This uses the existing `Features` lists, not `when`: `when` only supports `equals` on one answer and cannot say
   "Keycloak is not `external`" for every item gated on the features that mode excludes.
 - New core package `internal/issuer`, modelled on `internal/dataspace`, with no HTTP:
@@ -227,7 +290,16 @@ Tests, table-driven:
     Postgres Secret (the other rows' Secrets stay), and Keycloak `external` plus certManager `external` lists no
     `keycloak` ingress TLS Secret. With Keycloak `bundled`, both are listed again.
   - `internal/render/external_test.go`: Keycloak `external` plus Postgres `external` renders no `keycloak.database.*`
-    and no `keycloak.ingress.*`. With Keycloak `bundled`, both render again.
+    and no `keycloak.ingress.*`. With Keycloak `bundled`, both render again. Vault `external` with `domain.base`
+    answered:
+    - APISIX `ingress.hosts` and `tls[0].hosts` have twelve contiguous elements, without the Vault host, and the
+      former elements 10–12 now sit at 9–11;
+    - the alt-names annotation lacks `vault.<domain>` and has no empty part;
+    - with Vault `bundled`, the output equals today's.
+  - `internal/check`: under Vault `external`, `host.vault` is not open and a collision with another host is not
+    reported.
+  - `internal/requirements/external_test.go`: under Vault `external` plus certManager `external`, the APISIX TLS Secret
+    is still listed once, and nothing for `host.vault`.
   - `internal/issuer/issuer_test.go`: bundled, unset, external with derived endpoints, and external with given
     endpoints.
 - Acceptance: `go test ./...` and `make lint` are green. `internal/layering_test.go` still passes, so the new
@@ -241,7 +313,8 @@ Tests, table-driven:
   - `perIngressQuestion`.
 
   A templated key is reported as its template source plus the answer id it reads, so the UI can show the current
-  answer, for example Vault's `tokenKey`. Each mode body gets `excludes`, the compiled closed list from Step 1. Extend
+  answer, for example Vault's `tokenKey`. Each mode body gets `excludes`, the compiled closed list from Step 1, and
+  `omits`. Extend
   `internal/server/infrastructure_test.go` table-driven for vault, otlp, keycloak, postgres and certManager.
 - `internal/server/role.go` (feature choices): pass `excludedBy` through. `SetFeature`'s `ErrFeatureExcluded` maps
   to 409, following how the existing errors there are mapped. Test it.
@@ -253,7 +326,9 @@ Tests, table-driven:
     infrastructure)` in `state/infrastructure.ts`: the union of the chosen modes' `excludes`, which the server already
     closed over `requires`. `featureOff` takes that set and treats an excluded feature as off. Thread the set into
     every caller above. The UI recomputes the closure nowhere, and it needs no extra round trip: a mode change on
-    Stage 4 hides the dependent items at once, matching what the Go side skips.
+    Stage 4 hides the dependent items at once, matching what the Go side skips. A sibling
+    `omittedFoundations(dependencies, infrastructure)` builds the union of the chosen modes' `omits`, and Stage 3
+    hides those foundations (`host.vault` under Vault `external`).
   - `ui/src/stages/Infrastructure.tsx` and `infrastructureText.ts`: below every Secret-name field, show "This
     Secret must hold the keys …", with the purpose from bundle data. For a templated key, show the live answer.
     Below a mode that excludes features, add a note that it turns issuance off, with the feature titles from bundle
@@ -264,7 +339,8 @@ Tests, table-driven:
     follows the answer, exclusion note), `Features.test.tsx` (excluded feature, and `identity.wallets` excluded
     with it) and `infrastructureText.test.ts`. A Stage 4 test switches Keycloak to `external` with the stored
     `identity.issuer` still `enabled: true`: the Postgres `keycloak` row and the `keycloak` ingress TLS question
-    disappear, and they reappear on `bundled`. A Stage 3 test does the same for `host.keycloak`. A unit test of
+    disappear, and they reappear on `bundled`. A Stage 3 test does the same for `host.keycloak`, and for
+    `host.vault` under Vault `external`. A unit test of
     `excludedFeatures` and `featureOff` uses the same rows as the Go `Bundle.Excluded` test.
 - No UI field has `type=password`, and no field is labelled token or password. Add a test that walks every rendered
   Stage 4 input for both external modes and asserts this.
@@ -275,13 +351,14 @@ Tests, table-driven:
   - the three dependencies with their modes, questions and rendered keys;
   - the no-credential rule and the requirement keys;
   - the issuance exclusion and `internal/issuer`;
-  - the new types and templated requirement keys;
+  - the new types, templated requirement keys and `omits`;
   - the bundle revision 24.
 - `doc/config-tool/FEATURE_MODEL.md#integration-modes`: update the Vault, Observability and Keycloak rows to what
-  shipped. That means token auth only, the headers Secret listed but not rendered, and Keycloak answers only with
+  shipped. That means token auth only with `host.vault` omitted, OTLP rewiring the umbrella's `tracing` block and the
+  subchart env entries with the headers Secret listed but not rendered, and Keycloak answers only with
   `identity.issuer` and its dependents excluded and their items left out of the output. Link ADR 0030.
 - `doc/config-tool/SECRETS.md#b--credentials-of-things-outside-the-chart`: Vault key `<tokenKey>` (default `token`)
-  and OTLP `OTEL_EXPORTER_OTLP_HEADERS`. State that AppRole and Kubernetes auth are not offered yet.
+  and OTLP `OTEL_EXPORTER_OTLP_HEADERS` plus `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS`. State that AppRole and Kubernetes auth are not offered yet.
 - `doc/config-tool/USER_JOURNEY.md#stage-4--infrastructure`: align the "Secret store" and "Observability" lines
   with the modes that shipped, and add the Keycloak line.
 - `AGENTS.md`, "Config tool" section: mark US-4.4 shipped and set US-4.5 to shipped, keeping its one-paragraph
