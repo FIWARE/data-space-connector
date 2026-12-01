@@ -26,6 +26,7 @@ specific flows and its deployment and integration with other frameworks.
   - [Local Deployment (Maven)](#local-deployment-maven)
   - [Packet Delivery Company (ArgoCD)](#packet-delivery-company-argocd)
   - [Running the EDC identity material in production](#running-the-edc-identity-material-in-production)
+  - [Several dataspaces in one connector](#several-dataspaces-in-one-connector)
   - [Observability](#observability)
   - [eIDAS 2.0 Compliance](#eidas-20-compliance)
   - [Integration with AWS Garnet Framework (formerly AWS Smart Territory Framework)](#integration-with-aws-garnet-framework-formerly-aws-smart-territory-framework)
@@ -45,9 +46,9 @@ specific flows and its deployment and integration with other frameworks.
 The FIWARE Data Space Connector provides components to perform contract management based on the TMForum APIs. 
 
 More information can be found here:
-* [Contract Management](./flows/contract-management) - Information about the Contract Management and its 
+* [Contract Management](./flows/contract-management/README.md) - Information about the Contract Management and its 
   authentication/authorization
-* [TMForum contract management example](./flows/contract-management/tmf) - Example requests to interact 
+* [TMForum contract management example](./flows/contract-management/tmf/README.md) - Example requests to interact 
   with the TMForum APIs
 
 
@@ -56,7 +57,7 @@ More information can be found here:
 
 A detailed description about the steps to be performed in a Machine-To-Machine (M2M) service interaction 
 can be found here:
-* [Service Interaction (M2M)](./flows/service-interaction-m2m)
+* [Service Interaction (M2M)](./flows/service-interaction-m2m/README.md)
 
 ### Consent Management
 
@@ -93,7 +94,7 @@ wire contract are documented here:
 
 An automated minimal deployment of a complete data space (trust anchor + provider + consumer) for **learning and development purposes**. Its goal is not to show how to deploy each component individually, but to provide a running environment where you can explore the flows and understand how a FIWARE DSC-based Data Space works.
 
-* [Quick Start Guide](./deployment-integration/local-deployment/LOCAL.MD)
+* [Quick Start Guide](./deployment-integration/local-deployment/LOCAL.md)
 
 > **Note:** The Quick Start Guide is not intended for production deployments. For deploying in a real environment, start from the reference profiles below.
 
@@ -101,7 +102,7 @@ An automated minimal deployment of a complete data space (trust anchor + provide
 
 Example values files to deploy a provider (with or without its own local marketplace, not the data space's Central Marketplace), a consumer or a trust anchor, to adapt to your installation. Their README lists the prerequisites, the placeholders, the Secrets to create and the installation steps.
 
-* [Reference profiles](../charts/data-space-connector/examples/README.md)
+* [Reference profiles](https://github.com/FIWARE/data-space-connector/blob/main/charts/data-space-connector/examples/README.md)
 
 ### Deployment by Role
 
@@ -125,7 +126,7 @@ After installing the connector, [fdsc-verify](https://github.com/SEAMWARE/fdsc-v
 
 For development and testing, a Maven-based local deployment automatically spins up a full data space using k3s and Docker.
 
-* [Local Deployment](./deployment-integration/local-deployment/LOCAL.MD)
+* [Local Deployment](./deployment-integration/local-deployment/LOCAL.md)
 
 ### Packet Delivery Company (ArgoCD)
 
@@ -146,6 +147,16 @@ survives a restart, the participant bootstrap, keeping the identityhub's credent
 the runbook for rotating the signing key.
 
 * [Production setup for Vault and the participant identity](./deployment-integration/production/VAULT.md)
+
+### Several dataspaces in one connector
+
+The DCP controlplane (fdsc-edc 2.x) serves one participant context per identity and one DSP profile
+per dataspace, configured entirely through the fdsc-edc subchart's values.
+
+* [Multi-dataspace operation](./MULTI_DATASPACE.md) - contexts and profiles, a two-profile and a
+  two-DID example, the v5beta management API and the migration from 10.x
+* [ADR 0009](./adr/0009-fdsc-edc-multi-dataspace-via-additional-properties.md) - why it is
+  configured through `additionalProperties` with the DID as context id
 
 ### Observability
 
@@ -169,11 +180,11 @@ In general, this example deploys a data service provider based on the Data Space
 but integrating the FIWARE Context Broker from the STF.
 
 More information can be found here:
-* [Integration with AWS Garnet Framework](./deployment-integration/aws-garnet/)
+* [Integration with AWS Garnet Framework](./deployment-integration/aws-garnet/README.md)
 
 ## Glossary
 
-Terms and example names used across this documentation and the examples in [`k3s/`](../k3s).
+Terms and example names used across this documentation and the examples in [`k3s/`](https://github.com/FIWARE/data-space-connector/tree/main/k3s).
 
 **Example participants**
 
@@ -195,5 +206,5 @@ Terms and example names used across this documentation and the examples in [`k3s
 | VCVerifier | Verifies the credentials presented over OID4VP and issues access tokens. It also serves the credentials configuration API (what each service accepts), formerly the separate Credentials Config Service |
 | PEP / PDP / PAP | Policy enforcement, decision and administration points: APISIX, OPA and the ODRL-PAP |
 | OID4VCI / OID4VP | OpenID for Verifiable Credential Issuance and for Verifiable Presentations: how credentials are issued (by Keycloak) and presented (to the VCVerifier) |
-| DSP / DCP | Dataspace Protocol and Decentralized Claims Protocol, used by FDSC-EDC and the Identity Hub, see [DSP_INTEGRATION.md](./DSP_INTEGRATION.md) |
+| DSP / DCP | Dataspace Protocol and Decentralized Claims Protocol, used by FDSC-EDC and the Identity Hub, see [DSP_INTEGRATION.md](./DSP_INTEGRATION.md) and, for several dataspaces in one connector, [MULTI_DATASPACE.md](./MULTI_DATASPACE.md) |
 | did-helper | Publishes the organization's `did:web` document |

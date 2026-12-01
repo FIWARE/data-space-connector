@@ -68,10 +68,10 @@ sequenceDiagram
 
 | Component | Release / namespace in k3s | Values |
 |---|---|---|
-| Publisher: CM with publisher and TIR watcher, its `/subscriptions` routes and verifier service | `consent-authority` / `trust-anchor`, host `dataspace-events.127.0.0.1.nip.io` | [`k3s/eventing-trust-anchor.yaml`](../k3s/eventing-trust-anchor.yaml) |
+| Publisher: CM with publisher and TIR watcher, its `/subscriptions` routes and verifier service | `consent-authority` / `trust-anchor`, host `dataspace-events.127.0.0.1.nip.io` | [`k3s/eventing-trust-anchor.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-trust-anchor.yaml) |
 | TIR and TIL the publisher watches | `trust-anchor` / `trust-anchor` | unchanged |
-| Provider: CM listener and subscriber, `/events` routes, verifier service, ODRL policy | `provider` / `provider`, sink `contract-management.127.0.0.1.nip.io` | [`k3s/eventing-provider.yaml`](../k3s/eventing-provider.yaml) |
-| Consumer: the same, with the consumer's CM | `consumer` / `consumer`, sink `contract-management-fancy-marketplace.127.0.0.1.nip.io` | [`k3s/eventing-consumer.yaml`](../k3s/eventing-consumer.yaml) |
+| Provider: CM listener and subscriber, `/events` routes, verifier service, ODRL policy | `provider` / `provider`, sink `contract-management.127.0.0.1.nip.io` | [`k3s/eventing-provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-provider.yaml) |
+| Consumer: the same, with the consumer's CM | `consumer` / `consumer`, sink `contract-management-fancy-marketplace.127.0.0.1.nip.io` | [`k3s/eventing-consumer.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-consumer.yaml) |
 
 The publisher reuses the authority's identity `did:web:dataspace-authority.org`, its key and its
 OperatorCredential. No new key or credential is created, but each participant's TIL must list the
@@ -95,7 +95,7 @@ export KUBECONFIG=$(pwd)/target/k3s.yaml
 
 Like every other scenario, `eventing` only selects the values files and is combined with `local`;
 `-Pconsent,eventing` is not supported
-([local deployment](deployment-integration/local-deployment/LOCAL.MD)).
+([local deployment](deployment-integration/local-deployment/LOCAL.md)).
 [`doc/scripts/dataspace-eventing-demo.sh`](scripts/dataspace-eventing-demo.sh) drives the demo. It
 needs `curl`, `jq`, `kubectl` and `python3`, and reaches the management port 9090 of each CM through
 a port-forward.
@@ -178,7 +178,7 @@ the consumer, and remove it again: the membership grant goes, the order grant st
 
 ## Integration tests
 
-The feature [`it/src/test/resources/it/dataspace_eventing.feature`](../it/src/test/resources/it/dataspace_eventing.feature),
+The feature [`it/src/test/resources/it/dataspace_eventing.feature`](https://github.com/FIWARE/data-space-connector/blob/main/it/src/test/resources/it/dataspace_eventing.feature),
 tagged `@eventing` and implemented by `DataSpaceEventingStepDefinitions`, runs five scenarios against
 the k3s deployment:
 
@@ -212,19 +212,19 @@ can run repeatedly on one cluster. To test against a data space that is already 
 - [Participant setup](eventing/participant-setup.md): receiving events, the removal modes and the
   gateway routes.
 - ADRs:
-  - [0009](adr/0009-events-routes-as-validated-operator-snippet.md): the events routes are a
+  - [0010](adr/0010-events-routes-as-validated-operator-snippet.md): the events routes are a
     validated operator snippet;
-  - [0010](adr/0010-cloudevents-over-oid4vp.md): CloudEvents authenticated over OID4VP;
-  - [0011](adr/0011-detect-removal-by-diffing-the-registry.md): removals are detected by diffing
+  - [0011](adr/0011-cloudevents-over-oid4vp.md): CloudEvents authenticated over OID4VP;
+  - [0012](adr/0012-detect-removal-by-diffing-the-registry.md): removals are detected by diffing
     the registry;
-  - [0012](adr/0012-authorize-events-per-publisher-and-type.md): events are authorized per
+  - [0013](adr/0013-authorize-events-per-publisher-and-type.md): events are authorized per
     publisher and type;
-  - [0013](adr/0013-attribute-local-trust-to-the-dataspace.md): local trust is attributed to the
+  - [0014](adr/0014-attribute-local-trust-to-the-dataspace.md): local trust is attributed to the
     data space that caused it;
-  - [0014](adr/0014-cloudevents-webhook-handshake.md): callbacks are confirmed with the webhook
+  - [0015](adr/0015-cloudevents-webhook-handshake.md): callbacks are confirmed with the webhook
     handshake;
-  - [0015](adr/0015-publisher-in-the-authority-release.md): the publisher runs in the authority's
+  - [0016](adr/0016-publisher-in-the-authority-release.md): the publisher runs in the authority's
     release;
-  - [0016](adr/0016-best-effort-stateless-event-delivery.md): delivery is best-effort and the
+  - [0017](adr/0017-best-effort-stateless-event-delivery.md): delivery is best-effort and the
     publishers stay stateless;
-  - [0017](adr/0017-no-event-payload-signature.md): the event payload is not signed.
+  - [0018](adr/0018-no-event-payload-signature.md): the event payload is not signed.

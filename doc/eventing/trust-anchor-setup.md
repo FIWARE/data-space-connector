@@ -49,7 +49,7 @@ An operator can also announce a removal at once with a manual publish
 The publisher is the `contract-management` of the authority's own DSC release, the one that already
 holds the authority's identity, verifier and API gateway. In k3s this is the `consent-authority`
 release in namespace `trust-anchor`, extended by
-[`k3s/eventing-trust-anchor.yaml`](../../k3s/eventing-trust-anchor.yaml). The `trust-anchor` chart
+[`k3s/eventing-trust-anchor.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-trust-anchor.yaml). The `trust-anchor` chart
 (TIR and TIL) is not changed.
 
 The authority release brings everything the publisher needs:
@@ -64,7 +64,7 @@ The authority release brings everything the publisher needs:
 
 A dedicated release would need a verifier and a gateway of its own; a dependency in the
 `trust-anchor` chart would mix the publisher's identity into the registry's chart
-([ADR 0015](../adr/0015-publisher-in-the-authority-release.md)).
+([ADR 0016](../adr/0016-publisher-in-the-authority-release.md)).
 
 In k3s the authority release also runs the consent-manager stack, because the eventing demo builds on
 the consent deployment. A production publisher does not need it.
@@ -84,7 +84,7 @@ the consent deployment. A production publisher does not need it.
 ### 1. A publisher-only contract-management
 
 The publisher needs none of CM's integrations, so switch them off. The values, as in
-[`k3s/eventing-trust-anchor.yaml`](../../k3s/eventing-trust-anchor.yaml):
+[`k3s/eventing-trust-anchor.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-trust-anchor.yaml):
 
 ```yaml
 contract-management:
@@ -267,7 +267,7 @@ participant at `/subscriptions`. Enable holder binding in production.
 
 The watcher diffs the TIR, so the registry needs no hook
 ([how it works §6](architecture.md#6-detecting-the-removal-at-the-trust-anchor),
-[ADR 0011](../adr/0011-detect-removal-by-diffing-the-registry.md)). A diff turns any
+[ADR 0012](../adr/0012-detect-removal-by-diffing-the-registry.md)). A diff turns any
 failure that makes the registry look empty into a mass removal, so CM applies these safeguards:
 
 - **The first cycle after a start only takes a snapshot.** A fresh publisher announces nothing, and

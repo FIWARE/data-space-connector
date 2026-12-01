@@ -1,4 +1,4 @@
-# 0015 - Run the data space publisher in the authority's release, reusing its identity
+# 0016 - Run the data space publisher in the authority's release, reusing its identity
 
 **Status:** Accepted
 **Date:** 2026-11-20
@@ -7,7 +7,7 @@
 ## Context
 
 The data space publisher is a contract-management (CM) instance in publisher and TIR-watcher mode
-([ADR 0010](0010-cloudevents-over-oid4vp.md), [ADR 0011](0011-detect-removal-by-diffing-the-registry.md)).
+([ADR 0011](0011-cloudevents-over-oid4vp.md), [ADR 0012](0012-detect-removal-by-diffing-the-registry.md)).
 It needs:
 
 - an identity the participants trust: a DID, its key and a credential it presents to every
@@ -24,7 +24,7 @@ OperatorCredential, a verifier and APISIX. Its `contract-management` is disabled
 ## Decision
 
 The publisher is the `contract-management` of the **authority's DSC release**. In k3s,
-[`k3s/eventing-trust-anchor.yaml`](../../k3s/eventing-trust-anchor.yaml) enables it in the
+[`k3s/eventing-trust-anchor.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-trust-anchor.yaml) enables it in the
 `consent-authority` release, with every CM integration off, the `dataspace-subscriptions` verifier
 service and the gateway routes for `/subscriptions`. It reuses the authority's DID, key and
 OperatorCredential; no new identity is registered. The `trust-anchor` chart is not changed.

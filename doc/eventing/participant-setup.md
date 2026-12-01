@@ -11,7 +11,7 @@ what it does with them. The publisher at the trust anchor is covered by the
 [trust anchor setup](trust-anchor-setup.md), the local demo and the integration test by
 [EVENTING.md](../EVENTING.md). The mechanism itself is described in [how it works](architecture.md)
 and the [interoperability specification](specification.md); why the chart packages it the way it does
-is recorded in [ADR 0009](../adr/0009-events-routes-as-validated-operator-snippet.md).
+is recorded in [ADR 0010](../adr/0010-events-routes-as-validated-operator-snippet.md).
 
 The feature is off by default. An upgrade with default values creates no eventing ConfigMap, route,
 env entry or volume.
@@ -116,7 +116,7 @@ chart registers through `registration.issuer` are therefore marked as membership
 space publisher (`scope` = the publisher's id, `scopeType` = `dataspace-membership`), as soon as one
 configured publisher sends `participant.removed` events. Without such a publisher nothing changes.
 Why trust is attributed this way is recorded in
-[ADR 0013](../adr/0013-attribute-local-trust-to-the-dataspace.md).
+[ADR 0014](../adr/0014-attribute-local-trust-to-the-dataspace.md).
 
 - Set `scope` on an issuer entry, or `scope: ""` to leave it unmarked, when the default is wrong:
   - the grant does not come from the data space membership (for example an eIDAS `UserCredential`
@@ -143,7 +143,7 @@ make sure only the publisher gets through:
 3. **contract-management** compares the authenticated caller, passed on by the gateway, with the
    publisher id and the event's sender
    ([specification §6](specification.md#6-authorization-rule),
-   [ADR 0012](../adr/0012-authorize-events-per-publisher-and-type.md)).
+   [ADR 0013](../adr/0013-authorize-events-per-publisher-and-type.md)).
 
 Two requests on the sink are unauthenticated by design: the subscription handshake and the lookup of
 where to get a token. Because the gateway configuration carries part of the security, the chart
@@ -240,9 +240,9 @@ contract-management:
 
 The chart has no value for the key or the credential; mount them with
 `contract-management.deployment.additionalVolumes` and `additionalVolumeMounts`.
-[`k3s/eventing-provider.yaml`](../../k3s/eventing-provider.yaml) shows the full setup, including
+[`k3s/eventing-provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-provider.yaml) shows the full setup, including
 the init containers that convert the key and import the cluster CA.
-[`k3s/eventing-consumer.yaml`](../../k3s/eventing-consumer.yaml) adds the MembershipCredential to a
+[`k3s/eventing-consumer.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-consumer.yaml) adds the MembershipCredential to a
 `credentialsFolder` that already holds other credentials.
 
 ### 2. Expose the events endpoint at the gateway
@@ -256,7 +256,7 @@ The publisher reaches contract-management through your API gateway. Three routes
 | `dataspace-events-discovery` | `GET /events/.well-known/openid-configuration` | tells the publisher where to get a token | none |
 
 The chart does not add them for you, because the host and the verifier service depend on your
-deployment ([ADR 0009](../adr/0009-events-routes-as-validated-operator-snippet.md)). They are a ready
+deployment ([ADR 0010](../adr/0010-events-routes-as-validated-operator-snippet.md)). They are a ready
 example, [`examples/events-routes.yaml`](examples/events-routes.yaml):
 
 1. **Append** its three entries to your own `decentralizedIam.odrlAuthorization.apisix.routes` list.
@@ -384,7 +384,7 @@ credential type and register the authority for that type only (see [step 4](#4-c
 
 ### 4. Create the ODRL policy
 
-[`allowDataSpaceEvents.json`](../../it/src/test/resources/policies/allowDataSpaceEvents.json) is an
+[`allowDataSpaceEvents.json`](https://github.com/FIWARE/data-space-connector/blob/main/it/src/test/resources/policies/allowDataSpaceEvents.json) is an
 example policy for the events path; create it at the ODRL-PAP (`POST <odrl-pap>/policy`). It admits
 `POST` on `/events` for an `OperatorCredential` **issued** by `did:web:dataspace-authority.org`, the
 k3s authority that issues the publisher's credential to itself.
