@@ -18,19 +18,23 @@ const (
 	sentinelPortBase = 40001
 	// jdbcSkeleton is what remains of the PAP's JDBC URL once its sentinels are cut out.
 	jdbcSkeleton = "jdbc:postgresql://:/"
-	// passwordSuffix ends a key that would hold a password, as opposed to a key name (passwordKey, secretKey).
+	// passwordSuffix and tokenSuffix end a key that would hold a credential, as opposed to a key name
+	// (passwordKey, secretKey, existingSecretTokenKey).
 	passwordSuffix = "password"
+	tokenSuffix    = "token"
 )
 
-// credentialFreeTypes are the only answer types a database question may have: none of them can hold a password.
+// credentialFreeTypes are the only answer types an external question may have: none of them can hold a credential.
 var credentialFreeTypes = []model.FoundationType{
 	model.TypeHostname, model.TypePort, model.TypeDBName, model.TypeMongoDatabase, model.TypeMongoUser,
-	model.TypeSecretName, model.TypeChoice,
+	model.TypeSecretName, model.TypeChoice, model.TypeURL, model.TypeSecretKey, model.TypeRealm, model.TypeBool,
 }
 
-// declaredConstants are the const leaves external writes: the switches, the Secret key names and the keys of
-// Scorpio's env elements.
-var declaredConstants = []any{true, false, "password", "username", "DBPORT", "DBNAME"}
+// declaredConstants are the const leaves external writes: the switches, the Secret key names, the keys of the
+// env elements, the chosen protocol and a bool answer as element text.
+var declaredConstants = []any{true, false, "password", "username", "DBPORT", "DBNAME",
+	"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_INSECURE",
+	"QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "grpc", "true"}
 
 // sentinels hands out distinct, valid values per answer type and remembers them.
 type sentinels struct {
@@ -55,6 +59,10 @@ func (s *sentinels) of(t *testing.T, typ model.FoundationType, id string) string
 		v = fmt.Sprintf("sentinel_n%d_", s.next)
 	case model.TypeSecretName:
 		v = fmt.Sprintf("sentinel-s%d-", s.next)
+	case model.TypeURL:
+		v = fmt.Sprintf("https://u%d.sentinel.test", s.next)
+	case model.TypeSecretKey, model.TypeRealm:
+		v = fmt.Sprintf("sentinel.k%d.", s.next)
 	default:
 		t.Fatalf("%s: no sentinel for type %s", id, typ)
 	}
@@ -81,7 +89,8 @@ func (s *sentinels) derived(v any) bool {
 	return false
 }
 
-// sentinelAnswers answers every non-choice question of dep's external mode, per row included, with a sentinel.
+// sentinelAnswers answers every question of dep's external mode, per row included, with a sentinel, and each choice
+// or bool with choices.
 func sentinelAnswers(t *testing.T, dep model.Dependency, choices map[string]any, s *sentinels) map[string]any {
 	t.Helper()
 	i := slices.IndexFunc(dep.Modes, func(m model.Mode) bool { return m.ID == model.ModeExternal })
@@ -91,7 +100,7 @@ func sentinelAnswers(t *testing.T, dep model.Dependency, choices map[string]any,
 	m := dep.Modes[i]
 	answers := map[string]any{}
 	for _, q := range m.Questions {
-		if q.Type == model.TypeChoice {
+		if q.Type == model.TypeChoice || q.Type == model.TypeBool {
 			answers[q.ID] = choices[q.ID]
 			continue
 		}
@@ -109,10 +118,10 @@ func sentinelAnswers(t *testing.T, dep model.Dependency, choices map[string]any,
 	return answers
 }
 
-// TestDatabasesTakeNoCredentials pins US-4.2's rule that the tool never asks for, stores or renders a password:
-// every question is of a credential-free type, and with every answer a sentinel, nothing else reaches the profile
-// bytes or the values but values derived from them and the declared constants.
-func TestDatabasesTakeNoCredentials(t *testing.T) {
+// TestExternalTakesNoCredentials pins US-4.2's and US-4.5's rule that the tool never asks for, stores or renders a
+// password or token: every question is of a credential-free type, and with every answer a sentinel, nothing else
+// reaches the profile bytes or the values but values derived from them and the declared constants.
+func TestExternalTakesNoCredentials(t *testing.T) {
 	b := providerBundle(t)
 	tests := []struct {
 		name    string
@@ -122,6 +131,9 @@ func TestDatabasesTakeNoCredentials(t *testing.T) {
 		{"postgres per component", postgres, map[string]any{"layout": layoutPer, "postgis": "yes"}},
 		{"postgres shared", postgres, map[string]any{"layout": layoutShared, "postgis": "no"}},
 		{"mongo", mongo, nil},
+		{"vault", vault, nil},
+		{"otlp", otlp, map[string]any{"protocol": "grpc", "insecure": true}},
+		{"keycloak", keycloakDep, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -159,8 +171,9 @@ func TestDatabasesTakeNoCredentials(t *testing.T) {
 				if !s.derived(l.Value) && !slices.Contains(declaredConstants, l.Value) {
 					t.Errorf("%s = %#v is neither derived from an answer nor a declared constant", path, l.Value)
 				}
-				if k, _ := l.Path[len(l.Path)-1].Key(); strings.HasSuffix(strings.ToLower(k), passwordSuffix) {
-					t.Errorf("%s = %#v: a password key receives a value", path, l.Value)
+				k, _ := l.Path[len(l.Path)-1].Key()
+				if k := strings.ToLower(k); strings.HasSuffix(k, passwordSuffix) || strings.HasSuffix(k, tokenSuffix) {
+					t.Errorf("%s = %#v: a credential key receives a value", path, l.Value)
 				}
 			}
 			if rendered == 0 {
@@ -188,8 +201,8 @@ func TestDatabasesTakeNoCredentials(t *testing.T) {
 				t.Errorf("profile holds %d answers, want the %d given", len(saved), len(answers))
 			}
 			for id, v := range saved {
-				if strings.HasSuffix(strings.ToLower(id), passwordSuffix) {
-					t.Errorf("profile answer %s: a password field", id)
+				if id := strings.ToLower(id); strings.HasSuffix(id, passwordSuffix) || strings.HasSuffix(id, tokenSuffix) {
+					t.Errorf("profile answer %s: a credential field", id)
 				}
 				if v != tc.choices[id] && !s.derived(v) {
 					t.Errorf("profile answer %s = %#v is neither a sentinel nor a chosen option", id, v)

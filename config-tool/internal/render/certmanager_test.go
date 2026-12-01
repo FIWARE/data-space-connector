@@ -37,9 +37,8 @@ const (
 	foundationsStart = "\nfoundations:"
 	acmeRulesStart   = "\n  # An unanswered question writes no key"
 	resourcesStart   = "\nresources:"
-	// scorpioListStart opens the lists entry only the postgres rows write, which the stripped bundle refuses.
-	scorpioListStart = "\n  - path: scorpio.additionalEnvVars"
-	listEntryStart   = "\n  - path:"
+	// listEntryStart opens a lists entry.
+	listEntryStart = "\n  - path:"
 	// trustAnchorBundle is shipped beside the provider's; its roles reference it.
 	trustAnchorBundle = "1.3.6/bundle.yaml"
 )
@@ -197,6 +196,14 @@ func TestCertManagerModeSwitch(t *testing.T) {
 	}
 }
 
+// infraOnlyLists are the lists entries only infrastructure rows write, which the stripped bundle refuses.
+var infraOnlyLists = []string{
+	"scorpio.additionalEnvVars",
+	"tm-forum-api.defaultConfig.additionalEnvVars",
+	"marketplace.bizEcosystemChargingBackend.extraEnvVars",
+	"fdsc-edc.common.deployment.additionalEnvVars",
+}
+
 // TestCertManagerUnansweredRendersAsBefore compares a profile without infrastructure against the bundle without
 // its ingresses, infrastructure and ACME rules, which is revision 18's render.
 func TestCertManagerUnansweredRendersAsBefore(t *testing.T) {
@@ -211,12 +218,15 @@ func TestCertManagerUnansweredRendersAsBefore(t *testing.T) {
 		t.Fatal("shipped bundle changed shape: want the ACME rules right before resources, and ingresses and infrastructure right before foundations")
 	}
 	stripped := s[:rulesStart] + s[rulesEnd:start] + s[end:]
-	listStart := strings.Index(stripped, scorpioListStart)
-	if listStart < 0 {
-		t.Fatal("shipped bundle changed shape: want a lists entry for scorpio.additionalEnvVars")
+	for _, path := range infraOnlyLists {
+		open := listEntryStart + " " + path + "\n"
+		listStart := strings.Index(stripped, open)
+		if listStart < 0 {
+			t.Fatalf("shipped bundle changed shape: want a lists entry for %s", path)
+		}
+		listEnd := listStart + len(open) + strings.Index(stripped[listStart+len(open):], listEntryStart)
+		stripped = stripped[:listStart] + stripped[listEnd:]
 	}
-	listEnd := listStart + len(scorpioListStart) + strings.Index(stripped[listStart+len(scorpioListStart):], listEntryStart)
-	stripped = stripped[:listStart] + stripped[listEnd:]
 	shipped := fstest.MapFS{providerVersion + "/bundle.yaml": {Data: []byte(stripped)}}
 	ta, err := fs.ReadFile(bundles.FS, trustAnchorBundle)
 	if err != nil {
