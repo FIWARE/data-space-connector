@@ -187,3 +187,70 @@ func TestExternalCoverage(t *testing.T) {
 		})
 	}
 }
+
+// TestExternalUnset pins the rules that refuse an external mode whose endpoint or Secret is unanswered, so the
+// chart's defaults would name the in-cluster component that mode switches off.
+func TestExternalUnset(t *testing.T) {
+	b := shipped(t)
+	const (
+		edcFeature     = "dsp.edc"
+		tracingFeature = "obs.tracing"
+	)
+	rules := []string{"vault-address-unset", "vault-secret-unset", "otlp-endpoint-unset", "otlp-insecure-unset",
+		"keycloak-url-unset", "keycloak-realm-unset"}
+	vaultAnswered := map[string]any{"address": "https://vault.example.org:8200", "secret": "vault-token"}
+	otlpAnswered := map[string]any{"endpoint": "https://otlp.example.org:4317", "insecure": false}
+	keycloakAnswered := map[string]any{"url": externalKeycloak, "realm": "issuer"}
+	tests := []struct {
+		name    string
+		dep     string
+		mode    string
+		feature string
+		answers map[string]any
+		// want holds "<rule> <severity>" per finding.
+		want []string
+	}{
+		{"vault external, unanswered", vault, model.ModeExternal, edcFeature, nil,
+			[]string{"vault-address-unset error", "vault-secret-unset error"}},
+		{"vault external, address only", vault, model.ModeExternal, edcFeature,
+			map[string]any{"address": "https://vault.example.org:8200"}, []string{"vault-secret-unset error"}},
+		{"vault external, answered", vault, model.ModeExternal, edcFeature, vaultAnswered, nil},
+		{"vault external, edc off", vault, model.ModeExternal, "", nil, nil},
+		{"vault bundled", vault, model.ModeBundled, edcFeature, nil, nil},
+		{"otlp external, unanswered", otlp, model.ModeExternal, tracingFeature, nil,
+			[]string{"otlp-endpoint-unset error", "otlp-insecure-unset warning"}},
+		{"otlp external, insecure open", otlp, model.ModeExternal, tracingFeature,
+			map[string]any{"endpoint": "https://otlp.example.org:4317"}, []string{"otlp-insecure-unset warning"}},
+		{"otlp external, answered", otlp, model.ModeExternal, tracingFeature, otlpAnswered, nil},
+		{"otlp external, tracing off", otlp, model.ModeExternal, "", nil, nil},
+		{"otlp bundled", otlp, model.ModeBundled, tracingFeature, nil, nil},
+		{"keycloak external, unanswered", keycloakDep, model.ModeExternal, "", nil,
+			[]string{"keycloak-url-unset warning", "keycloak-realm-unset warning"}},
+		{"keycloak external, answered", keycloakDep, model.ModeExternal, "", keycloakAnswered, nil},
+		{"keycloak bundled", keycloakDep, model.ModeBundled, "", nil, nil},
+		{"no mode", vault, "", edcFeature, nil, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := externalProfile(tc.dep, tc.mode, tc.answers, nil)
+			if tc.feature != "" {
+				p.Features = map[string]profile.FeatureState{tc.feature: {Enabled: true}}
+			}
+			findings, err := Evaluate(b, p, render.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, f := range findings {
+				if slices.Contains(rules, f.Rule) {
+					got = append(got, f.Rule+" "+string(f.Severity))
+				}
+			}
+			slices.Sort(got)
+			want := slices.Sorted(slices.Values(tc.want))
+			if !slices.Equal(got, want) {
+				t.Errorf("findings = %v, want %v", got, want)
+			}
+		})
+	}
+}

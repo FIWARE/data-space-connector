@@ -660,6 +660,76 @@ rules:
       {{ .path }} still names {{ .host }}, the in-cluster Vault, which this mode does not deploy. Remove it, or point
       it at the existing Vault.
     doc: doc/deployment-integration/production/VAULT.md
+  # An unanswered question of an external mode leaves the chart's default in place, which names the in-cluster
+  # component the mode switches off; for Vault, the clear-text token "root" as well.
+  - id: vault-address-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.vault.address
+    when:
+      - {field: features.dsp.edc, equals: "on"}
+      - {field: infrastructure.vault, equals: external}
+      - {field: infrastructure.vault.address, unset: true}
+    message: >-
+      The connector has no Vault address, so it would connect to the chart's in-cluster Vault, which this mode does
+      not deploy.
+    doc: doc/deployment-integration/production/VAULT.md
+  - id: vault-secret-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.vault.secret
+    when:
+      - {field: features.dsp.edc, equals: "on"}
+      - {field: infrastructure.vault, equals: external}
+      - {field: infrastructure.vault.secret, unset: true}
+    message: >-
+      The connector has no token Secret, so it would send the chart's default token to the existing Vault, written
+      in clear text into a ConfigMap.
+    doc: doc/deployment-integration/production/VAULT.md
+  - id: otlp-endpoint-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.otlp.endpoint
+    when:
+      - {field: features.obs.tracing, equals: "on"}
+      - {field: infrastructure.otlp, equals: external}
+      - {field: infrastructure.otlp.endpoint, unset: true}
+    message: >-
+      The components have no OTLP endpoint, so they would send their traces to the in-cluster collector, which this
+      mode does not deploy.
+    doc: doc/deployment-integration/observability/README.md
+  # A bool takes no default in the bundle, so an open answer keeps the chart's plaintext default (ADR 0030).
+  - id: otlp-insecure-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.otlp.insecure
+    when:
+      - {field: features.obs.tracing, equals: "on"}
+      - {field: infrastructure.otlp, equals: external}
+      - {field: infrastructure.otlp.insecure, unset: true}
+    message: >-
+      Plaintext is left open, so the chart's default applies and the components send their traces without TLS.
+      Answer No for an https:// endpoint.
+    doc: doc/deployment-integration/observability/README.md
+  # Stage 6 configures against the existing issuer (internal/issuer), which needs both answers.
+  - id: keycloak-url-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak.url
+    when:
+      - {field: infrastructure.keycloak, equals: external}
+      - {field: infrastructure.keycloak.url, unset: true}
+    message: The existing Keycloak has no base URL, so its issuer and endpoints cannot be derived.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+  - id: keycloak-realm-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak.realm
+    when:
+      - {field: infrastructure.keycloak, equals: external}
+      - {field: infrastructure.keycloak.realm, unset: true}
+    message: The existing Keycloak has no realm, so its issuer and endpoints cannot be derived.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -1424,8 +1494,8 @@ infrastructure:
             type: bool
             label: Plaintext
             help: >-
-              Yes only for a collector reached over plain http://, without TLS. Left open, the chart's own default
-              applies, which is plaintext.
+              Yes only for a collector reached over plain http://, without TLS. Answer No for an https://
+              endpoint: left open, the chart's own default applies, which is plaintext.
             targets:
               - {path: tracing.exporter.otlp.insecure, fn: copy, args: ["{{ .infra.otlp.insecure }}"]}
               - path: fdsc-edc.common.deployment.additionalEnvVars
