@@ -1,4 +1,5 @@
 /** The Infrastructure stage's copy (ADR 0026); every dependency, mode and question text is bundle data. */
+import { Reason } from '../api/prerequisites'
 import { DEPLOYMENTS_RESOURCE, FindingKind, ProbeId, ProbeStatus, type ProbeResult, type ScanFinding, type ScanReason, type ScanResult } from '../api/scan'
 
 export const INFRASTRUCTURE_HEADING = 'Infrastructure — what is already there, what should be installed'
@@ -187,4 +188,33 @@ export function foundText(p: ProbeResult): string {
 export function detectionLine(result: ScanResult | undefined, dependency: string): string | undefined {
   const probe = result?.probes.find((p) => p.id === result.suggestions[dependency]?.probe)
   return probe?.status === ProbeStatus.Found ? foundText(probe) : undefined
+}
+
+/** The missing-prerequisite panel's copy (ADR 0029); chart, version, commands and the why line are bundle data. */
+export const PREREQUISITE_NEVER_RUNS = 'dsc-config never runs this command. It is yours to run before installing the connector.'
+export const PREREQUISITE_COPY = 'Copy commands'
+export const PREREQUISITE_RUN = 'Run this for me'
+export const PREREQUISITE_DOC_LINK = 'Installing the operators once ↗'
+
+const PREREQUISITE_REASON_TEXT: Record<Reason, string> = {
+  [Reason.NotScanned]: 'No cluster scan has run; if it is already installed, ignore this.',
+  [Reason.NotFound]: 'The cluster scan did not find it.',
+  [Reason.NoController]: 'The cluster scan found its CRDs but no running controller.',
+  [Reason.OwnRelease]: 'The operator found is installed by this release and goes away when you switch to cluster.',
+  [Reason.Unknown]: 'The cluster scan could not check for it; if it is already installed, ignore this.',
+}
+
+/** The panel's heading, e.g. "Install cert-manager first". */
+export function prerequisiteHeading(title: string): string {
+  return `Install ${title} first`
+}
+
+/** Why the prerequisite counts as missing. */
+export function prerequisiteReasonText(reason: Reason): string {
+  return PREREQUISITE_REASON_TEXT[reason]
+}
+
+/** The pinned version next to the upstream chart, e.g. "version 1.15.1". */
+export function pinnedVersionText(version: string): string {
+  return `version ${version}`
 }
