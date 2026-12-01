@@ -4,10 +4,11 @@
 Add three Stage 4 dependencies to `config-tool/model/10.16.0/bundle.yaml`: `vault`, `otlp` and `keycloak`. Each gets a
 `bundled` mode and an `external` mode. `external` renders only endpoint and Secret-reference keys, disables the
 subchart, and registers its Secret with its keys in `requirements.Secrets`. No question can hold a credential.
-An existing Keycloak also turns the `identity.issuer` feature off and stops offering it, and a core accessor tells
-Stage 6 (US-5.5) which issuer to configure against.
+An existing Keycloak also turns the `identity.issuer` feature off and stops offering it, together with the features
+that `requires` it. A core accessor tells Stage 6 (US-5.5) which issuer to configure against.
 
-Scope (decided by wistefan on the ticket, 2026-12-01):
+Scope as the planner understood wistefan's decision on the ticket (2026-12-01). The reviewer could not see that
+comment, so **wistefan confirms the token-only Vault and OTLP option b when accepting this plan**:
 - **Vault `external`, token auth only.** The tool asks for the address, an existing Secret and the key the token
   sits under. It writes `vault.enabled: false`, `vault.hashicorp.{url,existingSecret,existingSecretTokenKey}` and
   the hand-copied mirror `fdsc-edc.common.config.vault.hashicorp.{url,existingSecret,existingSecretTokenKey}`.
@@ -25,9 +26,21 @@ Scope (decided by wistefan on the ticket, 2026-12-01):
   requirement's key and purpose in Step 2.*
 - **Existing Keycloak, answers only.** The tool asks for the base URL, the realm and the credential endpoints, and
   writes only `keycloak.enabled: false`. The mode `excludes` `identity.issuer`, so that feature is forced off and not
-  offered. The exclusion is computed and never stored, so switching back restores the recorded or preset state. No
-  Keycloak Secret is registered: nothing the tool renders references one. The client credential belongs to
-  US-5.5, which configures against the issuer. ADR 0030 records this.
+  offered. So are `identity.wallets` and `identity.eidas`, which `requires` it. The exclusion is computed and never
+  stored, so switching back restores the recorded or preset state. It is not display-only: the render, the
+  requirements and the checks skip everything gated on an excluded feature (Step 3), and the UI hides it from the same
+  compiled list (Step 4). No Keycloak Secret is registered: nothing the tool renders references one. The client
+  credential belongs to US-5.5, which configures against the issuer. ADR 0030 records this.
+- **Who owns the subchart switches.** The feature catalogue gives the top-level key `keycloak` to `identity.issuer` and
+  `opentelemetry-collector` to `obs.tracing`. A dependency must not write a key a feature owns in the same state, or
+  US-5.3's feature render gating gets a second writer (`checkTargetPaths`) or a fight. So the `bundled` modes of
+  `keycloak` and `otlp` write nothing, and `keycloak.enabled: true` is the chart default anyway. Only `external`
+  writes `false`, and only in a state where the owning feature cannot switch the subchart on: `identity.issuer` is
+  excluded, and with an external collector `obs.tracing` must not deploy the in-cluster one either. US-5.3 composes
+  by writing the switch only while the feature is on and the dependency is not `external`. `vault` is owned by no
+  feature (`dsp.edc` owns `fdsc-edc`, `identityhub`, `registration`), so `bundled` writes `vault.enabled: true`. The
+  chart default is `false`. With `dsp.edc` off, that still deploys an idle Vault, the same display-only gap every
+  Stage 4 dependency has until US-5.3 gates dependency targets on their `features`. ADR 0030 records the ownership.
 - Image pull secrets and the registry mirror belong to US-3.1/3.5 and are not touched. There is no chart change.
 
 Conventions to keep: the model is data in the bundle (bump `revision` 23 → 24 when the bundle changes). The core
@@ -51,21 +64,32 @@ the new code with fixtures in `internal/model/testdata/`.
   reserved refs as `name` does, and add its refs to the ones that must resolve. `CompiledRequirement.Keys` becomes
   templates or a resolved list. Change `Resolve` to return the keys with the name, so a requirement with an
   unresolved key ref is left out like one with an unresolved name. Update the one caller in
-  `internal/requirements/requirements.go` without changing behaviour; its existing tests must pass unchanged.
+  `internal/requirements/requirements.go` without changing behaviour; its existing tests must pass unchanged. Its
+  error path (`strings.Join(r.Keys, ",")`, line 37) formats the keys' template sources, not the compiled templates.
 - **`excludes` on a mode** in `internal/model/infrastructure.go`: `Mode.Excludes []string` (yaml `excludes`), the
   feature ids that a chosen mode forces off and stops offering. At compile time, refuse:
   - an unknown feature id;
   - a feature listed twice;
   - an excluded feature that the same dependency lists in `features:`, because the dependency would hide itself.
+    This applies to the closed list below.
 
-  Add the accessor `Bundle.ExcludedBy(feature, modes map[string]string) (dep string, ok bool)` (dependency id →
-  chosen mode).
+  The compiled mode carries the **closed** list: the listed features plus, transitively, every feature whose
+  `requires` names one of them. For `excludes: [identity.issuer]` that adds `identity.wallets` and `identity.eidas`.
+  Go and the UI read this one list, so neither side recomputes the closure. Add the accessor
+  `Bundle.Excluded(modes map[string]string) map[string]string` (dependency id → chosen mode in, excluded feature →
+  excluding dependency out; empty when nothing is excluded).
+- **Features on compiled targets and requirements.** Today only display carries a question's, row's, ingress's or
+  foundation's merged `features`. Copy that list onto every `CompiledTarget` and `CompiledRequirement` compiled from
+  it, so Step 3 can skip them under exclusion. This changes no behaviour yet.
 - Document the three additions in the field glossary at the top of `model/10.16.0/bundle.yaml`. Comments only: no
   entries and no revision bump.
 - Write `doc/adr/0030-config-tool-external-dependencies.md` in the format of ADR 0027/0029. It records:
   - the token-only Vault and the double write to `vault.hashicorp` and `fdsc-edc.common.config.vault.hashicorp`;
   - OTLP option b, with no chart headers key and the Secret as a requirement only;
-  - Keycloak as answers only, with the `excludes` mechanism, the computed exclusion and no Secret until US-5.5;
+  - Keycloak as answers only, with the `excludes` mechanism, its closure over `requires`, the computed exclusion,
+    the render/requirements/check skip of excluded items (Step 3) and no Secret until US-5.5;
+  - who owns the subchart switches (`keycloak`, `opentelemetry-collector`, `vault`) and how US-5.3 composes with
+    `external` (see the Overview);
   - templated requirement keys;
   - the two new types;
   - why `cluster` modes (an existing in-cluster Vault or collector) are left out.
@@ -74,7 +98,9 @@ the new code with fixtures in `internal/model/testdata/`.
 - Acceptance:
   - Table-driven tests in `internal/model` (`foundations_test.go`, `requirements_test.go`,
     `infrastructure_test.go`) cover valid and invalid values of both types, templated keys (a valid key, a
-    reserved ref, an unknown ref, resolve and skip) and every `excludes` refusal.
+    reserved ref, an unknown ref, resolve and skip), every `excludes` refusal, the `requires` closure (direct,
+    transitive, and a dependent that the same dependency lists in `features:` refused), `Bundle.Excluded`, and the
+    features copied onto compiled targets and requirements.
   - `go test ./...` and `make lint` are green.
 
 ### Step 2: Bundle entries for vault, otlp and keycloak, with render, requirements and credential tests
@@ -90,10 +116,12 @@ role matrix, and pick the feature set that matches.
   - `secret` (`secretName`): copied to both `existingSecret` keys.
   - `tokenKey` (`secretKey`, default `token`): copied to both `existingSecretTokenKey` keys.
   - A mode `requirements:` entry with `{kind: secret, name: "{{ .infra.vault.secret }}", keys:
-    ["{{ .infra.vault.tokenKey }}"]}`. Its purpose is a Vault token with read/write on the connector's KV path.
+    ["{{ .infra.vault.tokenKey }}"]}`. Its purpose is a Vault token with read/write on the connector's KV paths.
+    It names the mount and paths from `vault.hashicorp.paths` (chart defaults), which must already exist on an
+    external Vault, because the bundled one's setup does not run there.
 
 **`otlp`.** Title "Tracing (OTLP collector)", `features: [obs.tracing]`.
-- `bundled`: `opentelemetry-collector.enabled: true`.
+- `bundled`: no targets. The switch belongs to `obs.tracing` (see the Overview).
 - `external`: const `opentelemetry-collector.enabled: false`, plus these questions:
   - `endpoint` (`url`): copied to `tracing.exporter.otlp.endpoint`.
   - `protocol` (`choice` `grpc` | `http/protobuf`, default `grpc`): copied to `tracing.exporter.otlp.protocol`.
@@ -107,7 +135,7 @@ role matrix, and pick the feature set that matches.
   `tracing.enabled` is not written; it belongs to the feature (US-5.3).
 
 **`keycloak`.** Title "Credential issuer (Keycloak)". Deliberately no `features:`: see Step 1's self-hide check.
-- `bundled`: `keycloak.enabled: true`.
+- `bundled`: no targets. The switch belongs to `identity.issuer`, and `true` is the chart default.
 - `external`: const `keycloak.enabled: false`, `excludes: [identity.issuer]`, and these questions, all without
   targets:
   - `url` (`url`): Keycloak's base URL.
@@ -120,9 +148,12 @@ role matrix, and pick the feature set that matches.
 
 Tests, table-driven:
 - `internal/render/external_test.go`: with each dependency in `external` and every question answered, the render
-  writes exactly the listed paths and the subchart switch `false`. With the mode `bundled`, it writes only the
-  switch `true`. With no mode, it writes nothing for the dependency. Keycloak `external` writes only
-  `keycloak.enabled`. Vault writes both the top-level and the `fdsc-edc` mirror, and never `*.token`.
+  writes exactly the listed paths and the subchart switch `false`. With the mode `bundled`, Vault writes only
+  `vault.enabled: true`, and `otlp` and `keycloak` write nothing. With no mode, it writes nothing for the
+  dependency. Keycloak `external` writes only `keycloak.enabled`. Vault writes both the top-level and the `fdsc-edc`
+  mirror, and never `*.token`. A model test asserts, for the three new dependencies, that no mode target writes
+  `<key>.enabled` for a top-level key some catalogue feature lists in `keys:`, except an `external` switch to `false`
+  whose mode excludes that feature or whose dependency is gated on it (`keycloak`, `opentelemetry-collector`).
 - Extend `TestDatabasesTakeNoCredentials` in `internal/render/credentials_test.go`. Rename it if it now covers more,
   for example `TestExternalTakesNoCredentials`.
   - Add rows for `vault`, `otlp` and `keycloak`, with sentinels for `url`, `secretKey`, `realm` and `bool`.
@@ -132,7 +163,7 @@ Tests, table-driven:
   - Assert that the profile bytes hold nothing but sentinels and declared constants.
 - `internal/requirements/external_test.go`: in `external`, each of `vault` and `otlp` contributes exactly one
   Secret with its keys. The Vault key follows the `tokenKey` answer. Without the Secret answer, or in `bundled`,
-  there is none. Keycloak contributes none.
+  there is none. Keycloak contributes none. (The exclusion rows of this file come with Step 3.)
 - Keep these green, updating their exclusion or coverage tables where the new mode targets require it, with each
   row naming US-4.5:
   - `internal/render/provider_test.go` (`TestProviderKeySet` and the rest);
@@ -146,9 +177,10 @@ Tests, table-driven:
   manually; this is not a CI test.
 
 ### Step 3: Feature exclusion and the external-issuer accessor in the core
-- In `internal/profile`, apply `Bundle.ExcludedBy` over `p.Infrastructure`'s chosen modes everywhere a feature's
-  effective state is read. Use one helper, for example `func (p Profile) FeatureEnabled(b model.Bundle, id string)
-  bool`, and route these callers through it:
+- In `internal/profile`, apply `Bundle.Excluded` over `p.Infrastructure`'s chosen modes everywhere a feature's
+  effective state is read. Because the compiled list is closed over `requires`, `identity.wallets` and
+  `identity.eidas` are excluded together with `identity.issuer`, each with the same `excludedBy`. Use one helper, for
+  example `func (p Profile) FeatureEnabled(b model.Bundle, id string) bool`, and route these callers through it:
   - `FeatureChoices`: an excluded feature reports `Offer: not-offered`, `Enabled: false` and a new field
     `ExcludedBy` (dependency id, json `excludedBy,omitempty`).
   - `SetFeature(…, true)`: refuse an excluded feature with a new `ErrFeatureExcluded`; turning it off stays allowed.
@@ -157,6 +189,23 @@ Tests, table-driven:
   - `RoleChangeTo` / `role.go`: an excluded feature is off on both sides.
 
   The stored `features` map is never rewritten, so switching Keycloak back to `bundled` restores the earlier state.
+- **Exclusion is not display-only.** Features on a question, row, ingress or foundation gate display only. That
+  stays so for a feature that is merely off, which is US-5.3's render gating. An *excluded* feature also removes what
+  it gates from the output, because the component it configures is not deployed. Using the `Features` that Step 1
+  copies onto compiled targets and requirements, with one shared predicate over `Bundle.Excluded`:
+  - `internal/render` skips every target whose `Features` include an excluded feature. That covers the Postgres
+    `keycloak` row (`keycloak.database.*`), the `keycloak` ingress row and the `host.keycloak` foundation
+    (`keycloak.ingress.*`). Answers still resolve, so a derived default that reads a skipped foundation is
+    unaffected.
+  - `internal/requirements.Secrets` skips every requirement whose `Features` include an excluded feature. That
+    covers the Postgres `keycloak` row's Secret, whose default name `{{ .target.release }}-keycloak-postgres`
+    would otherwise resolve, and the `keycloak` ingress row's TLS Secret under certManager `external`. NEXT_STEPS and
+    the later US-8.10 missing-Secret check read this list, so they inherit the skip.
+  - `internal/check`: open questions, `distinct` (the `host.keycloak` collision) and the other rules skip excluded
+    items, as `FeaturesOn` already makes rules gated on the feature stop firing.
+
+  This uses the existing `Features` lists, not `when`: `when` only supports `equals` on one answer and cannot say
+  "Keycloak is not `external`" for every item gated on the features that mode excludes.
 - New core package `internal/issuer`, modelled on `internal/dataspace`, with no HTTP:
   - Answer-id constants for `infra.keycloak.{url,realm,issuer,credentialEndpoint,tokenEndpoint}`.
   - `External(b model.Bundle, p profile.Profile) (Issuer, bool, error)`, through `render.Answers`, so derived
@@ -166,11 +215,19 @@ Tests, table-driven:
 - Tests, table-driven:
   - `internal/profile/choices_test.go` and `role_test.go`:
     - excluded feature off and not offered, with `excludedBy`;
+    - `identity.wallets` and `identity.eidas`, recorded `enabled: true`, off and not offered with `excludedBy:
+      keycloak`, and restored after leaving `external`;
     - `SetFeature` on an excluded feature refused when turning it on, allowed when turning it off;
     - recorded `source: user` state restored after leaving `external`;
     - preset-recommended `identity.issuer` off under exclusion.
   - `internal/check` and `internal/prerequisites`: a rule or prerequisite gated on `identity.issuer` no longer fires
-    under exclusion. The Postgres `keycloak` row, gated on `identity.issuer`, is hidden and not open.
+    under exclusion. The Postgres `keycloak` row, gated on `identity.issuer`, is not open, and `host.keycloak` takes
+    no part in `host-collision`.
+  - `internal/requirements/external_test.go`: Keycloak `external` plus Postgres `external` lists no `keycloak`
+    Postgres Secret (the other rows' Secrets stay), and Keycloak `external` plus certManager `external` lists no
+    `keycloak` ingress TLS Secret. With Keycloak `bundled`, both are listed again.
+  - `internal/render/external_test.go`: Keycloak `external` plus Postgres `external` renders no `keycloak.database.*`
+    and no `keycloak.ingress.*`. With Keycloak `bundled`, both render again.
   - `internal/issuer/issuer_test.go`: bundled, unset, external with derived endpoints, and external with given
     endpoints.
 - Acceptance: `go test ./...` and `make lint` are green. `internal/layering_test.go` still passes, so the new
@@ -184,12 +241,19 @@ Tests, table-driven:
   - `perIngressQuestion`.
 
   A templated key is reported as its template source plus the answer id it reads, so the UI can show the current
-  answer, for example Vault's `tokenKey`. Each mode body gets `excludes` (feature ids). Extend
+  answer, for example Vault's `tokenKey`. Each mode body gets `excludes`, the compiled closed list from Step 1. Extend
   `internal/server/infrastructure_test.go` table-driven for vault, otlp, keycloak, postgres and certManager.
 - `internal/server/role.go` (feature choices): pass `excludedBy` through. `SetFeature`'s `ErrFeatureExcluded` maps
   to 409, following how the existing errors there are mapped. Test it.
 - UI:
   - `ui/src/api/infrastructure.ts`, `ui/src/api/features.ts`: types for `requirement` and `excludes`/`excludedBy`.
+  - **Exclusion on the client.** Stages 3 and 4 decide visibility from the stored `answers.features`
+    (`featureOff` in `ui/src/state/foundations.ts:296`, used by `infraHidden` in `state/infrastructure.ts:90`, by
+    `state/scan.ts:70` and by `stages/Foundations.tsx`). Add a pure `excludedFeatures(dependencies,
+    infrastructure)` in `state/infrastructure.ts`: the union of the chosen modes' `excludes`, which the server already
+    closed over `requires`. `featureOff` takes that set and treats an excluded feature as off. Thread the set into
+    every caller above. The UI recomputes the closure nowhere, and it needs no extra round trip: a mode change on
+    Stage 4 hides the dependent items at once, matching what the Go side skips.
   - `ui/src/stages/Infrastructure.tsx` and `infrastructureText.ts`: below every Secret-name field, show "This
     Secret must hold the keys …", with the purpose from bundle data. For a templated key, show the live answer.
     Below a mode that excludes features, add a note that it turns issuance off, with the feature titles from bundle
@@ -197,7 +261,11 @@ Tests, table-driven:
   - `ui/src/stages/Features.tsx`: an excluded feature shows as not offered, with "Provided by the existing
     Keycloak (Stage 4)" UI copy and a link to Stage 4. Its toggle is disabled.
   - Vitest, table-driven where possible: `Infrastructure.test.tsx` (keys shown per dependency, templated key
-    follows the answer, exclusion note), `Features.test.tsx` (excluded feature) and `infrastructureText.test.ts`.
+    follows the answer, exclusion note), `Features.test.tsx` (excluded feature, and `identity.wallets` excluded
+    with it) and `infrastructureText.test.ts`. A Stage 4 test switches Keycloak to `external` with the stored
+    `identity.issuer` still `enabled: true`: the Postgres `keycloak` row and the `keycloak` ingress TLS question
+    disappear, and they reappear on `bundled`. A Stage 3 test does the same for `host.keycloak`. A unit test of
+    `excludedFeatures` and `featureOff` uses the same rows as the Go `Bundle.Excluded` test.
 - No UI field has `type=password`, and no field is labelled token or password. Add a test that walks every rendered
   Stage 4 input for both external modes and asserts this.
 - Acceptance: `make ui`, `make test` (Go and `npm test`) and `make lint` are green.
@@ -211,7 +279,7 @@ Tests, table-driven:
   - the bundle revision 24.
 - `doc/config-tool/FEATURE_MODEL.md#integration-modes`: update the Vault, Observability and Keycloak rows to what
   shipped. That means token auth only, the headers Secret listed but not rendered, and Keycloak answers only with
-  `identity.issuer` excluded. Link ADR 0030.
+  `identity.issuer` and its dependents excluded and their items left out of the output. Link ADR 0030.
 - `doc/config-tool/SECRETS.md#b--credentials-of-things-outside-the-chart`: Vault key `<tokenKey>` (default `token`)
   and OTLP `OTEL_EXPORTER_OTLP_HEADERS`. State that AppRole and Kubernetes auth are not offered yet.
 - `doc/config-tool/USER_JOURNEY.md#stage-4--infrastructure`: align the "Secret store" and "Observability" lines
