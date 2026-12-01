@@ -237,6 +237,12 @@ answer stays open and the names are offered as suggestions. A pre-selected card 
 `<context>`* until the user edits it, and a re-scan never overrides the user's choice. Without a cluster (File only, no
 context, an unreachable context or a timeout) every mode is offered, nothing new is pre-selected, and the stage says why.
 
+**As shipped (US-4.4, [ADR 0029](../adr/0029-config-tool-prerequisite-recommendations.md)).** When a cluster-wide
+dependency is set to *already in the cluster* but the scan did not see a controller outside this release, or no scan ran,
+its card shows *Install `<name>` first*: the pinned upstream chart, the `helm repo add` and `helm install` lines with
+one copy button, why it lives outside the connector's release, and a link to *Installing the operators once*. The
+commands match that doc, and a test checks them. dsc-config never runs them, and the card says so.
+
 ## Stage 5 — Features
 
 The catalogue, grouped by capability, as a list of toggles with a one-line "what this gives
