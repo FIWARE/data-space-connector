@@ -802,17 +802,21 @@ describe('Infrastructure: external endpoints (ADR 0030)', () => {
     }
   })
 
-  it('lists the withheld elements of a loaded list the OTLP external mode writes into', async () => {
+  it('lists only the withheld elements the OTLP external mode writes itself', async () => {
     const element = 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT'
     const withheld: Withheld[] = [
       { reason: 'edited', mechanism: 'element', element, list: 'scorpio.additionalEnvVars' },
       { reason: 'edited', mechanism: 'element', element: 'HTTPS_PROXY', list: 'keycloak.extraEnv' },
+      // Postgres external and the egress proxy write into the same list; their elements belong to their own cards.
+      { reason: 'edited', mechanism: 'element', element: 'DBPORT', list: 'scorpio.additionalEnvVars' },
+      { reason: 'edited', mechanism: 'proxy', element: 'HTTPS_PROXY', list: 'scorpio.additionalEnvVars' },
     ]
     renderStage({ dependencies: [OTLP], features: enabled('obs.tracing'), infrastructure: { otlp: choice('external') }, withheld })
     const group = await cardOf(OTLP)
     const note = await within(group).findByRole('note', { name: WITHHELD_HEADING })
     expect(within(note).getByText(element)).toBeInTheDocument()
     expect(within(note).queryByText('HTTPS_PROXY')).toBeNull()
+    expect(within(note).queryByText('DBPORT')).toBeNull()
   })
 })
 

@@ -37,8 +37,10 @@ type modeBody struct {
 	Development   bool   `json:"development"`
 	ProductionDoc string `json:"productionDoc"`
 	// Keys are the chart keys the mode may write, per-ingress ones included.
-	Keys      []render.TargetRef `json:"keys"`
-	Questions []questionBody     `json:"questions"`
+	Keys []render.TargetRef `json:"keys"`
+	// Elements are the keyed list elements among Keys, so a withheld element is shown on its own mode's card only.
+	Elements  []render.ElementRef `json:"elements"`
+	Questions []questionBody      `json:"questions"`
 	// Excludes are the features the chosen mode forces off, already closed over requires (ADR 0030).
 	Excludes []string `json:"excludes"`
 	// Omits are the Stage 3 foundations the chosen mode drops.
@@ -138,7 +140,7 @@ func newModeBody(b model.Bundle, d model.Dependency, m model.Mode) modeBody {
 	body := modeBody{
 		ID: m.ID, Label: m.Label, Note: m.Note, Warning: m.Warning, Doc: m.Doc,
 		Development: m.Development, ProductionDoc: m.ProductionDoc,
-		Keys: render.ModeTargets(b, d.ID, m.ID), Questions: []questionBody{},
+		Keys: render.ModeTargets(b, d.ID, m.ID), Elements: render.ModeElements(b, d.ID, m.ID), Questions: []questionBody{},
 		Excludes: orEmpty(m.Excluded), Omits: orEmpty(m.Omits),
 	}
 	// question describes q under its local id; defaults and features come from the compiled foundation, which knows

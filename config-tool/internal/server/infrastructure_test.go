@@ -11,6 +11,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
 
 const (
@@ -68,8 +69,9 @@ type infrastructureJSON struct {
 				} `json:"component"`
 				Requirement *requirementBody `json:"requirement"`
 			} `json:"questions"`
-			Excludes []string `json:"excludes"`
-			Omits    []string `json:"omits"`
+			Elements []render.ElementRef `json:"elements"`
+			Excludes []string            `json:"excludes"`
+			Omits    []string            `json:"omits"`
 		} `json:"modes"`
 	} `json:"dependencies"`
 }
@@ -504,6 +506,59 @@ func TestInfrastructureEndpointExcludesAndOmits(t *testing.T) {
 					}
 					if !slices.Equal(m.Omits, tc.wantOmits) {
 						t.Errorf("omits = %v, want %v", m.Omits, tc.wantOmits)
+					}
+					return
+				}
+			}
+			t.Fatalf("no mode %s/%s", tc.dep, tc.mode)
+		})
+	}
+}
+
+func TestInfrastructureEndpointElements(t *testing.T) {
+	const scorpioEnv = "scorpio.additionalEnvVars"
+	tests := []struct {
+		dep, mode string
+		want      []render.ElementRef
+		foreign   []render.ElementRef
+	}{
+		{
+			dep: "otlp", mode: modeExternal,
+			want: []render.ElementRef{
+				{List: scorpioEnv, Element: "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"},
+				{List: scorpioEnv, Element: "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"},
+			},
+			foreign: []render.ElementRef{{List: scorpioEnv, Element: "DBPORT"}, {List: scorpioEnv, Element: "DBNAME"}},
+		},
+		{
+			dep: "postgres", mode: modeExternal,
+			want:    []render.ElementRef{{List: scorpioEnv, Element: "DBPORT"}, {List: scorpioEnv, Element: "DBNAME"}},
+			foreign: []render.ElementRef{{List: scorpioEnv, Element: "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"}},
+		},
+		{dep: "otlp", mode: modeBundled, foreign: []render.ElementRef{{List: scorpioEnv, Element: "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"}}},
+		{dep: "vault", mode: modeExternal},
+	}
+	ps := newProfileSession(t)
+	_, got := ps.getInfrastructure(dscChart, "")
+	for _, tc := range tests {
+		t.Run(tc.dep+"/"+tc.mode, func(t *testing.T) {
+			for _, d := range got.Dependencies {
+				for _, m := range d.Modes {
+					if d.ID != tc.dep || m.ID != tc.mode {
+						continue
+					}
+					if m.Elements == nil {
+						t.Errorf("elements is null, want a list")
+					}
+					for _, e := range tc.want {
+						if !slices.Contains(m.Elements, e) {
+							t.Errorf("elements %v lack %v", m.Elements, e)
+						}
+					}
+					for _, e := range tc.foreign {
+						if slices.Contains(m.Elements, e) {
+							t.Errorf("elements %v hold the foreign %v", m.Elements, e)
+						}
 					}
 					return
 				}

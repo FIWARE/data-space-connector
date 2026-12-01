@@ -8,6 +8,7 @@ import { Chrome } from '../chrome/Chrome'
 import { PUBLIC_NAMES_URL, repositoryDocUrl } from '../links'
 import { STAGES } from '../stages'
 import { initialState, type AppState } from '../state/reducer'
+import { answerFieldId, fieldElementId, type FieldId } from '../state/openQuestions'
 import { StageId } from '../state/stageIds'
 import { MSG_DOMAIN, MSG_HOSTNAME, MSG_PLAIN_LINE } from '../state/foundations'
 import { StoreProvider } from '../state/store'
@@ -289,18 +290,24 @@ describe('Foundations', () => {
 
     const VAULT_HOST: Foundation = { ...KEYCLOAK_HOST, id: 'host.vault', label: 'Vault host', default: 'vault.{{ .domain.base }}', features: [] }
     const WITH_VAULT = { foundations: () => ({ ...FOUNDATIONS, foundations: [...FOUNDATIONS.foundations, VAULT_HOST] }) }
-    it.each<[string, Record<string, string>, string, boolean]>([
+    const VAULT_FIELD = answerFieldId(VAULT_HOST.id)
+    it.each<[string, Record<string, string>, string, boolean, { values?: Record<string, string>; open?: FieldId[] }?]>([
       ['hides the Keycloak host on an external Keycloak although the issuer is stored on', { keycloak: 'external' }, KEYCLOAK_HOST.label, false],
       ['shows the Keycloak host on a bundled Keycloak', { keycloak: 'bundled' }, KEYCLOAK_HOST.label, true],
       ['hides the Vault host on an external Vault', { vault: 'external' }, VAULT_HOST.label, false],
       ['shows the Vault host on a bundled Vault', { vault: 'bundled' }, VAULT_HOST.label, true],
-    ])('%s', async (_name, modes, label, visible) => {
+      // Its marker still counts as open, so the Review link must reach a field that can clear it.
+      ['shows the Vault host on an external Vault while it is marked for later', { vault: 'external' }, VAULT_HOST.label, true, { open: [VAULT_FIELD] }],
+      ['shows the Vault host on an external Vault while it is pinned', { vault: 'external' }, VAULT_HOST.label, true, { values: { [VAULT_HOST.id]: HAND_HOST } }],
+    ])('%s', async (_name, modes, label, visible, extra = {}) => {
       const infrastructure = Object.fromEntries(Object.entries(modes).map(([dep, mode]) => [dep, { mode, answers: {} }]))
-      const state = withValues({ 'domain.base': BASE })
-      renderFoundations({ ...state, answers: { ...state.answers, infrastructure } }, WITH_VAULT, [KEYCLOAK, VAULT])
+      const state = withValues({ 'domain.base': BASE, ...extra.values })
+      renderFoundations({ ...state, open: extra.open ?? state.open, answers: { ...state.answers, infrastructure } }, WITH_VAULT, [KEYCLOAK, VAULT])
       const hosts = await hostsGroup()
-      if (visible) expect(await hosts.findByText(label)).toBeInTheDocument()
-      else {
+      if (visible) {
+        expect(await hosts.findByText(label)).toBeInTheDocument()
+        for (const field of extra.open ?? []) expect(document.getElementById(fieldElementId(field))).not.toBeNull()
+      } else {
         await pastDebounce()
         expect(hosts.queryByText(label)).not.toBeInTheDocument()
       }

@@ -10,6 +10,7 @@ import { deliberateLabel } from '../state/deliberate'
 import type { AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { DerivedAnswers } from './DerivedAnswers'
+import { excludedText } from './featuresText'
 import { useRoles } from './useRoles'
 
 /** Heading of the stage. */
@@ -32,14 +33,6 @@ export const KEEP_ON = 'Keep it on'
 export const TURN_OFF = 'Turn it off'
 /** Text of the link to Stage 4 under an excluded feature. */
 export const EXCLUDED_LINK = 'Stage 4'
-
-// Why a Stage 4 dependency's chosen mode turned a feature off, keyed by dependency id (ADR 0030).
-const EXCLUDED_BY: Record<string, string> = { keycloak: 'Provided by the existing Keycloak' }
-
-/** The note under a feature that `dependency`'s Stage 4 mode excludes; the link to Stage 4 follows it. */
-export function excludedText(dependency: string): string {
-  return EXCLUDED_BY[dependency] ?? 'Turned off by a choice'
-}
 
 const SECTIONS: readonly { offer: Offer; title: (role: RoleDef) => string }[] = [
   { offer: 'recommended', title: (role) => `Recommended for ${role.title}` },

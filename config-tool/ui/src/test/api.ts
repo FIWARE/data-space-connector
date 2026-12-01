@@ -755,6 +755,7 @@ export const CERT_MANAGER: Dependency = {
       productionDoc: '',
       excludes: [],
       omits: [],
+      elements: [],
       keys: [
         { path: 'cert-manager.enabled', component: 'cert-manager' },
         { path: 'certManagerResources.type', component: 'cert-manager' },
@@ -792,6 +793,7 @@ export const CERT_MANAGER: Dependency = {
       productionDoc: '',
       excludes: [],
       omits: [],
+      elements: [],
       keys: [{ path: 'keycloak.ingress.annotations."cert-manager.io/cluster-issuer"', component: 'keycloak' }],
       questions: [infraQuestion({ id: 'issuer', type: 'resourceName', label: 'ClusterIssuer' })],
     },
@@ -805,6 +807,7 @@ export const CERT_MANAGER: Dependency = {
       productionDoc: '',
       excludes: [],
       omits: [],
+      elements: [],
       keys: [{ path: 'keycloak.ingress.tls[0].secretName', component: 'keycloak' }],
       questions: [
         secretQuestion('apisix', 'APISIX', 'domain.base', 'apisix-provider-tls'),
@@ -843,7 +846,7 @@ function postgisQuestion(id: string, help: string): InfraQuestion {
   })
 }
 
-const NO_MODE_TEXT = { note: '', warning: '', doc: '', development: false, productionDoc: '', excludes: [], omits: [] }
+const NO_MODE_TEXT = { note: '', warning: '', doc: '', development: false, productionDoc: '', excludes: [], omits: [], elements: [] }
 
 /** PostgreSQL as the 10.16.0 bundle declares it, with two of its component rows (Keycloak and Scorpio). */
 export const POSTGRES: Dependency = {
@@ -980,6 +983,10 @@ export const OTLP: Dependency = {
       keys: [
         { path: 'tracing.exporter.otlp.endpoint', component: 'tracing' },
         { path: 'scorpio.additionalEnvVars', component: 'scorpio' },
+      ],
+      elements: [
+        { list: 'scorpio.additionalEnvVars', element: 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT' },
+        { list: 'scorpio.additionalEnvVars', element: 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL' },
       ],
       questions: [
         infraQuestion({ id: 'endpoint', type: 'url', label: 'Endpoint' }),

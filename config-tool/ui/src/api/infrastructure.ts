@@ -70,6 +70,12 @@ export interface InfraQuestion {
   requirement: QuestionRequirement | null
 }
 
+/** One keyed element a mode writes, mirroring the server's `render.ElementRef`. */
+export interface ElementRef {
+  list: string
+  element: string
+}
+
 /** One mode of a dependency; `keys` are the chart keys it may write. Every string is bundle data. */
 export interface Mode {
   id: ModeId
@@ -80,6 +86,8 @@ export interface Mode {
   development: boolean
   productionDoc: string
   keys: TargetRef[]
+  /** The keyed list elements among `keys`, named as a render's `Withheld` names them. */
+  elements: ElementRef[]
   questions: InfraQuestion[]
   /** Features the mode forces off and stops offering, already closed over `requires` (ADR 0030). */
   excludes: string[]

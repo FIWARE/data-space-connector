@@ -263,7 +263,7 @@ interface DependencyCardProps {
   dep: Dependency
   ctx: InfraContext
   findings: readonly Finding[]
-  /** The last render's withheld elements; the card shows those in a list its mode writes into. */
+  /** The last render's withheld elements; the card shows those its mode writes. */
   withheld: readonly Withheld[]
   /** A feature's title from the catalogue, its id until that has loaded. */
   featureTitle: (id: string) => string
@@ -284,7 +284,8 @@ function DependencyCard({ dep, ctx, findings, withheld, featureTitle, prerequisi
   const scan = currentScanResult(state.answers, state.session)
   const detected = choice.source === INFRA_SOURCE_DETECTED
   const line = detected ? detectionLine(scan, dep.id) : undefined
-  const blocked = mode ? withheld.filter((w) => mode.keys.some((k) => k.path === w.list)) : []
+  // Other dependencies and egress write into the same lists, so an element counts only when this mode writes it.
+  const blocked = mode ? withheld.filter((w) => mode.elements.some((e) => e.list === w.list && e.element === w.element)) : []
   return (
     <section className="panel" aria-labelledby={legendId}>
       {/* tabIndex lets a Review link focus the group. */}
