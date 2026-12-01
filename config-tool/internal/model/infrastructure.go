@@ -69,6 +69,12 @@ type Mode struct {
 	PerComponent []Question `yaml:"perComponent"`
 	// Requirements apply only while the mode is chosen.
 	Requirements []Requirement `yaml:"requirements"`
+	// Excludes are the feature ids the chosen mode forces off and stops offering (ADR 0030).
+	Excludes []string `yaml:"excludes"`
+	// Omits are the Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns.
+	Omits []string `yaml:"omits"`
+	// Excluded is Excludes closed over the catalogue's requires, in catalogue order; set by the compiler.
+	Excluded []string `yaml:"-"`
 }
 
 // Question is one question of a mode, compiled into the foundation infra.<dependency>.<id>.
@@ -204,6 +210,63 @@ func InfraComponentQuestionID(dep, question, row string) string {
 	return InfraQuestionID(dep, IngressQuestionID(question, row))
 }
 
+// Excluded maps every feature the chosen modes exclude to the dependency excluding it, the first in bundle order;
+// modes maps a dependency id to its chosen mode.
+func (b Bundle) Excluded(modes map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, d := range b.Infrastructure {
+		m, ok := d.Mode(modes[d.ID])
+		if !ok {
+			continue
+		}
+		for _, f := range m.Excluded {
+			if _, seen := out[f]; !seen {
+				out[f] = d.ID
+			}
+		}
+	}
+	return out
+}
+
+// Omitted maps every Stage 3 foundation the chosen modes omit to the dependency omitting it, the first in bundle
+// order; modes maps a dependency id to its chosen mode.
+func (b Bundle) Omitted(modes map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, d := range b.Infrastructure {
+		m, ok := d.Mode(modes[d.ID])
+		if !ok {
+			continue
+		}
+		for _, id := range m.Omits {
+			if _, seen := out[id]; !seen {
+				out[id] = d.ID
+			}
+		}
+	}
+	return out
+}
+
+// DependencyGated reports whether dependency dep is hidden: one of its features is off or excluded by another
+// dependency. A feature its own chosen mode excludes does not count, so the user can switch that mode back.
+func (b Bundle) DependencyGated(dep string, modes map[string]string, on func(string) bool) bool {
+	d, ok := b.Dependency(dep)
+	if !ok {
+		return false
+	}
+	var own []string
+	if m, ok := d.Mode(modes[dep]); ok {
+		own = m.Excluded
+	}
+	excluded := b.Excluded(modes)
+	return slices.ContainsFunc(d.Features, func(f string) bool {
+		if slices.Contains(own, f) {
+			return false
+		}
+		_, byOther := excluded[f]
+		return byOther || !on(f)
+	})
+}
+
 // IsInfraID reports whether id is, or lies under, the reserved infra namespace of the synthetic foundations.
 func IsInfraID(id string) bool {
 	return id == strings.TrimSuffix(InfraIDPrefix, idSeparator) || strings.HasPrefix(id, InfraIDPrefix)
@@ -214,6 +277,7 @@ type infraRequirement struct {
 	where    string
 	r        Requirement
 	requires []string
+	features []string
 }
 
 // ingressRow is a validated ingresses row.
@@ -222,6 +286,8 @@ type ingressRow struct {
 	// requires gates every target below the row: the owner target's refs and requires, plus the owner itself,
 	// since a ref-less const owner target would otherwise leave them ungated.
 	requires []string
+	// features are the owner foundation's, so what a row writes is gated like the host it serves.
+	features []string
 }
 
 // compileInfrastructure compiles the infrastructure list and the ingresses table into synthetic foundations and
@@ -245,7 +311,10 @@ func compileInfrastructure(b *Bundle) error {
 		if j := slices.IndexFunc(b.Infrastructure[:i], func(o Dependency) bool { return o.ID == d.ID }); j >= 0 {
 			return fmt.Errorf("infrastructure[%d]: id %q is already declared by infrastructure[%d]", i, d.ID, j)
 		}
-		fs, rs, err := compileDependency(d, rows, b.foundations, b.TopLevelKeys)
+		if err := compileModeScopes(b.Infrastructure[i].Modes, b.Features, b.foundations); err != nil {
+			return fmt.Errorf("infrastructure[%d] (%s): %w", i, d.ID, err)
+		}
+		fs, rs, err := compileDependency(b.Infrastructure[i], rows, b.foundations, b.TopLevelKeys)
 		if err != nil {
 			return fmt.Errorf("infrastructure[%d] (%s): %w", i, d.ID, err)
 		}
@@ -274,7 +343,7 @@ func compileInfrastructure(b *Bundle) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.where, err)
 		}
-		c.Requires = p.requires
+		c.Requires, c.Features = p.requires, p.features
 		b.requirements = append(b.requirements, c)
 	}
 	b.foundations, b.order = all, order
@@ -324,7 +393,7 @@ func compileIngresses(ingresses []Ingress, fs []CompiledFoundation, topLevelKeys
 		for _, id := range slices.Concat(fs[o].Targets[t].Refs, fs[o].Targets[t].Requires) {
 			gate[id] = true
 		}
-		rows[i] = ingressRow{Ingress: in, requires: sortedSet(gate)}
+		rows[i] = ingressRow{Ingress: in, requires: sortedSet(gate), features: fs[o].Features}
 	}
 	if len(rows) == 0 {
 		return nil, nil
@@ -388,15 +457,17 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 	for i, m := range d.Modes {
 		where := fmt.Sprintf("modes[%d] (%s)", i, m.ID)
 		when := []TargetCondition{{ID: modeID, Equals: m.ID}}
+		own := withoutExcluded(m, d.Features)
 		for j, r := range m.Requirements {
 			r.When = slices.Concat(when, r.When)
-			requirements = append(requirements, infraRequirement{where: fmt.Sprintf("%s: requirements[%d]", where, j), r: r})
+			requirements = append(requirements, infraRequirement{where: fmt.Sprintf("%s: requirements[%d]", where, j), r: r, features: own})
 		}
 		for j, t := range m.Targets {
 			ct, err := compileInfraTarget(modeID, t, when, topLevelKeys)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: targets[%d]: %w", where, j, err)
 			}
+			ct.Features = own
 			mode.Targets = append(mode.Targets, ct)
 		}
 		if (len(m.PerIngress) > 0 || m.PerIngressQuestion != nil) && len(rows) == 0 {
@@ -409,6 +480,7 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 				if err != nil {
 					return nil, nil, fmt.Errorf("%s: perIngress[%d] (%s): %w", where, j, r.ID, err)
 				}
+				ct.Features = withoutExcluded(m, mergeFeatures(d.Features, r.features))
 				mode.Targets = append(mode.Targets, ct)
 			}
 		}
@@ -421,7 +493,7 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			if len(q.Defaults) > 0 || q.Requirement != nil {
 				return nil, nil, fmt.Errorf("%s: defaults and requirement are only allowed on a perComponent question", qw)
 			}
-			q.Features = mergeFeatures(d.Features, q.Features)
+			q.Features = withoutExcluded(m, mergeFeatures(d.Features, q.Features))
 			c, err := compileQuestion(d.ID, m, q, plainDefault(q), when, topLevelKeys)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", qw, err)
@@ -453,7 +525,8 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %s: %w", qw, r.ID, err)
 			}
-			c.Features = mergeFeatures(d.Features)
+			c.Features = withoutExcluded(m, mergeFeatures(d.Features, r.features))
+			c.Targets[0].Features = c.Features
 			questions = append(questions, c)
 			if q.Requirement != nil {
 				if q.Requirement.Name != "" {
@@ -461,7 +534,8 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 				}
 				req := *q.Requirement
 				req.Name, req.When = "{{ ."+c.ID+" }}", slices.Concat(when, req.When)
-				requirements = append(requirements, infraRequirement{where: fmt.Sprintf("%s: %s: requirement", qw, r.ID), r: req, requires: r.requires})
+				requirements = append(requirements, infraRequirement{where: fmt.Sprintf("%s: %s: requirement", qw, r.ID), r: req, requires: r.requires,
+					features: c.Features})
 			}
 		}
 	}
@@ -555,7 +629,7 @@ func compileComponents(d Dependency, questions []CompiledFoundation, seen map[st
 			}
 			entries = append(entries, plainDefault(q)...)
 			eq := q
-			eq.ID, eq.Features = local, mergeFeatures(d.Features, r.Features, q.Features)
+			eq.ID, eq.Features = local, withoutExcluded(m, mergeFeatures(d.Features, r.Features, q.Features))
 			c, err := compileQuestion(d.ID, m, eq, entries, when, topLevelKeys)
 			if err != nil {
 				return nil, nil, nil, fmt.Errorf("%s: %s: %w", qw, r.ID, err)
@@ -566,11 +640,11 @@ func compileComponents(d Dependency, questions []CompiledFoundation, seen map[st
 				req := *q.Requirement
 				req.Name, req.Keys, req.Purpose = "{{ ."+c.ID+" }}", r.SecretKeys, r.Purpose
 				req.When = slices.Concat(c.AskedWhen, req.When)
-				rs = append(rs, infraRequirement{where: fmt.Sprintf("%s: %s: requirement", qw, r.ID), r: req})
+				rs = append(rs, infraRequirement{where: fmt.Sprintf("%s: %s: requirement", qw, r.ID), r: req, features: c.Features})
 			}
 		}
 		for j, t := range r.Targets {
-			ct, err := compileRowTarget(modeID, t, when, topLevelKeys)
+			ct, err := compileInfraTarget(modeID, t, when, topLevelKeys)
 			if err == nil {
 				err = checkComponentRefs(d.ID, r, slices.Concat(ct.Refs, ct.Requires))
 			}
@@ -578,6 +652,7 @@ func compileComponents(d Dependency, questions []CompiledFoundation, seen map[st
 				return nil, nil, nil, fmt.Errorf("%s: targets[%d]: %w", rw, j, err)
 			}
 			ct.When = gateOnAsked(ct.When, slices.Concat(ct.Refs, ct.Requires), asked)
+			ct.Features = withoutExcluded(m, mergeFeatures(d.Features, r.Features))
 			ts = append(ts, ct)
 		}
 	}
@@ -692,6 +767,68 @@ func mergeFeatures(lists ...[]string) []string {
 	return out
 }
 
+// withoutExcluded is features without those mode m excludes, so a mode never hides or skips its own items; nil when
+// none remain.
+func withoutExcluded(m Mode, features []string) []string {
+	out := slices.DeleteFunc(slices.Clone(features), func(f string) bool { return slices.Contains(m.Excluded, f) })
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// compileModeScopes validates each mode's excludes against the catalogue and its omits against the declared
+// foundations fs, and sets Excluded to the excludes closed over requires.
+func compileModeScopes(modes []Mode, catalogue []Feature, fs []CompiledFoundation) error {
+	for i := range modes {
+		m := &modes[i]
+		for j, id := range m.Excludes {
+			switch {
+			case !slices.ContainsFunc(catalogue, func(f Feature) bool { return f.ID == id }):
+				return fmt.Errorf("modes[%d] (%s): excludes[%d]: %q is no catalogue feature", i, m.ID, j, id)
+			case slices.Index(m.Excludes, id) < j:
+				return fmt.Errorf("modes[%d] (%s): excludes[%d]: %q is already listed", i, m.ID, j, id)
+			}
+		}
+		for j, id := range m.Omits {
+			switch {
+			case IsInfraID(id):
+				return fmt.Errorf("modes[%d] (%s): omits[%d]: %q is an infrastructure answer; only a Stage 3 foundation is omitted", i, m.ID, j, id)
+			case !slices.ContainsFunc(fs, func(f CompiledFoundation) bool { return f.ID == id }):
+				return fmt.Errorf("modes[%d] (%s): omits[%d]: %q is no declared foundation", i, m.ID, j, id)
+			case slices.Index(m.Omits, id) < j:
+				return fmt.Errorf("modes[%d] (%s): omits[%d]: %q is already listed", i, m.ID, j, id)
+			}
+		}
+		m.Excluded = closeExcludes(m.Excludes, catalogue)
+	}
+	return nil
+}
+
+// closeExcludes is excludes plus every catalogue feature that requires one of them, transitively, in catalogue
+// order; nil when excludes is empty.
+func closeExcludes(excludes []string, catalogue []Feature) []string {
+	in := map[string]bool{}
+	for _, id := range excludes {
+		in[id] = true
+	}
+	for grew := len(in) > 0; grew; {
+		grew = false
+		for _, f := range catalogue {
+			if !in[f.ID] && slices.ContainsFunc(f.Requires, func(r string) bool { return in[r] }) {
+				in[f.ID], grew = true, true
+			}
+		}
+	}
+	var out []string
+	for _, f := range catalogue {
+		if in[f.ID] {
+			out = append(out, f.ID)
+		}
+	}
+	return out
+}
+
 // checkMode validates mode i of d apart from its targets and questions.
 func checkMode(d Dependency, i int) error {
 	m := d.Modes[i]
@@ -760,6 +897,7 @@ func compileQuestion(dep string, m Mode, q Question, defaults []defaultEntry, wh
 		if err != nil {
 			return CompiledFoundation{}, fmt.Errorf("targets[%d]: %w", i, err)
 		}
+		ct.Features = c.Features
 		c.Targets = append(c.Targets, ct)
 	}
 	return c, nil
@@ -853,23 +991,15 @@ func replacedDefault(fs []CompiledFoundation, path string) (def string, isConst 
 	return "", false, fmt.Errorf("replaces: no unconditional foundation target writes %s", path)
 }
 
-// compileInfraTarget compiles a target of a synthetic foundation; outside a components row, list element and each
-// targets stay Stage 3's.
+// compileInfraTarget compiles a target of a synthetic foundation. It may write a keyed element, as a row's or a
+// mode's settings can sit in an env list (Scorpio's DBNAME, the OTLP endpoint); checkElements ties it to the lists
+// table. Each and mechanism targets stay Stage 3's.
 func compileInfraTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
-	if t.Element != nil || t.Each != "" {
-		return CompiledTarget{}, fmt.Errorf("element and each targets are not allowed on an infrastructure answer")
-	}
-	return compileTarget(id, t, when, topLevelKeys)
-}
-
-// compileRowTarget compiles a components row target. Unlike other infrastructure targets it may write a keyed
-// element, as a row's settings can sit in an env list (Scorpio's DBNAME); checkElements ties it to the lists table.
-func compileRowTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
 	switch {
 	case t.Each != "":
-		return CompiledTarget{}, fmt.Errorf("each targets are not allowed on a components row")
+		return CompiledTarget{}, fmt.Errorf("each targets are not allowed on an infrastructure answer")
 	case t.Mechanism != "":
-		return CompiledTarget{}, fmt.Errorf("mechanism is not allowed on a components row")
+		return CompiledTarget{}, fmt.Errorf("mechanism is not allowed on an infrastructure answer")
 	}
 	return compileTarget(id, t, when, topLevelKeys)
 }

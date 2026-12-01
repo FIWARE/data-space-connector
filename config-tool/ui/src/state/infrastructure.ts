@@ -15,12 +15,21 @@ export interface InfraContext {
   foundations: readonly Foundation[]
   reserved: ReservedRefs
   infra: Readonly<Record<string, string>>
-  features: Pick<Answers, 'role' | 'features'>
+  features: Pick<Answers, 'role' | 'features' | 'infrastructure'>
+  /** The features the chosen modes exclude (`excludedFeatures`). */
+  excluded: ReadonlySet<string>
 }
 
 /** The context the defaults resolve in; only well-formed answers count, as only those are rendered. */
 export function infraContext(answers: Answers, foundations: readonly Foundation[] = [], reserved: ReservedRefs, dependencies: readonly Dependency[] = []): InfraContext {
-  const base = { values: validAnswers(answers.values, foundations, reserved), foundations, reserved, infra: {}, features: answers }
+  const base = {
+    values: validAnswers(answers.values, foundations, reserved),
+    foundations,
+    reserved,
+    infra: {},
+    features: answers,
+    excluded: excludedFeatures(dependencies, answers.infrastructure),
+  }
   return { ...base, infra: resolveInfra(answers.infrastructure, dependencies, base) }
 }
 
@@ -85,9 +94,35 @@ function defaultOf(q: InfraQuestion, ctx: InfraContext, ref: (id: string) => str
   return undefined
 }
 
-/** Whether a feature `item` is gated on is off, which hides it on Stage 4 (display only, the render ignores it). */
+/** Whether a feature `item` is gated on is off or excluded, which hides it on Stage 4, as the render skips it. */
 export function infraHidden(item: { features: readonly string[] }, ctx: InfraContext): boolean {
-  return featureOff({ features: [...item.features] }, ctx.features)
+  return featureOff({ features: [...item.features] }, ctx.features, ctx.excluded)
+}
+
+/** The features the chosen modes exclude, `model.Bundle.Excluded` in Go; the server already closed them over `requires`. */
+export function excludedFeatures(dependencies: readonly Dependency[], infrastructure: Record<string, InfraChoice>): Set<string> {
+  return new Set(chosenModes(dependencies, infrastructure).flatMap((m) => m.excludes))
+}
+
+/** The Stage 3 foundations the chosen modes omit, `model.Bundle.Omitted` in Go. */
+export function omittedFoundations(dependencies: readonly Dependency[], infrastructure: Record<string, InfraChoice>): Set<string> {
+  return new Set(chosenModes(dependencies, infrastructure).flatMap((m) => m.omits))
+}
+
+function chosenModes(dependencies: readonly Dependency[], infrastructure: Record<string, InfraChoice>): Mode[] {
+  return dependencies.flatMap((d) => activeMode(d, choiceOf(infrastructure, d.id)) ?? [])
+}
+
+/** Whether Stage 4 hides `dep`, `model.Bundle.DependencyGated` in Go: a feature of it is off or excluded by another
+ *  dependency. What its own chosen mode excludes does not count, so the user can switch that mode back. */
+export function dependencyHidden(
+  dep: Dependency,
+  dependencies: readonly Dependency[],
+  answers: Pick<Answers, 'role' | 'features' | 'infrastructure'>,
+): boolean {
+  const own = activeMode(dep, choiceOf(answers.infrastructure, dep.id))?.excludes ?? []
+  const excluded = excludedFeatures(dependencies, answers.infrastructure)
+  return dep.features.some((f) => !own.includes(f) && featureOff({ features: [f] }, answers, excluded))
 }
 
 const NO_CHOICE: InfraChoice = { mode: '', answers: {} }
@@ -129,9 +164,9 @@ export function pendingIngressQuestions(mode: Mode, choice: InfraChoice, ctx: In
   return mode.questions.filter((q) => !infraHidden(q, ctx) && whenHolds(mode, q, choice, ctx) && !ownerResolves(q, ctx))
 }
 
-/** The dependencies Stage 4 shows: those whose features are on. */
+/** The dependencies Stage 4 shows (`dependencyHidden`). */
 export function shownDependencies(dependencies: readonly Dependency[], ctx: InfraContext): Dependency[] {
-  return dependencies.filter((d) => !infraHidden(d, ctx))
+  return dependencies.filter((d) => !dependencyHidden(d, dependencies, ctx.features))
 }
 
 function whenHolds(mode: Mode, q: InfraQuestion, choice: InfraChoice, ctx: InfraContext): boolean {

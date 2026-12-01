@@ -27,14 +27,17 @@ type Requirement struct {
 // CompiledRequirement is a validated Requirement.
 type CompiledRequirement struct {
 	Kind, Purpose string
-	// Keys are the data keys the object must hold, in declaration order.
+	// Keys are the sources of the data keys the object must hold, literals or templates, in declaration order.
 	Keys []string
 	Name *template.Template
-	// Refs are the answer ids Name reads, sorted.
+	// Refs are the answer ids Name and the keys read, sorted.
 	Refs []string
 	// When must all hold and Requires resolve for the requirement to apply; both nil for an ungated row.
 	When     []TargetCondition
 	Requires []string
+	// Features are the features gating the row it was compiled from; nil when none does.
+	Features []string
+	keys     []*template.Template
 }
 
 // Requirements returns the bundle's requirements table in bundle order.
@@ -42,25 +45,42 @@ func (b Bundle) Requirements() []CompiledRequirement {
 	return b.requirements
 }
 
-// Resolve renders the name over the resolved answers, keyed by foundation id; false while a ref or a requires is
-// unanswered or a When condition does not hold.
-func (r CompiledRequirement) Resolve(answers map[string]any) (string, bool, error) {
+// Resolve renders the name and the keys over the resolved answers, keyed by foundation id; false while a ref or a
+// requires is unanswered or a When condition does not hold.
+func (r CompiledRequirement) Resolve(answers map[string]any) (name string, keys []string, ok bool, err error) {
 	if slices.ContainsFunc(r.When, func(c TargetCondition) bool { return !c.Holds(answers) }) {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	if slices.ContainsFunc(r.Requires, func(id string) bool { _, ok := answers[id]; return !ok }) {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	ns := map[string]any{}
 	for _, id := range r.Refs {
 		v, ok := answers[id]
 		if !ok {
-			return "", false, nil
+			return "", nil, false, nil
 		}
 		SetNested(ns, id, v)
 	}
-	s, err := Execute(r.Name, ns)
-	return s, err == nil, err
+	if name, err = Execute(r.Name, ns); err != nil {
+		return "", nil, false, err
+	}
+	keys = make([]string, len(r.keys))
+	for i, k := range r.keys {
+		if keys[i], err = Execute(k, ns); err != nil {
+			return "", nil, false, err
+		}
+	}
+	return name, keys, true, nil
+}
+
+// SingleRef returns the answer id s reads when it is exactly {{ .id }}; false for a literal or any other template.
+func SingleRef(s string) (string, bool) {
+	t, refs, err := parseTemplate("ref", s)
+	if err != nil || len(refs) != 1 || !isSingleField(t) {
+		return "", false
+	}
+	return refs[0], true
 }
 
 // compileRequirements validates the requirements table against the compiled foundations.
@@ -86,8 +106,8 @@ func compileRequirement(i int, r Requirement, fs []CompiledFoundation) (Compiled
 		return CompiledRequirement{}, fmt.Errorf("kind %q is unknown; only %s is", r.Kind, RequirementSecret)
 	case r.Key != "" && len(r.Keys) > 0:
 		return CompiledRequirement{}, fmt.Errorf("key and keys are exclusive")
-	case len(keys) == 0 || slices.ContainsFunc(keys, func(k string) bool { return k == "" || strings.Contains(k, templateOpen) }):
-		return CompiledRequirement{}, fmt.Errorf("key must be a non-empty literal")
+	case len(keys) == 0 || slices.Contains(keys, ""):
+		return CompiledRequirement{}, fmt.Errorf("key must be non-empty")
 	case len(slices.Compact(slices.Sorted(slices.Values(keys)))) != len(keys):
 		return CompiledRequirement{}, fmt.Errorf("keys lists a key twice")
 	case strings.TrimSpace(r.Purpose) == "":
@@ -114,14 +134,40 @@ func compileRequirement(i int, r Requirement, fs []CompiledFoundation) (Compiled
 	if len(refs) == 0 {
 		return CompiledRequirement{}, fmt.Errorf("name references no answer")
 	}
+	if err := checkRequirementRefs("name", refs, fs); err != nil {
+		return CompiledRequirement{}, err
+	}
+	all := map[string]bool{}
+	for _, id := range refs {
+		all[id] = true
+	}
+	compiled := make([]*template.Template, len(keys))
+	for j, k := range keys {
+		kt, krefs, err := parseTemplate(fmt.Sprintf("requirements[%d].keys[%d]", i, j), k)
+		if err != nil {
+			return CompiledRequirement{}, fmt.Errorf("key %q: %w", k, err)
+		}
+		if err := checkRequirementRefs(fmt.Sprintf("key %q", k), krefs, fs); err != nil {
+			return CompiledRequirement{}, err
+		}
+		for _, id := range krefs {
+			all[id] = true
+		}
+		compiled[j] = kt
+	}
+	return CompiledRequirement{Kind: r.Kind, Keys: slices.Clone(keys), Purpose: strings.TrimSpace(r.Purpose), Name: t, Refs: sortedSet(all),
+		When: slices.Clone(r.When), keys: compiled}, nil
+}
+
+// checkRequirementRefs refuses a reserved ref, or one that names no foundation of fs, in the template what.
+func checkRequirementRefs(what string, refs []string, fs []CompiledFoundation) error {
 	if _, reserved := splitReserved(refs); len(reserved) > 0 {
-		return CompiledRequirement{}, fmt.Errorf("name references the reserved %s, which only a default may read", reserved[0])
+		return fmt.Errorf("%s references the reserved %s, which only a default may read", what, reserved[0])
 	}
 	for _, id := range refs {
 		if !slices.ContainsFunc(fs, func(f CompiledFoundation) bool { return f.ID == id }) {
-			return CompiledRequirement{}, fmt.Errorf("name references %s, which is no foundation", id)
+			return fmt.Errorf("%s references %s, which is no foundation", what, id)
 		}
 	}
-	return CompiledRequirement{Kind: r.Kind, Keys: slices.Clone(keys), Purpose: strings.TrimSpace(r.Purpose), Name: t, Refs: refs,
-		When: slices.Clone(r.When)}, nil
+	return nil
 }

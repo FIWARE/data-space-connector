@@ -202,8 +202,9 @@ PostgreSQL        ( ) install with the connector   (•) already in the cluster 
 cert-manager      (•) install with the connector   ( ) already in the cluster   ( ) certificates provided as Secrets
 MongoDB           ( ) install …                    ( ) already …                ( ) external service      [only if the marketplace is on]
 Ingress / DNS     — ingress class, external-dns annotations, or "I create DNS records myself"
-Secret store      ( ) Vault deployed by the chart  ( ) existing Vault           ( ) Kubernetes Secrets only
-Observability     ( ) deploy the OTel stack        ( ) existing collector       ( ) off
+Secret store      ( ) Vault deployed by the chart  ( ) existing Vault (token in a Secret)                  [only if EDC is on]
+Observability     ( ) deploy the OTel collector    ( ) existing OTLP endpoint                              [only if tracing is on]
+Keycloak          ( ) deploy with the connector    ( ) existing Keycloak (turns off its issuance)          [only if issuance is on]
 Secret delivery   ( ) let the chart generate them  (•) generate and apply here  ( ) seal for Git  ( ) reference only
 ```
 
@@ -242,6 +243,14 @@ dependency is set to *already in the cluster* but the scan did not see a control
 its card shows *Install `<name>` first*: the pinned upstream chart, the `helm repo add` and `helm install` lines with
 one copy button, why it lives outside the connector's release, and a link to *Installing the operators once*. The
 commands match that doc, and a test checks them. dsc-config never runs them, and the card says so.
+
+**As shipped (US-4.5, [ADR 0030](../adr/0030-config-tool-external-dependencies.md)).** Vault, Observability and
+Keycloak offer *install with the connector* or *existing*; tracing being off is Stage 5's `obs.tracing`, not a mode. An
+existing Vault asks for the address and the Secret and key that hold its token; an existing OTLP endpoint asks for the
+endpoint, protocol, plaintext flag and the Secret with the authorization header; each Secret's keys are shown under
+its question. An existing Keycloak asks for its URL, realm and endpoints, which Stage 6 configures against, and turns
+off the connector's own issuance, wallets and eIDAS: Stage 5 shows them disabled with a link back. Keys the tool does
+not own that still name the in-cluster component are listed as warnings for the user to fix by hand.
 
 ## Stage 5 — Features
 

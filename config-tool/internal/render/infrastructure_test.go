@@ -285,6 +285,9 @@ func TestModeTargets(t *testing.T) {
 	if got := ModeTargets(b, "nope", model.ModeBundled); got != nil {
 		t.Errorf("ModeTargets of an unknown dependency = %v, want nil", got)
 	}
+	if got := ModeElements(b, "nope", model.ModeBundled); got != nil {
+		t.Errorf("ModeElements of an unknown dependency = %v, want nil", got)
+	}
 	if got := Targets(b, model.InfraModeID(certManager)); len(got) == 0 {
 		t.Errorf("Targets(%s) is empty, want the mode-gated keys", model.InfraModeID(certManager))
 	}

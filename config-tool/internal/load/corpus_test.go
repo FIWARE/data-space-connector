@@ -67,3 +67,28 @@ func TestCorpus(t *testing.T) {
 		})
 	}
 }
+
+// monitoringFile replaces two of the env lists US-4.5's otlp external mode writes, with keys it does not write.
+const monitoringFile = "monitoring.yaml"
+
+// TestLoadMonitoringClasses pins that the otlp elements leave monitoring.yaml's classes alone: the classifier only
+// touches elements whose key a target writes, and none of its env elements is one.
+func TestLoadMonitoringClasses(t *testing.T) {
+	embedded, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Load(readFile(t, filepath.Join(k3sDir, monitoringFile)), monitoringFile, embedded, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := res.Report
+	if len(r.Owned) > 0 || len(r.Recognized) > 0 || len(r.Answers) > 0 {
+		t.Errorf("owned = %v, recognized = %v, answers = %v; want every leaf unknown", r.Owned, r.Recognized, r.Answers)
+	}
+	for _, e := range r.Unknown {
+		if e.Note != "" {
+			t.Errorf("%s carries note %q, want none", e.Path, e.Note)
+		}
+	}
+}

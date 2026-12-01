@@ -14,6 +14,8 @@ export interface FeatureChoice {
   /** The state differs from the preset and the preset did not decide it. */
   deliberate: boolean
   source: FeatureSource
+  /** The Stage 4 dependency whose chosen mode forces the feature off; absent otherwise. */
+  excludedBy?: string
 }
 
 /** A feature the user switches on or off. */
@@ -29,7 +31,8 @@ export interface FeaturesResult {
 }
 
 /** POST /api/features, recording `toggle` as source user when given. Only call it once a role is picked: 422 (no role,
- *  unknown feature, a feature of another chart, invalid profile, stale load) arrives as ApiError. */
+ *  unknown feature, a feature of another chart, invalid profile, stale load) and 409 (a feature a Stage 4 mode excludes)
+ *  arrive as ApiError. */
 export function fetchFeatures(profile: Profile, sourceSha256?: string, toggle?: FeatureToggle): Promise<FeaturesResult> {
   return api<FeaturesResult>('/features', { method: 'POST', body: JSON.stringify({ profile, sourceSha256, toggle: toggle ?? null }) })
 }

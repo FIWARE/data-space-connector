@@ -1,0 +1,36 @@
+# Two modes that write one element over a base element of its key (ADR 0030): a question of each, gated on its mode,
+# so the two owners never render together.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [scorpio]
+lists:
+  - path: scorpio.env
+    key: name
+    base:
+      - {name: OTEL_ENABLED, value: "false"}
+      - {name: OTEL_ENDPOINT, value: ""}
+      - {name: LOG_LEVEL, value: info}
+infrastructure:
+  - id: otlp
+    title: Tracing
+    modes:
+      - id: bundled
+        label: Install a collector with the connector
+        questions:
+          - id: collector
+            type: url
+            label: In-cluster endpoint
+            default: http://otel-collector:4317
+            targets:
+              - path: scorpio.env
+                element: {key: OTEL_ENDPOINT, value: {value: "{{ .infra.otlp.collector }}"}}
+      - id: external
+        label: Use an existing collector
+        questions:
+          - id: endpoint
+            type: url
+            label: Endpoint
+            targets:
+              - path: scorpio.env
+                element: {key: OTEL_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}

@@ -110,6 +110,17 @@ func (l CompiledList) KeyOf(e any) (string, bool) {
 	return s, ok
 }
 
+// IsBase reports whether e equals the base element of its key, which an owned element of that key replaces as
+// unedited (ADR 0030).
+func (l CompiledList) IsBase(e any) bool {
+	key, ok := l.KeyOf(e)
+	if !ok {
+		return false
+	}
+	i := slices.IndexFunc(l.Base, func(b map[string]any) bool { k, _ := l.KeyOf(b); return k == key })
+	return i >= 0 && reflect.DeepEqual(e, any(l.Base[i]))
+}
+
 // Collision returns the first unique field of l whose value in owned a foreign element shares, and that element's
 // index in foreign. The render and the load both decide with it whether a mechanism is withheld (ADR 0025).
 func (l CompiledList) Collision(owned map[string]any, foreign []any) (string, int, bool) {
@@ -275,13 +286,14 @@ func compileValue(name string, v any, refs map[string]bool) (any, error) {
 }
 
 // checkElements ties element and each targets to the lists table: an element writes into a declared list, under
-// a key no other element or base element has, without its key field in the value and without sharing a unique
-// value with another owned or a base element; each is refused on a declared list; every list has an element; a
-// mechanism's targets all write elements.
+// a key no other element that may render with it has, without its key field in the value and without sharing a
+// unique value with another owned or a base element; an element over a base element's key replaces it in place
+// (ADR 0030); each is refused on a declared list; every list has an element; a mechanism's targets all write elements.
 func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 	type owned struct {
-		key, where string
-		value      map[string]any
+		key, where, foundation string
+		target                 CompiledTarget
+		value                  map[string]any
 	}
 	byList := make([][]owned, len(lists))
 	for i := range fs {
@@ -303,10 +315,9 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 			if _, ok := t.Element.value[l.Key]; ok {
 				return fmt.Errorf("%s: element value holds the key field %s; element.key sets it", where, l.Key)
 			}
-			if b := slices.IndexFunc(l.Base, func(e map[string]any) bool { return e[l.Key] == any(t.Element.Key) }); b >= 0 {
-				return fmt.Errorf("%s: element %s is base[%d] of list %q", where, t.Element.Key, b, t.Path)
-			}
-			for _, o := range byList[k] {
+			// Owners that never render together (two modes of one dependency) may share a key, as a leaf may.
+			rivals := slices.DeleteFunc(slices.Clone(byList[k]), func(o owned) bool { return exclusive(o.foundation, o.target, fs[i].ID, *t) })
+			for _, o := range rivals {
 				if o.key == t.Element.Key {
 					return fmt.Errorf("%s: element %s of list %q is already written by %s", where, t.Element.Key, t.Path, o.where)
 				}
@@ -319,16 +330,17 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 				if _, isTpl := v.(*template.Template); isTpl || !isScalar(v) {
 					return fmt.Errorf("%s: element %s: unique field %s must be a literal scalar", where, t.Element.Key, u)
 				}
-				for _, o := range byList[k] {
+				for _, o := range rivals {
 					if o.value[u] == v {
 						return fmt.Errorf("%s: element %s shares %s %v with %s", where, t.Element.Key, u, v, o.where)
 					}
 				}
-				if b := slices.IndexFunc(l.Base, func(e map[string]any) bool { return e[u] == v }); b >= 0 {
+				// The base element of the element's own key is the one it replaces, so it cannot collide.
+				if b := slices.IndexFunc(l.Base, func(e map[string]any) bool { return e[u] == v && e[l.Key] != any(t.Element.Key) }); b >= 0 {
 					return fmt.Errorf("%s: element %s shares %s %v with base[%d] of list %q", where, t.Element.Key, u, v, b, t.Path)
 				}
 			}
-			byList[k] = append(byList[k], owned{key: t.Element.Key, where: where, value: t.Element.value})
+			byList[k] = append(byList[k], owned{key: t.Element.Key, where: where, foundation: fs[i].ID, target: *t, value: t.Element.value})
 		}
 	}
 	for k, l := range lists {

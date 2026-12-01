@@ -26,7 +26,7 @@
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], doc: doc/a.md}
 - name: when missing
-  err: "when, distinct, didWebHost, memoryLimit, caCoverage, noProxyCoverage, valueSet or componentUnset is missing"
+  err: "when, distinct, didWebHost, memoryLimit, caCoverage, noProxyCoverage, valueSet, componentUnset or inClusterReference is missing"
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, message: M, doc: doc/a.md}
 - name: field is not a foundation

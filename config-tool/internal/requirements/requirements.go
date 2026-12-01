@@ -23,16 +23,21 @@ type Secret struct {
 }
 
 // Secrets returns the Secrets p's given and derived answers name, each once, in bundle order. A requirement whose name
-// reads an unanswered question, or whose When does not hold, is left out; rows naming the same Secret merge their keys
-// and keep the first purpose. The error is render.Answers'.
+// or keys read an unanswered question, or whose When does not hold, is left out; rows naming the same Secret merge their keys
+// and keep the first purpose. A requirement of a component a chosen mode removes is left out (ADR 0030). The error is
+// render.Answers'.
 func Secrets(b model.Bundle, p profile.Profile) ([]Secret, error) {
 	answers, err := render.Answers(b, p)
 	if err != nil {
 		return nil, err
 	}
+	ex := p.Exclusion(b)
 	var secrets []Secret
 	for _, r := range b.Requirements() {
-		name, ok, err := r.Resolve(answers)
+		if ex.Drops(r.Features, slices.Concat(r.Refs, r.Requires)...) {
+			continue
+		}
+		name, keys, ok, err := r.Resolve(answers)
 		if err != nil {
 			return nil, fmt.Errorf("requirement %s: %w", strings.Join(r.Keys, ","), err)
 		}
@@ -44,7 +49,7 @@ func Secrets(b model.Bundle, p profile.Profile) ([]Secret, error) {
 			secrets = append(secrets, Secret{Namespace: p.Target.Namespace, Name: name, Purpose: r.Purpose})
 			i = len(secrets) - 1
 		}
-		for _, k := range r.Keys {
+		for _, k := range keys {
 			if !slices.Contains(secrets[i].Keys, k) {
 				secrets[i].Keys = append(secrets[i].Keys, k)
 			}

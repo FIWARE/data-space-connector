@@ -5,8 +5,9 @@
 # The foundations list (ADR 0020) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
 #   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
 #   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
-#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI), each
-#            checked with one pattern; port, a string of 1-65535;
+#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI) |
+#            secretKey (a Secret data key) | realm (a Keycloak realm name), each checked with one pattern; port, a
+#            string of 1-65535;
 #            choice, one of its options;
 #            bool, true or false; credentialTypes, a list of {type, description?}. Only copy writes a bool or a list
 #   group    organization | dataspace | network (default) | platform | egress: the Stage 3 panel that asks it
@@ -21,6 +22,7 @@
 #   targets  {path, fn, args, sep, requires}; a target referencing an unanswered id, or one whose requires are
 #            not all resolved, writes nothing. The list forms (ADR 0025):
 #            element {key, value}: one element of a list the lists table declares, found by its key field;
+#              an element whose key is a base element's takes that element's place (ADR 0030)
 #              mechanism names the elements that render together, or not at all after a unique collision or a
 #              conflict from the mechanisms table
 #            each, within: a key path written into every loaded element of the list at path that holds the
@@ -84,6 +86,11 @@
 #             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
 #             does not resolve while the question's own when holds. The message may use {{ .component }} (the
 #             row's label) and {{ .field }}
+#   inClusterReference {hosts, except, skip}, with field and when as its precondition: a finding per final-values
+#             location (a string leaf, a map key, a string in a JSON leaf) naming a resolved host as a hostname
+#             (ADR 0030). hosts and except are templates over answers and the reserved refs; an unresolved one is
+#             dropped, and a host equal to an except entry's hostname, ignoring case, is not searched. skip lists
+#             chart paths whose subtrees are not searched. The message may use {{ .path }} and {{ .host }}
 #
 # The infrastructure list (ADR 0026) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
 # infra.<dependency>.mode, a choice without a default, and infra.<dependency>.<question> per question, which
@@ -109,9 +116,15 @@
 #                it, set entries in order; {{ .target.namespace }} is the only template content a set entry may hold.
 #                internal/model/prerequisites_doc_test.go keeps the commands verbatim in the doc
 #   modes        [{id, label, note, warning, doc, development, productionDoc, targets, questions, perIngress,
-#                perIngressQuestion, perComponent}]: id is bundled | cluster | external; development (suitable for
-#                development only) needs productionDoc. Every target of a mode, its questions' and rows' included,
-#                renders only while the mode is chosen, so two modes may write one path
+#                perIngressQuestion, perComponent, excludes, omits}]: id is bundled | cluster | external; development
+#                (suitable for development only) needs productionDoc. Every target of a mode, its questions' and rows'
+#                included, renders only while the mode is chosen, so two modes may write one path or one element
+#                key. A mode's, a question's or a row's target may write an element, never each or mechanism. Two
+#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030)
+#     excludes   feature ids the chosen mode forces off and stops offering, closed over requires; computed, never
+#                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0030)
+#     omits      Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns; the
+#                answer stays, and an owned list closes the gap of an omitted element
 #     questions  {id, type, label, help, doc, options, default, defaults, features, when: {question, equals},
 #                readOnly, targets}: as a foundation; id is one segment, unique across the modes, never mode; when
 #                names a question of the same mode by its local id and gates the question and its targets. Unlike a
@@ -120,7 +133,7 @@
 #                {{ .infra.<dependency>.<id>.<row> }}. defaults [{when: {question, equals}, value}] is ordered, and
 #                the first entry whose when holds wins; a secretName question may carry a nameless requirement
 #     perIngress [{key, fn, args, sep}]: a target below every ingresses row's path, rendered only while the row's
-#                owner resolves
+#                owner resolves; it and perIngressQuestion are gated on the owner's features too
 #     perIngressQuestion {id, type, label, help, doc, key, replaces}: asked once per ingresses row, as
 #                <id>.<ingress id>, and copied to key below the row's path. replaces writes over the owner's
 #                unconditional target at that path, whose template or constant becomes the default
@@ -131,7 +144,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 23
+revision: 24
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -608,6 +621,115 @@ rules:
       The marketplace has no MongoDB host, so it would connect to the chart's in-cluster server, which this mode does
       not deploy.
     doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
+  # An external mode removes the in-cluster component, but keys the tool does not own may still name it. The except
+  # keeps an existing Keycloak at the derived host.keycloak from warning on every correct reference.
+  - id: keycloak-external-references
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak
+    when: [{field: infrastructure.keycloak, equals: external}]
+    inClusterReference:
+      hosts: ["{{ .target.release }}-keycloak", "{{ .host.keycloak }}"]
+      except: ["{{ .infra.keycloak.url }}"]
+      skip: [keycloak]
+    message: >-
+      {{ .path }} still names {{ .host }}, the connector's own Keycloak, which this mode does not deploy. Point it at
+      the existing Keycloak's issuer.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+  - id: otlp-external-references
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.otlp
+    when: [{field: infrastructure.otlp, equals: external}]
+    inClusterReference:
+      hosts: ["{{ .target.release }}-opentelemetry-collector"]
+      skip: [opentelemetry-collector]
+    message: >-
+      {{ .path }} still names {{ .host }}, the in-cluster OpenTelemetry Collector, which this mode does not deploy.
+      Point it at the existing OTLP endpoint.
+    doc: doc/deployment-integration/observability/README.md
+  - id: vault-external-references
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.vault
+    when: [{field: infrastructure.vault, equals: external}]
+    inClusterReference:
+      hosts: ["{{ .target.release }}-vault"]
+      skip: [vault]
+    message: >-
+      {{ .path }} still names {{ .host }}, the in-cluster Vault, which this mode does not deploy. Remove it, or point
+      it at the existing Vault.
+    doc: doc/deployment-integration/production/VAULT.md
+  # An unanswered question of an external mode leaves the chart's default in place, which names the in-cluster
+  # component the mode switches off; for Vault, the clear-text token "root" as well.
+  - id: vault-address-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.vault.address
+    when:
+      - {field: features.dsp.edc, equals: "on"}
+      - {field: infrastructure.vault, equals: external}
+      - {field: infrastructure.vault.address, unset: true}
+    message: >-
+      The connector has no Vault address, so it would connect to the chart's in-cluster Vault, which this mode does
+      not deploy.
+    doc: doc/deployment-integration/production/VAULT.md
+  - id: vault-secret-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.vault.secret
+    when:
+      - {field: features.dsp.edc, equals: "on"}
+      - {field: infrastructure.vault, equals: external}
+      - {field: infrastructure.vault.secret, unset: true}
+    message: >-
+      The connector has no token Secret, so it would send the chart's default token to the existing Vault, written
+      in clear text into a ConfigMap.
+    doc: doc/deployment-integration/production/VAULT.md
+  - id: otlp-endpoint-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.otlp.endpoint
+    when:
+      - {field: features.obs.tracing, equals: "on"}
+      - {field: infrastructure.otlp, equals: external}
+      - {field: infrastructure.otlp.endpoint, unset: true}
+    message: >-
+      The components have no OTLP endpoint, so they would send their traces to the in-cluster collector, which this
+      mode does not deploy.
+    doc: doc/deployment-integration/observability/README.md
+  # A bool takes no default in the bundle, so an open answer keeps the chart's plaintext default (ADR 0030).
+  - id: otlp-insecure-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.otlp.insecure
+    when:
+      - {field: features.obs.tracing, equals: "on"}
+      - {field: infrastructure.otlp, equals: external}
+      - {field: infrastructure.otlp.insecure, unset: true}
+    message: >-
+      Plaintext is left open, so the chart's default applies and the components send their traces without TLS.
+      Answer No for an https:// endpoint.
+    doc: doc/deployment-integration/observability/README.md
+  # Stage 6 configures against the existing issuer (internal/issuer), which needs both answers.
+  - id: keycloak-url-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak.url
+    when:
+      - {field: infrastructure.keycloak, equals: external}
+      - {field: infrastructure.keycloak.url, unset: true}
+    message: The existing Keycloak has no base URL, so its issuer and endpoints cannot be derived.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+  - id: keycloak-realm-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak.realm
+    when:
+      - {field: infrastructure.keycloak, equals: external}
+      - {field: infrastructure.keycloak.realm, unset: true}
+    message: The existing Keycloak has no realm, so its issuer and endpoints cannot be derived.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -726,6 +848,48 @@ lists:
       - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
       - {name: OTEL_METRICS_EXPORTER, value: none}
       - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: tm-forum-api.defaultConfig.additionalEnvVars
+    key: name
+    base:
+      - {name: API_EXTENSION_ENABLED, value: "true"}
+      - {name: GENERAL_NGSILDORQUERYVALUE, value: ","}
+      - {name: GENERAL_NGSILDORQUERYKEY, value: ","}
+      - {name: GENERAL_ENCLOSEQUERY, value: "false"}
+      - {name: OTEL_SDK_DISABLED, value: "true"}
+      - {name: OTEL_SERVICE_NAME, value: tm-forum-api}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: marketplace.bizEcosystemChargingBackend.extraEnvVars
+    key: name
+    base:
+      - {name: OTEL_SDK_DISABLED, value: "true"}
+      - {name: OTEL_SERVICE_NAME, value: marketplace}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: fdsc-edc.common.deployment.additionalEnvVars
+    key: name
+    base:
+      - {name: JAVA_TOOL_OPTIONS, value: "-javaagent:/otel-agent/opentelemetry-javaagent.jar"}
+      - {name: OTEL_SERVICE_NAME, value: fdsc-edc}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_EXPORTER_OTLP_INSECURE, value: "true"}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_RESOURCE_ATTRIBUTES, value: "service.name=fdsc-edc"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
   - path: contract-management.deployment.initContainers
     key: name
   - path: contract-management.deployment.additionalVolumes
@@ -758,7 +922,7 @@ noProxyServices:
 # Cluster objects the rendered values reference and the user creates before installing; NEXT_STEPS.md lists them.
 #   kind     secret
 #   name     a template over answers; the requirement applies only while all of them resolve
-#   key      the data key the object must hold
+#   key      the data key the object must hold, or keys several; each may be a template over answers like name
 requirements:
   - {kind: secret, name: "{{ .ca.privateSecret }}", key: ca.crt,
      purpose: The PEM bundle of the private CA that signs the public hosts.}
@@ -1218,6 +1382,178 @@ infrastructure:
             label: Secret
             help: An existing Secret that holds the component's password. The tool never asks for a password.
             requirement: {kind: secret}
+  # Owned by no feature (dsp.edc owns fdsc-edc and identityhub, which use it), so bundled writes the switch, which the
+  # chart defaults to false. external is token-only: the chart has no keys for other auth methods (ADR 0030).
+  - id: vault
+    title: Secret store (HashiCorp Vault)
+    help: >-
+      Where IdentityHub and the EDC connector keep the participant's signing key and the STS client secret.
+    doc: doc/deployment-integration/production/VAULT.md
+    features: [dsp.edc]
+    modes:
+      - id: bundled
+        label: Deploy Vault with the connector
+        development: true
+        productionDoc: doc/deployment-integration/production/VAULT.md
+        targets:
+          - {path: vault.enabled, fn: const, args: [true]}
+      - id: external
+        label: Use an existing Vault
+        note: The tool asks for the name of a Secret holding the token, never for the token itself.
+        omits: [host.vault]
+        # fdsc-edc cannot read the parent's values, so the connector gets a hand-copied mirror of vault.hashicorp.
+        targets:
+          - {path: vault.enabled, fn: const, args: [false]}
+        questions:
+          - id: address
+            type: url
+            label: Address
+            help: The Vault's address as the connector reaches it, for example https://vault.example.org:8200.
+            targets:
+              - {path: vault.hashicorp.url, fn: copy, args: ["{{ .infra.vault.address }}"]}
+              - {path: fdsc-edc.common.config.vault.hashicorp.url, fn: copy, args: ["{{ .infra.vault.address }}"]}
+          - id: secret
+            type: secretName
+            label: Token Secret
+            help: An existing Secret that holds the Vault token. The tool never asks for the token.
+            targets:
+              - {path: vault.hashicorp.existingSecret, fn: copy, args: ["{{ .infra.vault.secret }}"]}
+              - {path: fdsc-edc.common.config.vault.hashicorp.existingSecret, fn: copy, args: ["{{ .infra.vault.secret }}"]}
+          - id: tokenKey
+            type: secretKey
+            label: Token key
+            default: token
+            help: The key in that Secret that holds the token.
+            targets:
+              - {path: vault.hashicorp.existingSecretTokenKey, fn: copy, args: ["{{ .infra.vault.tokenKey }}"]}
+              - {path: fdsc-edc.common.config.vault.hashicorp.existingSecretTokenKey, fn: copy, args: ["{{ .infra.vault.tokenKey }}"]}
+        requirements:
+          - kind: secret
+            name: "{{ .infra.vault.secret }}"
+            keys: ["{{ .infra.vault.tokenKey }}"]
+            purpose: >-
+              A Vault token with read and write access to the connector's KV v2 engine, mounted at /v1/secret
+              (vault.hashicorp.paths.secret). The engine has to exist already: the bundled Vault's setup does not
+              run against an existing one.
+  # The switch belongs to obs.tracing (US-5.3), so bundled writes nothing. The subchart workloads carry static env
+  # elements, which external writes as well; the elements that turn tracing on stay with the feature.
+  - id: otlp
+    title: Tracing (OTLP collector)
+    help: Where the components send their traces.
+    doc: doc/deployment-integration/observability/README.md
+    features: [obs.tracing]
+    modes:
+      - id: bundled
+        label: Deploy the OpenTelemetry Collector with the connector
+      - id: external
+        label: Use an existing OTLP endpoint
+        note: The tool asks for the name of a Secret holding the authorization header, never for the header itself.
+        targets:
+          - {path: opentelemetry-collector.enabled, fn: const, args: [false]}
+        questions:
+          - id: endpoint
+            type: url
+            label: Endpoint
+            help: The OTLP endpoint, for example https://otlp.example.org:4317.
+            targets:
+              - {path: tracing.exporter.otlp.endpoint, fn: copy, args: ["{{ .infra.otlp.endpoint }}"]}
+              - path: scorpio.additionalEnvVars
+                element: {key: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: tm-forum-api.defaultConfig.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: contract-management.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: marketplace.bizEcosystemChargingBackend.extraEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: fdsc-edc.common.deployment.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+          - id: protocol
+            type: choice
+            label: Protocol
+            default: grpc
+            options:
+              - {value: grpc, label: gRPC}
+              - {value: http/protobuf, label: HTTP (protobuf)}
+            targets:
+              - {path: tracing.exporter.otlp.protocol, fn: copy, args: ["{{ .infra.otlp.protocol }}"]}
+              - path: scorpio.additionalEnvVars
+                element: {key: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: tm-forum-api.defaultConfig.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: contract-management.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: marketplace.bizEcosystemChargingBackend.extraEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: fdsc-edc.common.deployment.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+          - id: insecure
+            type: bool
+            label: Plaintext
+            help: >-
+              Yes only for a collector reached over plain http://, without TLS. Answer No for an https://
+              endpoint: left open, the chart's own default applies, which is plaintext.
+            targets:
+              - {path: tracing.exporter.otlp.insecure, fn: copy, args: ["{{ .infra.otlp.insecure }}"]}
+              - path: fdsc-edc.common.deployment.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_INSECURE, value: {value: "{{ .infra.otlp.insecure }}"}}
+          - id: headersSecret
+            type: secretName
+            label: Header Secret
+            help: >-
+              An existing Secret that holds the authorization header the endpoint expects. The tool never asks for
+              the header.
+        requirements:
+          - kind: secret
+            name: "{{ .infra.otlp.headersSecret }}"
+            keys: [OTEL_EXPORTER_OTLP_HEADERS, QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS, KC_TRACING_HEADER_AUTHORIZATION]
+            purpose: >-
+              The endpoint's authorization header, under one key per kind of reader, so that one envFrom serves every
+              workload. The chart has no key for it: add the Secret to the envFrom of each traced workload yourself.
+              OTEL_EXPORTER_OTLP_HEADERS (authorization=Bearer <token>) is read by the OpenTelemetry Java agent and SDK
+              workloads: fdsc-edc, tm-forum-api, contract-management, the marketplace and the connector's own.
+              QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS (the same value) is read by Scorpio.
+              KC_TRACING_HEADER_AUTHORIZATION (Bearer <token>, without the header name) is read by Keycloak. An
+              fdsc-edc deployment that sets its own additionalEnvVars replaces the common list, endpoint included.
+  # identity.issuer owns the switch, so bundled writes nothing; external switches it off and excludes that feature.
+  # The tool keeps the issuer's answers for Stage 6 (internal/issuer) and renders none of them (ADR 0030).
+  - id: keycloak
+    title: Credential issuer (Keycloak)
+    help: The Keycloak that issues the organization's Verifiable Credentials.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+    features: [identity.issuer]
+    modes:
+      - id: bundled
+        label: Deploy Keycloak with the connector
+      - id: external
+        label: Use an existing Keycloak
+        note: >-
+          Credential issuance by the connector's own Keycloak, the wallet clients and eIDAS are switched off while
+          this mode is chosen.
+        excludes: [identity.issuer]
+        targets:
+          - {path: keycloak.enabled, fn: const, args: [false]}
+        questions:
+          - id: url
+            type: url
+            label: Base URL
+            help: The Keycloak's base URL, for example https://keycloak.example.org.
+          - {id: realm, type: realm, label: Realm, help: The realm that issues the credentials.}
+          - id: issuer
+            type: url
+            label: Issuer
+            default: "{{ .infra.keycloak.url }}/realms/{{ .infra.keycloak.realm }}"
+          - id: credentialEndpoint
+            type: url
+            label: Credential endpoint
+            default: "{{ .infra.keycloak.url }}/realms/{{ .infra.keycloak.realm }}/protocol/oid4vc/credential"
+          - id: tokenEndpoint
+            type: url
+            label: Token endpoint
+            default: "{{ .infra.keycloak.url }}/realms/{{ .infra.keycloak.realm }}/protocol/openid-connect/token"
 foundations:
   - id: org.displayName
     stage: foundations

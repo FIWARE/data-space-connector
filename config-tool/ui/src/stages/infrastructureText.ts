@@ -218,3 +218,22 @@ export function prerequisiteReasonText(reason: Reason): string {
 export function pinnedVersionText(version: string): string {
   return `version ${version}`
 }
+
+/** What a Secret-name field's Secret must hold; `purpose` is bundle data. */
+export function secretKeysText(keys: readonly string[], purpose: string): string {
+  const held = `This Secret must hold the ${keys.length === 1 ? 'key' : 'keys'} ${keys.join(', ')}.`
+  return purpose ? `${held} ${purpose}` : held
+}
+
+/** Stands in for a key an answer not given yet names, so the note reads "the key named in "Token key"". */
+export function pendingKeyText(label: string): string {
+  return `named in "${label}"`
+}
+
+/** The note below a mode that excludes features (ADR 0030); the titles are bundle data. */
+export function excludesText(titles: readonly string[]): string {
+  return `This turns off ${titles.join(', ')}: the existing service provides the issuance, and Stage 5 no longer offers them.`
+}
+
+/** The heading over the list elements of a mode that the loaded file keeps from being written (`Tree.Withheld`). */
+export const WITHHELD_HEADING = 'Not written because of the loaded file:'

@@ -2,7 +2,7 @@
 import type { Dependency } from '../api/infrastructure'
 import { DetectAction, type ProbeStatus, type ScanResult, type Suggestion } from '../api/scan'
 import { INFRA_SOURCE_DETECTED, TargetType, type Answers, type InfraChoice, type Session } from './answers'
-import { featureOff } from './foundations'
+import { dependencyHidden } from './infrastructure'
 
 /** What a scan was taken for; any change makes it stale. `kubeconfig` empty means the default rules. */
 export interface ScanKey {
@@ -65,9 +65,9 @@ export function currentScanResult(answers: Answers, session: Session): ScanResul
   return 'key' in key && scannedFor(session.scan, key.key) ? session.scan?.result : undefined
 }
 
-/** The ids of the dependencies Stage 4 hides under `answers`' features (`infraHidden`). */
-export function hiddenDependencies(dependencies: readonly Dependency[] = [], answers: Pick<Answers, 'role' | 'features'>): string[] {
-  return dependencies.filter((d) => featureOff({ features: d.features }, answers)).map((d) => d.id)
+/** The ids of the dependencies Stage 4 hides under `answers`' features and exclusions (`dependencyHidden`). */
+export function hiddenDependencies(dependencies: readonly Dependency[] = [], answers: Pick<Answers, 'role' | 'features' | 'infrastructure'>): string[] {
+  return dependencies.filter((d) => dependencyHidden(d, dependencies, answers)).map((d) => d.id)
 }
 
 function isDetected(choice: InfraChoice | undefined): choice is InfraChoice {

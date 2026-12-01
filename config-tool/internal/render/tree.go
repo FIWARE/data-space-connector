@@ -13,6 +13,9 @@ type Tree struct {
 	Leaves []Leaf `json:"leaves"`
 	// Withheld are the mechanisms left out for an edited list, a collision with a foreign element or a conflict (ADR 0025).
 	Withheld []Withheld `json:"withheld,omitempty"`
+	// Truncated maps each owned list a chosen mode shortened (ADR 0030) to its rendered length; a writer and every
+	// reader of the final values drop the loaded elements at or past it, which would otherwise survive the overlay.
+	Truncated map[string]int `json:"truncated,omitempty"`
 }
 
 // Leaf is one chart key the render writes. Path is chart-relative.

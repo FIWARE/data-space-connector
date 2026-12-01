@@ -57,6 +57,8 @@ type chartValues struct {
 	leaves map[string]render.Leaf
 	// res is the loaded file; nil when nothing is loaded.
 	res *load.Result
+	// truncated is render.Tree.Truncated: the loaded elements past these lengths are not final.
+	truncated map[string]int
 }
 
 func newChartValues(tree render.Tree, res *load.Result) chartValues {
@@ -64,7 +66,19 @@ func newChartValues(tree render.Tree, res *load.Result) chartValues {
 	for _, l := range tree.Leaves {
 		leaves[l.Path.String()] = l
 	}
-	return chartValues{leaves: leaves, res: res}
+	return chartValues{leaves: leaves, res: res, truncated: tree.Truncated}
+}
+
+// cut reports whether p lies in a loaded element past the end of a list the render shortened.
+func (v chartValues) cut(p roundtrip.Path) bool {
+	for k := range p {
+		if i, ok := p[k].Index(); ok {
+			if n, ok := v.truncated[p[:k].String()]; ok && i >= n {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // rendered returns the value the tree writes at p; a pinned leaf defers to the loaded file, so it is not one.
@@ -78,7 +92,7 @@ func (v chartValues) rendered(p roundtrip.Path) (any, bool) {
 
 // loaded returns the node of the loaded file at chart path p.
 func (v chartValues) loaded(p roundtrip.Path) (*yaml.Node, bool) {
-	if v.res == nil {
+	if v.res == nil || v.cut(p) {
 		return nil, false
 	}
 	n, err := v.res.Doc.Lookup(slices.Concat(v.res.Root, p))

@@ -244,13 +244,30 @@
   override:
     infrastructure:
       - {id: db, title: DB, modes: [{id: bundled, label: Bundled, questions: [{id: ns, type: string, label: NS, readOnly: true}]}]}
-- name: element target on an infrastructure answer
-  err: 'element and each targets are not allowed on an infrastructure answer'
+- name: each target on a mode question
+  err: 'questions[0] (host): targets[0]: each targets are not allowed on an infrastructure answer'
   override:
     infrastructure:
       - id: db
         title: DB
-        modes: [{id: bundled, label: Bundled, targets: [{path: postgres.env, element: {key: A, value: {value: x}}}]}]
+        modes:
+          - {id: external, label: External, questions: [{id: host, type: hostname, label: H, targets: [{path: postgres.routes, each: host, fn: copy, args: ["{{ .infra.db.host }}"]}]}]}
+- name: mechanism on a mode question
+  err: 'questions[0] (host): targets[0]: mechanism is not allowed on an infrastructure answer'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        modes:
+          - {id: external, label: External, questions: [{id: host, type: hostname, label: H, targets: [{path: postgres.env, mechanism: m, element: {key: A, value: {value: "{{ .infra.db.host }}"}}}]}]}
+- name: mode question element on an undeclared list
+  err: 'element list "postgres.env" is not declared in the lists table'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        modes:
+          - {id: external, label: External, questions: [{id: host, type: hostname, label: H, targets: [{path: postgres.env, element: {key: A, value: {value: "{{ .infra.db.host }}"}}}]}]}
 - name: target reading an unknown answer
   err: 'references unknown answer "infra.db.port"'
   override:
@@ -303,7 +320,7 @@
               replaces: true
               requirement: {kind: secret, name: "{{ .domain.base }}", keys: [tls.crt], purpose: P}
 - name: mode requirement without keys
-  err: 'modes[0] (cluster): requirements[0]: key must be a non-empty literal'
+  err: 'modes[0] (cluster): requirements[0]: key must be non-empty'
   override:
     infrastructure:
       - id: db
