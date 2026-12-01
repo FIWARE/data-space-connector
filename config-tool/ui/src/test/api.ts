@@ -10,7 +10,8 @@ import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, Ren
 import type { Feature, Offer, PresetResult, RoleCatalogue, RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
-import type { ScanResult } from '../api/scan'
+import type { ProbeResult, ScanReason, ScanResult } from '../api/scan'
+import { Reason, type InstallSpec, type Prerequisite } from '../api/prerequisites'
 import type { ProgressEvent } from '../api/client'
 
 /** The model the real 10.16.0 bundle produces. */
@@ -922,6 +923,69 @@ export function refusedInfrastructure(status: number): string {
 /** The dependencies GET /api/infrastructure answers by default. */
 export const INFRASTRUCTURE: InfrastructureList = { dependencies: [CERT_MANAGER] }
 
+/** The body of POST /api/prerequisites; `scan` is the `cluster.Result` part of a scan only. */
+export interface PrerequisitesBody {
+  profile: Profile
+  scan?: { reachable: boolean; reason?: ScanReason; probes: ProbeResult[] }
+}
+
+const INSTALL_DOC = 'doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once'
+
+/** The bundle's `install:` blocks of the three cluster-wide dependencies. */
+export const INSTALL_SPECS = {
+  certManager: {
+    repo: 'jetstack',
+    repoURL: 'https://charts.jetstack.io',
+    chart: 'cert-manager',
+    version: 'v1.21.3',
+    release: 'cert-manager',
+    namespace: 'cert-manager',
+    set: ['crds.enabled=true'],
+    why: 'cert-manager owns cluster-wide CRDs and webhooks.',
+    doc: INSTALL_DOC,
+  },
+  postgres: {
+    repo: 'postgres-operator-charts',
+    repoURL: 'https://opensource.zalando.com/postgres-operator/charts/postgres-operator',
+    chart: 'postgres-operator',
+    version: '1.15.1',
+    release: 'postgres-operator',
+    namespace: 'postgres-operator',
+    why: 'The Postgres operator owns the cluster-wide postgresql CRD.',
+    doc: INSTALL_DOC,
+  },
+  mongo: {
+    repo: 'mongodb',
+    repoURL: 'https://mongodb.github.io/helm-charts',
+    chart: 'community-operator',
+    version: '0.13.0',
+    release: 'mongo-operator',
+    namespace: 'mongo-operator',
+    set: ['operator.watchNamespace="*"', 'database.namespace={{ .target.namespace }}'],
+    why: 'The MongoDB operator owns the cluster-wide MongoDBCommunity CRD.',
+    doc: INSTALL_DOC,
+  },
+} satisfies Record<string, InstallSpec>
+
+/** `model.InstallSpec.Commands`: the two lines that install `spec` once, for the release namespace `namespace`. */
+export function installCommands(spec: InstallSpec, namespace: string): string[] {
+  const set = (spec.set ?? []).flatMap((v) => ['--set', v.replaceAll('{{ .target.namespace }}', namespace || '<your_namespace>')])
+  return [
+    `helm repo add ${spec.repo} ${spec.repoURL}`,
+    ['helm', 'install', spec.release, `${spec.repo}/${spec.chart}`, '--version', spec.version, '--namespace', spec.namespace, '--create-namespace', ...set].join(' '),
+  ]
+}
+
+/** A prerequisites fake as the server answers without a scan: every dependency in mode cluster, `notScanned`. */
+export function clusterPrerequisites(body: PrerequisitesBody): Prerequisite[] {
+  return Object.entries(body.profile.infrastructure ?? {}).flatMap(([dependency, choice]) => {
+    const install = (INSTALL_SPECS as Record<string, InstallSpec | undefined>)[dependency]
+    if (choice.mode !== 'cluster' || !install) return []
+    const commands = installCommands(install, body.profile.target.namespace)
+    return [{ dependency, title: dependency, reason: Reason.NotScanned, probe: dependency, install, commands }]
+  })
+}
+
 /** A reachable scan of `context` that found nothing and suggests nothing. */
 export function emptyScan(context: string): ScanResult {
   return { reachable: true, context, probes: [], suggestions: {} }
@@ -975,6 +1039,7 @@ export function mockApi(
   dataspace: DataspaceFakes = {},
   infrastructure: (chart: string, version: string) => FoundationAnswer<InfrastructureList> = () => INFRASTRUCTURE,
   scan: (params: URLSearchParams) => ScanResult | number | Promise<ScanResult | number> = (params) => emptyScan(params.get('context') ?? ''),
+  prerequisites: (body: PrerequisitesBody) => Prerequisite[] | number = () => [],
 ) {
   vi.stubGlobal('WebSocket', FakeProgressSocket)
   const fakes = { ...PROFILE_DEFAULTS, ...profiles }
@@ -1043,6 +1108,10 @@ export function mockApi(
     if (url.pathname === '/api/cluster/scan') {
       const answer = await scan(url.searchParams)
       return typeof answer === 'number' ? json({ error: `scan refused (${answer})` }, answer) : json(answer)
+    }
+    if (url.pathname === '/api/prerequisites' && init?.method === 'POST') {
+      const answer = prerequisites(JSON.parse(String(init.body)) as PrerequisitesBody)
+      return typeof answer === 'number' ? json({ error: `prerequisites refused (${answer})` }, answer) : json({ prerequisites: answer })
     }
     return json({ error: 'not found' }, HTTP_NOT_FOUND)
   })

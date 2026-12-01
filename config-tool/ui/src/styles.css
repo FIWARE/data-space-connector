@@ -118,6 +118,7 @@ table.entries code { word-break: break-all; }
 .trial-release h4 { margin: 8px 0 4px; }
 .trial-release dd { font-size: 13px; font-weight: 400; }
 .trial-release pre { max-height: 320px; overflow: auto; font: 12px var(--mono); }
+.prerequisite pre { overflow: auto; font: 12px var(--mono); white-space: pre-wrap; word-break: break-all; }
 .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 35%); }
 .dialog { width: min(640px, 92vw); margin: 0; }

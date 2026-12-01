@@ -244,9 +244,15 @@ pom.xml                       # drives local-deploy + integration tests
   `features`). `external` asks host, port, database, user and an existing Secret per component, never a password
   (`internal/render/credentials_test.go`). Layout `perComponent`/`shared` (a role and schema each; Scorpio and
   IdentityHub keep their own databases). PostGIS is confirmed outside `bundled`; rule kinds `notEquals`, `componentUnset`.
-- US-4.3 (#133, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0028): read-only cluster scan in `internal/cluster`
+- US-4.3 (#133, shipped, ADR 0028): read-only cluster scan in `internal/cluster`
   (GET-only transport, per-probe failure, release payloads decoded in memory only, errors as categories without
   URLs). Bundle `detect:` maps a probe to a mode; core `internal/detect`; profile `infrastructure.<dep>.source: detected`.
+  The scan result is UI session state only (`session.scan`), never in the profile.
+- US-4.4 (#134, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0029): bundle `install:` per cluster-wide dependency
+  (structured; `model.InstallSpec.Commands` composes the helm lines). PREREQUISITES.md § *Installing the operators
+  once* is the reference and a test asserts the composed commands appear there verbatim. Core `internal/prerequisites`
+  (`Missing`: mode `cluster` and probe not found, or no scan), `POST /api/prerequisites`. Nothing runs a command.
+  Chart.yaml pins cert-manager `v1.21.3` (the doc said v1.21.2).
 
 ## Documentation
 

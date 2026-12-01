@@ -108,6 +108,7 @@ Why this and not something else:
 │    POST /api/validate       L1 schema · L2 rules · L3 helm template              │
 │    POST /api/load           values.yaml → profile + overrides + conflicts        │
 │    GET  /api/cluster/scan   detection for stage 4, incl. sealed-secrets and ESO
+│    POST /api/prerequisites  stage 4: missing operators and their install command │
     POST /api/secrets/*      generate · seal · apply; values pass through, never stored                                │
 │    POST /api/install        iteration 2, streams over the WebSocket              │
 └───────────────────────────────┬──────────────────────────────────────────────────┘
@@ -121,6 +122,7 @@ Why this and not something else:
 │   validate   L1 schema · L2 rules · L3 render · L4 preflight                     │
 │   chart      Helm SDK: pull, dependency update, template, install, upgrade       │
 │   cluster    client-go: discovery, CRDs, classes, existing releases              │
+│   prerequisites  missing cluster-wide operators → install commands (shown only)  │
 │   secrets    delivery modes, generation, sealing, apply — never persists a value
    export     values.yaml · .dscprofile.yaml · NEXT_STEPS.md · sealed-secrets.yaml                      │
 └──────────────────────────────────────────────────────────────────────────────────┘

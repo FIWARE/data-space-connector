@@ -345,6 +345,13 @@ when one issuer is found; with several, as above, it stays empty and lists them 
 carries the badge *pre-selected by detection in `<context>`* until it is edited. The recommendation shown when nothing
 is found (install command, *copy*, *switch to "install with"*) is US-4.4 and not part of this story.
 
+**As shipped (US-4.4, [ADR 0029](../adr/0029-config-tool-prerequisite-recommendations.md)).** The panel is headed
+*Install `<title>` first* and appears while the mode is *already in the cluster* and the scan did not see the controller
+outside this release, or no scan ran. It shows the reason, the `repo/chart` link with the pinned version, both helm
+lines unwrapped in one block with *Copy commands*, the bundle's why line with *Installing the operators once ↗*, and
+*dsc-config never runs this command.* *Run this for me* is not shown until iteration 2. There is no
+*switch to "install with"* button, because the mode radio above already does that.
+
 ## S5 — Features
 
 ```

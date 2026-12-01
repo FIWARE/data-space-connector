@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
 import type { Dependency, Mode } from '../api/infrastructure'
+import type { Prerequisite } from '../api/prerequisites'
 import { toProfile } from '../api/profile'
 import type { Finding, RenderResult } from '../api/render'
 import { DetectAction, ProbeStatus, type ProbeResult, type ScanResult, type Suggestion } from '../api/scan'
@@ -15,7 +16,18 @@ import { initialState, type Action, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { useStore } from '../state/context'
 import { StoreProvider } from '../state/store'
-import { CERT_MANAGER, emptyScan, FakeProgressSocket, FOUNDATIONS, mockApi, MONGO, POSTGRES, pushProgress } from '../test/api'
+import {
+  CERT_MANAGER,
+  clusterPrerequisites,
+  emptyScan,
+  FakeProgressSocket,
+  FOUNDATIONS,
+  mockApi,
+  MONGO,
+  POSTGRES,
+  pushProgress,
+  type PrerequisitesBody,
+} from '../test/api'
 import {
   couldNotReadText,
   DERIVED_BADGE,
@@ -25,6 +37,9 @@ import {
   NO_CONTEXT_TEXT,
   NO_RELEASE_TEXT,
   pendingIngressesText,
+  PREREQUISITE_RUN,
+  prerequisiteHeading,
+  prerequisiteReasonText,
   PRODUCTION_LINK,
   READ_ONLY_LINE,
   reasonText,
@@ -65,6 +80,8 @@ function findingsRender(findings: Finding[]) {
   return (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, handSet: [], findings, secrets: [] })
 }
 
+type PrerequisitesFake = (body: PrerequisitesBody) => Prerequisite[] | number
+
 const probe: { state: AppState; dispatch: (action: Action) => void } = { state: initialState, dispatch: () => undefined }
 
 function Probe() {
@@ -87,8 +104,16 @@ function renderStage({
   values = { 'domain.base': DOMAIN },
   namespace = NAMESPACE,
   features = {},
-}: { dependencies?: Dependency[]; findings?: Finding[]; values?: Record<string, AnswerValue>; namespace?: string; features?: Record<string, FeatureState> } = {}) {
-  mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender(findings) }, {}, () => ({ dependencies }))
+  prerequisites,
+}: {
+  dependencies?: Dependency[]
+  findings?: Finding[]
+  values?: Record<string, AnswerValue>
+  namespace?: string
+  features?: Record<string, FeatureState>
+  prerequisites?: PrerequisitesFake
+} = {}) {
+  mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender(findings) }, {}, () => ({ dependencies }), undefined, prerequisites)
   render(
     <StoreProvider initial={onInfrastructure(values, namespace, features)}>
       <Chrome stages={STAGES} />
@@ -322,6 +347,56 @@ describe('Infrastructure', () => {
       expect(toProfile(probe.state).infrastructure?.postgres?.answers?.['host.scorpio']).toBeUndefined()
     })
   })
+
+  describe('missing prerequisites', () => {
+    const PG_BUNDLED = 'Install the PostgreSQL operator with the connector'
+    const PG_CLUSTER = 'Use the PostgreSQL operator already in the cluster'
+    const MONGO_CLUSTER = 'Use the MongoDB operator already in the cluster'
+    const pgCard = () => screen.findByRole('region', { name: POSTGRES.title })
+    const pgChoose = async (mode: string) => userEvent.click(within(await pgCard()).getByRole('radio', { name: mode }))
+    const panel = (dependency: string) => screen.findByRole('region', { name: prerequisiteHeading(dependency) })
+    const commands = async (dependency: string) => (await panel(dependency)).querySelector('pre code')?.textContent ?? ''
+
+    /** `clusterPrerequisites` that also records every request body. */
+    function recording(): { bodies: PrerequisitesBody[]; fake: PrerequisitesFake } {
+      const bodies: PrerequisitesBody[] = []
+      return { bodies, fake: (body) => (bodies.push(body), clusterPrerequisites(body)) }
+    }
+
+    it('shows the pinned install command for PostgreSQL in cluster mode without a scan, and no run button', async () => {
+      renderStage({ dependencies: [POSTGRES], prerequisites: clusterPrerequisites })
+      await pgChoose(PG_CLUSTER)
+      expect(await commands('postgres')).toContain('helm install postgres-operator postgres-operator-charts/postgres-operator --version 1.15.1')
+      expect(await panel('postgres')).toHaveTextContent(prerequisiteReasonText('notScanned'))
+      expect(screen.queryByRole('button', { name: PREREQUISITE_RUN })).toBeNull()
+    })
+
+    it('shows no panel in bundled mode, also after leaving cluster mode', async () => {
+      const { bodies, fake } = recording()
+      renderStage({ dependencies: [POSTGRES], prerequisites: fake })
+      await pgChoose(PG_CLUSTER)
+      await panel('postgres')
+      await pgChoose(PG_BUNDLED)
+      await waitFor(() => expect(bodies.at(-1)?.profile.infrastructure?.postgres?.mode).toBe('bundled'))
+      await waitFor(() => expect(screen.queryByRole('region', { name: prerequisiteHeading('postgres') })).toBeNull())
+    })
+
+    it('puts the target namespace into the MongoDB command', async () => {
+      renderStage({ dependencies: [MONGO], features: enabled('market.local'), namespace: 'market', prerequisites: clusterPrerequisites })
+      await userEvent.click(within(await screen.findByRole('region', { name: MONGO.title })).getByRole('radio', { name: MONGO_CLUSTER }))
+      expect(await commands('mongo')).toContain('--set database.namespace=market')
+    })
+
+    it('shows nothing and keeps the stage usable when the request fails', async () => {
+      const HTTP_SERVER_ERROR = 500
+      let asked = 0
+      renderStage({ dependencies: [POSTGRES], prerequisites: () => (asked++, HTTP_SERVER_ERROR) })
+      await pgChoose(PG_CLUSTER)
+      await waitFor(() => expect(asked).toBeGreaterThan(1))
+      expect(screen.queryByRole('region', { name: prerequisiteHeading('postgres') })).toBeNull()
+      expect(within(await pgCard()).getByRole('radio', { name: PG_CLUSTER })).toBeChecked()
+    })
+  })
 })
 
 describe('Infrastructure: cluster detection', () => {
@@ -365,6 +440,7 @@ describe('Infrastructure: cluster detection', () => {
     context = CONTEXT_A,
     releaseName = RELEASE,
     namespace = NAMESPACE,
+    prerequisites,
   }: {
     scan?: ScanFake
     dependencies?: Dependency[]
@@ -374,6 +450,7 @@ describe('Infrastructure: cluster detection', () => {
     context?: string
     releaseName?: string
     namespace?: string
+    prerequisites?: PrerequisitesFake
   } = {}): URLSearchParams[] {
     const requests: URLSearchParams[] = []
     const byChart = (chart: string) => ({ dependencies: chart === 'trust-anchor' ? [] : dependencies })
@@ -381,7 +458,7 @@ describe('Infrastructure: cluster detection', () => {
       requests.push(params)
       return scan(params)
     }
-    mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender([]) }, {}, byChart, record)
+    mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender([]) }, {}, byChart, record, prerequisites)
     const base = onInfrastructure({ 'domain.base': DOMAIN }, namespace, features)
     const initial: AppState = {
       ...base,
@@ -417,6 +494,13 @@ describe('Infrastructure: cluster detection', () => {
     expect(screen.getByText(READ_ONLY_LINE)).toBeInTheDocument()
     expect(within(await card()).getByRole('radio', { name: CLUSTER })).toBeChecked()
     expect(toProfile(probe.state).infrastructure?.certManager).toMatchObject({ mode: 'cluster', source: DETECTED })
+  })
+
+  it('sends the probes of the current scan with the prerequisites request', async () => {
+    const bodies: PrerequisitesBody[] = []
+    renderScan({ prerequisites: (body) => (bodies.push(body), []) })
+    await waitFor(() => expect(bodies.at(-1)?.scan?.probes.map((p) => p.id)).toEqual(['certManager']))
+    expect(bodies.at(-1)?.scan).toEqual({ reachable: true, probes: certManagerScan(CONTEXT_A).probes })
   })
 
   it('offers two found issuers and fills none', async () => {

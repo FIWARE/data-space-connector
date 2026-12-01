@@ -107,6 +107,7 @@ internal/profile    core: the answer set and its .dscprofile.yaml format (ADR 00
 internal/atomicfile core: temp-file-and-rename writes that keep the file mode
 internal/cluster    core: kube context names from kubeconfig files, and the read-only cluster scan (ADR 0028)
 internal/detect     core: scan findings to Stage 4 mode suggestions, from the bundle's detect: (ADR 0028)
+internal/prerequisites core: missing cluster-wide prerequisites and their install commands, never run (ADR 0029)
 internal/render     core: answers to a values tree with provenance, fan-out and diff (ADR 0020)
 internal/roundtrip  core: parse / classify / merge / write of a values.yaml, byte-preserving
 internal/load       core: owned / recognized / unknown classification and the load report
@@ -620,6 +621,9 @@ infrastructure:
   - id: certManager   # one id segment
     title: TLS certificates (cert-manager)
     clusterWide: true # bundled must then carry warning and doc
+    install:          # required on a cluster-wide dependency with a cluster mode, refused elsewhere
+      {repo: jetstack, repoURL: https://charts.jetstack.io, chart: cert-manager, version: v1.21.3,
+       release: cert-manager, namespace: cert-manager, set: [crds.enabled=true], why: ..., doc: ...}
     modes:
       - id: bundled
         warning: A cluster can only have one cert-manager. ...
@@ -639,7 +643,10 @@ infrastructure:
            requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: ...}}
 ```
 
-A dependency is `{id, title, help, doc, clusterWide, features, components, modes}`. A mode is `{id, label, note, warning,
+A dependency is `{id, title, help, doc, clusterWide, features, detect, install, components, modes}`. `install:` names the
+upstream chart that installs the dependency once (see [Missing prerequisites](#missing-prerequisites)). Every field but
+`set` is required, and none but `why` may contain whitespace. `repoURL` is `https://`, `doc` carries an anchor, and a
+`set` entry is `key=value` whose only template is `{{ .target.namespace }}`. A mode is `{id, label, note, warning,
 doc, development, productionDoc, targets, questions, perIngress, perIngressQuestion, perComponent, requirements}`;
 `development: true` marks it *suitable for development* and requires `productionDoc`. A question has a foundation's
 fields plus `when`, `readOnly`, `features` and the gated `defaults: [{when, value}]`, of which the first that holds
@@ -816,6 +823,49 @@ DSC_SCAN_CONTEXT=kind-dsc-scan DSC_SCAN_EXPECT_ISSUER=selfsigned-issuer \
   go test -tags livecluster -run TestLiveCertManager -count=1 -v ./internal/cluster/
 kind delete cluster --name dsc-scan
 ```
+
+### Missing prerequisites
+
+A cluster-wide dependency in mode `cluster` has to be installed once, outside the connector's release
+([ADR 0029](../doc/adr/0029-config-tool-prerequisite-recommendations.md)). When it is missing, its card shows
+*Install `<title>` first*. The panel holds the upstream `repo/chart` link with the pinned version, the `helm repo add` and
+`helm install` lines in one block with a *Copy commands* button, the reason, the bundle's `why` line with a link to
+[installing the operators once](../doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once),
+and the note that dsc-config never runs the command. If the clipboard is missing or refuses, the button selects the
+text and says *Press Ctrl+C/⌘C to copy*.
+
+Core `internal/prerequisites.Missing` decides. A dependency is missing when it is shown (all its `features` are on),
+its mode is `cluster`, and the scan of its `detect.probe` did not see a controller that the target release does not
+own. A controller the release installed itself does not count: switching to `cluster` turns that subchart off, so the
+upgrade removes it. `bundled` and `external` never recommend anything.
+
+| Reason | When |
+|---|---|
+| `notScanned` | no scan (File target, no context, the CLI), or the cluster was unreachable |
+| `notFound` | the probe found neither the CRDs nor a controller |
+| `noController` | the CRDs are served, but no controller Deployment was seen |
+| `ownRelease` | every controller seen belongs to the target release |
+| `unknown` | the probe was denied, failed or missing, or the controller Deployments could not be listed |
+
+The command is composed, not stored: `model.InstallSpec.Commands` builds both lines from the dependency's `install:`
+block, and `{{ .target.namespace }}` in a `--set` becomes the connector's namespace, or `<your_namespace>` while
+it is unknown. `internal/model/prerequisites_doc_test.go` holds the bundle to the doc. `TestInstallCommandsInDoc`
+requires every composed command to appear verbatim in PREREQUISITES.md § *Installing the operators once*, after
+joining `\` continuations, with the placeholder namespace. `TestInstallVersionsMatchChart` compares the versions with
+the umbrella `Chart.yaml` for `cert-manager` and `community-operator`, and it is skipped when the chart version is not
+the bundle's. postgres-operator comes in through `decentralizedIam`, so only the doc check covers it.
+
+Nothing in this path runs a command or writes to a cluster. *Run this for me* (US-10.1, iteration 2) is a seam: the
+panel renders the button only when it is given an `onRun` callback, and Stage 4 never passes one. Each item of the
+response carries the structured `install` spec beside `commands`, so a later run can hand it to the Helm SDK without
+parsing a string.
+
+**API.** `POST /api/prerequisites` takes `{profile, scan}`, where `scan` is the UI's last `GET /api/cluster/scan` result
+(absent or `null` without one; unknown fields are refused). It returns `{prerequisites: [{dependency, title, reason,
+probe, install, commands}]}` in bundle order, never `null`. A malformed body or scan gives 400, and a profile that does
+not validate gives 422. The scan stays UI session state (ADR 0028). Stage 4 calls the endpoint, debounced, whenever a
+choice, a feature, the namespace or the scan changes, and drops stale answers. A failed call shows no panel and does
+not block the stage.
 
 ## Features (Stage 5)
 

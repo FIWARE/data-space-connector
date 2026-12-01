@@ -27,6 +27,16 @@ infrastructure:
   - id: certManager
     title: TLS certificates (cert-manager)
     clusterWide: true
+    install:
+      repo: jetstack
+      repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      version: v1.21.3
+      release: cert-manager
+      namespace: cert-manager
+      set: [crds.enabled=true]
+      why: cert-manager owns cluster-wide CRDs and webhooks.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
     modes:
       - id: bundled
         label: Install cert-manager with the connector

@@ -103,6 +103,11 @@
 #                only controllers of other releases, and ownRelease while the target release runs the controller.
 #                probe is one that feeds a mode; answers maps a question of mode to a probe attribute
 #                (clusterIssuer), filled only when the scan finds exactly one value
+#   install      {repo, repoURL, chart, version, release, namespace, set, why, doc}: the upstream chart that installs
+#                a cluster-wide dependency with a cluster mode once, outside the connector (ADR 0029); every such
+#                dependency carries one. model.InstallSpec.Commands composes `helm repo add` and `helm install` from
+#                it, set entries in order; {{ .target.namespace }} is the only template content a set entry may hold.
+#                internal/model/prerequisites_doc_test.go keeps the commands verbatim in the doc
 #   modes        [{id, label, note, warning, doc, development, productionDoc, targets, questions, perIngress,
 #                perIngressQuestion, perComponent}]: id is bundled | cluster | external; development (suitable for
 #                development only) needs productionDoc. Every target of a mode, its questions' and rows' included,
@@ -126,7 +131,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 22
+revision: 23
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -788,6 +793,18 @@ infrastructure:
     doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
     clusterWide: true
     detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: clusterIssuer}}
+    install:
+      repo: jetstack
+      repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      version: v1.21.3
+      release: cert-manager
+      namespace: cert-manager
+      set: [crds.enabled=true]
+      why: >-
+        cert-manager owns cluster-wide CRDs and webhooks; a second release that installs it fails on the resources the
+        first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
     modes:
       - id: bundled
         label: Install cert-manager with the connector
@@ -878,6 +895,17 @@ infrastructure:
     doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
     clusterWide: true
     detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled}
+    install:
+      repo: postgres-operator-charts
+      repoURL: https://opensource.zalando.com/postgres-operator/charts/postgres-operator
+      chart: postgres-operator
+      version: 1.15.1
+      release: postgres-operator
+      namespace: postgres-operator
+      why: >-
+        The Postgres operator owns the cluster-wide postgresql CRD; a second release that installs it fails on the
+        resources the first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
     components:
       - id: keycloak
         label: Keycloak
@@ -1109,6 +1137,18 @@ infrastructure:
     clusterWide: true
     features: [market.local]
     detect: {probe: mongoOperator, mode: cluster, ownRelease: bundled}
+    install:
+      repo: mongodb
+      repoURL: https://mongodb.github.io/helm-charts
+      chart: community-operator
+      version: 0.13.0
+      release: mongo-operator
+      namespace: mongo-operator
+      set: ['operator.watchNamespace="*"', 'database.namespace={{ .target.namespace }}']
+      why: >-
+        The MongoDB operator owns the cluster-wide MongoDBCommunity CRD; a second release that installs it fails on the
+        resources the first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
     components:
       - id: charging
         label: Charging backend

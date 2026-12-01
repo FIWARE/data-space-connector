@@ -1,7 +1,8 @@
 /** S4 Infrastructure: per dependency, how it is provided (three modes) and what the chosen mode asks (ADR 0026). */
 import { useEffect, useRef, useState } from 'react'
 import type { Foundation } from '../api/foundations'
-import type { Dependency, InfraQuestion, Mode, QuestionComponent } from '../api/infrastructure'
+import { ModeId, type Dependency, type InfraQuestion, type Mode, type QuestionComponent } from '../api/infrastructure'
+import { fetchPrerequisites, type Prerequisite } from '../api/prerequisites'
 import { toProfile } from '../api/profile'
 import { fetchRender, type Finding } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
@@ -28,6 +29,7 @@ import { AnswerField, ChoiceField, FieldNotes, type FieldBinding } from './Answe
 import { FindingNote } from './Findings'
 import { describedBy, findingNoteId } from './foundationText'
 import { RENDER_DEBOUNCE_MS } from './Foundations'
+import { PrerequisitePanel } from './PrerequisitePanel'
 import { ScanPanel } from './ScanPanel'
 import {
   aboutLink,
@@ -50,6 +52,7 @@ import {
 } from './infrastructureText'
 
 const NO_FINDINGS: readonly Finding[] = []
+const NO_PREREQUISITES: ReadonlyMap<string, Prerequisite> = new Map()
 
 // The shared field components take a foundation; a question is shown through one that has no keys of its own.
 function asFoundation(q: InfraQuestion, label: string, help: string): Foundation {
@@ -232,8 +235,16 @@ function ModeQuestions({
   )
 }
 
+/** What one dependency card shows; `prerequisite` is set while it is missing from the cluster. */
+interface DependencyCardProps {
+  dep: Dependency
+  ctx: InfraContext
+  findings: readonly Finding[]
+  prerequisite?: Prerequisite
+}
+
 /** One dependency: its modes as a radio group with their notes, the chosen mode's warning, questions and keys. */
-function DependencyCard({ dep, ctx, findings }: { dep: Dependency; ctx: InfraContext; findings: readonly Finding[] }) {
+function DependencyCard({ dep, ctx, findings, prerequisite }: DependencyCardProps) {
   const { state, dispatch } = useStore()
   const choice = choiceOf(state.answers.infrastructure, dep.id)
   const mode = activeMode(dep, choice)
@@ -308,6 +319,8 @@ function DependencyCard({ dep, ctx, findings }: { dep: Dependency; ctx: InfraCon
           )}
         </p>
       )}
+      {/* The answer may lag a mode change; only mode cluster ever needs an install. */}
+      {prerequisite && mode?.id === ModeId.Cluster && <PrerequisitePanel prerequisite={prerequisite} />}
       {mode && <ModeQuestions dep={dep} mode={mode} choice={choice} ctx={ctx} findings={findings} options={scan?.suggestions[dep.id]?.options} />}
       {mode && mode.keys.length > 0 && (
         <details>
@@ -361,11 +374,49 @@ function useFindings(): { findings: readonly Finding[]; error?: string } {
   return result
 }
 
+/** The missing prerequisites by dependency, re-fetched (debounced) whenever the choices, features, namespace or scan
+ *  change. A failed request shows none: the recommendation never blocks the stage. */
+function usePrerequisites(): ReadonlyMap<string, Prerequisite> {
+  const { state } = useStore()
+  const latest = useRef(state)
+  const started = useRef(false)
+  const [result, setResult] = useState(NO_PREREQUISITES)
+  const { infrastructure, features, target } = state.answers
+  const scan = currentScanResult(state.answers, state.session)
+  const ready = state.dependencies !== undefined
+
+  useEffect(() => {
+    latest.current = state
+  }, [state])
+
+  useEffect(() => {
+    if (!ready) return
+    const controller = new AbortController()
+    const timer = setTimeout(
+      () =>
+        fetchPrerequisites(toProfile(latest.current), scan, controller.signal).then(
+          (list) => {
+            started.current = true
+            setResult(new Map(list.map((p) => [p.dependency, p])))
+          },
+          () => controller.signal.aborted || setResult(NO_PREREQUISITES),
+        ),
+      started.current ? RENDER_DEBOUNCE_MS : 0,
+    )
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [infrastructure, features, target.namespace, scan, ready])
+  return result
+}
+
 /** S4 Infrastructure screen. */
 export function Infrastructure() {
   const { state, dispatch } = useStore()
   const error = useBundleDataError()
   const { findings, error: renderError } = useFindings()
+  const prerequisites = usePrerequisites()
 
   // A Review link may arrive before the dependencies, so the field is focused once its input exists.
   useEffect(() => {
@@ -387,7 +438,7 @@ export function Infrastructure() {
       <ScanPanel />
       {dependencies?.length === 0 && <p className="hint">{NO_DEPENDENCIES}</p>}
       {dependencies?.map((dep) => (
-        <DependencyCard key={dep.id} dep={dep} ctx={ctx} findings={findings} />
+        <DependencyCard key={dep.id} dep={dep} ctx={ctx} findings={findings} prerequisite={prerequisites.get(dep.id)} />
       ))}
       {renderError && (
         <p className="field-error" role="alert">

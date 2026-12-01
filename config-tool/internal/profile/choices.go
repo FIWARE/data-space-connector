@@ -3,6 +3,7 @@ package profile
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 )
@@ -38,6 +39,11 @@ func (p Profile) SetFeature(bundles []model.Bundle, id string, enabled bool) (Pr
 	}
 	out.Features[id] = FeatureState{Enabled: enabled, Source: SourceUser}
 	return out, nil
+}
+
+// FeaturesOn reports whether every feature of ids is enabled; an unrecorded feature counts as off.
+func (p Profile) FeaturesOn(ids []string) bool {
+	return !slices.ContainsFunc(ids, func(id string) bool { return !p.Features[id].Enabled })
 }
 
 // FeatureChoices lists every feature of the role's chart in catalogue order; an unrecorded feature
