@@ -7,6 +7,7 @@ import { AskLater } from '../chrome/AskLater'
 import { PUBLIC_NAMES_URL } from '../links'
 import { useStore } from '../state/context'
 import { answerErrors, defaultApplies, defaultValue, featureOff, reservedRefs, textAnswer, validAnswers } from '../state/foundations'
+import { excludedFeatures, omittedFoundations } from '../state/infrastructure'
 import { answerFieldId, fieldElementId, fieldStage } from '../state/openQuestions'
 import { StageId } from '../state/stageIds'
 import { AnswerField, ChoiceField, FieldNotes } from './AnswerField'
@@ -130,6 +131,8 @@ function OrganizationField({ foundation, findings }: { foundation: Foundation; f
 function Hosts({ hosts, findings }: { hosts: readonly Foundation[]; findings: readonly Finding[] }) {
   const { state } = useStore()
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
+  const excluded = excludedFeatures(state.dependencies ?? [], state.answers.infrastructure)
+  const off = (h: Foundation) => featureOff(h, state.answers, excluded)
   const exposed = (h: Foundation) => {
     const field = answerFieldId(h.id)
     return (
@@ -138,8 +141,8 @@ function Hosts({ hosts, findings }: { hosts: readonly Foundation[]; findings: re
       findings.some((f) => f.field === field || f.related === field)
     )
   }
-  const visible = hosts.filter((h) => !featureOff(h, state.answers) || kept.has(h.id) || exposed(h))
-  const newlyKept = visible.filter((h) => featureOff(h, state.answers) && !kept.has(h.id)).map((h) => h.id)
+  const visible = hosts.filter((h) => !off(h) || kept.has(h.id) || exposed(h))
+  const newlyKept = visible.filter((h) => off(h) && !kept.has(h.id)).map((h) => h.id)
   if (newlyKept.length > 0) setKept(new Set([...kept, ...newlyKept]))
   return (
     <div role="group" aria-labelledby="foundations-hosts">
@@ -312,7 +315,9 @@ export function Foundations() {
     dispatch({ type: 'focusDone' })
   }, [state.focus, state.foundations, diff.findings, dispatch])
 
-  const foundations = state.foundations ?? []
+  // A foundation a Stage 4 mode omits (host.vault under an external Vault) renders nothing, so it is not asked.
+  const omitted = omittedFoundations(state.dependencies ?? [], state.answers.infrastructure)
+  const foundations = (state.foundations ?? []).filter((f) => !omitted.has(f.id))
   const organization = foundations.filter((f) => f.group === 'organization')
   const dataspace = foundations.filter((f) => f.group === 'dataspace')
   const network = foundations.filter((f) => f.group === 'network' && f.default === '')

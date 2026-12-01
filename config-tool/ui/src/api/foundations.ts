@@ -18,6 +18,8 @@ export type FoundationType =
   | 'dbName'
   | 'mongoDatabase'
   | 'mongoUser'
+  | 'secretKey'
+  | 'realm'
 
 /** One element of a `credentialTypes` answer, mirroring the Go check; types are unique within the list. */
 export interface CredentialType {

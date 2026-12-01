@@ -30,6 +30,16 @@ export const NOT_RECOMMENDED_SECTION = 'Not recommended for this role'
 export const KEEP_ON = 'Keep it on'
 /** The confirm dialog's answer that turns the feature off. */
 export const TURN_OFF = 'Turn it off'
+/** Text of the link to Stage 4 under an excluded feature. */
+export const EXCLUDED_LINK = 'Stage 4'
+
+// Why a Stage 4 dependency's chosen mode turned a feature off, keyed by dependency id (ADR 0030).
+const EXCLUDED_BY: Record<string, string> = { keycloak: 'Provided by the existing Keycloak' }
+
+/** The note under a feature that `dependency`'s Stage 4 mode excludes; the link to Stage 4 follows it. */
+export function excludedText(dependency: string): string {
+  return EXCLUDED_BY[dependency] ?? 'Turned off by a choice'
+}
 
 const SECTIONS: readonly { offer: Offer; title: (role: RoleDef) => string }[] = [
   { offer: 'recommended', title: (role) => `Recommended for ${role.title}` },
@@ -41,30 +51,34 @@ function withoutKey(errors: Record<string, string>, key: string): Record<string,
   return Object.fromEntries(Object.entries(errors).filter(([id]) => id !== key))
 }
 
-/** One checkbox; never disabled, so a preset locks nothing. */
+/** One checkbox; a preset locks nothing, so it is disabled only while a Stage 4 mode excludes the feature. */
 function FeatureRow({
   feature,
   choice,
   role,
   error,
   onToggle,
+  onStage4,
 }: {
   feature: Feature
   choice: FeatureChoice
   role: RoleDef
   error?: string
   onToggle: () => void
+  onStage4: () => void
 }) {
   const id = `feature-${feature.id}`
+  const described = [`${id}-summary`, choice.deliberate && `${id}-marker`, choice.excludedBy && `${id}-excluded`].filter(Boolean).join(' ')
   return (
     <div>
       <label className="mode">
         <input
           type="checkbox"
           checked={choice.enabled}
+          disabled={choice.excludedBy !== undefined}
           onChange={onToggle}
           aria-labelledby={`${id}-title`}
-          aria-describedby={choice.deliberate ? `${id}-summary ${id}-marker` : `${id}-summary`}
+          aria-describedby={described}
         />
         <span className="txt">
           <strong id={`${id}-title`}>{feature.title}</strong>
@@ -76,6 +90,15 @@ function FeatureRow({
           )}
         </span>
       </label>
+      {choice.excludedBy && (
+        <p className="hint" id={`${id}-excluded`}>
+          {excludedText(choice.excludedBy)} (
+          <button type="button" className="link" onClick={onStage4}>
+            {EXCLUDED_LINK}
+          </button>
+          )
+        </p>
+      )}
       {error && (
         <p className="field-error" role="alert">
           {error}
@@ -180,6 +203,7 @@ function FeatureList({ roleId }: { roleId: string }) {
                   role={role}
                   error={refused[feature.id]}
                   onToggle={() => toggle(feature, choice)}
+                  onStage4={() => dispatch({ type: 'goTo', stage: StageId.Infrastructure })}
                 />
               ))}
             </div>

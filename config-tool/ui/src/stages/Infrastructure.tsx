@@ -1,10 +1,10 @@
 /** S4 Infrastructure: per dependency, how it is provided (three modes) and what the chosen mode asks (ADR 0026). */
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Foundation } from '../api/foundations'
-import { ModeId, type Dependency, type InfraQuestion, type Mode, type QuestionComponent } from '../api/infrastructure'
+import { ModeId, type Dependency, type InfraQuestion, type Mode, type QuestionComponent, type QuestionRequirement } from '../api/infrastructure'
 import { fetchPrerequisites, type Prerequisite } from '../api/prerequisites'
 import { toProfile } from '../api/profile'
-import { fetchRender, type Finding } from '../api/render'
+import { fetchRender, type Finding, type Withheld } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
 import { useBundleDataError } from '../chrome/bundleData'
 import { repositoryDocUrl } from '../links'
@@ -16,6 +16,7 @@ import {
   choiceOf,
   derivedValue,
   infraContext,
+  infraId,
   pendingIngressQuestions,
   questionValue,
   shownDependencies,
@@ -31,6 +32,8 @@ import { describedBy, findingNoteId } from './foundationText'
 import { RENDER_DEBOUNCE_MS } from './Foundations'
 import { PrerequisitePanel } from './PrerequisitePanel'
 import { ScanPanel } from './ScanPanel'
+import { useRoles } from './useRoles'
+import { withheldCell } from './egressText'
 import {
   aboutLink,
   COMPONENTS_HEADING,
@@ -40,18 +43,23 @@ import {
   detectedBadge,
   detectionLine,
   DEVELOPMENT_BADGE,
+  excludesText,
   INFRASTRUCTURE_HEADING,
   NO_DEPENDENCIES,
   PRODUCTION_LINK,
   pendingIngressesText,
+  pendingKeyText,
   SECRETS_NOTE,
+  secretKeysText,
   WARNING_LINK,
   WARNING_PREFIX,
+  WITHHELD_HEADING,
   writesListLabel,
   writesText,
 } from './infrastructureText'
 
 const NO_FINDINGS: readonly Finding[] = []
+const NO_WITHHELD: readonly Withheld[] = []
 const NO_PREREQUISITES: ReadonlyMap<string, Prerequisite> = new Map()
 
 // The shared field components take a foundation; a question is shown through one that has no keys of its own.
@@ -152,6 +160,20 @@ function QuestionField(props: QuestionProps) {
   )
 }
 
+/** The keys the Secret a question names must hold; a key an answer names shows that answer's live value. */
+function RequirementNote({ dep, mode, requirement, ctx }: { dep: Dependency; mode: Mode; requirement: QuestionRequirement; ctx: InfraContext }) {
+  const keys = requirement.keys.map((k) => {
+    if (!k.answer) return k.source
+    const label = mode.questions.find((q) => infraId(dep.id, q.id) === k.answer)?.label ?? k.answer
+    return ctx.infra[k.answer] ?? pendingKeyText(label)
+  })
+  return (
+    <p className="hint" role="note">
+      {secretKeysText(keys, requirement.purpose)}
+    </p>
+  )
+}
+
 /** The shown perComponent questions grouped by their row, in row order. */
 function componentRows(shown: readonly InfraQuestion[]): [QuestionComponent, InfraQuestion[]][] {
   const rows = new Map<string, [QuestionComponent, InfraQuestion[]]>()
@@ -190,20 +212,23 @@ function ModeQuestions({
   const pending = pendingIngressQuestions(mode, choice, ctx)
   const group = perIngress[0] ?? pending[0]
   const props = (q: InfraQuestion) => ({ dependency: dep.id, question: q, choice, ctx, findings, suggestions: options?.[q.id] })
+  // A question naming a Secret is followed by the keys that Secret must hold.
+  const field = (q: InfraQuestion, label: string, help: string) => (
+    <Fragment key={q.id}>
+      <QuestionField {...props(q)} label={label} help={help} />
+      {q.requirement && <RequirementNote dep={dep} mode={mode} requirement={q.requirement} ctx={ctx} />}
+    </Fragment>
+  )
   return (
     <>
-      {plain.map((q) => (
-        <QuestionField key={q.id} {...props(q)} label={q.label} help={q.help} />
-      ))}
+      {plain.map((q) => field(q, q.label, q.help))}
       {group && (
         <div role="group" aria-labelledby={`${dep.id}-per-ingress`}>
           <h4 id={`${dep.id}-per-ingress`}>{group.label}</h4>
           <p className="hint">
             {group.help} {SECRETS_NOTE}
           </p>
-          {perIngress.map((q) => (
-            <QuestionField key={q.id} {...props(q)} label={q.ingress?.label ?? q.label} help="" />
-          ))}
+          {perIngress.map((q) => field(q, q.ingress?.label ?? q.label, ''))}
           {pending.length > 0 && <p className="hint">{pendingIngressesText(pending.map((q) => q.ingress?.label ?? q.label))}</p>}
         </div>
       )}
@@ -223,9 +248,7 @@ function ModeQuestions({
                     {c.note}
                   </p>
                 )}
-                {questions.map((q) => (
-                  <QuestionField key={q.id} {...props(q)} label={q.label} help="" />
-                ))}
+                {questions.map((q) => field(q, q.label, ''))}
               </div>
             )
           })}
@@ -240,11 +263,15 @@ interface DependencyCardProps {
   dep: Dependency
   ctx: InfraContext
   findings: readonly Finding[]
+  /** The last render's withheld elements; the card shows those in a list its mode writes into. */
+  withheld: readonly Withheld[]
+  /** A feature's title from the catalogue, its id until that has loaded. */
+  featureTitle: (id: string) => string
   prerequisite?: Prerequisite
 }
 
 /** One dependency: its modes as a radio group with their notes, the chosen mode's warning, questions and keys. */
-function DependencyCard({ dep, ctx, findings, prerequisite }: DependencyCardProps) {
+function DependencyCard({ dep, ctx, findings, withheld, featureTitle, prerequisite }: DependencyCardProps) {
   const { state, dispatch } = useStore()
   const choice = choiceOf(state.answers.infrastructure, dep.id)
   const mode = activeMode(dep, choice)
@@ -257,6 +284,7 @@ function DependencyCard({ dep, ctx, findings, prerequisite }: DependencyCardProp
   const scan = currentScanResult(state.answers, state.session)
   const detected = choice.source === INFRA_SOURCE_DETECTED
   const line = detected ? detectionLine(scan, dep.id) : undefined
+  const blocked = mode ? withheld.filter((w) => mode.keys.some((k) => k.path === w.list)) : []
   return (
     <section className="panel" aria-labelledby={legendId}>
       {/* tabIndex lets a Review link focus the group. */}
@@ -270,6 +298,7 @@ function DependencyCard({ dep, ctx, findings, prerequisite }: DependencyCardProp
         )}
         {dep.modes.map((m) => {
           const option = `${id}-${m.id}`
+          const notes = [m.note && `${option}-note`, m.excludes.length > 0 && `${option}-excludes`].filter(Boolean).join(' ')
           return (
             <div key={m.id} className="choice">
               <input
@@ -278,13 +307,18 @@ function DependencyCard({ dep, ctx, findings, prerequisite }: DependencyCardProp
                 name={id}
                 value={m.id}
                 checked={choice.mode === m.id}
-                aria-describedby={m.note ? `${option}-note` : undefined}
+                aria-describedby={notes || undefined}
                 onChange={() => dispatch({ type: 'setInfraMode', dependency: dep.id, mode: m.id })}
               />
               <label htmlFor={option}>{m.label}</label>
               {m.note && (
                 <span className="hint" id={`${option}-note`}>
                   {m.note}
+                </span>
+              )}
+              {m.excludes.length > 0 && (
+                <span className="hint" id={`${option}-excludes`}>
+                  {excludesText(m.excludes.map(featureTitle))}
                 </span>
               )}
               {m.development && <span className="badge">{DEVELOPMENT_BADGE}</span>}
@@ -322,6 +356,20 @@ function DependencyCard({ dep, ctx, findings, prerequisite }: DependencyCardProp
       {/* The answer may lag a mode change; only mode cluster ever needs an install. */}
       {prerequisite && mode?.id === ModeId.Cluster && <PrerequisitePanel prerequisite={prerequisite} />}
       {mode && <ModeQuestions dep={dep} mode={mode} choice={choice} ctx={ctx} findings={findings} options={scan?.suggestions[dep.id]?.options} />}
+      {blocked.length > 0 && (
+        <div role="note" aria-labelledby={`${id}-withheld`}>
+          <p className="hint" id={`${id}-withheld`}>
+            {WITHHELD_HEADING}
+          </p>
+          <ul className="targets">
+            {blocked.map((w) => (
+              <li key={`${w.list}/${w.element}`}>
+                <code>{w.element}</code> {withheldCell(w.reason, w.list, w.foreignKey)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {mode && mode.keys.length > 0 && (
         <details>
           <summary>{writesText(mode.keys.length)}</summary>
@@ -338,12 +386,16 @@ function DependencyCard({ dep, ctx, findings, prerequisite }: DependencyCardProp
   )
 }
 
-/** The findings of the live render of the whole profile, re-rendered (debounced) whenever an answer changes. */
-function useFindings(): { findings: readonly Finding[]; error?: string } {
+/** The findings and withheld elements of the live render of the whole profile, re-rendered (debounced) whenever an
+ *  answer changes. */
+function useFindings(): { findings: readonly Finding[]; withheld: readonly Withheld[]; error?: string } {
   const { state } = useStore()
   const latest = useRef(state)
   const started = useRef(false)
-  const [result, setResult] = useState<{ findings: readonly Finding[]; error?: string }>({ findings: NO_FINDINGS })
+  const [result, setResult] = useState<{ findings: readonly Finding[]; withheld: readonly Withheld[]; error?: string }>({
+    findings: NO_FINDINGS,
+    withheld: NO_WITHHELD,
+  })
   const { infrastructure, values } = state.answers
   // Until the dependencies are known, toProfile cannot leave out a malformed answer and the server would refuse it.
   const ready = state.dependencies !== undefined
@@ -360,7 +412,7 @@ function useFindings(): { findings: readonly Finding[]; error?: string } {
         fetchRender(toProfile(latest.current), latest.current.loaded?.sha256, controller.signal).then(
           (r) => {
             started.current = true
-            setResult({ findings: r.findings })
+            setResult({ findings: r.findings, withheld: r.tree.withheld ?? NO_WITHHELD })
           },
           (err: Error) => controller.signal.aborted || setResult((prev) => ({ ...prev, error: err.message })),
         ),
@@ -415,7 +467,7 @@ function usePrerequisites(): ReadonlyMap<string, Prerequisite> {
 export function Infrastructure() {
   const { state, dispatch } = useStore()
   const error = useBundleDataError()
-  const { findings, error: renderError } = useFindings()
+  const { findings, withheld, error: renderError } = useFindings()
   const prerequisites = usePrerequisites()
 
   // A Review link may arrive before the dependencies, so the field is focused once its input exists.
@@ -429,6 +481,8 @@ export function Infrastructure() {
   }, [state.focus, state.dependencies, state.answers.infrastructure, dispatch])
 
   const { target } = state.answers
+  const { catalogue } = useRoles(target.chart, target.chartVersion)
+  const featureTitle = (id: string) => catalogue?.features.find((f) => f.id === id)?.title ?? id
   const ctx = infraContext(state.answers, state.foundations, reservedRefs(target), state.dependencies)
   const dependencies = state.dependencies && shownDependencies(state.dependencies, ctx)
   return (
@@ -438,7 +492,15 @@ export function Infrastructure() {
       <ScanPanel />
       {dependencies?.length === 0 && <p className="hint">{NO_DEPENDENCIES}</p>}
       {dependencies?.map((dep) => (
-        <DependencyCard key={dep.id} dep={dep} ctx={ctx} findings={findings} prerequisite={prerequisites.get(dep.id)} />
+        <DependencyCard
+          key={dep.id}
+          dep={dep}
+          ctx={ctx}
+          findings={findings}
+          withheld={withheld}
+          featureTitle={featureTitle}
+          prerequisite={prerequisites.get(dep.id)}
+        />
       ))}
       {renderError && (
         <p className="field-error" role="alert">

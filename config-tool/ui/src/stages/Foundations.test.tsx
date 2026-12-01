@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Foundation } from '../api/foundations'
+import type { Dependency } from '../api/infrastructure'
 import type { Finding, RenderResult } from '../api/render'
 import { Chrome } from '../chrome/Chrome'
 import { PUBLIC_NAMES_URL, repositoryDocUrl } from '../links'
@@ -10,7 +11,7 @@ import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { MSG_DOMAIN, MSG_HOSTNAME, MSG_PLAIN_LINE } from '../state/foundations'
 import { StoreProvider } from '../state/store'
-import { DID_FOUNDATIONS, DID_METHOD, DID_VALUE, DOMAIN_WARNING, FOUNDATIONS, mockApi, renderWithFindings, type FoundationFakes, type RenderBody } from '../test/api'
+import { DID_FOUNDATIONS, DID_METHOD, DID_VALUE, DOMAIN_WARNING, FOUNDATIONS, INFRASTRUCTURE, KEYCLOAK, mockApi, VAULT, renderWithFindings, type FoundationFakes, type RenderBody } from '../test/api'
 import { READ_MORE } from './findingsText'
 import { usedByText } from './foundationText'
 import { RESET_LABEL } from './AnswerField'
@@ -50,8 +51,9 @@ const ON_FOUNDATIONS: AppState = {
   answers: { ...initialState.answers, role: 'provider', features: { 'identity.issuer': { enabled: true, source: 'preset' } } },
 }
 
-function renderFoundations(state: AppState = ON_FOUNDATIONS, foundations: FoundationFakes = {}) {
-  const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, foundations)
+function renderFoundations(state: AppState = ON_FOUNDATIONS, foundations: FoundationFakes = {}, dependencies?: readonly Dependency[]) {
+  const infrastructure = dependencies ? () => ({ ...INFRASTRUCTURE, dependencies: [...dependencies] }) : undefined
+  const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, foundations, {}, infrastructure)
   render(
     <StoreProvider initial={state}>
       <Chrome stages={STAGES} />
@@ -282,6 +284,25 @@ describe('Foundations', () => {
       else {
         await pastDebounce()
         expect(hosts.queryByText(KEYCLOAK_HOST.label)).not.toBeInTheDocument()
+      }
+    })
+
+    const VAULT_HOST: Foundation = { ...KEYCLOAK_HOST, id: 'host.vault', label: 'Vault host', default: 'vault.{{ .domain.base }}', features: [] }
+    const WITH_VAULT = { foundations: () => ({ ...FOUNDATIONS, foundations: [...FOUNDATIONS.foundations, VAULT_HOST] }) }
+    it.each<[string, Record<string, string>, string, boolean]>([
+      ['hides the Keycloak host on an external Keycloak although the issuer is stored on', { keycloak: 'external' }, KEYCLOAK_HOST.label, false],
+      ['shows the Keycloak host on a bundled Keycloak', { keycloak: 'bundled' }, KEYCLOAK_HOST.label, true],
+      ['hides the Vault host on an external Vault', { vault: 'external' }, VAULT_HOST.label, false],
+      ['shows the Vault host on a bundled Vault', { vault: 'bundled' }, VAULT_HOST.label, true],
+    ])('%s', async (_name, modes, label, visible) => {
+      const infrastructure = Object.fromEntries(Object.entries(modes).map(([dep, mode]) => [dep, { mode, answers: {} }]))
+      const state = withValues({ 'domain.base': BASE })
+      renderFoundations({ ...state, answers: { ...state.answers, infrastructure } }, WITH_VAULT, [KEYCLOAK, VAULT])
+      const hosts = await hostsGroup()
+      if (visible) expect(await hosts.findByText(label)).toBeInTheDocument()
+      else {
+        await pastDebounce()
+        expect(hosts.queryByText(label)).not.toBeInTheDocument()
       }
     })
 
