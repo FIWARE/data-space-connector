@@ -94,6 +94,9 @@ loaded one. A loaded key no answered foundation writes is missing from it. `chec
 correctly (rendered leaf unless pinned, else the loaded file, else the chart default); it moves to
 `internal/render` as `render.Values` (`NewValues`, `Rendered`, `Loaded`, `Bool`), so `check` and `ownership` share it
 without a cycle. `EffectiveMode` and `PostgresCluster` take a `render.Values`, never a bare tree.
+A loaded bool is read as Helm's YAML 1.1 reader takes it: an untagged plain `off`/`no`/`n` or `on`/`yes`/`y` counts,
+a quoted one stays a string. The releases probe reads Helm's stored JSON, where that conversion has already happened,
+so both sides of the `postgres` test agree.
 
 ### 5. The `refused` source
 

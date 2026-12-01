@@ -12,6 +12,11 @@ func TestValuesBool(t *testing.T) {
 enabled: false
 text: "true"
 pinned: false
+off: off
+yes: Yes
+n: N
+quotedNo: "no"
+taggedOff: !!str off
 `
 	doc, err := roundtrip.Parse([]byte(loadedFile))
 	if err != nil {
@@ -39,6 +44,11 @@ pinned: false
 		{"absent", "missing", true, true, true},
 		{"absent, default false", "missing", true, false, false},
 		{"loaded non-bool", "text", true, false, false},
+		{"YAML 1.1 off", "off", false, true, false},
+		{"YAML 1.1 Yes", "yes", false, false, true},
+		{"YAML 1.1 N", "n", false, true, false},
+		{"quoted no stays a string", "quotedNo", false, true, true},
+		{"str-tagged off stays a string", "taggedOff", false, true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

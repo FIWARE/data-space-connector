@@ -242,6 +242,7 @@ func keyPath(chart string) roundtrip.Path {
 
 func TestPostgresCluster(t *testing.T) {
 	const loadedOff = "decentralizedIam:\n  vcAuthentication:\n    managedPostgres:\n      enabled: false\n"
+	const loadedYAML11Off = "decentralizedIam:\n  vcAuthentication:\n    managedPostgres:\n      enabled: off\n"
 	tests := []struct {
 		name   string
 		chart  string
@@ -252,6 +253,7 @@ func TestPostgresCluster(t *testing.T) {
 		{"connector, key absent", connector, nil, "", true},
 		{"connector, external mode", connector, []render.Leaf{{Path: keyPath(connector), Value: false}}, "", false},
 		{"connector, mode unset, loaded false only", connector, nil, loadedOff, false},
+		{"connector, mode unset, loaded YAML 1.1 off", connector, nil, loadedYAML11Off, false},
 		{"connector, bundled, pinned over a loaded false", connector,
 			[]render.Leaf{{Path: keyPath(connector), Value: true, Provenance: render.Provenance{Pinned: true}}}, loadedOff, false},
 		{"Trust Anchor, key absent", trustAnchor, nil, "", true},

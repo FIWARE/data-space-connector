@@ -2,6 +2,7 @@ package render
 
 import (
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -11,6 +12,13 @@ import (
 
 // tagBool is the YAML short tag of a loaded bool scalar.
 const tagBool = "!!bool"
+
+// The plain scalars that Helm's YAML 1.1 reader takes for bools and yaml.v3 decodes as strings; matched
+// case-insensitively.
+var (
+	yaml11True  = []string{"yes", "on", "y"}
+	yaml11False = []string{"no", "off", "n"}
+)
 
 // Values are the values the chart receives: the rendered tree over the loaded file (ADR 0031). Read through them,
 // never through the tree, because the tree lacks loaded keys no answered foundation writes.
@@ -74,16 +82,30 @@ func (v Values) LoadedTag(p roundtrip.Path) string {
 	return n.ShortTag()
 }
 
-// LoadedBool returns the loaded bool at p; false when p holds no bool scalar.
+// LoadedBool returns the loaded bool at p as Helm reads it, so an untagged plain `off` or `yes` counts (YAML 1.1);
+// false when p holds no bool scalar.
 func (v Values) LoadedBool(p roundtrip.Path) (value, ok bool) {
 	n, found := v.Loaded(p)
-	if !found || n.Kind != yaml.ScalarNode || n.ShortTag() != tagBool {
+	switch {
+	case !found || n.Kind != yaml.ScalarNode:
+		return false, false
+	case n.ShortTag() == tagBool:
+		if err := n.Decode(&value); err != nil {
+			return false, false
+		}
+		return value, true
+	case n.Style != 0:
+		// Quoted or tagged: a string for YAML 1.1 too.
 		return false, false
 	}
-	if err := n.Decode(&value); err != nil {
-		return false, false
+	matches := func(s string) bool { return strings.EqualFold(s, n.Value) }
+	switch {
+	case slices.ContainsFunc(yaml11True, matches):
+		return true, true
+	case slices.ContainsFunc(yaml11False, matches):
+		return false, true
 	}
-	return value, true
+	return false, false
 }
 
 // Bool returns the bool the chart receives at p: rendered, else loaded, else def. A rendered value that is not a
