@@ -66,7 +66,10 @@ type infrastructureJSON struct {
 					Note     string   `json:"note"`
 					Features []string `json:"features"`
 				} `json:"component"`
+				Requirement *requirementBody `json:"requirement"`
 			} `json:"questions"`
+			Excludes []string `json:"excludes"`
+			Omits    []string `json:"omits"`
 		} `json:"modes"`
 	} `json:"dependencies"`
 }
@@ -401,6 +404,111 @@ func TestSaveRefusesInvalidInfrastructure(t *testing.T) {
 			if !slices.ContainsFunc(body.Fields, func(e profile.FieldError) bool { return e.Field == tc.wantField }) {
 				t.Errorf("fields = %+v, want one on %s", body.Fields, tc.wantField)
 			}
+		})
+	}
+}
+
+func TestInfrastructureEndpointRequirements(t *testing.T) {
+	lit := func(keys ...string) []requirementKeyBody {
+		out := []requirementKeyBody{}
+		for _, k := range keys {
+			out = append(out, requirementKeyBody{Source: k})
+		}
+		return out
+	}
+	tests := []struct {
+		dep, mode, question string
+		// wantKeys is nil when no requirement names the question.
+		wantKeys []requirementKeyBody
+		// wantPurpose is a substring of the purpose.
+		wantPurpose string
+	}{
+		{dep: "vault", mode: modeExternal, question: "secret",
+			wantKeys:    []requirementKeyBody{{Source: "{{ .infra.vault.tokenKey }}", Answer: "infra.vault.tokenKey"}},
+			wantPurpose: "Vault token"},
+		{dep: "vault", mode: modeExternal, question: "tokenKey"},
+		{dep: "vault", mode: modeExternal, question: "address"},
+		{dep: "otlp", mode: modeExternal, question: "headersSecret",
+			wantKeys:    lit("OTEL_EXPORTER_OTLP_HEADERS", "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS", "KC_TRACING_HEADER_AUTHORIZATION"),
+			wantPurpose: "authorization header"},
+		{dep: "otlp", mode: modeExternal, question: "endpoint"},
+		{dep: "keycloak", mode: modeExternal, question: "url"},
+		{dep: "keycloak", mode: modeExternal, question: "realm"},
+		{dep: "postgres", mode: modeExternal, question: "secret.keycloak", wantKeys: lit("username", "password"),
+			wantPurpose: "Keycloak's role"},
+		{dep: "postgres", mode: modeExternal, question: "host.keycloak"},
+		{dep: certManager, mode: modeExternal, question: "secret.apisix", wantKeys: lit("tls.crt", "tls.key"),
+			wantPurpose: "TLS certificate and key"},
+		{dep: certManager, mode: modeExternal, question: "secret.keycloak", wantKeys: lit("tls.crt", "tls.key"),
+			wantPurpose: "TLS certificate and key"},
+	}
+	ps := newProfileSession(t)
+	status, got := ps.getInfrastructure(dscChart, "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	for _, tc := range tests {
+		t.Run(tc.dep+"/"+tc.mode+"/"+tc.question, func(t *testing.T) {
+			found := false
+			for _, d := range got.Dependencies {
+				for _, m := range d.Modes {
+					for _, q := range m.Questions {
+						if d.ID != tc.dep || m.ID != tc.mode || q.ID != tc.question {
+							continue
+						}
+						found = true
+						switch r := q.Requirement; {
+						case tc.wantKeys == nil && r != nil:
+							t.Errorf("requirement = %+v, want none", *r)
+						case tc.wantKeys == nil:
+						case r == nil:
+							t.Errorf("requirement missing, want keys %+v", tc.wantKeys)
+						case !slices.Equal(r.Keys, tc.wantKeys) || !strings.Contains(r.Purpose, tc.wantPurpose):
+							t.Errorf("requirement = %+v, want keys %+v and a purpose with %q", *r, tc.wantKeys, tc.wantPurpose)
+						}
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("no question %s of %s/%s", tc.question, tc.dep, tc.mode)
+			}
+		})
+	}
+}
+
+func TestInfrastructureEndpointExcludesAndOmits(t *testing.T) {
+	tests := []struct {
+		dep, mode    string
+		wantExcludes []string
+		wantOmits    []string
+	}{
+		{dep: "keycloak", mode: modeExternal, wantExcludes: []string{"identity.issuer", "identity.wallets", "identity.eidas"}, wantOmits: []string{}},
+		{dep: "keycloak", mode: modeBundled, wantExcludes: []string{}, wantOmits: []string{}},
+		{dep: "vault", mode: modeExternal, wantExcludes: []string{}, wantOmits: []string{"host.vault"}},
+		{dep: "vault", mode: modeBundled, wantExcludes: []string{}, wantOmits: []string{}},
+		{dep: "otlp", mode: modeExternal, wantExcludes: []string{}, wantOmits: []string{}},
+		{dep: "postgres", mode: modeExternal, wantExcludes: []string{}, wantOmits: []string{}},
+		{dep: certManager, mode: modeExternal, wantExcludes: []string{}, wantOmits: []string{}},
+	}
+	ps := newProfileSession(t)
+	_, got := ps.getInfrastructure(dscChart, "")
+	for _, tc := range tests {
+		t.Run(tc.dep+"/"+tc.mode, func(t *testing.T) {
+			for _, d := range got.Dependencies {
+				for _, m := range d.Modes {
+					if d.ID != tc.dep || m.ID != tc.mode {
+						continue
+					}
+					if !slices.Equal(slices.Sorted(slices.Values(m.Excludes)), slices.Sorted(slices.Values(tc.wantExcludes))) {
+						t.Errorf("excludes = %v, want %v", m.Excludes, tc.wantExcludes)
+					}
+					if !slices.Equal(m.Omits, tc.wantOmits) {
+						t.Errorf("omits = %v, want %v", m.Omits, tc.wantOmits)
+					}
+					return
+				}
+			}
+			t.Fatalf("no mode %s/%s", tc.dep, tc.mode)
 		})
 	}
 }

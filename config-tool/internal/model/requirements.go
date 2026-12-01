@@ -74,6 +74,15 @@ func (r CompiledRequirement) Resolve(answers map[string]any) (name string, keys 
 	return name, keys, true, nil
 }
 
+// SingleRef returns the answer id s reads when it is exactly {{ .id }}; false for a literal or any other template.
+func SingleRef(s string) (string, bool) {
+	t, refs, err := parseTemplate("ref", s)
+	if err != nil || len(refs) != 1 || !isSingleField(t) {
+		return "", false
+	}
+	return refs[0], true
+}
+
 // compileRequirements validates the requirements table against the compiled foundations.
 func compileRequirements(rs []Requirement, fs []CompiledFoundation) ([]CompiledRequirement, error) {
 	var compiled []CompiledRequirement

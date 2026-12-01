@@ -4,6 +4,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -38,6 +39,10 @@ type modeBody struct {
 	// Keys are the chart keys the mode may write, per-ingress ones included.
 	Keys      []render.TargetRef `json:"keys"`
 	Questions []questionBody     `json:"questions"`
+	// Excludes are the features the chosen mode forces off, already closed over requires (ADR 0030).
+	Excludes []string `json:"excludes"`
+	// Omits are the Stage 3 foundations the chosen mode drops.
+	Omits []string `json:"omits"`
 }
 
 // questionBody is one question of a mode; a per-ingress or perComponent question appears once per row, its id expanded.
@@ -61,6 +66,21 @@ type questionBody struct {
 	Ingress *ingressBody `json:"ingress"`
 	// Component is the row a perComponent question was expanded for; null otherwise.
 	Component *componentBody `json:"component"`
+	// Requirement is the Secret the answer names; null when no requirement names this question.
+	Requirement *requirementBody `json:"requirement"`
+}
+
+// requirementBody is what the Secret a question names must hold; Purpose is bundle data.
+type requirementBody struct {
+	Keys    []requirementKeyBody `json:"keys"`
+	Purpose string               `json:"purpose"`
+}
+
+// requirementKeyBody is one data key: Source is the literal key or its template source.
+type requirementKeyBody struct {
+	Source string `json:"source"`
+	// Answer is the answer id a key of the form {{ .id }} reads; empty for a literal.
+	Answer string `json:"answer"`
 }
 
 // defaultBody is one entry of a question's defaults, a template in Stage 3's syntax or a constant.
@@ -119,6 +139,7 @@ func newModeBody(b model.Bundle, d model.Dependency, m model.Mode) modeBody {
 		ID: m.ID, Label: m.Label, Note: m.Note, Warning: m.Warning, Doc: m.Doc,
 		Development: m.Development, ProductionDoc: m.ProductionDoc,
 		Keys: render.ModeTargets(b, d.ID, m.ID), Questions: []questionBody{},
+		Excludes: orEmpty(m.Excluded), Omits: orEmpty(m.Omits),
 	}
 	// question describes q under its local id; defaults and features come from the compiled foundation, which knows
 	// a replaced target's default and a row's gated defaults.
@@ -132,6 +153,7 @@ func newModeBody(b model.Bundle, d model.Dependency, m model.Mode) modeBody {
 		if q.When != nil {
 			qb.When = &questionWhenBody{Question: q.When.Question, Equals: q.When.Equals}
 		}
+		qb.Requirement = namedRequirement(m.Requirements, model.InfraQuestionID(d.ID, q.ID))
 		return qb
 	}
 	for _, q := range m.Questions {
@@ -141,6 +163,9 @@ func newModeBody(b model.Bundle, d model.Dependency, m model.Mode) modeBody {
 		for _, row := range b.Ingresses {
 			qb := question(model.IngressQuestionID(q.ID, row.ID), model.Question{ID: q.ID, Type: q.Type, Label: q.Label, Help: q.Help, Doc: q.Doc})
 			qb.Ingress = &ingressBody{ID: row.ID, Label: row.Label, Owner: row.Owner}
+			if r := q.Requirement; r != nil {
+				qb.Requirement = newRequirementBody(requirementKeys(*r), r.Purpose)
+			}
 			body.Questions = append(body.Questions, qb)
 		}
 	}
@@ -151,8 +176,38 @@ func newModeBody(b model.Bundle, d model.Dependency, m model.Mode) modeBody {
 			}
 			qb := question(model.IngressQuestionID(q.ID, row.ID), q)
 			qb.Component = &componentBody{ID: row.ID, Label: row.Label, Note: row.Note, Features: orEmpty(row.Features)}
+			if q.Requirement != nil {
+				qb.Requirement = newRequirementBody(row.SecretKeys, row.Purpose)
+			}
 			body.Questions = append(body.Questions, qb)
 		}
+	}
+	return body
+}
+
+// namedRequirement describes the first of a mode's requirements whose name is exactly the answer id; nil when none is.
+func namedRequirement(rs []model.Requirement, id string) *requirementBody {
+	for _, r := range rs {
+		if ref, ok := model.SingleRef(r.Name); ok && ref == id {
+			return newRequirementBody(requirementKeys(r), r.Purpose)
+		}
+	}
+	return nil
+}
+
+// requirementKeys lists r's data keys, Key or Keys, in declaration order.
+func requirementKeys(r model.Requirement) []string {
+	if r.Key != "" {
+		return []string{r.Key}
+	}
+	return r.Keys
+}
+
+func newRequirementBody(keys []string, purpose string) *requirementBody {
+	body := &requirementBody{Keys: make([]requirementKeyBody, 0, len(keys)), Purpose: strings.TrimSpace(purpose)}
+	for _, k := range keys {
+		ref, _ := model.SingleRef(k)
+		body.Keys = append(body.Keys, requirementKeyBody{Source: k, Answer: ref})
 	}
 	return body
 }
