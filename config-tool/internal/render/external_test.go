@@ -1,6 +1,7 @@
 package render
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"reflect"
@@ -295,5 +296,157 @@ func TestExternalTargetPaths(t *testing.T) {
 				t.Errorf("%s external writes %s, which neither the umbrella nor a subchart fixture declares", dep, r.Path)
 			}
 		}
+	}
+}
+
+// renderModes renders the shipped bundle with domain.base answered and the given Stage 4 choices.
+func renderModes(t *testing.T, infra map[string]profile.InfraChoice) Tree {
+	t.Helper()
+	p := profile.Profile{
+		Target:         profile.Target{ReleaseName: release, Namespace: namespace},
+		Answers:        map[string]any{"domain.base": "example.org"},
+		Infrastructure: infra,
+	}
+	tree, err := Render(providerBundle(t), p, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
+// leavesUnder maps every rendered leaf below prefix to its value.
+func leavesUnder(tree Tree, prefix string) map[string]any {
+	out := map[string]any{}
+	for _, l := range tree.Leaves {
+		if s := l.Path.String(); strings.HasPrefix(s, prefix) {
+			out[s] = l.Value
+		}
+	}
+	return out
+}
+
+// TestKeycloakExternalDropsTargets: Keycloak external renders nothing of the removed Keycloak's database and ingress.
+func TestKeycloakExternalDropsTargets(t *testing.T) {
+	prefixes := []string{"keycloak.database.", "keycloak.ingress."}
+	for _, tc := range []struct {
+		mode    string
+		renders bool
+	}{{model.ModeBundled, true}, {model.ModeExternal, false}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			tree := renderModes(t, map[string]profile.InfraChoice{
+				keycloakDep: {Mode: tc.mode, Answers: map[string]any{"url": keycloakURL, "realm": keycloakRealm}},
+				"postgres":  {Mode: model.ModeExternal, Answers: map[string]any{"server": "db.example.org"}},
+			})
+			for _, prefix := range prefixes {
+				if got := leavesUnder(tree, prefix); (len(got) > 0) != tc.renders {
+					t.Errorf("%s renders %v, want leaves %v", prefix, got, tc.renders)
+				}
+			}
+		})
+	}
+}
+
+// TestVaultExternalOmitsHost: Vault external drops the Vault host from the shared APISIX ingress, keeping its lists
+// contiguous and its alt-names join free of empty parts; bundled leaves the ingress as without a mode.
+func TestVaultExternalOmitsHost(t *testing.T) {
+	const (
+		ingress   = "decentralizedIam.odrlAuthorization.apisix.ingress."
+		altNames  = ingress + `annotations."cert-manager.io/alt-names"`
+		vaultHost = "vault.example.org"
+		// vaultIndex is the Vault element of the chart's APISIX hosts and TLS hosts lists.
+		vaultIndex = 9
+		hostsBase  = 13
+	)
+	hosts := func(leaves map[string]any, list, field string) []any {
+		var out []any
+		for i := 0; ; i++ {
+			v, ok := leaves[fmt.Sprintf("%s%s[%d]%s", ingress, list, i, field)]
+			if !ok {
+				return out
+			}
+			out = append(out, v)
+		}
+	}
+	vaultAnswers := map[string]any{"address": vaultAddress}
+	today := leavesUnder(renderModes(t, nil), ingress)
+	bundled := leavesUnder(renderModes(t, map[string]profile.InfraChoice{vault: {Mode: model.ModeBundled}}), ingress)
+	if !reflect.DeepEqual(bundled, today) {
+		t.Errorf("bundled ingress = %v, want %v", bundled, today)
+	}
+	external := leavesUnder(renderModes(t, map[string]profile.InfraChoice{vault: {Mode: model.ModeExternal, Answers: vaultAnswers}}), ingress)
+	for _, l := range []struct{ list, field string }{{"hosts", ".host"}, {"tls[0].hosts", ""}} {
+		before, after := hosts(today, l.list, l.field), hosts(external, l.list, l.field)
+		if len(before) != hostsBase || before[vaultIndex] != vaultHost {
+			t.Fatalf("%s without a mode = %v, want %d elements with %s at %d", l.list, before, hostsBase, vaultHost, vaultIndex)
+		}
+		want := slices.Delete(slices.Clone(before), vaultIndex, vaultIndex+1)
+		if !reflect.DeepEqual(after, want) {
+			t.Errorf("%s under vault external = %v, want %v", l.list, after, want)
+		}
+		if _, ok := external[fmt.Sprintf("%s%s[%d]%s", ingress, l.list, hostsBase-1, l.field)]; ok {
+			t.Errorf("%s keeps an element at %d", l.list, hostsBase-1)
+		}
+	}
+	names, _ := external[altNames].(string)
+	parts := strings.Split(names, ",")
+	if slices.Contains(parts, vaultHost) || slices.Contains(parts, "") || len(parts) != hostsBase-1 {
+		t.Errorf("alt-names = %q, want %d parts without %s and none empty", names, hostsBase-1, vaultHost)
+	}
+}
+
+// TestVaultExternalTruncated pins Tree.Truncated: Vault external reports both shortened APISIX host lists, bundled
+// reports none, and a hand-edited list, pinned whole, is left to the loaded file.
+func TestVaultExternalTruncated(t *testing.T) {
+	const (
+		ingress = "decentralizedIam.odrlAuthorization.apisix.ingress."
+		// compacted is the length of the APISIX host lists without the Vault host.
+		compacted = 12
+	)
+	provider, err := os.ReadFile(providerValues)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shortened := map[string]int{ingress + "hosts": compacted, ingress + "tls[0].hosts": compacted}
+	for _, tc := range []struct {
+		name, mode, src string
+		want            map[string]int
+	}{
+		{"bundled", model.ModeBundled, "", nil},
+		{"external", model.ModeExternal, "", shortened},
+		{"external over a hand-edited list", model.ModeExternal, string(provider), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := providerBundle(t)
+			p := profile.Profile{
+				Target:         profile.Target{ReleaseName: release, Namespace: namespace},
+				Answers:        map[string]any{"domain.base": "example.org"},
+				Infrastructure: map[string]profile.InfraChoice{vault: {Mode: tc.mode, Answers: map[string]any{"address": vaultAddress}}},
+			}
+			var opts Options
+			if tc.src != "" {
+				root := roundtrip.Path{}
+				r, err := load.Load([]byte(tc.src), "values.yaml", []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Overrides = r
+			}
+			tree, err := Render(b, p, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]int{}
+			for list, n := range tree.Truncated {
+				if strings.HasPrefix(list, ingress) {
+					got[list] = n
+				}
+			}
+			if len(got) == 0 {
+				got = nil
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Truncated = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

@@ -308,6 +308,8 @@ func TestUserChoicesRoundTrip(t *testing.T) {
 }
 
 func TestFeaturesOn(t *testing.T) {
+	m := dscProfile().Model
+	b := *findBundle(shippedBundles(t), m.Chart, m.Version)
 	p := Profile{Features: map[string]FeatureState{
 		featIssuer:  {Enabled: true, Source: SourcePreset},
 		featScorpio: {Enabled: false, Source: SourceUser},
@@ -325,7 +327,7 @@ func TestFeaturesOn(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := p.FeaturesOn(tc.ids); got != tc.want {
+			if got := p.FeaturesOn(b, tc.ids); got != tc.want {
 				t.Errorf("FeaturesOn(%v) = %v, want %v", tc.ids, got, tc.want)
 			}
 		})

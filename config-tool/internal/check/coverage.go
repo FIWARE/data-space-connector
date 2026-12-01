@@ -291,7 +291,9 @@ func (v chartValues) indices(p roundtrip.Path) []int {
 	}
 	if n, ok := v.loaded(p); ok && n.Kind == yaml.SequenceNode {
 		for i := range n.Content {
-			seen[i] = true
+			if !v.cut(appendSeg(p, roundtrip.Index(i))) {
+				seen[i] = true
+			}
 		}
 	}
 	out := make([]int, 0, len(seen))

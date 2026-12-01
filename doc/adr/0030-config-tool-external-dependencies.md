@@ -93,7 +93,10 @@ keys together, and a requirement with an unresolved key ref is left out like one
   foundation to its dependency. `host.vault` writes element 9 of two owned lists (APISIX `ingress.hosts` and
   `ingress.tls[0].hosts`), and owned lists stay contiguous in the model; the render compacts instead, shifting every
   later index down by one and leaving out a `join` arg whose refs are all omitted. A hand-edited owned list is pinned
-  whole, so compaction never reorders one. The APISIX ingress has a single TLS Secret, so no requirement changes.
+  whole, so compaction never reorders one. A compacted list is shorter than the one a tool-generated file holds, so
+  the render reports its new length in `Tree.Truncated`. Every reader of the final values (`internal/check`) and the
+  writer drop the loaded elements at or past it; a list pinned whole is not reported. The APISIX ingress has a single
+  TLS Secret, so no requirement changes.
 - Model validation refuses an unknown or repeated id in either list, and a synthetic `infra.*` id in `omits`.
 
 ### 5. An owned element over a base element

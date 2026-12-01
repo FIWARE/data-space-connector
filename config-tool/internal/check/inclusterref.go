@@ -79,7 +79,8 @@ func reservedValues(t profile.Target) map[string]string {
 
 // walkFinal calls visit with every string leaf and every map key of the final values and its path: the rendered
 // leaves, then the loaded nodes the render does not replace. A list the render writes by keyed elements replaces
-// the loaded list whole, except below a pinned leaf without a kept value, where the loaded node stays final.
+// the loaded list whole, except below a pinned leaf without a kept value, where the loaded node stays final. A loaded
+// element past the end of a list the render shortened is not final.
 func (v chartValues) walkFinal(b model.Bundle, visit func(roundtrip.Path, string)) {
 	var deferred, paths []roundtrip.Path
 	written := map[string]bool{}
@@ -100,6 +101,9 @@ func (v chartValues) walkFinal(b model.Bundle, visit func(roundtrip.Path, string
 		}
 	}
 	replaced := func(p roundtrip.Path) bool {
+		if v.cut(p) {
+			return true
+		}
 		if slices.ContainsFunc(deferred, func(q roundtrip.Path) bool { return hasPrefix(p, q) }) {
 			return false
 		}

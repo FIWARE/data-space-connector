@@ -9,6 +9,9 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -252,5 +255,72 @@ func TestExternalUnset(t *testing.T) {
 				t.Errorf("findings = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// TestVaultExternalTruncatesOwnedList pins that an owned list Vault external shortens drops its loaded tail: over a
+// tool-generated file holding today's APISIX ingress, the final values hold each host once, one fewer than loaded.
+func TestVaultExternalTruncatesOwnedList(t *testing.T) {
+	const (
+		apisix      = "decentralizedIam.odrlAuthorization.apisix"
+		ownedMarker = "# dsc-config:owned domain.base"
+		indent      = "      "
+		// loadedHosts is the length of the APISIX hosts lists the render writes without a Vault mode.
+		loadedHosts = 13
+	)
+	b := shipped(t)
+	given := map[string]any{"domain.base": "example.org"}
+	before, err := render.Render(b, targetProfile(given), render.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingress := before.Nested()["decentralizedIam"].(map[string]any)["odrlAuthorization"].(map[string]any)["apisix"].(map[string]any)["ingress"]
+	body, err := yaml.Marshal(map[string]any{"ingress": ingress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := roundtrip.HeaderPrefix + "v0.2.0 for chart " + b.Version + "\n" + roundtrip.HeaderOwnedLine + "\n\n" +
+		"decentralizedIam:\n  odrlAuthorization:\n    apisix:\n" + indent + ownedMarker + "\n" +
+		indent + strings.ReplaceAll(strings.TrimSuffix(string(body), "\n"), "\n", "\n"+indent) + "\n"
+	opts := loadedOptions(t, src)
+	tree, err := render.Render(b, externalProfile(vault, model.ModeExternal, map[string]any{"address": "https://vault.example.org"}, given), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := newChartValues(tree, opts.Overrides)
+	for _, list := range []string{apisix + ".ingress.hosts", apisix + ".ingress.tls[0].hosts"} {
+		t.Run(list, func(t *testing.T) {
+			path, err := roundtrip.ParsePath(list)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := tree.Truncated[list]; got != loadedHosts-1 {
+				t.Errorf("Truncated[%s] = %d, want %d", list, got, loadedHosts-1)
+			}
+			if got := values.indices(path); len(got) != loadedHosts-1 {
+				t.Errorf("indices = %v, want %d", got, loadedHosts-1)
+			}
+			seen := map[string]string{}
+			values.walkFinal(b, func(p roundtrip.Path, s string) {
+				if len(p) <= len(path) || !slices.Equal(p[:len(path)], path) {
+					return
+				}
+				if _, ok := p[len(path)].Index(); !ok || !strings.Contains(s, "example.org") {
+					return
+				}
+				if at, dup := seen[s]; dup && at != p.String() {
+					t.Errorf("%s at %s and %s", s, at, p)
+				}
+				seen[s] = p.String()
+			})
+			if len(seen) != loadedHosts-1 {
+				t.Errorf("final hosts = %v, want %d", seen, loadedHosts-1)
+			}
+		})
+	}
+	for _, l := range tree.Leaves {
+		if l.Provenance.Pinned && strings.HasPrefix(l.Path.String(), apisix+".ingress") {
+			t.Errorf("%s pinned, want the owned ingress re-rendered", l.Path)
+		}
 	}
 }

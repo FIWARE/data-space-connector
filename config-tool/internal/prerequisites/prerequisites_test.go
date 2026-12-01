@@ -191,6 +191,31 @@ func TestMissingHiddenByFeature(t *testing.T) {
 	}
 }
 
+// TestMissingExcludedFeature: a prerequisite gated on a feature that Keycloak external excludes is not missing.
+func TestMissingExcludedFeature(t *testing.T) {
+	const issuer, keycloak = "identity.issuer", "keycloak"
+	b := shipped(t)
+	b.Infrastructure = slices.Clone(b.Infrastructure)
+	i := slices.IndexFunc(b.Infrastructure, func(d model.Dependency) bool { return d.ID == mongo })
+	b.Infrastructure[i].Features = []string{issuer}
+	tests := []struct {
+		mode string
+		want int
+	}{
+		{model.ModeBundled, 1},
+		{model.ModeExternal, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.mode, func(t *testing.T) {
+			p := withModes("", map[string]string{mongo: model.ModeCluster, keycloak: tc.mode})
+			p.Features = map[string]profile.FeatureState{issuer: {Enabled: true, Source: profile.SourceUser}}
+			if got := Missing(b, p, nil); len(got) != tc.want {
+				t.Errorf("Missing with keycloak %s = %+v, want %d", tc.mode, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestMissingIsPure: the inputs are plain values, so equal inputs must give equal output and stay unchanged.
 func TestMissingIsPure(t *testing.T) {
 	b := shipped(t)
