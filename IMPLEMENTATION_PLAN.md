@@ -84,14 +84,25 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - **Scan stays session state.** Refusals and collisions are computed, never stored. The profile gains the user's own
   answer `target.sharedCluster` (`yaml:"sharedCluster,omitempty"`) and the source value `refused`, and stays
   `format: 1`, like `role`/`features`.
-- **Free names are free cluster-wide.** A namespace is free when no release of the *same* chart lives in it, because
-  two releases of one chart in one namespace share fixed-name objects. Every connector renders the ConfigMap
-  `ca-certs-script` (`templates/ca-script.yaml`, ungated), and by default also `dsconfig`, `identityhub*`, `rainbow` and
-  `status-list-server*`. Every Trust Anchor renders the Zalando CR `postgres` (`managedPostgres.enabled`, default
-  `true`). A connector next to a Trust Anchor shares no fixed name by default, which is the repo's own layout:
-  `k3s/deploy.sh` and `pom.xml` install the connector release `consent-authority` into namespace `trust-anchor`, next to
-  the `trust-anchor` release. Their only overlap, the Secret `mongodb-admin-password`, needs `managedMongo.enabled` in
-  both charts (default `false` in both) and is out of scope. A release name is free when no connector or Trust Anchor
+- **Free names are free cluster-wide.** A namespace is taken by a release of the *same* chart, because two releases
+  of one chart in one namespace share fixed-name objects. Every connector renders the ConfigMap `ca-certs-script`
+  (`templates/ca-script.yaml`, ungated), and by default also `dsconfig`, `identityhub*`, `rainbow` and
+  `status-list-server*`. A release of the *other* chart takes the namespace only when both render the Zalando CR
+  `postgres`. A Trust Anchor renders it through `managedPostgres.enabled` (default `true`), and a connector through
+  `decentralizedIam.vcAuthentication.managedPostgres.enabled` (default `true`, values.yaml:34). The bundle's `postgres`
+  modes `bundled` and `cluster` both set the connector key to `true`; only `external` sets it to `false`. So a default
+  connector beside a Trust Anchor collides on Helm ownership of `postgresql/postgres`. The repo's own layout works only
+  because it turns that off: `k3s/deploy.sh` and `pom.xml` install the connector release `consent-authority` into
+  namespace `trust-anchor`, and `k3s/consent-trust-anchor.yaml` sets `managedPostgres.enabled: false` because "a second
+  `postgres` cluster from this release would be the same object". Both sides of the test are read from values, never
+  from a manifest. For the target, `ownership.PostgresCluster(chart, tree)` reads the chart's key in the rendered tree,
+  so a loaded `false` counts as well as the `external` mode. For an existing release, the `releases` probe reads the
+  same key from the release's user-supplied values (`config`) and sets `Finding.PostgresCluster`. In both cases an
+  absent key means the chart default `true`. The probe declares that one boolean per chart in `releaseMeta`, so the
+  rest of the values is still skipped and nothing else is kept (ADR 0028 is amended by ADR 0031). The two keys are one
+  Go table, `cluster.PostgresClusterKeys` (chart name → path), shared by the probe and `ownership`. The other overlap,
+  the Secret `mongodb-admin-password`, needs `managedMongo.enabled` in both charts (default `false` in both) and is out
+  of scope. A release name is free when no connector or Trust Anchor
   release uses it in *any* namespace. Helm scopes release names per namespace, but the subcharts name cluster-scoped
   objects after the release. Rendering `k3s/provider.yaml` gives `<release>-vc-operator-metrics-auth-role` (ClusterRole
   and ClusterRoleBinding). With the observability or operator subcharts enabled it also gives
@@ -117,8 +128,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - **A collision with an existing release is an error, and reconfiguring is confirmed explicitly.** Rule
   `release-collision` (error, Stage 1) fires when the scan shows a release of a bundled chart that collides with the
   target. It cannot be cleared when the release has the target's name in another namespace, when another release of
-  the *same* chart already lives in the target namespace (a release of the other chart there is no collision, see
-  *Free names are free cluster-wide*), or when the release has the target's namespace and name but
+  the *same* chart already lives in the target namespace, when a release of the *other* chart lives there and both it
+  and the target render the CR `postgres` (see *Free names are free cluster-wide*), or when the release has the target's namespace and name but
   is of the *other* chart (e.g. a Trust Anchor where a connector is configured). The fix offered for these is the free
   suggestion. When the release has the target's namespace, name *and* chart, it is either the release being reopened
   or a second participant given the same names. That stays an error until the user either confirms *Reconfigure the
@@ -126,7 +137,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   is session state (`AppState.reconfigure`, keyed by namespace/release, dropped with the scan when the target changes)
   and is passed to `POST /api/render` next to the scan. The CLI never scans, so it never sees the rule.
 - **Out of scope:** public-host clashes between participants that share a `domain.base` (the scan does not read
-  Ingresses; `host-collision` stays per-release), the `mongodb-admin-password` overlap of a connector and a Trust
+  Ingresses; `host-collision` stays per-release), reading release manifests or any value other than the
+  `postgres` CR switch, the `mongodb-admin-password` overlap of a connector and a Trust
   Anchor that both enable `managedMongo` in one namespace, the Trust Anchor bundle's own dependencies (`model/1.3.6` has no
   `infrastructure:`), and any write to the cluster.
 
@@ -135,7 +147,11 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 ### Step 1: Core ownership judgement, own-release marking, `target.sharedCluster`, ADR 0031
 - `internal/cluster/probe_releases.go`: set `Finding.OwnRelease` on the release whose namespace and name equal
   `ScanOptions.Namespace`/`Release`. Update the field's doc in `scan.go` ("a controller installed by, or the release
-  of, the scan's target release"). Extend `scan_test.go` with a table case.
+  of, the scan's target release"). Add `Finding.PostgresCluster bool` (`json:"postgresCluster,omitempty"`), read from
+  the release's `config` at `cluster.PostgresClusterKeys[chart]` (absent → `true`), the only value `releaseMeta`
+  declares. Update its "values and manifests are skipped" doc accordingly. Extend `scan_test.go` with table cases:
+  own release marked, a connector release with the key unset → true, with `false` → false, a Trust Anchor release
+  with `managedPostgres.enabled: false` → false.
 - `internal/profile/profile.go`: `Target.SharedCluster bool` (`json:"sharedCluster,omitempty" yaml:"sharedCluster,omitempty"`)
   plus `FieldSharedCluster`. `internal/profile/infrastructure.go`: `SourceRefused InfraSource = "refused"`, validated
   like `SourceDetected`. Tests: strict decode of an old profile without either, round-trip with both, deterministic
@@ -150,11 +166,15 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     lookup without names (*Decisions*) works. A nil scan, an unreachable scan or a non-found probe give nil;
   - `Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[string]Refusal`: one entry per
     `clusterWide` dependency that has a `bundled` mode and is refused (rules in *Decisions*), whatever its current mode;
+  - `PostgresCluster(chart string, tree render.Tree) bool`: whether the target renders the CR `postgres`, the
+    chart's `cluster.PostgresClusterKeys` path in the tree (absent → `true`). Callers render the profile as they
+    already do (`check.Evaluate`, `/api/ownership`) and pass the result on as `postgresCluster`;
   - `type Collision string` with `CollisionOtherNamespace` (name taken elsewhere), `CollisionNamespaceTaken`
-    (another release of the target's chart in the target namespace; one of the other chart is none), `CollisionOtherChart` and `CollisionSameRelease`
-    (the only confirmable one); `Collisions(scan *cluster.Result, t profile.Target) []TargetCollision` with the
-    colliding `Release` each;
-  - `FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result) (Suggestion, bool)`:
+    (another release of the target's chart in the target namespace, or one of the other chart when it and the target
+    both render the CR `postgres`), `CollisionOtherChart` and `CollisionSameRelease` (the only confirmable one);
+    `Collisions(scan *cluster.Result, t profile.Target, postgresCluster bool) []TargetCollision` with the colliding
+    `Release` each;
+  - `FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result, postgresCluster bool) (Suggestion, bool)`:
     `Suggestion{Namespace, ReleaseName string}`, both free cluster-wide as defined in *Decisions*. An empty field is
     seeded with `p.Role`, or with `b.Chart.Name` for no role or `custom`. A release with the target's namespace, name
     and chart counts as taken, so `CollisionSameRelease` gets a suggestion too. false when the scan has no usable
@@ -171,8 +191,15 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   with own release plus another release → false; dependency probe `failed` → false; declared without scan → false.
   Collisions: none, same release,
   same name and namespace of the other chart, name taken in another namespace, namespace taken by a differently named
-  release of the same chart, a connector target in a namespace holding only a Trust Anchor release (the k3s
-  `consent-authority` beside `trust-anchor`) → none. FreeTarget: free, taken namespace → `-2`, `-2` also taken → `-3`, release name taken in *another* namespace
+  release of the same chart. A connector target in a namespace holding only a Trust Anchor release: with
+  `postgresCluster` true (postgres mode unset, `bundled` or `cluster`) → `CollisionNamespaceTaken`; with it false
+  (mode `external`, or the k3s `consent-authority` beside `trust-anchor` with its loaded `managedPostgres.enabled:
+  false`) → none; a Trust Anchor release whose `PostgresCluster` is false → none either way. A Trust Anchor target
+  in a namespace holding a connector release with `PostgresCluster` true → `CollisionNamespaceTaken`, with it false
+  (the k3s layout seen from the Trust Anchor) → none. `PostgresCluster`: connector tree with the key absent → true,
+  `external` mode → false, loaded `false` → false; Trust Anchor tree absent → true. FreeTarget: free, taken namespace
+  → `-2`, `-2` also taken → `-3`, a Trust Anchor's namespace for a default connector → `-2`, kept for an `external`
+  one, release name taken in *another* namespace
   → `<name>-2` even though the namespace is free, length truncation for 63/53, the same release (namespace, name and
   chart) → `<name>-2`/`<namespace>-2`, empty names seeded from the role (`provider` free → `provider`; taken →
   `provider-2`), empty names with role `custom` seeded from the chart name.
@@ -180,7 +207,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   precedence, verified against unverified refusals (why an owner it cannot rule out is never blocked, and why an
   unseen controller is no evidence), the names-free lookup and its seed, why `otherRelease` refuses even with no operator present, ClusterIssuer names, the release-named
   cluster-scoped objects that make release names cluster-wide, the fixed-name namespaced objects that make a namespace
-  per chart (`ca-certs-script`, `postgres`) and why a connector may share a Trust Anchor's namespace, the four collision kinds and the session-only
+  per chart (`ca-certs-script`, `postgres`), why a connector may share a Trust Anchor's namespace only when one of
+  them does not render the CR `postgres`, the one value the `releases` probe now reads (amending ADR 0028), the four collision kinds and the session-only
   confirmation, the `refused` source, the OTel operator as the fourth dependency, why the scan is never stored, and
   the out-of-scope list. Add it to `doc/adr/README.md`.
 - Acceptance: `cd config-tool && go test ./...` green; `go vet ./...` clean.
@@ -227,7 +255,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - `internal/check/check.go`: `Evaluate(b, p, opts render.Options, env ownership.Env)` with
   `Env{Scan *cluster.Result; Reconfigure bool}`. For each refused dependency whose profile mode is `bundled`,
   `clusterWideOwner` emits a finding when the refusal is `Verified` and `clusterWideOwnerUnverified` emits one when it
-  is not, both with field `infrastructure.<dep>`. Never both. `releaseCollision` emits one per collision, except
+  is not, both with field `infrastructure.<dep>`. Never both. `releaseCollision` emits one per `ownership.Collisions` entry (with `postgresCluster` from
+  `ownership.PostgresCluster` on the tree `Evaluate` renders), except
   `CollisionSameRelease` while `Reconfigure` is set. Update both callers: `internal/cli/cli.go` passes an empty `Env`
   (only `declared` fires), and `internal/server/render.go` passes the request's. `renderRequest` gains
   `Scan *cluster.Result json:"scan,omitempty"` (documented like `prerequisitesRequest.Scan`) and
@@ -250,7 +279,7 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   release plus another release and a loaded `bundled` → warning; CRD served with no controller matched, another
   release and a loaded `bundled` → warning; declared without scan and a loaded `bundled` → warning; other release with
   the CRD not served and a user's `bundled` → error; foreign controller and a user's `bundled` → error; each collision
-  kind; same release with and without `Reconfigure`.
+  kind, including a default connector beside a Trust Anchor; same release with and without `Reconfigure`.
   `internal/model` validation of both kinds (`testdata` invalid/valid fixtures). A server test posts a render with a
   scan holding another release.
 - Acceptance: `go test ./...` green. A profile with `infrastructure.postgres.mode: bundled` and `sharedCluster: true`
@@ -260,15 +289,17 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `cluster-wide-owner-unverified` warning.
 
 ### Step 4: `POST /api/ownership`
-- `internal/server/ownership.go`, route in `internal/server/api.go`: body `{profile, scan?}` (same validation and
-  token as `POST /api/prerequisites`), response `{otherReleases: [], refusals: {<dep>: Refusal}, suggestions:
+- `internal/server/ownership.go`, route in `internal/server/api.go`: body `{profile, sourceSha256?, scan?}` (same
+  validation and token as `POST /api/prerequisites`; the profile is rendered with the loaded overrides as in
+  `POST /api/render` to get `postgresCluster`), response `{otherReleases: [], refusals: {<dep>: Refusal}, suggestions:
   {<dep>: Suggestion}, collisions: [], freeTarget: Suggestion|null}`. It holds names, namespaces, versions and reason
   and collision codes only. Every shown text is UI copy. The scan is not retained after the request.
 - `internal/server/scan.go` `checkScanQuery`: accept `release` and `namespace` both empty, the names-free lookup of
   Stage 1 (*Decisions*). Exactly one of them empty stays a 400, and a non-empty value is still validated like
   `profile.Target`. Table cases for all three.
 - `ui/src/api/ownership.ts`: typed client and types mirroring the Go JSON, plus fixtures in `ui/src/test/api.ts`.
-- Go handler tests (table: no scan, other release, declared, collision, same release with a `freeTarget`, empty names
+- Go handler tests (table: no scan, other release, declared, collision, a default connector beside a Trust Anchor
+  (collision) and an `external` one (none), same release with a `freeTarget`, empty names
   with a seeded `freeTarget`, bad body → 400). Vitest for the client's request
   shape.
 - Acceptance: `make test` green.
