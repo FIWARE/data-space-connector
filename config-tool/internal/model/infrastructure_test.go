@@ -334,3 +334,133 @@ func TestTargetConditionHolds(t *testing.T) {
 		}
 	}
 }
+
+const (
+	exclusionsFixture = "testdata/infrastructure/exclusions.yaml"
+	exclusionsInvalid = "testdata/infrastructure/exclusions-invalid.yaml"
+)
+
+func TestExclusionsValidation(t *testing.T) {
+	testOverrides(t, exclusionsFixture, exclusionsInvalid)
+}
+
+func TestCloseExcludes(t *testing.T) {
+	catalogue := []Feature{{ID: "a"}, {ID: "b", Requires: []string{"a"}}, {ID: "c", Requires: []string{"b"}}, {ID: "d"},
+		{ID: "e", Requires: []string{"d", "c"}}}
+	tests := []struct {
+		name     string
+		excludes []string
+		want     []string
+	}{
+		{"none", nil, nil},
+		{"no dependents", []string{"d"}, []string{"d", "e"}},
+		{"direct and transitive", []string{"a"}, []string{"a", "b", "c", "e"}},
+		{"from the middle", []string{"b"}, []string{"b", "c", "e"}},
+		{"catalogue order", []string{"c", "a"}, []string{"a", "b", "c", "e"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := closeExcludes(tc.excludes, catalogue); !slices.Equal(got, tc.want) {
+				t.Errorf("closeExcludes(%v) = %v, want %v", tc.excludes, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBundleExcludedAndOmitted(t *testing.T) {
+	b := loadFixture(t, exclusionsFixture)
+	dep, _ := b.Dependency("keycloak")
+	if m, _ := dep.Mode(ModeExternal); !slices.Equal(m.Excluded, []string{"issuer", "wallets", "eidas"}) {
+		t.Errorf("Excluded = %v, want issuer closed over requires", m.Excluded)
+	}
+	tests := []struct {
+		name         string
+		modes        map[string]string
+		wantExcluded map[string]string
+		wantOmitted  map[string]string
+	}{
+		{"nothing chosen", nil, map[string]string{}, map[string]string{}},
+		{"bundled", map[string]string{"keycloak": ModeBundled, "vault": ModeBundled}, map[string]string{}, map[string]string{}},
+		{"external keycloak", map[string]string{"keycloak": ModeExternal},
+			map[string]string{"issuer": "keycloak", "wallets": "keycloak", "eidas": "keycloak"}, map[string]string{}},
+		{"external vault", map[string]string{"vault": ModeExternal}, map[string]string{}, map[string]string{"host.vault": "vault"}},
+		{"unknown mode", map[string]string{"keycloak": "hosted"}, map[string]string{}, map[string]string{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := b.Excluded(tc.modes); !reflect.DeepEqual(got, tc.wantExcluded) {
+				t.Errorf("Excluded = %v, want %v", got, tc.wantExcluded)
+			}
+			if got := b.Omitted(tc.modes); !reflect.DeepEqual(got, tc.wantOmitted) {
+				t.Errorf("Omitted = %v, want %v", got, tc.wantOmitted)
+			}
+		})
+	}
+}
+
+// TestOwnExclusionFeatures pins that a mode's own items carry its dependency's features minus the ones it excludes.
+func TestOwnExclusionFeatures(t *testing.T) {
+	b := loadFixture(t, exclusionsFixture)
+	tracing := []string{"tracing"}
+	targets := func(id string) [][]string {
+		f, _ := b.Foundation(id)
+		var out [][]string
+		for _, t := range f.Targets {
+			out = append(out, t.Features)
+		}
+		return out
+	}
+	features := func(id string) []string {
+		f, _ := b.Foundation(id)
+		return f.Features
+	}
+	tests := []struct {
+		name      string
+		got, want any
+	}{
+		{"mode answer keeps every feature", features(InfraModeID("keycloak")), []string{"issuer", "tracing"}},
+		{"excluding mode's targets", targets(InfraModeID("keycloak")), [][]string{tracing}},
+		{"question excluding its own feature", features("infra.keycloak.realm"), tracing},
+		{"question", features("infra.keycloak.tokenSecret"), tracing},
+		{"declared foundation's targets", targets("host.keycloak"), [][]string{{"issuer"}}},
+		{"ungated dependency's targets", targets(InfraModeID("vault")), [][]string{{"wallets"}, {"wallets"}}},
+		{"question's targets", targets("infra.vault.tokenKey"), [][]string(nil)},
+		{"requirement", b.Requirements()[0].Features, tracing},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if !reflect.DeepEqual(tc.got, tc.want) {
+				t.Errorf("features = %v, want %v", tc.got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDependencyGated(t *testing.T) {
+	b := loadFixture(t, exclusionsFixture)
+	all := func(string) bool { return true }
+	issuerOff := func(f string) bool { return f != "issuer" }
+	tests := []struct {
+		name  string
+		dep   string
+		modes map[string]string
+		on    func(string) bool
+		want  bool
+	}{
+		{"feature off, no mode", "keycloak", nil, issuerOff, true},
+		{"feature off, excluding mode chosen", "keycloak", map[string]string{"keycloak": ModeExternal}, issuerOff, false},
+		{"feature on, another mode", "keycloak", map[string]string{"keycloak": ModeBundled}, all, false},
+		{"own mode does not excuse another feature", "keycloak", map[string]string{"keycloak": ModeExternal},
+			func(f string) bool { return f != "tracing" }, true},
+		{"excluded by another dependency", "vault", map[string]string{"keycloak": ModeExternal}, all, true},
+		{"not excluded", "vault", map[string]string{"keycloak": ModeBundled}, all, false},
+		{"unknown dependency", "ledger", nil, issuerOff, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := b.DependencyGated(tc.dep, tc.modes, tc.on); got != tc.want {
+				t.Errorf("DependencyGated = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

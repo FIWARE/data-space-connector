@@ -404,6 +404,8 @@ type CompiledTarget struct {
 	When []TargetCondition
 	// Replaces writes over the unconditional target at the same path, which then does not render.
 	Replaces bool
+	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
+	Features []string
 	tpls     []*template.Template
 }
 
@@ -691,6 +693,7 @@ func compileFoundation(f Foundation, topLevelKeys []string) (CompiledFoundation,
 		if err != nil {
 			return CompiledFoundation{}, fmt.Errorf("targets[%d]: %w", i, err)
 		}
+		ct.Features = c.Features
 		c.Targets = append(c.Targets, ct)
 	}
 	return c, nil

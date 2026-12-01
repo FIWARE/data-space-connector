@@ -1,0 +1,55 @@
+# Exclusions and omissions (ADR 0030): issuer gates the keycloak dependency, whose external mode excludes it and so
+# also wallets (requires issuer) and eidas (requires wallets); vault, gated on wallets, has an external mode that omits
+# host.vault.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [keycloak, vault, apisix]
+features:
+  - {id: issuer, title: Issuer, summary: Issues credentials., group: identity}
+  - {id: wallets, title: Wallets, summary: Wallet clients., group: identity, requires: [issuer]}
+  - {id: eidas, title: eIDAS, summary: eIDAS credentials., group: identity, requires: [wallets]}
+  - {id: tracing, title: Tracing, summary: Traces., group: observability}
+foundations:
+  - id: host.vault
+    stage: foundations
+    type: hostname
+    label: Vault host
+    targets: [{path: 'apisix.ingress.hosts[0]', fn: copy, args: ["{{ .host.vault }}"]}]
+  - id: host.keycloak
+    stage: foundations
+    type: hostname
+    label: Keycloak host
+    features: [issuer]
+    targets: [{path: keycloak.ingress.hostname, fn: copy, args: ["{{ .host.keycloak }}"]}]
+infrastructure:
+  - id: keycloak
+    title: Keycloak
+    features: [issuer, tracing]
+    modes:
+      - id: bundled
+        label: Deploy Keycloak
+      - id: external
+        label: Use an existing Keycloak
+        excludes: [issuer]
+        targets: [{path: keycloak.enabled, fn: const, args: [false]}]
+        questions:
+          - {id: realm, type: realm, label: Realm, features: [wallets]}
+          - id: tokenSecret
+            type: secretName
+            label: Client Secret
+        requirements:
+          - {kind: secret, name: "{{ .infra.keycloak.tokenSecret }}", key: client-secret, purpose: The client credential.}
+  - id: vault
+    title: Vault
+    features: [wallets]
+    modes:
+      - id: bundled
+        label: Deploy Vault
+        targets: [{path: vault.enabled, fn: const, args: [true]}]
+      - id: external
+        label: Use an existing Vault
+        omits: [host.vault]
+        targets: [{path: vault.enabled, fn: const, args: [false]}]
+        questions:
+          - {id: tokenKey, type: secretKey, label: Token key, default: token}
