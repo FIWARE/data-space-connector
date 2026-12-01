@@ -17,6 +17,7 @@ yes: Yes
 n: N
 quotedNo: "no"
 taggedOff: !!str off
+mixedOff: oFf
 `
 	doc, err := roundtrip.Parse([]byte(loadedFile))
 	if err != nil {
@@ -49,6 +50,7 @@ taggedOff: !!str off
 		{"YAML 1.1 N", "n", false, true, false},
 		{"quoted no stays a string", "quotedNo", false, true, true},
 		{"str-tagged off stays a string", "taggedOff", false, true, true},
+		{"mixed-case oFf stays a string", "mixedOff", false, true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

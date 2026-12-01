@@ -2,7 +2,6 @@ package render
 
 import (
 	"slices"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -13,11 +12,11 @@ import (
 // tagBool is the YAML short tag of a loaded bool scalar.
 const tagBool = "!!bool"
 
-// The plain scalars that Helm's YAML 1.1 reader takes for bools and yaml.v3 decodes as strings; matched
-// case-insensitively.
+// The plain scalars that Helm's YAML 1.1 reader (go-yaml v2) takes for bools and yaml.v3 decodes as strings, in
+// the only casings v2 accepts; any other casing is a string for Helm too.
 var (
-	yaml11True  = []string{"yes", "on", "y"}
-	yaml11False = []string{"no", "off", "n"}
+	yaml11True  = []string{"y", "Y", "yes", "Yes", "YES", "on", "On", "ON"}
+	yaml11False = []string{"n", "N", "no", "No", "NO", "off", "Off", "OFF"}
 )
 
 // Values are the values the chart receives: the rendered tree over the loaded file (ADR 0031). Read through them,
@@ -98,11 +97,10 @@ func (v Values) LoadedBool(p roundtrip.Path) (value, ok bool) {
 		// Quoted or tagged: a string for YAML 1.1 too.
 		return false, false
 	}
-	matches := func(s string) bool { return strings.EqualFold(s, n.Value) }
 	switch {
-	case slices.ContainsFunc(yaml11True, matches):
+	case slices.Contains(yaml11True, n.Value):
 		return true, true
-	case slices.ContainsFunc(yaml11False, matches):
+	case slices.Contains(yaml11False, n.Value):
 		return false, true
 	}
 	return false, false
