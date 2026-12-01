@@ -55,14 +55,25 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `mongo-operator.enabled` all `false`). So the rules judge the *effective* mode, not the stored one. A dependency gains
   the bundle field `chartDefault: {mode, switch}`, which only `postgres` carries:
   `{mode: bundled, switch: decentralizedIam.vcAuthentication.postgres-operator.enabled}`. `ownership.EffectiveMode`
-  returns the profile's mode when one is set. For an unset mode it reads `switch` in the tree `check.Evaluate` already
-  renders, the way `PostgresCluster` reads its key. When the key is absent or `true`, the mode is `chartDefault.mode`,
+  returns the profile's mode when one is set. For an unset mode it reads `switch` in the chart values (`render.Values`,
+  see *Values are read as the chart receives them*), the way `PostgresCluster` reads its key. When the key is absent or
+  `true`, the mode is `chartDefault.mode`,
   and when it is `false` (a loaded values file that turns the operator off) the mode stays unset. A dependency without
   `chartDefault` has no effective mode when unset. The field renders nothing, so the mode stays a choice without a
   default. This closes three gaps that `ownership.Suggest` alone leaves open, because it runs only in Stage 4: the CLI
   with `sharedCluster: true` and no infrastructure choice, a UI user who goes from Stage 1 to Review without opening
   Stage 4, and a loaded values file that never mentions the operator key (the ticket's "the L2 rule fires if a loaded
   profile has it set anyway").
+- **Values are read as the chart receives them.** `render.Tree` holds only the leaves of answered foundations: the
+  loaded file is not merged into it, and `pin` only marks leaves that already exist. A pinned leaf also carries the
+  rendered value, not the loaded one. So a loaded key that no answered foundation writes (an unset postgres mode next
+  to a loaded `postgres-operator.enabled: false`, or the k3s `consent-authority` with its loaded
+  `managedPostgres.enabled: false`) is missing from the tree, and a pinned one is wrong there. `internal/check` already
+  reads values the right way in `chartValues` (`memory.go`): the rendered leaf unless it is pinned, else the loaded
+  file, else the chart default. That view moves to `internal/render` as `render.Values` (`render.NewValues(tree,
+  opts.Overrides)`, with `Rendered`, `Loaded` and `Bool(path, def)`, the last being `deployed`'s per-key logic), so
+  `check` (`memoryLimit` unchanged) and `ownership` share it without a cycle. `ownership.EffectiveMode` and
+  `ownership.PostgresCluster` take a `render.Values`, never a bare tree.
 - **The OpenTelemetry operator is the fourth cluster-wide dependency.** The chart has an `opentelemetry-operator`
   subchart (`opentelemetry-operator.enabled`, default `false`). It installs the `opentelemetry.io` CRDs, and
   release-named ClusterRoles, ClusterRoleBindings and the `<release>-opentelemetry-operator-mutation` webhook with
@@ -111,8 +122,9 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   because it turns that off: `k3s/deploy.sh` and `pom.xml` install the connector release `consent-authority` into
   namespace `trust-anchor`, and `k3s/consent-trust-anchor.yaml` sets `managedPostgres.enabled: false` because "a second
   `postgres` cluster from this release would be the same object". Both sides of the test are read from values, never
-  from a manifest. For the target, `ownership.PostgresCluster(chart, tree)` reads the chart's key in the rendered tree,
-  so a loaded `false` counts as well as the `external` mode. For an existing release, the `releases` probe reads the
+  from a manifest. For the target, `ownership.PostgresCluster(chart, values)` reads the chart's key in the chart values
+  (`render.Values`), so a loaded `false` counts as well as the `external` mode, even when no answered foundation
+  writes the key. For an existing release, the `releases` probe reads the
   same key from the release's user-supplied values (`config`) and sets `Finding.PostgresCluster`. In both cases an
   absent key means the chart default `true`. The probe declares that one boolean per chart in `releaseMeta`, so the
   rest of the values is still skipped and nothing else is kept (ADR 0028 is amended by ADR 0031). The two keys are one
@@ -172,6 +184,11 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   plus `FieldSharedCluster`. `internal/profile/infrastructure.go`: `SourceRefused InfraSource = "refused"`, validated
   like `SourceDetected`. Tests: strict decode of an old profile without either, round-trip with both, deterministic
   encode, `source: refused` without a mode rejected.
+- Move `check.chartValues` (`internal/check/memory.go`) to `internal/render/values.go` as `render.Values`
+  (*Values are read as the chart receives them*): `NewValues(tree Tree, res *load.Result) Values`, `Rendered`,
+  `Loaded`, `Bool(p roundtrip.Path, def bool) bool`. `memoryLimit` and its helpers call it unchanged, and the existing
+  `internal/check` tests must pass as they are. New `render` test table for `Bool`: rendered leaf, pinned leaf with a
+  loaded value, loaded only, absent → default, a loaded non-bool → default.
 - New core package `internal/ownership` (no `net/http`; `layering_test.go` must still pass), one-line GoDoc each:
   - `type Reason string` with `ReasonOtherRelease`, `ReasonForeignController`, `ReasonDeclared`;
   - `type Release struct{ Name, Namespace, Chart, Version, State string }`, which the UI shows;
@@ -182,9 +199,10 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     lookup without names (*Decisions*) works. A nil scan, an unreachable scan or a non-found probe give nil;
   - `Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[string]Refusal`: one entry per
     `clusterWide` dependency that has a `bundled` mode and is refused (rules in *Decisions*), whatever its current mode;
-  - `PostgresCluster(chart string, tree render.Tree) bool`: whether the target renders the CR `postgres`, the
-    chart's `cluster.PostgresClusterKeys` path in the tree (absent → `true`). Callers render the profile as they
-    already do (`check.Evaluate`, `/api/ownership`) and pass the result on as `postgresCluster`;
+  - `PostgresCluster(chart string, v render.Values) bool`: whether the target renders the CR `postgres`, the
+    chart's `cluster.PostgresClusterKeys` path read through `v.Bool` with default `true`. Callers render the profile
+    with the loaded overrides as they already do (`check.Evaluate`, `/api/ownership`), build `render.NewValues` and
+    pass the result on as `postgresCluster`;
   - `type Collision string` with `CollisionOtherNamespace` (name taken elsewhere), `CollisionNamespaceTaken`
     (another release of the target's chart in the target namespace, or one of the other chart when it and the target
     both render the CR `postgres`), `CollisionOtherChart` and `CollisionSameRelease` (the only confirmable one);
@@ -212,15 +230,17 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   (mode `external`, or the k3s `consent-authority` beside `trust-anchor` with its loaded `managedPostgres.enabled:
   false`) → none; a Trust Anchor release whose `PostgresCluster` is false → none either way. A Trust Anchor target
   in a namespace holding a connector release with `PostgresCluster` true → `CollisionNamespaceTaken`, with it false
-  (the k3s layout seen from the Trust Anchor) → none. `PostgresCluster`: connector tree with the key absent → true,
-  `external` mode → false, loaded `false` → false; Trust Anchor tree absent → true. FreeTarget: free, taken namespace
+  (the k3s layout seen from the Trust Anchor) → none. `PostgresCluster`: connector values with the key absent → true,
+  `external` mode → false, mode unset with only the loaded `managedPostgres.enabled: false` (no leaf in the tree) →
+  false, mode `bundled` with a pinned leaf and the loaded `false` → false; Trust Anchor values absent → true. FreeTarget: free, taken namespace
   → `-2`, `-2` also taken → `-3`, a Trust Anchor's namespace for a default connector → `-2`, kept for an `external`
   one, release name taken in *another* namespace
   → `<name>-2` even though the namespace is free, length truncation for 63/53, the same release (namespace, name and
   chart) → `<name>-2`/`<namespace>-2`, empty names seeded from the role (`provider` free → `provider`; taken →
   `provider-2`), empty names with role `custom` seeded from the chart name.
 - `doc/adr/0031-config-tool-cluster-wide-ownership.md` (format of 0028–0030): context, the three reasons, own-controller
-  precedence, the effective mode of an unset choice (`chartDefault`, why only `postgres` has one), verified against
+  precedence, the effective mode of an unset choice (`chartDefault`, why only `postgres` has one), why both value
+  reads go through `render.Values` rather than the tree, verified against
   unverified refusals (why an owner it cannot rule out is never blocked, and why an unseen controller is no evidence),
   the names-free lookup and its seed, why `otherRelease` refuses even with no operator present, ClusterIssuer names, the
   release-named cluster-scoped objects that make release names cluster-wide, the fixed-name namespaced objects that make
@@ -257,7 +277,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `ChartDefault{Mode, Switch string}`). Validation: `mode` is one of the dependency's modes, and `switch` is the path of
   a `const true` target of that mode. `model/10.16.0/bundle.yaml`: `chartDefault` on `postgres` (*Decisions*), and the
   field documented in the header's infrastructure block next to `detect`. `internal/ownership`:
-  `EffectiveMode(d model.Dependency, p profile.Profile, tree render.Tree) string`.
+  `EffectiveMode(d model.Dependency, p profile.Profile, v render.Values) string`, reading `switch` through `v.Bool`
+  with default `true`.
 - `internal/ownership`: `Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result) map[string]detect.Suggestion`.
   It starts from `detect.Suggest` when a scan is given. A refused dependency gets `ActionSet`, mode `cluster`, the detect
   answers and `Refused []Reason`. A dependency whose profile choice is `source: refused` and that is no longer refused
@@ -276,10 +297,10 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     `{{ .collision }}`.
 - `internal/check/check.go`: `Evaluate(b, p, opts render.Options, env ownership.Env)` with
   `Env{Scan *cluster.Result; Reconfigure bool}`. For each refused dependency whose effective mode
-  (`ownership.EffectiveMode` on the tree `Evaluate` renders, *Decisions*) is `bundled`,
+  (`ownership.EffectiveMode` on the `render.Values` `Evaluate` already builds, *Decisions*) is `bundled`,
   `clusterWideOwner` emits a finding when the refusal is `Verified` and `clusterWideOwnerUnverified` emits one when it
   is not, both with field `infrastructure.<dep>`. Never both. `releaseCollision` emits one per `ownership.Collisions` entry (with `postgresCluster` from
-  `ownership.PostgresCluster` on the tree `Evaluate` renders), except
+  `ownership.PostgresCluster` on the same values), except
   `CollisionSameRelease` while `Reconfigure` is set. Update both callers: `internal/cli/cli.go` passes an empty `Env`
   (only `declared` fires), and `internal/server/render.go` passes the request's. `renderRequest` gains
   `Scan *cluster.Result json:"scan,omitempty"` (documented like `prerequisitesRequest.Scan`) and
@@ -305,8 +326,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   kind, including a default connector beside a Trust Anchor; same release with and without `Reconfigure`. Effective
   mode: unset postgres mode + declared without scan → warning; unset postgres mode + verified refusal → error; unset
   postgres mode with a loaded `postgres-operator.enabled: false` + declared → none; unset `certManager`, `mongo` and
-  `otelOperator` + declared → none. `EffectiveMode` table (set mode returned as is, unset with key absent/`true`/`false`,
-  no `chartDefault`). `internal/model` validation of `chartDefault` (unknown mode, `switch` not a `const true` target of
+  `otelOperator` + declared → none. `EffectiveMode` table (set mode returned as is, unset with key absent/`true`/`false`, unset
+  with the `false` only in the loaded file and no leaf in the tree → unset, no `chartDefault`). `internal/model` validation of `chartDefault` (unknown mode, `switch` not a `const true` target of
   that mode).
   `internal/model` validation of both kinds (`testdata` invalid/valid fixtures). A server test posts a render with a
   scan holding another release.
@@ -321,7 +342,7 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 ### Step 4: `POST /api/ownership`
 - `internal/server/ownership.go`, route in `internal/server/api.go`: body `{profile, sourceSha256?, scan?}` (same
   validation and token as `POST /api/prerequisites`; the profile is rendered with the loaded overrides as in
-  `POST /api/render` to get `postgresCluster`), response `{otherReleases: [], refusals: {<dep>: Refusal}, suggestions:
+  `POST /api/render`, and `render.NewValues` gives `postgresCluster`), response `{otherReleases: [], refusals: {<dep>: Refusal}, suggestions:
   {<dep>: Suggestion}, collisions: [], freeTarget: Suggestion|null}`. It holds names, namespaces, versions and reason
   and collision codes only. Every shown text is UI copy. The scan is not retained after the request.
 - `internal/server/scan.go` `checkScanQuery`: accept `release` and `namespace` both empty, the names-free lookup of
