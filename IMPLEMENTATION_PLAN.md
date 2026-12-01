@@ -52,7 +52,7 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   including when the `releases` probe marks the target's own release `OwnRelease` and another release exists.
   A verified refusal disables the `bundled` card and makes a user's or loaded `bundled` (empty `source`), or an unset
   mode whose effective mode is `bundled` (see *An unset mode counts ...*), the blocking error `cluster-wide-owner`. An unverified one only pre-selects `cluster` for an unset, `detected` or `refused`
-  choice that is not a loaded `bundled` (see *A loaded values file that turns an operator on ...*). It leaves the
+  choice whose effective mode is not a loaded `bundled` (see *A loaded values file that turns an operator on ...*). It leaves the
   `bundled` card selectable, and a user's or loaded `bundled` gets the warning
   `cluster-wide-owner-unverified`: ownership could not be verified, keep `bundled` only if this release installed the
   operator. Warnings never block `generate`.
@@ -84,15 +84,26 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   (`model.Dependency.OwnerSwitches()`: `cert-manager.enabled` and `certManagerResources.enabled`,
   `decentralizedIam.vcAuthentication.postgres-operator.enabled`, `mongo-operator.enabled`,
   `opentelemetry-operator.enabled`; `cert-manager.crds.enabled` and `managedPostgres`/`managedMongo` are not, because
-  `cluster` does not write them `false`). `ownership.EffectiveMode` returns `(mode, Origin)` and checks, in order: the
-  profile's mode (`OriginProfile`); for an unset mode, any owner switch that the *loaded file* sets to `true`
-  (`render.Values.Loaded`, never the chart default) gives `bundled` (`OriginLoaded`); then `chartDefault` as above
-  (`OriginChartDefault`). An effective `bundled` of origin `OriginLoaded` is treated exactly as a loaded `bundled`
-  choice: `ownership.Suggest` leaves it alone (it returns `ActionKeep`, overriding detection as well, so US-4.3's
-  `detected` pre-selection for an unannotated controller no longer applies to it either), and the rules give the
-  unverified warning or the verified error. A new configuration, or a loaded file that only reaches `bundled` through
-  the chart default, keeps the pre-selection, so "answering the question by hand produces the same state" still holds
-  for the newcomer.
+  `cluster` does not write them `false`). A stored tool suggestion does not outrank the loaded file either: a choice
+  with source `detected` or `refused` was never the user's, and both are persisted. US-4.3 already stores
+  `{mode: cluster, source: detected}` for an unannotated controller, so a profile saved while reopening
+  `k3s/operators.yaml` on the template path holds it today, and ticking the box without the values file stores a
+  `refused` one. Such a choice counts as unset whenever an owner switch of its dependency is loaded `true`.
+  `ownership.EffectiveMode` returns `(mode, Origin)` and checks, in order: the profile's mode when its `source` is
+  empty, or when it is `detected`/`refused` and no owner switch is loaded `true` (`OriginProfile`); else any owner
+  switch that the *loaded file* sets to `true` (`render.Values.Loaded`, never the chart default) gives `bundled`
+  (`OriginLoaded`); then, for an unset mode, `chartDefault` as above (`OriginChartDefault`). An effective `bundled` of
+  origin `OriginLoaded` is treated exactly as a loaded `bundled` choice: `ownership.Suggest` leaves it alone (it
+  returns `ActionKeep`, overriding detection as well, so US-4.3's `detected` pre-selection for an unannotated
+  controller no longer applies to it either), or returns `ActionClear` when a `detected`/`refused` choice of another
+  mode is stored, so the stored suggestion is dropped and the loaded `bundled` comes back. The rules give the
+  unverified warning or the verified error. Because the CLI never runs `Suggest`, and the render writes the stored
+  mode's targets (`cert-manager.enabled: false` over the loaded `true`), core `ownership.Settle(b, p, res)` drops
+  such a stored choice from the profile before anything renders or checks it: `dsc-config generate`,
+  `POST /api/render` and `POST /api/ownership` all call it. Only a choice with an empty `source` (the user's) still
+  outranks a loaded switch. A new configuration, or a loaded file that only reaches `bundled` through the chart
+  default, keeps the pre-selection, so "answering the question by hand produces the same state" still holds for the
+  newcomer.
 - **Values are read as the chart receives them.** `render.Tree` holds only the leaves of answered foundations: the
   loaded file is not merged into it, and `pin` only marks leaves that already exist. A pinned leaf also carries the
   rendered value, not the loaded one. So a loaded key that no answered foundation writes (an unset postgres mode next
@@ -116,7 +127,9 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   its unset choices are loaded `bundled` choices (*A loaded values file that turns an operator on ...*). Nothing is
   pre-selected, the card line says the tool cannot tell which release owns the controller, and each dependency gets
   the `cluster-wide-owner-unverified` warning, never the error. The same holds with no cluster at all, when
-  `operators.yaml` is opened as *File only* and the checkbox is ticked (`declared`).
+  `operators.yaml` is opened as *File only* and the checkbox is ticked (`declared`), and when the reopened profile
+  already stores a `detected` or `refused` `cluster` for one of them (saved by today's US-4.3 tool, or after a tick
+  without the values file): that choice is dropped and the loaded `bundled` returns.
 - **The OpenTelemetry operator is the fourth cluster-wide dependency.** The chart has an `opentelemetry-operator`
   subchart (`opentelemetry-operator.enabled`, default `false`). It installs the `opentelemetry.io` CRDs, and
   release-named ClusterRoles, ClusterRoleBindings and the `<release>-opentelemetry-operator-mutation` webhook with
@@ -136,8 +149,9 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `cluster` with the new non-user source `refused` (`profile.SourceRefused`, same rules as `detected`: it requires a
   mode, and any user edit drops it). A `refused` choice whose refusal has gone (checkbox unticked, re-scan) is
   cleared. Infrastructure choices have no `user` source (that exists for features only, US-2.2): a choice with an
-  empty `source` is the user's or was loaded, and it is never touched, nor is an unset choice whose effective mode is
-  a loaded `bundled` (`OriginLoaded`), so a user's or loaded `bundled` stays and gets the
+  empty `source` is the user's or was loaded, and it is never touched, nor is a choice whose effective mode is a
+  loaded `bundled` (`OriginLoaded`; a stored `detected`/`refused` one of another mode is cleared), so a user's or
+  loaded `bundled` stays and gets the
   `cluster-wide-owner` error or the `cluster-wide-owner-unverified` warning (see *A refusal never blocks an owner it
   cannot rule out*). The CLI only sees `declared`, because it never scans, so it only ever warns. Stage 4 applies the
   merged suggestions of
@@ -307,7 +321,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `provider-2`), empty names with role `custom` seeded from the chart name.
 - `doc/adr/0031-config-tool-cluster-wide-ownership.md` (format of 0028–0030): context, the three reasons, own-controller
   precedence, the effective mode of an unset choice (owner switches loaded `true` first, which are never switched
-  because that would uninstall the operator from its owner, then `chartDefault`, and why only `postgres` has one),
+  because that would uninstall the operator from its owner and which also outrank a stored `detected`/`refused`
+  choice, settled away by `ownership.Settle`, then `chartDefault`, and why only `postgres` has one),
   why both value
   reads go through `render.Values` rather than the tree, verified against
   unverified refusals (why an owner it cannot rule out is never blocked, why an unseen controller is no evidence, and
@@ -353,11 +368,17 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   every `clusterWide` dependency with both modes has at least one. `model/10.16.0/bundle.yaml`: `chartDefault` on
   `postgres` (*Decisions*), and the field documented in the header's infrastructure block next to `detect`.
   `internal/ownership`: `type Origin string` (`OriginProfile`, `OriginLoaded`, `OriginChartDefault`) and
-  `EffectiveMode(d model.Dependency, p profile.Profile, v render.Values) (string, Origin)`: the profile's mode, else
-  `bundled` when `v.Loaded` holds `true` at an owner switch, else `switch` through `v.Bool` with default `true`.
+  `EffectiveMode(d model.Dependency, p profile.Profile, v render.Values) (string, Origin)`: the profile's mode unless
+  its `source` is `detected`/`refused` and an owner switch is loaded `true`, else `bundled` when `v.Loaded` holds
+  `true` at an owner switch, else `switch` through `v.Bool` with default `true`. `Settle(b model.Bundle, p
+  profile.Profile, res *load.Result) profile.Profile`: a copy of `p` without the `detected`/`refused` choices whose
+  dependency has an owner switch loaded `true` (it reads the loaded file only); `internal/cli` `generate`,
+  `internal/server/render.go` and `/api/ownership` call it before rendering, and `check.Evaluate` gets the settled
+  profile.
 - `internal/ownership`: `Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result, v render.Values)
   map[string]detect.Suggestion`. It starts from `detect.Suggest` when a scan is given. A dependency whose effective
-  mode is `bundled` with `OriginLoaded` gets `ActionKeep`, whatever detection or the refusal says. Any other refused
+  mode is `bundled` with `OriginLoaded` gets `ActionKeep`, whatever detection or the refusal says, or `ActionClear`
+  when the profile stores a `detected`/`refused` choice of another mode for it. Any other refused
   dependency gets `ActionSet`, mode `cluster`, the detect
   answers and `Refused []Reason`. A dependency whose profile choice is `source: refused` and that is no longer refused
   gets `ActionClear`, unless detection sets it. `detect.Suggestion` gains `Refused []string` (`json:"refused,omitempty"`);
@@ -402,6 +423,11 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   as `operators/operators` (own controllers) → no `refused` pre-selection; a loaded `certManagerResources.enabled:
   true` alone → `ActionKeep` for `certManager`; a loaded `postgres-operator.enabled: false` with `declared` →
   `cluster` pre-selected; a new configuration (nothing loaded) with `declared` → `cluster` pre-selected for all four.
+  Stored tool suggestions against loaded owner switches: `k3s/operators.yaml` loaded with a stored `{mode: cluster,
+  source: detected}` for `certManager` on the template-path scan → `ActionClear`; the same with `source: refused` and
+  `declared`, no scan → `ActionClear`; the same with an empty `source` (the user's `cluster`) → kept, no suggestion.
+  `Settle` table: those two stored choices dropped, the user's one kept, a `detected` `cluster` with the switch loaded
+  `false` or absent kept.
   `internal/check` table: verified refusal + bundled → error only; unverified
   refusal + bundled → warning only; refused + cluster → none; own controller → none; denied Deployment list with own
   release plus another release and a loaded `bundled` → warning; CRD served with no controller matched, another
@@ -410,7 +436,9 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   → error; an unannotated controller and a loaded `bundled` → warning; the k3s reference layout: `k3s/operators.yaml`
   loaded as target `operators/operators` with no infrastructure choice (its owner switches only) and `declared`, no
   scan → three warnings and no error; the same on the template path (unannotated controllers, no release findings) →
-  three warnings and no error, on the Helm path (own controllers) → nothing, and `k3s/provider.yaml` with its three
+  three warnings and no error, on the Helm path (own controllers) → nothing, the template path with a stored
+  `detected` `cluster` for `certManager` → three warnings (the stored choice settled away) and no `cluster` render of
+  `cert-manager.enabled`, and `k3s/provider.yaml` with its three
   modes switched to `bundled` against the Helm-path scan → three errors; each collision
   kind, including a default connector beside a Trust Anchor; same release with and without `Reconfigure`. Effective
   mode: unset postgres mode + declared without scan → warning; unset postgres mode + verified refusal → error; unset
@@ -418,7 +446,9 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `otelOperator` + declared → none; unset `mongo` with a loaded `mongo-operator.enabled: true` + declared → warning.
   `EffectiveMode` table (set mode returned as is with `OriginProfile`, unset with key absent/`true`/`false`, unset
   with the `false` only in the loaded file and no leaf in the tree → unset, no `chartDefault`; unset with an owner
-  switch loaded `true` → `bundled`/`OriginLoaded` for each of the four dependencies; postgres unset with the key absent
+  switch loaded `true` → `bundled`/`OriginLoaded` for each of the four dependencies; a stored `detected` or `refused`
+  `cluster` with an owner switch loaded `true` → `bundled`/`OriginLoaded`, the same with an empty `source` →
+  `cluster`/`OriginProfile`; postgres unset with the key absent
   → `bundled`/`OriginChartDefault`; a loaded `cert-manager.crds.enabled: true` alone → unset). `internal/model`
   validation of `chartDefault` (unknown mode, `switch` not a `const true` target of that mode, `switch` not an owner
   switch), `OwnerSwitches` per dependency of the bundle, and a `clusterWide` dependency without an owner switch
@@ -433,7 +463,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   returns the `cluster-wide-owner` error. The same render with the CRD served and no controller seen, or with an
   unannotated controller, returns the `cluster-wide-owner-unverified` warning. `dsc-config generate` with
   `k3s/operators.yaml` loaded, `sharedCluster: true` and no infrastructure choice prints three
-  `cluster-wide-owner-unverified` warnings and writes all three owner switches as `true`, as loaded.
+  `cluster-wide-owner-unverified` warnings and writes all three owner switches as `true`, as loaded. It does the same
+  when the profile stores `{mode: cluster, source: refused}` for all three.
 
 ### Step 4: `POST /api/ownership`
 - `internal/server/ownership.go`, route in `internal/server/api.go`: body `{profile, sourceSha256?, scan?}` (same
@@ -441,7 +472,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `POST /api/render`, and `render.NewValues` gives `postgresCluster` and the values `ownership.Suggest` takes), response
   `{otherReleases: [], refusals: {<dep>: Refusal}, suggestions: {<dep>: Suggestion}, loadedBundled: [<dep>],
   collisions: [], freeTarget: Suggestion|null}`, where `loadedBundled` lists the dependencies whose effective mode is
-  `bundled` with `OriginLoaded`. It holds names, namespaces, versions and reason
+  `bundled` with `OriginLoaded` (after `ownership.Settle`, so a stored `detected`/`refused` choice settled away is
+  listed and its suggestion is `ActionClear`). It holds names, namespaces, versions and reason
   and collision codes only. Every shown text is UI copy. The scan is not retained after the request.
 - `internal/server/scan.go` `checkScanQuery`: accept `release` and `namespace` both empty, the names-free lookup of
   Stage 1 (*Decisions*). Exactly one of them empty stays a 400, and a non-empty value is still validated like
@@ -514,6 +546,7 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - Vitest: disabled card with each reason (the `foreignController` line for cert-manager and for an operator), an
   unverified refusal leaving a loaded `bundled` selected with the warning line, a `loadedBundled` dependency with
   `sharedCluster` ticked and no scan keeping its unset choice (no `refused` pre-selection) with the loaded marking,
+  a stored `detected` `cluster` of a `loadedBundled` dependency cleared by the response's `ActionClear`,
   switch action with its uninstall text
   and the confirmation when unverified, own-controller case keeps `bundled` enabled, *scan in progress does not clear
   refused choices* (a target change starts a re-scan, and the ownership response arriving meanwhile changes nothing),
@@ -530,7 +563,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     with the unannotated-controller line. Reopening `k3s/operators.yaml` as `operators/operators` pre-selects nothing:
     the three `bundled` cards stay enabled, marked as turned on in the loaded file, with the same line and the
     `cluster-wide-owner-unverified` warning each, and `generate` still succeeds with the three switches `true`. The
-    same file opened as *File only* with the checkbox ticked gives the same three warnings.
+    same file opened as *File only* with the checkbox ticked gives the same three warnings, and so does reopening a
+    profile for it that was saved by today's US-4.3 tool with `detected` `cluster` choices.
 
 ### Step 7: Documentation
 - `doc/config-tool/USER_JOURNEY.md`: an *As shipped (US-4.6, ADR 0031)* paragraph under Stage 4 (the four
@@ -538,8 +572,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   shared-cluster checkbox, the collision error with its confirmation and the free suggestion.
 - `doc/config-tool/FEATURE_MODEL.md` "An operator is cluster-wide": add the as-shipped precision (own controller
   keeps `bundled`, the refusal selects `cluster`, an unset Postgres mode counts as `bundled` because the chart installs
-  the operator by default, a loaded values file that turns an operator on counts as a loaded `bundled` and is never
-  switched, and for a user's or loaded `bundled` it is an error when the scan rules out
+  the operator by default, a loaded values file that turns an operator on counts as a loaded `bundled`, outranks a
+  stored `detected`/`refused` choice and is never switched, and for a user's or loaded `bundled` it is an error when the scan rules out
   ownership and a warning otherwise, the ClusterIssuers and the
   OpenTelemetry operator count as cluster-wide).
 - `doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once`: one sentence that dsc-config
