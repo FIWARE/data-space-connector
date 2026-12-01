@@ -303,7 +303,7 @@
               replaces: true
               requirement: {kind: secret, name: "{{ .domain.base }}", keys: [tls.crt], purpose: P}
 - name: mode requirement without keys
-  err: 'modes[0] (cluster): requirements[0]: key must be a non-empty literal'
+  err: 'modes[0] (cluster): requirements[0]: key must be non-empty'
   override:
     infrastructure:
       - id: db
