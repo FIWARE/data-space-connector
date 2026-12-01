@@ -13,7 +13,7 @@ type FeatureChoice struct {
 	Offer   model.Offer `json:"offer"`
 	Preset  bool        `json:"preset"`
 	Enabled bool        `json:"enabled"`
-	// Deliberate is set when Enabled differs from Preset and the state did not come from the preset.
+	// Deliberate is set when Enabled differs from Preset and the state did not come from the preset; never while excluded.
 	Deliberate bool          `json:"deliberate"`
 	Source     FeatureSource `json:"source"`
 	// ExcludedBy is the dependency whose chosen mode forces the feature off and stops offering it (ADR 0030).
@@ -68,7 +68,7 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 		}
 		choices = append(choices, FeatureChoice{
 			ID: f.ID, Offer: o, Preset: preset, Enabled: s.Enabled, Source: s.Source,
-			Deliberate: s.Enabled != preset && s.Source != SourcePreset, ExcludedBy: by,
+			Deliberate: by == "" && s.Enabled != preset && s.Source != SourcePreset, ExcludedBy: by,
 		})
 	}
 	return choices, nil

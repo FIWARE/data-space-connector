@@ -30,27 +30,37 @@ func choiceOf(t *testing.T, choices []FeatureChoice, id string) FeatureChoice {
 }
 
 // TestFeatureChoicesExcluded: Keycloak external forces the issuer family off and not offered without touching the
-// recorded states, so leaving the mode restores them.
+// recorded states, so leaving the mode restores them. A forced-off state is never a deliberate deviation.
 func TestFeatureChoicesExcluded(t *testing.T) {
 	shipped := shippedBundles(t)
-	base := preset(t, shipped, model.RoleProvider, nil, map[string]bool{featWallets: true, featEIDAS: true})
-	recorded := maps.Clone(base.Features)
-	want := map[string]FeatureChoice{
-		featIssuer:  {Offer: model.OfferRecommended, Preset: true, Enabled: true, Source: SourcePreset},
-		featWallets: {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
-		featEIDAS:   {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
-	}
 	tests := []struct {
 		name     string
+		toggles  map[string]bool
 		mode     string
 		excluded bool
 	}{
-		{"no mode", "", false},
-		{"bundled", model.ModeBundled, false},
-		{"external", modeExternal, true},
+		{"no mode", nil, "", false},
+		{"bundled", nil, model.ModeBundled, false},
+		{"external", nil, modeExternal, true},
+		{"user issuer, bundled", map[string]bool{featIssuer: true}, model.ModeBundled, false},
+		{"user issuer, external", map[string]bool{featIssuer: true}, modeExternal, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			toggles := map[string]bool{featWallets: true, featEIDAS: true}
+			maps.Copy(toggles, tc.toggles)
+			base := preset(t, shipped, model.RoleProvider, nil, toggles)
+			recorded := maps.Clone(base.Features)
+			want := map[string]FeatureChoice{
+				featIssuer:  {Offer: model.OfferRecommended, Preset: true, Enabled: true, Source: SourcePreset},
+				featWallets: {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
+				featEIDAS:   {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
+			}
+			if tc.toggles[featIssuer] {
+				w := want[featIssuer]
+				w.Source = SourceUser
+				want[featIssuer] = w
+			}
 			p := base.SetInfraMode(depKeycloak, modeExternal).SetInfraMode(depKeycloak, tc.mode)
 			choices, err := p.FeatureChoices(shipped)
 			if err != nil {
@@ -95,20 +105,27 @@ func TestSetFeatureExcluded(t *testing.T) {
 	}
 }
 
-// TestRoleChangeExcluded: an excluded feature is off on both sides, so a role change reports no change for it.
+// TestRoleChangeExcluded: an excluded feature is off on both sides, so a role change reports no change for it,
+// and a user toggle of it is not reported as kept, since the forced-off state is not the user's choice.
 func TestRoleChangeExcluded(t *testing.T) {
 	shipped := shippedBundles(t)
 	tests := []struct {
-		mode        string
-		wantChanged bool
+		name         string
+		toggles      map[string]bool
+		mode         string
+		to           string
+		wantDisabled bool
+		wantKept     bool
 	}{
-		{model.ModeBundled, true},
-		{modeExternal, false},
+		{"preset, bundled", nil, model.ModeBundled, model.RoleOperator, true, false},
+		{"preset, external", nil, modeExternal, model.RoleOperator, false, false},
+		{"user on, bundled", map[string]bool{featIssuer: true}, model.ModeBundled, model.RoleConsumer, false, true},
+		{"user on, external", map[string]bool{featIssuer: true}, modeExternal, model.RoleConsumer, false, false},
 	}
 	for _, tc := range tests {
-		t.Run(tc.mode, func(t *testing.T) {
-			before := preset(t, shipped, model.RoleProvider, nil, nil).SetInfraMode(depKeycloak, tc.mode)
-			after, _, err := before.ApplyPreset(shipped, model.RoleOperator, nil)
+		t.Run(tc.name, func(t *testing.T) {
+			before := preset(t, shipped, model.RoleProvider, nil, tc.toggles).SetInfraMode(depKeycloak, tc.mode)
+			after, _, err := before.ApplyPreset(shipped, tc.to, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,8 +133,43 @@ func TestRoleChangeExcluded(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := slices.Contains(rc.Disabled, featIssuer); got != tc.wantChanged {
-				t.Errorf("%s disabled = %v, want %v; change %+v", featIssuer, got, tc.wantChanged, rc)
+			if got := slices.Contains(rc.Disabled, featIssuer); got != tc.wantDisabled {
+				t.Errorf("%s disabled = %v, want %v; change %+v", featIssuer, got, tc.wantDisabled, rc)
+			}
+			kept := slices.ContainsFunc(rc.Kept, func(k KeptFeature) bool { return k.ID == featIssuer })
+			if kept != tc.wantKept {
+				t.Errorf("%s kept = %v, want %v; change %+v", featIssuer, kept, tc.wantKept, rc)
+			}
+			if after.Features[featIssuer] != before.Features[featIssuer] && tc.toggles[featIssuer] {
+				t.Errorf("stored %s = %+v, want %+v", featIssuer, after.Features[featIssuer], before.Features[featIssuer])
+			}
+		})
+	}
+}
+
+// TestDependencyGated: the profile's visibility of the keycloak dependency, gated on identity.issuer, ignores the
+// exclusion its own chosen mode causes, so the user can switch that mode back.
+func TestDependencyGated(t *testing.T) {
+	shipped := shippedBundles(t)
+	tests := []struct {
+		name   string
+		issuer bool
+		mode   string
+		want   bool
+	}{
+		{"off, no mode", false, "", true},
+		{"off, bundled", false, model.ModeBundled, true},
+		{"off, external", false, modeExternal, false},
+		{"on, bundled", true, model.ModeBundled, false},
+		{"on, external", true, modeExternal, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := preset(t, shipped, model.RoleProvider, nil, map[string]bool{featIssuer: tc.issuer}).
+				SetInfraMode(depKeycloak, tc.mode)
+			b := *findBundle(shipped, p.Model.Chart, p.Model.Version)
+			if got := p.DependencyGated(b, depKeycloak); got != tc.want {
+				t.Errorf("DependencyGated(%s) = %v, want %v", depKeycloak, got, tc.want)
 			}
 		})
 	}

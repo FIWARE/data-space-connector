@@ -43,7 +43,7 @@ type Prerequisite struct {
 func Missing(b model.Bundle, p profile.Profile, scan *cluster.Result) []Prerequisite {
 	out := []Prerequisite{}
 	for _, d := range b.Infrastructure {
-		if d.Install == nil || !p.FeaturesOn(b, d.Features) || p.Infrastructure[d.ID].Mode != model.ModeCluster {
+		if d.Install == nil || p.DependencyGated(b, d.ID) || p.Infrastructure[d.ID].Mode != model.ModeCluster {
 			continue
 		}
 		probe := ""

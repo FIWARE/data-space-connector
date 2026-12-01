@@ -14,7 +14,8 @@ type RoleChange struct {
 	// Enabled and Disabled are the features whose effective state went off -> on and on -> off.
 	Enabled  []string `json:"enabled"`
 	Disabled []string `json:"disabled"`
-	// Kept are the user and loaded toggles of the new profile that keep their state.
+	// Kept are the user and loaded toggles of the new profile that keep their state. A feature excluded on both
+	// sides is in no list: it is off throughout and its recorded toggle stays stored.
 	Kept []KeptFeature `json:"kept"`
 }
 
@@ -51,6 +52,10 @@ func (p Profile) RoleChangeTo(bundles []model.Bundle, after Profile) (RoleChange
 	wasOut, nowOut := p.excludedFeatures(bundles), after.excludedFeatures(bundles)
 	rc := RoleChange{FromRole: p.Role, ToRole: after.Role, Enabled: []string{}, Disabled: []string{}, Kept: []KeptFeature{}}
 	for _, id := range catalogueOrder(cat, ids) {
+		_, wasEx := wasOut[id]
+		if _, nowEx := nowOut[id]; wasEx && nowEx {
+			continue
+		}
 		was, now := effectiveState(from, id, p.Features, wasOut), effectiveState(to, id, after.Features, nowOut)
 		switch {
 		case (now.Source == SourceUser || now.Source == SourceLoaded) && now.Enabled == was.Enabled:
