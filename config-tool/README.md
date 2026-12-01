@@ -891,9 +891,10 @@ and its answer stays in the profile.
 OTLP `external` writes the endpoint and protocol into the subchart env lists, because those workloads read static env
 entries and not the `tracing` block: `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_{ENDPOINT,PROTOCOL}` into
 `scorpio.additionalEnvVars`, `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL}` into `tm-forum-api.defaultConfig.additionalEnvVars`,
-`contract-management.additionalEnvVars`, `marketplace.bizEcosystemChargingBackend.extraEnvVars` and
-`marketplace.bizEcosystemLogicProxy.additionalEnvVars`, plus `OTEL_EXPORTER_OTLP_INSECURE` into
-`fdsc-edc.common.deployment.additionalEnvVars`. Each of these keys is already an element of the chart's list, so an
+`contract-management.additionalEnvVars`, `marketplace.bizEcosystemChargingBackend.extraEnvVars`,
+`marketplace.bizEcosystemLogicProxy.additionalEnvVars` and `fdsc-edc.common.deployment.additionalEnvVars`, plus
+`OTEL_EXPORTER_OTLP_INSECURE` into the fdsc-edc list only. An fdsc-edc deployment that sets its own
+`additionalEnvVars` replaces the common list, endpoint included. Each of these keys is already an element of the chart's list, so an
 owned element now takes its base element's place. A loaded list merges: its elements stay and the owned keys it lacks
 are appended. A loaded element equal to the chart's base element is replaced, one with another value is pinned (shown
 as `pinned` in the Review diff), and a loaded non-sequence withholds every element, which Stage 4 lists under
