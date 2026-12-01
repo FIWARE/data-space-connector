@@ -229,9 +229,9 @@ Every dependency the chart shares with the cluster carries a mode instead of a b
 | **MongoDB** | `mongo-operator.enabled: true` + `managedMongo.enabled: true` | operator off, `managedMongo` on | both off; host and port, plus database, user and existing Secret per BAE component (charging backend, logic proxy) |
 | **cert-manager** | `cert-manager.enabled: true` + `certManagerResources` issuers | subchart off, issuer name referenced | both off; the name of a TLS Secret per host |
 | **Ingress / DNS** | — | ingress class + annotations; external-dns annotations if present | hostnames point somewhere the user manages; the tool only emits the hosts |
-| **Vault** | `vault.enabled: true` + unsealer | address of the existing in-cluster Vault | external address, auth method, Secret |
-| **Observability** | OTel collector (+ Tempo, Grafana) | endpoint of an existing collector | an external OTLP endpoint and its headers Secret |
-| **Keycloak** | deployed by the chart | — | an existing issuer: its URL, realm and the credential endpoints |
+| **Vault** | `vault.enabled: true` | — (an in-cluster Vault is `external` with its Service URL) | `vault.enabled: false`; address, token Secret and its key, written to `vault.hashicorp.*` and the `fdsc-edc` mirror; token auth only; drops the `host.vault` ingress host |
+| **Observability** | the in-cluster OTel collector (the switch is `obs.tracing`'s) | — (an in-cluster collector is `external` with its Service URL) | `opentelemetry-collector.enabled: false`; endpoint, protocol and `insecure` into `tracing.exporter.otlp.*` and the subchart env entries; the headers Secret is listed, not rendered (the chart has no key for it) |
+| **Keycloak** | deployed by the chart | — | `keycloak.enabled: false`; URL, realm and credential endpoints kept as answers for Stage 6; `identity.issuer`, `identity.wallets` and `identity.eidas` are excluded and their items left out of the output |
 
 **Secret delivery** is the sixth dimension of the same idea and has five modes rather than
 three — `chart`, `reference`, `generate+apply`, `sealed` and `external`. It is chosen on the
@@ -254,6 +254,10 @@ install command and offers to run it (iteration 2) — it never silently install
 cert-manager's `cluster` mode references a ClusterIssuer by name; a namespaced `Issuer` is not
 offered. How the modes compile into chart keys is recorded in
 [ADR 0026](../adr/0026-config-tool-infrastructure-modes.md).
+
+Vault, Observability and Keycloak have no `cluster` mode and register their Secrets by name and keys only; keys the
+tool does not own that still name the in-cluster component raise a warning instead of being rewritten
+([ADR 0030](../adr/0030-config-tool-external-dependencies.md)).
 
 ## Round-trip and provenance
 

@@ -547,7 +547,7 @@ check the egress fan-out against the final values. The 10.16.0 bundle has eight 
 ## Infrastructure (Stage 4)
 
 Stage 4 asks how each dependency the chart shares with the cluster is met
-([ADR 0026](../doc/adr/0026-config-tool-infrastructure-modes.md)). Every dependency has three modes: `bundled`
+([ADR 0026](../doc/adr/0026-config-tool-infrastructure-modes.md)). A dependency has up to three modes: `bundled`
 (installed with the connector), `cluster` (already in the cluster) and `external` (provided by hand). The screen shows
 one card per dependency with its modes as a radio group, each mode's note, the chosen mode's warning, its questions
 and a *writes N keys* disclosure. Every text is bundle data. A mode nobody chose emits no key, so a profile that
@@ -867,6 +867,88 @@ not validate gives 422. The scan stays UI session state (ADR 0028). Stage 4 call
 choice, a feature, the namespace or the scan changes, and drops stale answers. A failed call shows no panel and does
 not block the stage.
 
+### Vault, tracing and Keycloak
+
+Vault (`vault`), the OTLP collector (`otlp`) and Keycloak (`keycloak`) follow
+[ADR 0030](../doc/adr/0030-config-tool-external-dependencies.md). Each has `bundled` and `external`, and no `cluster`
+mode: an existing in-cluster Vault or collector is an `external` one with a Service URL. Vault is shown while `dsp.edc`
+is on, tracing while `obs.tracing` is on, and Keycloak while `identity.issuer` is on or its `external` mode is chosen.
+
+| Dependency | `bundled` writes | `external` asks | `external` writes |
+|---|---|---|---|
+| `vault` | `vault.enabled: true` (*suitable for development*) | `address` (`url`), `secret` (`secretName`), `tokenKey` (`secretKey`, default `token`) | `vault.enabled: false`, `vault.hashicorp.{url,existingSecret,existingSecretTokenKey}` and the same three under `fdsc-edc.common.config.vault.hashicorp` |
+| `otlp` | nothing | `endpoint` (`url`), `protocol` (`grpc`, the default, or `http/protobuf`), `insecure` (`bool`), `headersSecret` (`secretName`) | `opentelemetry-collector.enabled: false`, `tracing.exporter.otlp.{endpoint,protocol,insecure}` and the env elements below |
+| `keycloak` | nothing | `url`, `realm` (`realm`), `issuer`, `credentialEndpoint`, `tokenEndpoint` (`url`, derived from `url` and `realm`) | `keycloak.enabled: false` |
+
+`bundled` of `otlp` and `keycloak` writes nothing, because the subchart switch belongs to `obs.tracing` and
+`identity.issuer` (US-5.3), and `external` writes `false` only where the feature cannot switch it on again. Vault
+`external` uses token auth only; the chart has no keys for AppRole or Kubernetes auth. `token` is never written, and
+the chart's `"root"` default stays inert, because every template prefers `existingSecret`. The unsealer
+(`vault.unattended.*`) is untouched. Vault `external` also `omits` the Stage 3 foundation `host.vault`: its APISIX
+host, TLS SAN and `cert-manager.io/alt-names` part are dropped, the later elements of the owned lists move up by one,
+and its answer stays in the profile.
+
+OTLP `external` writes the endpoint and protocol into the subchart env lists, because those workloads read static env
+entries and not the `tracing` block: `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_{ENDPOINT,PROTOCOL}` into
+`scorpio.additionalEnvVars`, `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL}` into `tm-forum-api.defaultConfig.additionalEnvVars`,
+`contract-management.additionalEnvVars`, `marketplace.bizEcosystemChargingBackend.extraEnvVars`,
+`marketplace.bizEcosystemLogicProxy.additionalEnvVars` and `fdsc-edc.common.deployment.additionalEnvVars`, plus
+`OTEL_EXPORTER_OTLP_INSECURE` into the fdsc-edc list only. An fdsc-edc deployment that sets its own
+`additionalEnvVars` replaces the common list, endpoint included. Each of these keys is already an element of the chart's list, so an
+owned element now takes its base element's place. A loaded list merges: its elements stay and the owned keys it lacks
+are appended. A loaded element equal to the chart's base element is replaced, one with another value is pinned (shown
+as `pinned` in the Review diff), and a loaded non-sequence withholds every element, which Stage 4 lists under
+*Not written because of the loaded file*. The elements that turn tracing on (`QUARKUS_OTEL_ENABLED`,
+`OTEL_SDK_DISABLED`) and `tracing.enabled` stay with `obs.tracing`.
+
+**No credential.** Every question is an address, a name or a choice. Each Secret is listed once in *Create before
+installing* and NEXT_STEPS.md with its keys; a key may be a template over answers, so the Vault entry names the key the
+user typed:
+
+| Secret | Keys | Holds |
+|---|---|---|
+| `<secret>` (Vault) | `<tokenKey>` (default `token`) | a token with read and write on the KV v2 engine at `/v1/secret`, which must already exist |
+| `<headersSecret>` (OTLP) | `OTEL_EXPORTER_OTLP_HEADERS`, `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `KC_TRACING_HEADER_AUTHORIZATION` | the authorization header, per reader: the OTel Java agent and SDK workloads, Scorpio, Keycloak (`Bearer <token>`, without the header name) |
+
+The chart has no headers key, so the user adds the OTLP Secret to each traced workload's `envFrom`. Keycloak
+`external` registers no Secret, because nothing the tool renders references one; the client credential belongs to
+US-5.5.
+
+**Issuance excluded.** Keycloak `external` `excludes: [identity.issuer]`. The compiled mode closes that list over
+`requires`, so `identity.wallets` and `identity.eidas` are excluded too. An excluded feature is off and not offered,
+and the render, the requirements and the checks skip every item gated on it (Keycloak's database row and ingress TLS
+Secret, `host.keycloak`'s part in `host-collision`). The exclusion is computed from the chosen modes and never stored,
+so switching back restores the recorded or preset state. A dependency's own exclusion never hides the dependency, so
+the user can switch back. Stage 5 shows an excluded feature disabled, with *Provided by the existing Keycloak* and a
+link to Stage 4, and `POST /api/features` refuses to turn one on with 409. Core `internal/issuer` (`External`) gives
+Stage 6 (US-5.5) the existing Keycloak's URL, realm, issuer and endpoints, derived defaults included.
+
+**Rules**, all in stage `infrastructure`:
+
+| Rule | Severity | Fires while |
+|---|---|---|
+| `vault-address-unset`, `vault-secret-unset` | error | `dsp.edc` is on, Vault is `external` and the answer is unset (the chart default would send `token: "root"`) |
+| `otlp-endpoint-unset` | error | `obs.tracing` is on, `otlp` is `external` and no endpoint is given |
+| `otlp-insecure-unset` | warning | as above, `insecure` unset, so the chart's plaintext default applies |
+| `keycloak-url-unset`, `keycloak-realm-unset` | warning | Keycloak is `external` and the answer is unset; Stage 6 derives the issuer from them |
+| `keycloak-external-references` | warning | a final value still names `<release>-keycloak` or `host.keycloak`, unless that is the existing Keycloak's host |
+| `otlp-external-references` | warning | a final value still names `<release>-opentelemetry-collector` |
+| `vault-external-references` | warning | a final value still names `<release>-vault` |
+
+The last three use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
+or string inside a JSON leaf that names a resolved host as a hostname, outside the `skip` subtrees. The tool does not
+rewrite keys it does not own, so the user fixes each by hand: for Keycloak `vcCredentials.issuers[*].{issuerURL,tokenURL}`,
+the dashboard's issuer and `identityhub.bootstrap.kidCheck.keycloakUrl`; for tracing a pinned endpoint element, the
+APISIX `opentelemetry` plugin and the consent plugin's `audit_otlp_endpoint`; for Vault a loaded APISIX route to
+`<release>-vault:8200`.
+
+**Bundle.** Revision 24 adds the three dependencies, the types `secretKey` (a Secret data key, `^[-._a-zA-Z0-9]+$`, at
+most 253 characters) and `realm` (the same characters, at most 255), templated requirement keys, `excludes` and `omits`
+on a mode (an unknown or repeated id fails the bundle, as does an `infra.*` id in `omits`), `lists:` rows for the
+TM Forum, charging backend and fdsc-edc env lists, and the rules above. `GET /api/infrastructure` adds per mode
+`excludes` (closed), `omits` and `elements` (the list elements it may write), and per question a `requirement`
+(`{keys: [{source, answer}], purpose}`, where `answer` is the answer id a templated key reads).
+
 ## Features (Stage 5)
 
 Stage 5 lists every feature of the chart the role deploys, and only those
@@ -881,10 +963,13 @@ their keys do not exist in the target chart. The list has three sections: *Recom
   links the role guide. Focus starts on *Keep it on*, Tab stays inside the dialog, and Escape keeps the feature on.
   Every other toggle, including turning on a not-offered feature, applies at once.
 - Toggles are sent one at a time, each on top of the previous answer, so a quick second click is never lost.
+- A feature a chosen Stage 4 mode excludes is off and its checkbox disabled, with a note and a link to Stage 4
+  ([Vault, tracing and Keycloak](#vault-tracing-and-keycloak)).
 
 `POST /api/features` takes `profile`, `sourceSha256` and an optional `toggle: {feature, enabled}`, and returns the
-profile and `choices`: per feature `offer`, `preset`, `enabled`, `source` and `deliberate`. Without `toggle` it only
-reads the choices. No role, an unknown feature or a feature of another chart is 422. The core returns values only,
+profile and `choices`: per feature `offer`, `preset`, `enabled`, `source`, `deliberate` and, while excluded,
+`excludedBy`. Without `toggle` it only reads the choices. No role, an unknown feature or a feature of another chart is
+422; turning on an excluded feature is 409. The core returns values only,
 and every sentence shown is UI copy or bundle data. A catalogue feature may set `consequence:` in the bundle, and
 `go test` requires it on every feature a shipped role recommends.
 

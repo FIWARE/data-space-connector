@@ -1,6 +1,6 @@
 # 0030 - Point Vault, the OTLP collector and Keycloak at external services by endpoint and Secret name only, and report what still names the in-cluster component
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-01
 **Applies to:** the configuration tool (`dsc-config`), `FIWARE/data-space-connector`
 **Context doc:** [`../config-tool/USER_JOURNEY.md`](../config-tool/USER_JOURNEY.md#stage-4--infrastructure)
@@ -132,8 +132,8 @@ match is bounded by start, `/`, `@`, a quote or whitespace before, and by `:`, `
 `<release>-keycloak-postgres` does not match `<release>-keycloak`. `hosts` and `except` are templates over answers
 and the reserved refs; an unresolved one is dropped. An `except` entry is reduced to its hostname, and a host equal
 to it, ignoring case, is not searched, so an external component that happens to sit at the derived in-cluster host
-is not reported. `skip` lists chart paths whose subtrees are not searched (the disabled subchart's own key). Step 2
-adds `keycloak-external-references`, `otlp-external-references` and `vault-external-references`. Once US-5.5 writes
+is not reported. `skip` lists chart paths whose subtrees are not searched (the disabled subchart's own key). The bundle
+has `keycloak-external-references`, `otlp-external-references` and `vault-external-references`. Once US-5.5 writes
 the issuer keys from `internal/issuer`, the Keycloak rule stops firing because the values no longer match.
 `identity.vcoperator` stays offered: the operator can issue against an external Keycloak, so `excludes` is the
 wrong tool for it.
