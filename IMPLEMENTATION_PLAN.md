@@ -42,11 +42,27 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   unverified: no scan (`declared` alone, the CLI, *File only*), an unreachable scan, the dependency's probe
   `denied`/`failed`, a served CRD with no controller seen (Deployment list denied or no Deployment matched),
   including when the `releases` probe marks the target's own release `OwnRelease` and another release exists.
-  A verified refusal disables the `bundled` card and makes a user's or loaded `bundled` (empty `source`) the blocking
-  error `cluster-wide-owner`. An unverified one only pre-selects `cluster` for an unset, `detected` or `refused`
+  A verified refusal disables the `bundled` card and makes a user's or loaded `bundled` (empty `source`), or an unset
+  mode whose effective mode is `bundled` (see *An unset mode counts ...*), the blocking error `cluster-wide-owner`. An unverified one only pre-selects `cluster` for an unset, `detected` or `refused`
   choice. It leaves the `bundled` card selectable, and a user's or loaded `bundled` gets the warning
   `cluster-wide-owner-unverified`: ownership could not be verified, keep `bundled` only if this release installed the
   operator. Warnings never block `generate`.
+- **An unset mode counts as what the chart does by default.** `infra.<dep>.mode` is a choice without a default, and
+  an unanswered one writes no key. For `postgres` the chart then installs the Zalando operator anyway:
+  `decentralizedIam.vcAuthentication.postgres-operator.enabled` defaults to `true` in the decentralized-iam subchart
+  (PREREQUISITES.md: "both the connector and the Trust Anchor charts install that operator by default"). The other three
+  are off by default (`cert-manager.enabled`, `certManagerResources.enabled`, `opentelemetry-operator.enabled`,
+  `mongo-operator.enabled` all `false`). So the rules judge the *effective* mode, not the stored one. A dependency gains
+  the bundle field `chartDefault: {mode, switch}`, which only `postgres` carries:
+  `{mode: bundled, switch: decentralizedIam.vcAuthentication.postgres-operator.enabled}`. `ownership.EffectiveMode`
+  returns the profile's mode when one is set. For an unset mode it reads `switch` in the tree `check.Evaluate` already
+  renders, the way `PostgresCluster` reads its key. When the key is absent or `true`, the mode is `chartDefault.mode`,
+  and when it is `false` (a loaded values file that turns the operator off) the mode stays unset. A dependency without
+  `chartDefault` has no effective mode when unset. The field renders nothing, so the mode stays a choice without a
+  default. This closes three gaps that `ownership.Suggest` alone leaves open, because it runs only in Stage 4: the CLI
+  with `sharedCluster: true` and no infrastructure choice, a UI user who goes from Stage 1 to Review without opening
+  Stage 4, and a loaded values file that never mentions the operator key (the ticket's "the L2 rule fires if a loaded
+  profile has it set anyway").
 - **The OpenTelemetry operator is the fourth cluster-wide dependency.** The chart has an `opentelemetry-operator`
   subchart (`opentelemetry-operator.enabled`, default `false`). It installs the `opentelemetry.io` CRDs, and
   release-named ClusterRoles, ClusterRoleBindings and the `<release>-opentelemetry-operator-mutation` webhook with
@@ -204,13 +220,14 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   chart) → `<name>-2`/`<namespace>-2`, empty names seeded from the role (`provider` free → `provider`; taken →
   `provider-2`), empty names with role `custom` seeded from the chart name.
 - `doc/adr/0031-config-tool-cluster-wide-ownership.md` (format of 0028–0030): context, the three reasons, own-controller
-  precedence, verified against unverified refusals (why an owner it cannot rule out is never blocked, and why an
-  unseen controller is no evidence), the names-free lookup and its seed, why `otherRelease` refuses even with no operator present, ClusterIssuer names, the release-named
-  cluster-scoped objects that make release names cluster-wide, the fixed-name namespaced objects that make a namespace
-  per chart (`ca-certs-script`, `postgres`), why a connector may share a Trust Anchor's namespace only when one of
-  them does not render the CR `postgres`, the one value the `releases` probe now reads (amending ADR 0028), the four collision kinds and the session-only
-  confirmation, the `refused` source, the OTel operator as the fourth dependency, why the scan is never stored, and
-  the out-of-scope list. Add it to `doc/adr/README.md`.
+  precedence, the effective mode of an unset choice (`chartDefault`, why only `postgres` has one), verified against
+  unverified refusals (why an owner it cannot rule out is never blocked, and why an unseen controller is no evidence),
+  the names-free lookup and its seed, why `otherRelease` refuses even with no operator present, ClusterIssuer names, the
+  release-named cluster-scoped objects that make release names cluster-wide, the fixed-name namespaced objects that make
+  a namespace per chart (`ca-certs-script`, `postgres`), why a connector may share a Trust Anchor's namespace only when
+  one of them does not render the CR `postgres`, the one value the `releases` probe now reads (amending ADR 0028), the
+  four collision kinds and the session-only confirmation, the `refused` source, the OTel operator as the fourth
+  dependency, why the scan is never stored, and the out-of-scope list. Add it to `doc/adr/README.md`.
 - Acceptance: `cd config-tool && go test ./...` green; `go vet ./...` clean.
 
 ### Step 2: The OpenTelemetry operator as the fourth cluster-wide dependency
@@ -236,6 +253,11 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - Acceptance: `go test ./...` green.
 
 ### Step 3: Ownership suggestions and the blocking rules
+- `internal/model/infrastructure.go`: `Dependency.ChartDefault *ChartDefault` (yaml `chartDefault`,
+  `ChartDefault{Mode, Switch string}`). Validation: `mode` is one of the dependency's modes, and `switch` is the path of
+  a `const true` target of that mode. `model/10.16.0/bundle.yaml`: `chartDefault` on `postgres` (*Decisions*), and the
+  field documented in the header's infrastructure block next to `detect`. `internal/ownership`:
+  `EffectiveMode(d model.Dependency, p profile.Profile, tree render.Tree) string`.
 - `internal/ownership`: `Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result) map[string]detect.Suggestion`.
   It starts from `detect.Suggest` when a scan is given. A refused dependency gets `ActionSet`, mode `cluster`, the detect
   answers and `Refused []Reason`. A dependency whose profile choice is `source: refused` and that is no longer refused
@@ -253,7 +275,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     both added to the addressable fields); message refs `{{ .release }}`, `{{ .namespace }}`, `{{ .chart }}`,
     `{{ .collision }}`.
 - `internal/check/check.go`: `Evaluate(b, p, opts render.Options, env ownership.Env)` with
-  `Env{Scan *cluster.Result; Reconfigure bool}`. For each refused dependency whose profile mode is `bundled`,
+  `Env{Scan *cluster.Result; Reconfigure bool}`. For each refused dependency whose effective mode
+  (`ownership.EffectiveMode` on the tree `Evaluate` renders, *Decisions*) is `bundled`,
   `clusterWideOwner` emits a finding when the refusal is `Verified` and `clusterWideOwnerUnverified` emits one when it
   is not, both with field `infrastructure.<dep>`. Never both. `releaseCollision` emits one per `ownership.Collisions` entry (with `postgresCluster` from
   `ownership.PostgresCluster` on the tree `Evaluate` renders), except
@@ -279,11 +302,18 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   release plus another release and a loaded `bundled` → warning; CRD served with no controller matched, another
   release and a loaded `bundled` → warning; declared without scan and a loaded `bundled` → warning; other release with
   the CRD not served and a user's `bundled` → error; foreign controller and a user's `bundled` → error; each collision
-  kind, including a default connector beside a Trust Anchor; same release with and without `Reconfigure`.
+  kind, including a default connector beside a Trust Anchor; same release with and without `Reconfigure`. Effective
+  mode: unset postgres mode + declared without scan → warning; unset postgres mode + verified refusal → error; unset
+  postgres mode with a loaded `postgres-operator.enabled: false` + declared → none; unset `certManager`, `mongo` and
+  `otelOperator` + declared → none. `EffectiveMode` table (set mode returned as is, unset with key absent/`true`/`false`,
+  no `chartDefault`). `internal/model` validation of `chartDefault` (unknown mode, `switch` not a `const true` target of
+  that mode).
   `internal/model` validation of both kinds (`testdata` invalid/valid fixtures). A server test posts a render with a
   scan holding another release.
 - Acceptance: `go test ./...` green. A profile with `infrastructure.postgres.mode: bundled` and `sharedCluster: true`
-  passes `dsc-config generate` and prints the `cluster-wide-owner-unverified` warning. A server render with a scan
+  passes `dsc-config generate` and prints the `cluster-wide-owner-unverified` warning, and so does one with
+  `sharedCluster: true` and no infrastructure choice at all (the chart default installs the operator). A server render
+  with a scan
   holding another release and the Postgres CRD not served (or a foreign Postgres controller) returns the
   `cluster-wide-owner` error. The same render with the CRD served and no controller seen returns the
   `cluster-wide-owner-unverified` warning.
@@ -374,7 +404,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   dependencies, the `refused` pre-selection), and a sentence under Stage 1 on the existing-release list, the
   shared-cluster checkbox, the collision error with its confirmation and the free suggestion.
 - `doc/config-tool/FEATURE_MODEL.md` "An operator is cluster-wide": add the as-shipped precision (own controller
-  keeps `bundled`, the refusal selects `cluster`, and for a user's `bundled` it is an error when the scan rules out
+  keeps `bundled`, the refusal selects `cluster`, an unset Postgres mode counts as `bundled` because the chart installs
+  the operator by default, and for a user's `bundled` it is an error when the scan rules out
   ownership and a warning otherwise, the ClusterIssuers and the
   OpenTelemetry operator count as cluster-wide).
 - `doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once`: one sentence that dsc-config
