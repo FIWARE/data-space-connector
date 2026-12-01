@@ -84,7 +84,7 @@ func reservedValues(t profile.Target) map[string]string {
 func (v chartValues) walkFinal(b model.Bundle, visit func(roundtrip.Path, string)) {
 	var deferred, paths []roundtrip.Path
 	written := map[string]bool{}
-	for _, l := range v.leaves {
+	for _, l := range v.Leaves() {
 		if l.Provenance.Pinned && !l.Provenance.Kept {
 			deferred = append(deferred, l.Path)
 			continue
@@ -101,7 +101,7 @@ func (v chartValues) walkFinal(b model.Bundle, visit func(roundtrip.Path, string
 		}
 	}
 	replaced := func(p roundtrip.Path) bool {
-		if v.cut(p) {
+		if v.Cut(p) {
 			return true
 		}
 		if slices.ContainsFunc(deferred, func(q roundtrip.Path) bool { return hasPrefix(p, q) }) {
@@ -114,7 +114,7 @@ func (v chartValues) walkFinal(b model.Bundle, visit func(roundtrip.Path, string
 		}
 		return slices.ContainsFunc(lists, func(q roundtrip.Path) bool { return len(p) > len(q) && hasPrefix(p, q) })
 	}
-	if n, ok := v.loaded(nil); ok {
+	if n, ok := v.Loaded(nil); ok {
 		walkNode(nil, n, func(p roundtrip.Path, s string) {
 			if !replaced(p) {
 				visit(p, s)

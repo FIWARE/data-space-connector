@@ -52,60 +52,13 @@ func memoryLimit(b model.Bundle, r model.CheckRule, v chartValues) ([]Finding, e
 	return []Finding{finding(r, r.Field, "", msg)}, nil
 }
 
-// chartValues are the values the chart receives: the rendered tree over the loaded file.
+// chartValues are the values the chart receives (render.Values) plus the readings only the rules need.
 type chartValues struct {
-	leaves map[string]render.Leaf
-	// res is the loaded file; nil when nothing is loaded.
-	res *load.Result
-	// truncated is render.Tree.Truncated: the loaded elements past these lengths are not final.
-	truncated map[string]int
+	render.Values
 }
 
 func newChartValues(tree render.Tree, res *load.Result) chartValues {
-	leaves := make(map[string]render.Leaf, len(tree.Leaves))
-	for _, l := range tree.Leaves {
-		leaves[l.Path.String()] = l
-	}
-	return chartValues{leaves: leaves, res: res, truncated: tree.Truncated}
-}
-
-// cut reports whether p lies in a loaded element past the end of a list the render shortened.
-func (v chartValues) cut(p roundtrip.Path) bool {
-	for k := range p {
-		if i, ok := p[k].Index(); ok {
-			if n, ok := v.truncated[p[:k].String()]; ok && i >= n {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// rendered returns the value the tree writes at p; a pinned leaf defers to the loaded file, so it is not one.
-func (v chartValues) rendered(p roundtrip.Path) (any, bool) {
-	l, ok := v.leaves[p.String()]
-	if !ok || l.Provenance.Pinned {
-		return nil, false
-	}
-	return l.Value, true
-}
-
-// loaded returns the node of the loaded file at chart path p.
-func (v chartValues) loaded(p roundtrip.Path) (*yaml.Node, bool) {
-	if v.res == nil || v.cut(p) {
-		return nil, false
-	}
-	n, err := v.res.Doc.Lookup(slices.Concat(v.res.Root, p))
-	return n, err == nil
-}
-
-// loadedTag returns the short tag of the loaded scalar at p; empty when p holds no scalar.
-func (v chartValues) loadedTag(p roundtrip.Path) string {
-	n, ok := v.loaded(p)
-	if !ok || n.Kind != yaml.ScalarNode {
-		return ""
-	}
-	return n.ShortTag()
+	return chartValues{render.NewValues(tree, res)}
 }
 
 // deployed reports whether every enabledKey of c is effectively true: rendered, else loaded, else its default.
@@ -114,15 +67,7 @@ func (v chartValues) deployed(c model.ResourceComponent) bool {
 	for key, def := range c.EnabledKeys {
 		// The bundle validated every key.
 		p, _ := roundtrip.ParsePath(key)
-		on := def
-		if r, ok := v.rendered(p); ok {
-			if b, isBool := r.(bool); isBool {
-				on = b
-			}
-		} else if n, ok := v.loaded(p); ok && n.Kind == yaml.ScalarNode && n.ShortTag() == tagBool {
-			_ = n.Decode(&on)
-		}
-		if !on {
+		if !v.Bool(p, def) {
 			return false
 		}
 	}
@@ -144,14 +89,14 @@ func (v chartValues) instances(c model.ResourceComponent, p roundtrip.Path) []in
 	}
 	prefix := p[:i]
 	keys := map[string]bool{}
-	for _, l := range v.leaves {
+	for _, l := range v.Leaves() {
 		if len(l.Path) > i && slices.Equal(l.Path[:i], prefix) {
 			if k, ok := l.Path[i].Key(); ok {
 				keys[k] = true
 			}
 		}
 	}
-	if n, ok := v.loaded(prefix); ok && n.Kind == yaml.MappingNode {
+	if n, ok := v.Loaded(prefix); ok && n.Kind == yaml.MappingNode {
 		for j := 0; j+1 < len(n.Content); j += 2 {
 			if k, val := n.Content[j], n.Content[j+1]; val.ShortTag() != tagNull {
 				keys[k.Value] = true
@@ -183,7 +128,7 @@ func (v chartValues) limited(c model.ResourceComponent, p roundtrip.Path) bool {
 		return false
 	}
 	for _, q := range []roundtrip.Path{p, memoryLimitPath(p)[:len(p)+1], memoryLimitPath(p)} {
-		if v.loadedTag(q) == tagNull {
+		if v.LoadedTag(q) == tagNull {
 			return false
 		}
 	}
@@ -193,10 +138,10 @@ func (v chartValues) limited(c model.ResourceComponent, p roundtrip.Path) bool {
 // hasLimit reports whether the values set a memory limit in the resources block at p.
 func (v chartValues) hasLimit(p roundtrip.Path) bool {
 	q := memoryLimitPath(p)
-	if val, ok := v.rendered(q); ok {
+	if val, ok := v.Rendered(q); ok {
 		return val != nil
 	}
-	tag := v.loadedTag(q)
+	tag := v.LoadedTag(q)
 	return tag != "" && tag != tagNull
 }
 

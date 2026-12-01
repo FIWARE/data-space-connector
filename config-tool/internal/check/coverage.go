@@ -243,10 +243,10 @@ func warning(r model.CheckRule, message string) Finding {
 
 // final returns the value the chart receives at p from the values: the rendered leaf, else the loaded node.
 func (v chartValues) final(p roundtrip.Path) (any, bool) {
-	if val, ok := v.rendered(p); ok {
+	if val, ok := v.Rendered(p); ok {
 		return val, true
 	}
-	n, ok := v.loaded(p)
+	n, ok := v.Loaded(p)
 	if !ok {
 		return nil, false
 	}
@@ -262,10 +262,10 @@ var yaml11False = []string{"no", "off", "n"}
 
 // falseAt reports whether the chart receives false at p. A loaded untagged plain scalar is read as YAML 1.1 reads it.
 func (v chartValues) falseAt(p roundtrip.Path) bool {
-	if val, ok := v.rendered(p); ok {
+	if val, ok := v.Rendered(p); ok {
 		return val == false
 	}
-	n, ok := v.loaded(p)
+	n, ok := v.Loaded(p)
 	switch {
 	case !ok || n.Kind != yaml.ScalarNode:
 		return false
@@ -282,16 +282,16 @@ func (v chartValues) falseAt(p roundtrip.Path) bool {
 // indices lists, sorted, the indices of the list at p in the rendered tree and the loaded file.
 func (v chartValues) indices(p roundtrip.Path) []int {
 	seen := map[int]bool{}
-	for _, l := range v.leaves {
+	for _, l := range v.Leaves() {
 		if len(l.Path) > len(p) && slices.Equal(l.Path[:len(p)], p) {
 			if i, ok := l.Path[len(p)].Index(); ok {
 				seen[i] = true
 			}
 		}
 	}
-	if n, ok := v.loaded(p); ok && n.Kind == yaml.SequenceNode {
+	if n, ok := v.Loaded(p); ok && n.Kind == yaml.SequenceNode {
 		for i := range n.Content {
-			if !v.cut(appendSeg(p, roundtrip.Index(i))) {
+			if !v.Cut(appendSeg(p, roundtrip.Index(i))) {
 				seen[i] = true
 			}
 		}
