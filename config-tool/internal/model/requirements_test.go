@@ -119,3 +119,27 @@ func TestRequirementCompiled(t *testing.T) {
 		t.Fatalf("requirements = %+v, want one trimmed row with key sources and both refs", rs)
 	}
 }
+
+func TestSingleRef(t *testing.T) {
+	tests := []struct {
+		src    string
+		want   string
+		wantOK bool
+	}{
+		{src: "{{ .infra.vault.tokenKey }}", want: "infra.vault.tokenKey", wantOK: true},
+		{src: "{{.ca.privateSecret}}", want: "ca.privateSecret", wantOK: true},
+		{src: "ca.crt"},
+		{src: "{{ .a }}-{{ .b }}"},
+		{src: "prefix-{{ .a }}"},
+		{src: `{{ fullname .a "chart" }}`},
+		{src: "{{ broken"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.src, func(t *testing.T) {
+			got, ok := SingleRef(tc.src)
+			if got != tc.want || ok != tc.wantOK {
+				t.Errorf("SingleRef(%q) = %q, %t, want %q, %t", tc.src, got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}

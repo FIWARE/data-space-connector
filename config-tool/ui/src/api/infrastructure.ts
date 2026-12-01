@@ -34,6 +34,19 @@ export interface QuestionWhen {
   equals: string
 }
 
+/** One data key a Secret must hold: a literal, or a `{{ .id }}` template whose live value is the answer `answer`. */
+export interface RequirementKey {
+  source: string
+  /** The answer id the key reads; empty for a literal key. */
+  answer: string
+}
+
+/** What the Secret a question names must hold; `purpose` is bundle data. */
+export interface QuestionRequirement {
+  keys: RequirementKey[]
+  purpose: string
+}
+
 /** One question of a mode, mirroring the server's `questionBody`; `id` is local to the dependency. */
 export interface InfraQuestion {
   id: string
@@ -53,6 +66,14 @@ export interface InfraQuestion {
   ingress: QuestionIngress | null
   /** Null unless the question is one row of a perComponent group. */
   component: QuestionComponent | null
+  /** Null unless the answer names a Secret the deployment needs. */
+  requirement: QuestionRequirement | null
+}
+
+/** One keyed element a mode writes, mirroring the server's `render.ElementRef`. */
+export interface ElementRef {
+  list: string
+  element: string
 }
 
 /** One mode of a dependency; `keys` are the chart keys it may write. Every string is bundle data. */
@@ -65,7 +86,13 @@ export interface Mode {
   development: boolean
   productionDoc: string
   keys: TargetRef[]
+  /** The keyed list elements among `keys`, named as a render's `Withheld` names them. */
+  elements: ElementRef[]
   questions: InfraQuestion[]
+  /** Features the mode forces off and stops offering, already closed over `requires` (ADR 0030). */
+  excludes: string[]
+  /** Stage 3 foundations the mode drops. */
+  omits: string[]
 }
 
 /** One Stage 4 dependency in bundle order, mirroring the server's `dependencyBody`. */

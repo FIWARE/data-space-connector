@@ -184,8 +184,11 @@ func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, profile.ErrNoRole), errors.Is(err, profile.ErrUnknownFeature),
-		errors.Is(err, profile.ErrFeatureOfOtherChart), errors.Is(err, profile.ErrFeatureExcluded):
+		errors.Is(err, profile.ErrFeatureOfOtherChart):
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+	case errors.Is(err, profile.ErrFeatureExcluded):
+		// The request is well formed; the profile's Stage 4 choice conflicts with it.
+		writeError(w, http.StatusConflict, err.Error(), "")
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 	default:

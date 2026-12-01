@@ -720,7 +720,7 @@ type FakeQuestion = Partial<InfraQuestion> & Pick<InfraQuestion, 'id' | 'type' |
 /** A question of a fake dependency; `default` is shorthand for one ungated default, every field not given is empty. */
 function infraQuestion({ default: value, ...q }: FakeQuestion): InfraQuestion {
   const defaults = value === undefined ? [] : [{ value, when: null }]
-  return { help: '', doc: '', options: [], defaults, features: [], when: null, readOnly: false, ingress: null, component: null, ...q }
+  return { help: '', doc: '', options: [], defaults, features: [], when: null, readOnly: false, ingress: null, component: null, requirement: null, ...q }
 }
 
 /** The per-ingress Secret question of the fake cert-manager's external mode, expanded for one ingress. */
@@ -753,6 +753,9 @@ export const CERT_MANAGER: Dependency = {
       doc: 'doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once',
       development: false,
       productionDoc: '',
+      excludes: [],
+      omits: [],
+      elements: [],
       keys: [
         { path: 'cert-manager.enabled', component: 'cert-manager' },
         { path: 'certManagerResources.type', component: 'cert-manager' },
@@ -788,6 +791,9 @@ export const CERT_MANAGER: Dependency = {
       doc: '',
       development: false,
       productionDoc: '',
+      excludes: [],
+      omits: [],
+      elements: [],
       keys: [{ path: 'keycloak.ingress.annotations."cert-manager.io/cluster-issuer"', component: 'keycloak' }],
       questions: [infraQuestion({ id: 'issuer', type: 'resourceName', label: 'ClusterIssuer' })],
     },
@@ -799,6 +805,9 @@ export const CERT_MANAGER: Dependency = {
       doc: '',
       development: false,
       productionDoc: '',
+      excludes: [],
+      omits: [],
+      elements: [],
       keys: [{ path: 'keycloak.ingress.tls[0].secretName', component: 'keycloak' }],
       questions: [
         secretQuestion('apisix', 'APISIX', 'domain.base', 'apisix-provider-tls'),
@@ -837,7 +846,7 @@ function postgisQuestion(id: string, help: string): InfraQuestion {
   })
 }
 
-const NO_MODE_TEXT = { note: '', warning: '', doc: '', development: false, productionDoc: '' }
+const NO_MODE_TEXT = { note: '', warning: '', doc: '', development: false, productionDoc: '', excludes: [], omits: [], elements: [] }
 
 /** PostgreSQL as the 10.16.0 bundle declares it, with two of its component rows (Keycloak and Scorpio). */
 export const POSTGRES: Dependency = {
@@ -891,7 +900,13 @@ export const POSTGRES: Dependency = {
           ],
         }),
         componentQuestion(KEYCLOAK_ROW, { id: 'schema', type: 'dbName', label: 'Schema', default: 'keycloak', when: { question: 'layout', equals: 'shared' } }),
-        componentQuestion(KEYCLOAK_ROW, { id: 'secret', type: 'secretName', label: 'Secret', default: '{{ .target.release }}-keycloak-postgres' }),
+        componentQuestion(KEYCLOAK_ROW, {
+          id: 'secret',
+          type: 'secretName',
+          label: 'Secret',
+          default: '{{ .target.release }}-keycloak-postgres',
+          requirement: { keys: [{ source: 'username', answer: '' }, { source: 'password', answer: '' }], purpose: "The credentials of Keycloak's role." },
+        }),
         componentQuestion(SCORPIO_ROW, { id: 'database', type: 'dbName', label: 'Database', default: 'ngb' }),
         componentQuestion(SCORPIO_ROW, { id: 'user', type: 'dbName', label: 'User', default: 'ngb' }),
         componentQuestion(SCORPIO_ROW, { id: 'secret', type: 'secretName', label: 'Secret', default: '{{ .target.release }}-scorpio-postgres' }),
@@ -912,6 +927,117 @@ export const MONGO: Dependency = {
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the MongoDB operator with the connector', keys: [], questions: [] },
     { ...NO_MODE_TEXT, id: 'cluster', label: 'Use the MongoDB operator already in the cluster', keys: [], questions: [] },
+  ],
+}
+
+const TOKEN_PURPOSE = 'IdentityHub and the EDC connector read the Vault token from it.'
+const HEADERS_PURPOSE = 'Holds the authorization header the workloads send to the endpoint.'
+const OTLP_HEADER_KEYS = ['OTEL_EXPORTER_OTLP_HEADERS', 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS', 'KC_TRACING_HEADER_AUTHORIZATION']
+
+/** Vault as the 10.16.0 bundle declares it: external asks a token Secret and its key, and omits `host.vault`. */
+export const VAULT: Dependency = {
+  id: 'vault',
+  title: 'Secret store (HashiCorp Vault)',
+  help: "Where IdentityHub and the EDC connector keep the participant's signing key.",
+  doc: 'doc/deployment-integration/production/VAULT.md',
+  clusterWide: false,
+  features: ['dsp.edc'],
+  detectAnswers: [],
+  modes: [
+    { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy Vault with the connector', keys: [{ path: 'vault.enabled', component: 'vault' }], questions: [] },
+    {
+      ...NO_MODE_TEXT,
+      id: 'external',
+      label: 'Use an existing Vault',
+      omits: ['host.vault'],
+      keys: [{ path: 'vault.hashicorp.url', component: 'vault' }],
+      questions: [
+        infraQuestion({ id: 'address', type: 'url', label: 'Address' }),
+        infraQuestion({
+          id: 'secret',
+          type: 'secretName',
+          label: 'Token Secret',
+          requirement: { keys: [{ source: '{{ .infra.vault.tokenKey }}', answer: 'infra.vault.tokenKey' }], purpose: TOKEN_PURPOSE },
+        }),
+        infraQuestion({ id: 'tokenKey', type: 'secretKey', label: 'Token key' }),
+      ],
+    },
+  ],
+}
+
+/** The OTLP endpoint as the 10.16.0 bundle declares it; external writes into the subcharts' env lists. */
+export const OTLP: Dependency = {
+  id: 'otlp',
+  title: 'Trace collector (OTLP)',
+  help: 'Where the workloads send their traces.',
+  doc: 'doc/deployment-integration/observability/README.md',
+  clusterWide: false,
+  features: ['obs.tracing'],
+  detectAnswers: [],
+  modes: [
+    { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy the OpenTelemetry Collector with the connector', keys: [], questions: [] },
+    {
+      ...NO_MODE_TEXT,
+      id: 'external',
+      label: 'Use an existing OTLP endpoint',
+      keys: [
+        { path: 'tracing.exporter.otlp.endpoint', component: 'tracing' },
+        { path: 'scorpio.additionalEnvVars', component: 'scorpio' },
+      ],
+      elements: [
+        { list: 'scorpio.additionalEnvVars', element: 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT' },
+        { list: 'scorpio.additionalEnvVars', element: 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL' },
+      ],
+      questions: [
+        infraQuestion({ id: 'endpoint', type: 'url', label: 'Endpoint' }),
+        infraQuestion({
+          id: 'protocol',
+          type: 'choice',
+          label: 'Protocol',
+          default: 'grpc',
+          options: [
+            { value: 'grpc', label: 'gRPC', note: '' },
+            { value: 'http/protobuf', label: 'HTTP (protobuf)', note: '' },
+          ],
+        }),
+        infraQuestion({ id: 'insecure', type: 'bool', label: 'Plaintext', default: 'false' }),
+        infraQuestion({
+          id: 'headersSecret',
+          type: 'secretName',
+          label: 'Header Secret',
+          requirement: { keys: OTLP_HEADER_KEYS.map((source) => ({ source, answer: '' })), purpose: HEADERS_PURPOSE },
+        }),
+      ],
+    },
+  ],
+}
+
+/** Keycloak as the 10.16.0 bundle declares it; external asks answers only and excludes the issuer with the features
+ *  that require it, as the server sends them closed over `requires`. */
+export const KEYCLOAK: Dependency = {
+  id: 'keycloak',
+  title: 'Credential issuer (Keycloak)',
+  help: 'The Keycloak that issues the participant credentials.',
+  doc: 'doc/deployment-integration/roles/README.md',
+  clusterWide: false,
+  features: ['identity.issuer'],
+  detectAnswers: [],
+  modes: [
+    { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy Keycloak with the connector', keys: [], questions: [] },
+    {
+      ...NO_MODE_TEXT,
+      id: 'external',
+      label: 'Use an existing Keycloak',
+      excludes: ['identity.issuer', 'identity.wallets', 'identity.eidas'],
+      keys: [{ path: 'keycloak.enabled', component: 'keycloak' }],
+      questions: [
+        infraQuestion({ id: 'url', type: 'url', label: 'Base URL' }),
+        infraQuestion({ id: 'realm', type: 'realm', label: 'Realm' }),
+        infraQuestion({ id: 'issuer', type: 'url', label: 'Issuer' }),
+        infraQuestion({ id: 'credentialEndpoint', type: 'url', label: 'Credential endpoint' }),
+        infraQuestion({ id: 'tokenEndpoint', type: 'url', label: 'Token endpoint' }),
+      ],
+    },
   ],
 }
 

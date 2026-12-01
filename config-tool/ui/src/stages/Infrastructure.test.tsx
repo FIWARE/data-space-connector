@@ -5,12 +5,13 @@ import { describe, expect, it } from 'vitest'
 import type { Dependency, Mode } from '../api/infrastructure'
 import type { Prerequisite } from '../api/prerequisites'
 import { toProfile } from '../api/profile'
-import type { Finding, RenderResult } from '../api/render'
+import type { Finding, RenderResult, Withheld } from '../api/render'
 import { DetectAction, ProbeStatus, type ProbeResult, type ScanResult, type Suggestion } from '../api/scan'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { INFRA_SOURCE_DETECTED, TargetType, type AnswerValue, type FeatureState, type InfraChoice } from '../state/answers'
-import { MSG_EMAIL_RESERVED } from '../state/foundations'
+import { featureOff, MSG_EMAIL_RESERVED } from '../state/foundations'
+import { dependencyHidden, excludedFeatures, omittedFoundations } from '../state/infrastructure'
 import { fieldElementId, infraModeFieldId, openQuestions, type QuestionId } from '../state/openQuestions'
 import { initialState, type Action, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
@@ -22,10 +23,14 @@ import {
   emptyScan,
   FakeProgressSocket,
   FOUNDATIONS,
+  KEYCLOAK,
   mockApi,
   MONGO,
+  OTLP,
   POSTGRES,
   pushProgress,
+  ROLES,
+  VAULT,
   type PrerequisitesBody,
 } from '../test/api'
 import {
@@ -33,9 +38,11 @@ import {
   DERIVED_BADGE,
   detectedBadge,
   DEVELOPMENT_BADGE,
+  excludesText,
   FILE_ONLY_TEXT,
   NO_CONTEXT_TEXT,
   NO_RELEASE_TEXT,
+  pendingKeyText,
   pendingIngressesText,
   PREREQUISITE_RUN,
   prerequisiteHeading,
@@ -44,8 +51,10 @@ import {
   READ_ONLY_LINE,
   reasonText,
   SCAN_AGAIN,
+  secretKeysText,
   unreachableText,
   WARNING_LINK,
+  WITHHELD_HEADING,
   writesListLabel,
   writesText,
 } from './infrastructureText'
@@ -59,7 +68,12 @@ const EXTERNAL = 'I provide a TLS Secret per host'
 const ACME_FIELD = 'infrastructure.certManager.acmeEmail'
 const PRODUCTION_DOC = 'doc/deployment-integration/roles/PREREQUISITES.md#production'
 
-function onInfrastructure(values: Record<string, AnswerValue>, namespace: string, features: Record<string, FeatureState> = {}): AppState {
+function onInfrastructure(
+  values: Record<string, AnswerValue>,
+  namespace: string,
+  features: Record<string, FeatureState> = {},
+  infrastructure: Record<string, InfraChoice> = {},
+): AppState {
   return {
     ...initialState,
     entered: true,
@@ -71,13 +85,14 @@ function onInfrastructure(values: Record<string, AnswerValue>, namespace: string
       features,
       target: { ...initialState.answers.target, releaseName: 'provider', namespace },
       values,
+      infrastructure,
     },
   }
 }
 
 /** A render that only reports `findings`; Stage 4 shows nothing of the tree. */
-function findingsRender(findings: Finding[]) {
-  return (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, handSet: [], findings, secrets: [] })
+function findingsRender(findings: Finding[], withheld: Withheld[] = []) {
+  return (): RenderResult => ({ tree: { leaves: [], withheld }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, handSet: [], findings, secrets: [] })
 }
 
 type PrerequisitesFake = (body: PrerequisitesBody) => Prerequisite[] | number
@@ -104,6 +119,8 @@ function renderStage({
   values = { 'domain.base': DOMAIN },
   namespace = NAMESPACE,
   features = {},
+  infrastructure = {},
+  withheld = [],
   prerequisites,
 }: {
   dependencies?: Dependency[]
@@ -111,11 +128,13 @@ function renderStage({
   values?: Record<string, AnswerValue>
   namespace?: string
   features?: Record<string, FeatureState>
+  infrastructure?: Record<string, InfraChoice>
+  withheld?: Withheld[]
   prerequisites?: PrerequisitesFake
 } = {}) {
-  mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender(findings) }, {}, () => ({ dependencies }), undefined, prerequisites)
+  mockApi(undefined, undefined, undefined, {}, {}, {}, { foundations: () => FOUNDATIONS, render: findingsRender(findings, withheld) }, {}, () => ({ dependencies }), undefined, prerequisites)
   render(
-    <StoreProvider initial={onInfrastructure(values, namespace, features)}>
+    <StoreProvider initial={onInfrastructure(values, namespace, features, infrastructure)}>
       <Chrome stages={STAGES} />
       <Probe />
     </StoreProvider>,
@@ -693,5 +712,148 @@ describe('Infrastructure: cluster detection', () => {
     await revisit(() => send({ type: 'featuresChanged', features: enabled('market.local') }))
     await waitFor(() => expect(choiceOf('mongo')).toEqual({ mode: 'cluster', source: DETECTED, answers: {} }))
     expect(requests).toHaveLength(1)
+  })
+})
+
+describe('Infrastructure: external endpoints (ADR 0030)', () => {
+  const ISSUER = 'identity.issuer'
+  const EXTERNAL_KEYCLOAK = 'Use an existing Keycloak'
+  const PG_EXTERNAL = 'Use an existing PostgreSQL server'
+  const external = (dep: Dependency): Mode => dep.modes.find((m) => m.id === 'external') as Mode
+  const cardOf = (dep: Dependency) => screen.findByRole('region', { name: dep.title })
+  const chooseIn = async (dep: Dependency, mode: string) => userEvent.click(within(await cardOf(dep)).getByRole('radio', { name: mode }))
+  // The cert-manager ingress of Keycloak carries its owner host.keycloak's feature, as the server sends it.
+  const gatedCertManager: Dependency = {
+    ...CERT_MANAGER,
+    modes: CERT_MANAGER.modes.map((m) => ({ ...m, questions: m.questions.map((q) => (q.ingress?.id === 'keycloak' ? { ...q, features: [ISSUER] } : q)) })),
+  }
+  const choice = (mode: string): InfraChoice => ({ mode, answers: {} })
+
+  it.each<[Dependency, string, string, Record<string, FeatureState>]>([
+    [OTLP, 'Header Secret', secretKeysText(['OTEL_EXPORTER_OTLP_HEADERS', 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS', 'KC_TRACING_HEADER_AUTHORIZATION'], ''), enabled('obs.tracing')],
+    [VAULT, 'Token Secret', secretKeysText([pendingKeyText('Token key')], ''), enabled('dsp.edc')],
+    [POSTGRES, 'Secret', secretKeysText(['username', 'password'], ''), enabled(ISSUER)],
+  ])('names the keys the Secret of %# must hold below its field', async (dep, field, keys, features) => {
+    renderStage({ dependencies: [dep], features })
+    await chooseIn(dep, dep === POSTGRES ? PG_EXTERNAL : external(dep).label)
+    const group = await cardOf(dep)
+    expect(within(group).getByLabelText(field)).toBeInTheDocument()
+    // The purpose follows the keys, so the note starts with them.
+    expect(within(group).getByText((text) => text.startsWith(keys.slice(0, -1)))).toHaveAttribute('role', 'note')
+  })
+
+  it('shows the live Token key answer as the key the Vault Secret must hold', async () => {
+    renderStage({ dependencies: [VAULT], features: enabled('dsp.edc') })
+    await chooseIn(VAULT, external(VAULT).label)
+    const group = await cardOf(VAULT)
+    await userEvent.type(within(group).getByLabelText('Token key'), 'vault-token')
+    expect(within(group).getByText(/^This Secret must hold the key vault-token\./)).toBeInTheDocument()
+  })
+
+  it('notes below the external Keycloak mode which features it turns off, by title', async () => {
+    renderStage({ dependencies: [KEYCLOAK], features: enabled(ISSUER) })
+    const title = ROLES.features.find((f) => f.id === ISSUER)?.title as string
+    const radio = within(await cardOf(KEYCLOAK)).getByRole('radio', { name: EXTERNAL_KEYCLOAK })
+    await waitFor(() => expect(radio).toHaveAccessibleDescription(excludesText([title, 'identity.wallets', 'identity.eidas'])))
+  })
+
+  it('hides what the issuer gates on an external Keycloak, and shows it again on bundled', async () => {
+    renderStage({ dependencies: [gatedCertManager, POSTGRES, KEYCLOAK], features: enabled(ISSUER) })
+    await chooseIn(gatedCertManager, EXTERNAL)
+    await chooseIn(POSTGRES, PG_EXTERNAL)
+    const keycloakRow = async () => within(await cardOf(POSTGRES)).queryByRole('group', { name: 'Keycloak' })
+    const keycloakTls = async () => within(await cardOf(gatedCertManager)).queryByLabelText('Keycloak')
+    expect(await keycloakRow()).toBeInTheDocument()
+    expect(await keycloakTls()).toBeInTheDocument()
+
+    await chooseIn(KEYCLOAK, EXTERNAL_KEYCLOAK)
+    expect(await keycloakRow()).toBeNull()
+    expect(await keycloakTls()).toBeNull()
+    expect(within(await cardOf(KEYCLOAK)).getByLabelText('Base URL')).toBeInTheDocument()
+    expect(within(await cardOf(KEYCLOAK)).getByLabelText('Realm')).toBeInTheDocument()
+
+    await chooseIn(KEYCLOAK, 'Deploy Keycloak with the connector')
+    expect(await keycloakRow()).toBeInTheDocument()
+    expect(await keycloakTls()).toBeInTheDocument()
+  })
+
+  it.each<[string, string | undefined, boolean]>([
+    ['mode unset', undefined, false],
+    ['external', 'external', true],
+    ['bundled', 'bundled', false],
+  ])('with the issuer off, shows the Keycloak dependency for %s: %s', async (_name, mode, shown) => {
+    renderStage({ dependencies: [CERT_MANAGER, KEYCLOAK], infrastructure: mode ? { keycloak: choice(mode) } : {} })
+    await card()
+    expect(screen.queryByRole('region', { name: KEYCLOAK.title }) !== null).toBe(shown)
+    if (shown) expect(within(await cardOf(KEYCLOAK)).getByLabelText('Base URL')).toBeInTheDocument()
+  })
+
+  it.each([VAULT, OTLP, KEYCLOAK])('asks no credential in the external mode of $id', async (dep) => {
+    renderStage({ dependencies: [dep], features: enabled(...dep.features) })
+    await chooseIn(dep, external(dep).label)
+    const inputs = Array.from((await cardOf(dep)).querySelectorAll('input'))
+    expect(inputs.length).toBeGreaterThan(1)
+    for (const input of inputs) {
+      expect(input.type).not.toBe('password')
+      const label = input.labels?.[0]?.textContent ?? ''
+      expect(label).not.toMatch(/password|passphrase/i)
+      // A label may name a token only as the Secret, key or endpoint that carries it.
+      if (/token/i.test(label)) expect(label).toMatch(/secret|key|endpoint/i)
+    }
+  })
+
+  it('lists only the withheld elements the OTLP external mode writes itself', async () => {
+    const element = 'QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT'
+    const withheld: Withheld[] = [
+      { reason: 'edited', mechanism: 'element', element, list: 'scorpio.additionalEnvVars' },
+      { reason: 'edited', mechanism: 'element', element: 'HTTPS_PROXY', list: 'keycloak.extraEnv' },
+      // Postgres external and the egress proxy write into the same list; their elements belong to their own cards.
+      { reason: 'edited', mechanism: 'element', element: 'DBPORT', list: 'scorpio.additionalEnvVars' },
+      { reason: 'edited', mechanism: 'proxy', element: 'HTTPS_PROXY', list: 'scorpio.additionalEnvVars' },
+    ]
+    renderStage({ dependencies: [OTLP], features: enabled('obs.tracing'), infrastructure: { otlp: choice('external') }, withheld })
+    const group = await cardOf(OTLP)
+    const note = await within(group).findByRole('note', { name: WITHHELD_HEADING })
+    expect(within(note).getByText(element)).toBeInTheDocument()
+    expect(within(note).queryByText('HTTPS_PROXY')).toBeNull()
+    expect(within(note).queryByText('DBPORT')).toBeNull()
+  })
+})
+
+describe('exclusions on the client', () => {
+  // The rows of the Go TestBundleExcludedAndOmitted and TestDependencyGated, over the fixture dependencies.
+  const DEPENDENCIES = [KEYCLOAK, VAULT]
+  const modes = (m: Record<string, string>): Record<string, InfraChoice> =>
+    Object.fromEntries(Object.entries(m).map(([id, mode]) => [id, { mode, answers: {} }]))
+
+  it.each<[string, Record<string, string>, string[], string[]]>([
+    ['nothing chosen', {}, [], []],
+    ['bundled', { keycloak: 'bundled', vault: 'bundled' }, [], []],
+    ['external keycloak', { keycloak: 'external' }, ['identity.issuer', 'identity.wallets', 'identity.eidas'], []],
+    ['external vault', { vault: 'external' }, [], ['host.vault']],
+    ['unknown mode', { keycloak: 'hosted' }, [], []],
+  ])('%s', (_name, chosen, wantExcluded, wantOmitted) => {
+    expect([...excludedFeatures(DEPENDENCIES, modes(chosen))]).toEqual(wantExcluded)
+    expect([...omittedFoundations(DEPENDENCIES, modes(chosen))]).toEqual(wantOmitted)
+  })
+
+  it.each<[string, Record<string, FeatureState>, string[], boolean]>([
+    ['no role yet, nothing excluded', {}, [], false],
+    ['no role yet, excluded', {}, ['identity.issuer'], true],
+    ['on, excluded', enabled('identity.issuer'), ['identity.issuer'], true],
+    ['on, not excluded', enabled('identity.issuer'), [], false],
+  ])('featureOff: %s', (name, features, excluded, off) => {
+    const role = name.startsWith('no role') ? undefined : 'provider'
+    expect(featureOff({ features: ['identity.issuer'] }, { role, features }, new Set(excluded))).toBe(off)
+  })
+
+  it.each<[string, Dependency, Record<string, string>, Record<string, FeatureState>, boolean]>([
+    ['feature off, no mode', KEYCLOAK, {}, {}, true],
+    ['feature off, excluding mode chosen', KEYCLOAK, { keycloak: 'external' }, {}, false],
+    ['feature on, another mode', KEYCLOAK, { keycloak: 'bundled' }, enabled('identity.issuer'), false],
+    ['excluded by another dependency', { ...VAULT, features: ['identity.wallets'] }, { keycloak: 'external' }, enabled('identity.wallets'), true],
+    ['not excluded', { ...VAULT, features: ['identity.wallets'] }, { keycloak: 'bundled' }, enabled('identity.wallets'), false],
+  ])('dependencyHidden: %s', (_name, dep, chosen, features, hidden) => {
+    expect(dependencyHidden(dep, DEPENDENCIES, { role: 'provider', features, infrastructure: modes(chosen) })).toBe(hidden)
   })
 })

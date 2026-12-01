@@ -14,6 +14,10 @@ export const MAX_EMAIL_LOCAL_LENGTH = 64
 export const MAX_PORT = 65535
 /** MongoDB's limit on a database name in bytes, `maxMongoDatabaseLength` in Go. */
 export const MAX_MONGO_DATABASE_LENGTH = 63
+/** Kubernetes' limit on a Secret data key, `maxSecretKeyLength` in Go. */
+export const MAX_SECRET_KEY_LENGTH = 253
+/** Keycloak's limit on a realm name, `maxRealmLength` in Go. */
+export const MAX_REALM_LENGTH = 255
 
 export const MSG_PLAIN_LINE = `must be a single non-empty line without leading or trailing spaces, control characters, '"', '\\', '<' or '>'`
 export const MSG_HOSTNAME = `must be a host name of lowercase letters, digits, '-' and '.', at most ${MAX_HOSTNAME_LENGTH} characters`
@@ -28,6 +32,8 @@ export const MSG_PORT = `must be a port number from 1 to ${MAX_PORT}, without le
 export const MSG_DB_NAME = "must be a database identifier: a letter or '_', then letters, digits and '_', at most 63 characters"
 export const MSG_MONGO_DATABASE = `must be a MongoDB database name of at most ${MAX_MONGO_DATABASE_LENGTH} bytes, without spaces, control characters or any of / \\ . " $ * < > : | ? # %`
 export const MSG_MONGO_USER = 'must be a MongoDB user name without whitespace, control characters or any of @ : / ? # [ ] %'
+export const MSG_SECRET_KEY = `must be a Secret key of letters, digits, '-', '_' and '.', at most ${MAX_SECRET_KEY_LENGTH} characters`
+export const MSG_REALM = `must be a realm name of letters, digits, '-', '_' and '.', at most ${MAX_REALM_LENGTH} characters`
 export const MSG_URL =
   `must be an absolute http or https URL with a host, without user info, fragment, spaces, control characters, '"', '\\', '<' or '>'`
 export const MSG_URL_LENGTH = `must be a URL of at most ${MAX_URL_LENGTH} bytes`
@@ -57,6 +63,8 @@ const MONGO_DATABASE = /^[^/\\. "$*<>:|?#%\x00-\x1f\x7f]+$/
 // Go's \s adds only the space to \x00-\x1f, so it is spelled out as in PLAIN_LINE.
 // eslint-disable-next-line no-control-regex -- mirrors model.mongoUserPattern in Go
 const MONGO_USER = /^[^ \x00-\x1f\x7f@:/?#[\]%]+$/
+// Kubernetes' Secret data key character set; realm names share it (`secretKeyPattern` in Go).
+const SECRET_KEY = /^[-._a-zA-Z0-9]+$/
 const HOSTNAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/
 // DID Core's idchar, ALPHA / DIGIT / "." / "-" / "_" / pct-encoded, as `didIDChar` in Go.
 const DID_ID_CHAR = '(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})'
@@ -141,6 +149,8 @@ export function checkAnswer(type: FoundationType, value: AnswerValue, options: r
     return new TextEncoder().encode(value).length <= MAX_MONGO_DATABASE_LENGTH && MONGO_DATABASE.test(value) ? undefined : MSG_MONGO_DATABASE
   }
   if (type === 'mongoUser') return MONGO_USER.test(value) ? undefined : MSG_MONGO_USER
+  if (type === 'secretKey') return value.length <= MAX_SECRET_KEY_LENGTH && SECRET_KEY.test(value) ? undefined : MSG_SECRET_KEY
+  if (type === 'realm') return value.length <= MAX_REALM_LENGTH && SECRET_KEY.test(value) ? undefined : MSG_REALM
   if (value.length > MAX_HOSTNAME_LENGTH || !HOSTNAME.test(value)) return NAME_ERRORS[type] ?? MSG_HOSTNAME
   if (type === 'domain' && !value.includes('.')) return MSG_DOMAIN
   return undefined
@@ -292,7 +302,14 @@ export function textAnswer(value: AnswerValue | undefined): string | undefined {
 }
 
 /** Whether a feature `f` is gated on is off, which hides it on Stage 3 (display only, the render ignores it).
- *  Nothing is off while no role is picked; after one, an absent feature is not offered and so off. */
-export function featureOff(f: Pick<Foundation, 'features'>, answers: Pick<Answers, 'role' | 'features'>): boolean {
-  return answers.role !== undefined && f.features.some((id) => answers.features[id]?.enabled !== true)
+ *  An `excluded` feature (a Stage 4 mode's, ADR 0030) is always off; otherwise nothing is off while no role is picked,
+ *  and after one, an absent feature is not offered and so off. */
+export function featureOff(
+  f: Pick<Foundation, 'features'>,
+  answers: Pick<Answers, 'role' | 'features'>,
+  excluded: ReadonlySet<string> = NO_FEATURES,
+): boolean {
+  return f.features.some((id) => excluded.has(id) || (answers.role !== undefined && answers.features[id]?.enabled !== true))
 }
+
+const NO_FEATURES: ReadonlySet<string> = new Set()

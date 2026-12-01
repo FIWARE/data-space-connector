@@ -7,8 +7,10 @@ import { AskLater } from '../chrome/AskLater'
 import { PUBLIC_NAMES_URL } from '../links'
 import { useStore } from '../state/context'
 import { answerErrors, defaultApplies, defaultValue, featureOff, reservedRefs, textAnswer, validAnswers } from '../state/foundations'
+import { excludedFeatures, omittedFoundations } from '../state/infrastructure'
 import { answerFieldId, fieldElementId, fieldStage } from '../state/openQuestions'
 import { StageId } from '../state/stageIds'
+import type { AppState } from '../state/reducer'
 import { AnswerField, ChoiceField, FieldNotes } from './AnswerField'
 import { DataSpacePanel } from './DataSpacePanel'
 import { DerivedAnswers } from './DerivedAnswers'
@@ -124,22 +126,28 @@ function OrganizationField({ foundation, findings }: { foundation: Foundation; f
   return <AnswerField foundation={foundation} findings={findings} />
 }
 
-/** The derived hosts, each editable (pinned) and resettable. A host with a feature off is hidden unless it is pinned,
- *  marked for later or named by a finding, so Reset and the links from Review still reach it. Once shown, it stays
+// A foundation that is answered, marked for later or named by a finding stays reachable even while it renders nothing,
+// because its marker and its format error still count on the rail and in Review.
+function exposed(state: AppState, findings: readonly Finding[], f: Foundation): boolean {
+  const field = answerFieldId(f.id)
+  return state.answers.values[f.id] !== undefined || state.open.includes(field) || findings.some((x) => x.field === field || x.related === field)
+}
+
+function isHost(f: Foundation): boolean {
+  return f.group === 'network' && f.default !== ''
+}
+
+/** The derived hosts, each editable (pinned) and resettable. A host with a feature off, or one a Stage 4 mode omits, is
+ *  hidden unless it is pinned, marked for later or named by a finding, so Reset and the links from Review still reach it. Once shown, it stays
  *  for the visit, so Reset can show the value it derives and clearing the input does not unmount it mid-edit. */
 function Hosts({ hosts, findings }: { hosts: readonly Foundation[]; findings: readonly Finding[] }) {
   const { state } = useStore()
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
-  const exposed = (h: Foundation) => {
-    const field = answerFieldId(h.id)
-    return (
-      state.answers.values[h.id] !== undefined ||
-      state.open.includes(field) ||
-      findings.some((f) => f.field === field || f.related === field)
-    )
-  }
-  const visible = hosts.filter((h) => !featureOff(h, state.answers) || kept.has(h.id) || exposed(h))
-  const newlyKept = visible.filter((h) => featureOff(h, state.answers) && !kept.has(h.id)).map((h) => h.id)
+  const excluded = excludedFeatures(state.dependencies ?? [], state.answers.infrastructure)
+  const omitted = omittedFoundations(state.dependencies ?? [], state.answers.infrastructure)
+  const off = (h: Foundation) => featureOff(h, state.answers, excluded) || omitted.has(h.id)
+  const visible = hosts.filter((h) => !off(h) || kept.has(h.id) || exposed(state, findings, h))
+  const newlyKept = visible.filter((h) => off(h) && !kept.has(h.id)).map((h) => h.id)
   if (newlyKept.length > 0) setKept(new Set([...kept, ...newlyKept]))
   return (
     <div role="group" aria-labelledby="foundations-hosts">
@@ -312,11 +320,14 @@ export function Foundations() {
     dispatch({ type: 'focusDone' })
   }, [state.focus, state.foundations, diff.findings, dispatch])
 
-  const foundations = state.foundations ?? []
+  // A foundation a Stage 4 mode omits (host.vault under an external Vault) renders nothing, so it is asked only while
+  // exposed; Hosts decides that for a host itself, so it can keep one shown for the visit.
+  const omitted = omittedFoundations(state.dependencies ?? [], state.answers.infrastructure)
+  const foundations = (state.foundations ?? []).filter((f) => !omitted.has(f.id) || isHost(f) || exposed(state, diff.findings, f))
   const organization = foundations.filter((f) => f.group === 'organization')
   const dataspace = foundations.filter((f) => f.group === 'dataspace')
   const network = foundations.filter((f) => f.group === 'network' && f.default === '')
-  const hosts = foundations.filter((f) => f.group === 'network' && f.default !== '')
+  const hosts = foundations.filter(isHost)
   const platform = foundations.filter((f) => f.group === 'platform')
   const egress = foundations.filter((f) => f.group === 'egress')
 

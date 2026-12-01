@@ -208,6 +208,7 @@ const (
 func TestFeaturesEndpoint(t *testing.T) {
 	provider := profile.Profile{Target: completeTarget(), Role: model.RoleProvider}
 	consumer := profile.Profile{Target: completeTarget(), Role: model.RoleConsumer}
+	externalIssuer := provider.SetInfraMode("keycloak", modeExternal)
 	tests := []struct {
 		name    string
 		profile profile.Profile
@@ -232,6 +233,11 @@ func TestFeaturesEndpoint(t *testing.T) {
 			want: http.StatusUnprocessableEntity, wantErr: profile.ErrUnknownFeature.Error()},
 		{name: "feature of the other chart", profile: provider, toggle: &featureToggle{Feature: featureRegistry, Enabled: true},
 			want: http.StatusUnprocessableEntity, wantErr: profile.ErrFeatureOfOtherChart.Error()},
+		{name: "excluded feature names its dependency", profile: externalIssuer, want: http.StatusOK,
+			wantChoice: &profile.FeatureChoice{ID: "identity.wallets", Offer: model.OfferNotOffered,
+				Enabled: false, Source: profile.SourcePreset, ExcludedBy: "keycloak"}},
+		{name: "excluded feature turned on", profile: externalIssuer, toggle: &featureToggle{Feature: "identity.issuer", Enabled: true},
+			want: http.StatusConflict, wantErr: profile.ErrFeatureExcluded.Error()},
 		{name: "missing token", profile: provider, unauth: true, want: http.StatusUnauthorized},
 	}
 	for _, tc := range tests {
