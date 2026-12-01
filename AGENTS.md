@@ -255,7 +255,8 @@ ports 8080 API / 9090 management).
 - Interop spec: `doc/eventing/specification.md`.
 - Participant side in this chart (ticket-102): CM config lives at `contract-management.dataspace.events`
   (Micronaut tree, kebab-case, verbatim). The CM subchart renders it into its own refreshable ConfigMap
-  (no `subPath`); the umbrella never templates it. Feature needs CM ≥ 3.5.3.
+  (no `subPath`); the umbrella never templates it. Feature needs CM ≥ 3.5.4: 3.5.3 sends
+  `scopeType=DATASPACE_MEMBERSHIP`, which the TIL rejects with 400, and runs no reconciliation.
 - TIL `POST /issuer?scope=&scopeType=` -- `scopeType` enum is `dataspace-membership`.
 - APISIX routes are a subchart list (`decentralizedIam.odrlAuthorization.apisix.routes`): the
   umbrella cannot inject a gated route, so the events route is a documented snippet.
@@ -263,7 +264,7 @@ ports 8080 API / 9090 management).
 - Trust anchor side (ticket-106): the publisher is the `contract-management` of the
   `consent-authority` release (DSC chart, ns `trust-anchor`, identity `did:web:dataspace-authority.org`,
   key secret `dataspace-authority.org-tls`, OperatorCredential in secret `vc-operator-credential`).
-- CM 3.5.3 publisher gotchas: chart `notification.enabled: false` does not disable notifications (set
+- CM 3.5.4 publisher gotchas: chart `notification.enabled: false` does not disable notifications (set
   env `NOTIFICATION_ENABLED=false`, copying the OTEL `additionalEnvVars` list); the TIR watcher reads
   the Micronaut service `services.trusted-issuers-registry` (no URL key under `tir-watcher`); CM trusts
   `X-Userinfo`, so `/subscriptions` needs a gateway route like `/events`. Management port 9090 serves

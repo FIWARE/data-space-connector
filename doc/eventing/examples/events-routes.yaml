@@ -69,9 +69,15 @@ decentralizedIam:
             type: roundrobin
         # On a 401 the publisher fetches <sink>/.well-known/openid-configuration to find out how to
         # get a token; serve the events service's metadata there.
+        # The priority keeps this route ahead of a catch-all on the same host that already serves
+        # `.well-known/openid-configuration` (the DSC's own `contract-management` host has one, at
+        # priority 100). APISIX matches the highest priority first, so a lower one here would answer
+        # with the other service's metadata and OID4VP would never complete. Raise it further if
+        # your gateway has a catch-all above 200.
         - name: dataspace-events-discovery
           uri: /events/.well-known/openid-configuration
           methods: [GET]
+          priority: 200
           host: events.example.org
           upstream:
             # The verifier Service of this release (decentralizedIam.vcAuthentication.vcverifier.fullnameOverride).

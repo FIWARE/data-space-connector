@@ -681,9 +681,14 @@ decentralizedIam:
               contract-management:8080: 1
             type: roundrobin
         # on a 401 the publisher fetches <sink>/.well-known/openid-configuration
+        # The priority outranks this host's priority-100 `/*` route, whose
+        # vars `~~ /\.well-known/openid-configuration$` match this URI too: APISIX picks the
+        # highest priority first, so without it the publisher gets the `contract-management`
+        # service's metadata (aud `contract-management`) and never completes OID4VP.
         - name: dataspace-events-discovery
           uri: /events/.well-known/openid-configuration
           methods: ["GET"]
+          priority: 200
           host: contract-management.127.0.0.1.nip.io
           upstream:
             nodes:

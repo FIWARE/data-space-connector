@@ -272,6 +272,12 @@ example, [`examples/events-routes.yaml`](examples/events-routes.yaml):
 5. Change `upstream.nodes` if contract-management is not reachable as `contract-management:8080` or
    the verifier not as `verifier:3000`. Change the `uri` of all three entries if your sink path is not
    `/events`.
+6. **Keep `dataspace-events-discovery` above every catch-all on that host that already serves
+   `.well-known/openid-configuration`.** APISIX matches the highest `priority` first, not the most
+   specific `uri`: a `/*` route whose `vars` match `/\.well-known/openid-configuration$` (the DSC's
+   own `contract-management` host has one, at priority 100) would otherwise answer with that
+   service's metadata, the publisher would get a token for the wrong audience and OID4VP would never
+   complete. The example sets `priority: 200`; raise it if your gateway has a catch-all above it.
 
 Pick as sink host the host whose catch-all route already leads to contract-management (in k3s the
 `contract-management` host); see [Why the routes look like this](#why-the-routes-look-like-this).
