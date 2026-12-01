@@ -3,7 +3,6 @@ package profile
 import (
 	"fmt"
 	"maps"
-	"slices"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 )
@@ -17,10 +16,13 @@ type FeatureChoice struct {
 	// Deliberate is set when Enabled differs from Preset and the state did not come from the preset.
 	Deliberate bool          `json:"deliberate"`
 	Source     FeatureSource `json:"source"`
+	// ExcludedBy is the dependency whose chosen mode forces the feature off and stops offering it (ADR 0030).
+	ExcludedBy string `json:"excludedBy,omitempty"`
 }
 
-// SetFeature records the user's toggle of feature id as source user, whatever decided it before.
-// It never modifies p's maps and returns p unchanged with any error.
+// SetFeature records the user's toggle of feature id as source user, whatever decided it before; turning on a
+// feature a chosen mode excludes fails with ErrFeatureExcluded. It never modifies p's maps and returns p unchanged
+// with any error.
 func (p Profile) SetFeature(bundles []model.Bundle, id string, enabled bool) (Profile, error) {
 	cat, r, err := p.roleCatalogue(bundles)
 	if err != nil {
@@ -32,6 +34,9 @@ func (p Profile) SetFeature(bundles []model.Bundle, id string, enabled bool) (Pr
 	if !inScope(cat, r, id) {
 		return p, fmt.Errorf("%w: %s sets values of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, id, featureChart(cat, id), r.ID, r.Chart)
 	}
+	if by, ok := p.excludedFeatures(bundles)[id]; ok && enabled {
+		return p, fmt.Errorf("%w: %s by dependency %s", ErrFeatureExcluded, id, by)
+	}
 	out := p
 	out.Features = maps.Clone(p.Features)
 	if out.Features == nil {
@@ -41,18 +46,14 @@ func (p Profile) SetFeature(bundles []model.Bundle, id string, enabled bool) (Pr
 	return out, nil
 }
 
-// FeaturesOn reports whether every feature of ids is enabled; an unrecorded feature counts as off.
-func (p Profile) FeaturesOn(ids []string) bool {
-	return !slices.ContainsFunc(ids, func(id string) bool { return !p.Features[id].Enabled })
-}
-
 // FeatureChoices lists every feature of the role's chart in catalogue order; an unrecorded feature
-// reports its preset value from the preset.
+// reports its preset value from the preset, an excluded one is off and not offered.
 func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error) {
 	cat, r, err := p.roleCatalogue(bundles)
 	if err != nil {
 		return nil, err
 	}
+	excluded := p.excludedFeatures(bundles)
 	choices := []FeatureChoice{}
 	for _, f := range cat.Features {
 		o, ok := r.Features[f.ID]
@@ -60,22 +61,31 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 			continue
 		}
 		preset := o == model.OfferRecommended
-		s := effectiveState(r, f.ID, p.Features)
+		s := effectiveState(r, f.ID, p.Features, excluded)
+		by := excluded[f.ID]
+		if by != "" {
+			o = model.OfferNotOffered
+		}
 		choices = append(choices, FeatureChoice{
 			ID: f.ID, Offer: o, Preset: preset, Enabled: s.Enabled, Source: s.Source,
-			Deliberate: s.Enabled != preset && s.Source != SourcePreset,
+			Deliberate: s.Enabled != preset && s.Source != SourcePreset, ExcludedBy: by,
 		})
 	}
 	return choices, nil
 }
 
-// effectiveState is feature id's recorded state, else role r's preset value (off when r does not list id).
-// FeatureChoices and RoleChangeTo share it, so Stage 5 and the role-change summary agree (ADR 0019).
-func effectiveState(r *model.Role, id string, recorded map[string]FeatureState) FeatureState {
-	if s, ok := recorded[id]; ok {
-		return s
+// effectiveState is feature id's recorded state, else role r's preset value (off when r does not list id), and
+// always off while excluded lists id. FeatureChoices and RoleChangeTo share it, so Stage 5 and the role-change
+// summary agree (ADR 0019).
+func effectiveState(r *model.Role, id string, recorded map[string]FeatureState, excluded map[string]string) FeatureState {
+	s, ok := recorded[id]
+	if !ok {
+		s = FeatureState{Enabled: r.Features[id] == model.OfferRecommended, Source: SourcePreset}
 	}
-	return FeatureState{Enabled: r.Features[id] == model.OfferRecommended, Source: SourcePreset}
+	if _, out := excluded[id]; out {
+		s.Enabled = false
+	}
+	return s
 }
 
 // roleCatalogue resolves the profile's role catalogue and role.

@@ -9,8 +9,8 @@ import (
 )
 
 // evaluate computes a target's value. Every answer it references is in answers; ns is the same
-// answers nested by id segment, the namespace its templates run against.
-func evaluate(t model.CompiledTarget, answers, ns map[string]any) (any, error) {
+// answers nested by id segment, the namespace its templates run against. A join leaves out the args live drops.
+func evaluate(t model.CompiledTarget, answers, ns map[string]any, live func(refs []string) bool) (any, error) {
 	switch t.Fn {
 	case model.FnConst:
 		return t.Value, nil
@@ -31,13 +31,16 @@ func evaluate(t model.CompiledTarget, answers, ns map[string]any) (any, error) {
 		}
 		return n, nil
 	case model.FnJoin:
-		parts := make([]string, len(t.Templates()))
+		parts := make([]string, 0, len(t.Templates()))
 		for i, tpl := range t.Templates() {
+			if !live(t.ArgRefs()[i]) {
+				continue
+			}
 			s, err := model.Execute(tpl, ns)
 			if err != nil {
 				return nil, err
 			}
-			parts[i] = s
+			parts = append(parts, s)
 		}
 		return strings.Join(parts, t.Sep), nil
 	}

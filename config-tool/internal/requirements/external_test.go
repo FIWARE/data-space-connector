@@ -66,3 +66,68 @@ func TestExternalSecrets(t *testing.T) {
 		})
 	}
 }
+
+// TestExclusionSecrets pins that Keycloak external drops the Secrets of the components it removes, and that Vault
+// external, which only omits host.vault, leaves the APISIX TLS Secret listed once.
+func TestExclusionSecrets(t *testing.T) {
+	const (
+		release        = "dsc"
+		keycloakDB     = release + "-keycloak-postgres"
+		tilDB          = release + "-til-postgres"
+		keycloakTLS    = "keycloak." + exampleDomain + "-tls"
+		postgresDep    = "postgres"
+		keycloakDep    = "keycloak"
+		vaultDep       = "vault"
+		postgresServer = "db.example.org"
+	)
+	vaultAnswers := map[string]any{"address": "https://vault.example.org"}
+	tests := []struct {
+		name    string
+		infra   map[string]profile.InfraChoice
+		present map[string]bool
+		count   int
+	}{
+		{"keycloak bundled, postgres external", map[string]profile.InfraChoice{
+			keycloakDep: {Mode: model.ModeBundled},
+			postgresDep: {Mode: model.ModeExternal, Answers: map[string]any{"server": postgresServer}},
+		}, map[string]bool{keycloakDB: true, tilDB: true}, 7},
+		{"keycloak external, postgres external", map[string]profile.InfraChoice{
+			keycloakDep: {Mode: model.ModeExternal},
+			postgresDep: {Mode: model.ModeExternal, Answers: map[string]any{"server": postgresServer}},
+		}, map[string]bool{keycloakDB: false, tilDB: true}, 6},
+		{"keycloak bundled, certManager external", map[string]profile.InfraChoice{
+			keycloakDep: {Mode: model.ModeBundled}, certManager: {Mode: model.ModeExternal},
+		}, map[string]bool{keycloakTLS: true}, shippedIngresses},
+		{"keycloak external, certManager external", map[string]profile.InfraChoice{
+			keycloakDep: {Mode: model.ModeExternal}, certManager: {Mode: model.ModeExternal},
+		}, map[string]bool{keycloakTLS: false}, shippedIngresses - 1},
+		{"vault external, certManager external", map[string]profile.InfraChoice{
+			vaultDep: {Mode: model.ModeExternal, Answers: vaultAnswers}, certManager: {Mode: model.ModeExternal},
+		}, map[string]bool{"apisix-provider-tls": true}, shippedIngresses},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := profile.Profile{
+				Target:         profile.Target{Namespace: namespace, ReleaseName: release},
+				Answers:        map[string]any{domainBase: exampleDomain},
+				Infrastructure: tc.infra,
+			}
+			secrets, err := Secrets(shippedBundle(t), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := map[string]int{}
+			for _, s := range secrets {
+				names[s.Name]++
+			}
+			for name, want := range tc.present {
+				if got := names[name]; got != map[bool]int{true: 1, false: 0}[want] {
+					t.Errorf("%s listed %d times, want present %v; Secrets %v", name, got, want, names)
+				}
+			}
+			if len(secrets) != tc.count {
+				t.Errorf("%d Secrets %v, want %d", len(secrets), names, tc.count)
+			}
+		})
+	}
+}

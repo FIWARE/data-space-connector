@@ -49,6 +49,7 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding
 		return nil, err
 	}
 	values := newChartValues(tree, opts.Overrides)
+	ex := p.Exclusion(b)
 	findings := []Finding{}
 	for _, r := range b.CheckRules() {
 		var fs []Finding
@@ -90,7 +91,7 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding
 		if err != nil {
 			return nil, err
 		}
-		findings = append(findings, fs...)
+		findings = append(findings, slices.DeleteFunc(fs, func(f Finding) bool { return droppedField(b, ex, f.Field) })...)
 	}
 	slices.SortStableFunc(findings, func(a, b Finding) int {
 		return cmp.Or(
@@ -100,6 +101,21 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding
 		)
 	})
 	return findings, nil
+}
+
+// droppedFoundation reports whether foundation id configures a component a chosen mode removes (ADR 0030). A
+// dependency's mode question is never dropped, so the user can switch the excluding mode back.
+func droppedFoundation(b model.Bundle, ex profile.Exclusion, id string) bool {
+	f, ok := b.Foundation(id)
+	if !ok || slices.ContainsFunc(b.Infrastructure, func(d model.Dependency) bool { return model.InfraModeID(d.ID) == id }) {
+		return false
+	}
+	return ex.Drops(f.Features, id)
+}
+
+// droppedField reports whether the open field a finding points at is an answer of a dropped foundation.
+func droppedField(b model.Bundle, ex profile.Exclusion, field string) bool {
+	return droppedFoundation(b, ex, answerID(b, field))
 }
 
 // Blocking reports whether any finding is an error, which stops generate.
@@ -117,7 +133,11 @@ func finding(r model.CheckRule, field, related, message string) Finding {
 // dbName values exactly, since quoted PostgreSQL identifiers are case-sensitive. It points at the pinned one of the
 // pair when exactly one is given, else at the later one.
 func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any) ([]Finding, error) {
-	ids := b.DistinctIDs(r)
+	ex := p.Exclusion(b)
+	ids := slices.DeleteFunc(b.DistinctIDs(r), func(id string) bool { return droppedFoundation(b, ex, id) })
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	resolve := host
 	if f, _ := b.Foundation(ids[0]); f.Type == model.TypeDBName {
 		resolve = exact
@@ -161,7 +181,7 @@ func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answer
 		}
 		id := model.InfraComponentQuestionID(d.ID, cu.Question, row.ID)
 		f, _ := b.Foundation(id)
-		if _, ok := answers[id]; ok || !p.FeaturesOn(f.Features) || !conditionsHold(f.AskedWhen, answers) {
+		if _, ok := answers[id]; ok || !p.FeaturesOn(b, f.Features) || !conditionsHold(f.AskedWhen, answers) {
 			continue
 		}
 		msg, err := r.RenderMessage(map[string]string{
@@ -291,7 +311,7 @@ func value(b model.Bundle, field string, p profile.Profile, answers map[string]a
 		return string(p.Target.Environment), p.Target.Environment != ""
 	}
 	if id, ok := strings.CutPrefix(field, model.FeatureFieldPrefix); ok {
-		if p.Features[id].Enabled {
+		if p.FeatureEnabled(b, id) {
 			return model.FeatureOn, true
 		}
 		return model.FeatureOff, true

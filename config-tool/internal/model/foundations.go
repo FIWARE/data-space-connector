@@ -407,11 +407,17 @@ type CompiledTarget struct {
 	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
 	Features []string
 	tpls     []*template.Template
+	argRefs  [][]string
 }
 
 // Templates are the parsed args of a tpl, join or copy target, in order; nil for const.
 func (t CompiledTarget) Templates() []*template.Template {
 	return t.tpls
+}
+
+// ArgRefs are the sorted answer ids each of Templates references, in the same order.
+func (t CompiledTarget) ArgRefs() [][]string {
+	return t.argRefs
 }
 
 // unconditional reports whether t renders whatever the answers' values: no When, Only or Replaces, and a plain leaf.
@@ -920,6 +926,7 @@ func compileTarget(id string, t Target, when []TargetCondition, topLevelKeys []s
 			return CompiledTarget{}, fmt.Errorf("%s takes one {{ .id }} action and no text", FnCopy)
 		}
 		c.tpls = append(c.tpls, tpl)
+		c.argRefs = append(c.argRefs, r)
 		for _, id := range r {
 			refs[id] = true
 		}

@@ -184,7 +184,7 @@ func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, profile.ErrNoRole), errors.Is(err, profile.ErrUnknownFeature),
-		errors.Is(err, profile.ErrFeatureOfOtherChart):
+		errors.Is(err, profile.ErrFeatureOfOtherChart), errors.Is(err, profile.ErrFeatureExcluded):
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error(), "")

@@ -48,9 +48,10 @@ func (p Profile) RoleChangeTo(bundles []model.Bundle, after Profile) (RoleChange
 		}
 	}
 
+	wasOut, nowOut := p.excludedFeatures(bundles), after.excludedFeatures(bundles)
 	rc := RoleChange{FromRole: p.Role, ToRole: after.Role, Enabled: []string{}, Disabled: []string{}, Kept: []KeptFeature{}}
 	for _, id := range catalogueOrder(cat, ids) {
-		was, now := effectiveState(from, id, p.Features), effectiveState(to, id, after.Features)
+		was, now := effectiveState(from, id, p.Features, wasOut), effectiveState(to, id, after.Features, nowOut)
 		switch {
 		case (now.Source == SourceUser || now.Source == SourceLoaded) && now.Enabled == was.Enabled:
 			rc.Kept = append(rc.Kept, KeptFeature{ID: id, Enabled: now.Enabled, Source: now.Source})

@@ -98,7 +98,7 @@ func composeLists(b model.Bundle, r resolution, opts Options) ([]Leaf, []Withhel
 	unready := map[group]bool{}
 	for _, f := range b.CompiledFoundations() {
 		for i, t := range f.Targets {
-			if t.Element == nil {
+			if t.Element == nil || r.dropped(f, t) {
 				continue
 			}
 			// A components row's element is gated on its mode; another mode's element is not owned, so not unready.
@@ -338,14 +338,14 @@ func eachLeaves(b model.Bundle, r resolution, opts Options) ([]Leaf, error) {
 	var leaves []Leaf
 	for _, f := range b.CompiledFoundations() {
 		for i, t := range f.Targets {
-			if t.Each == nil || !all(r.answers, t.Refs) || !all(r.answers, t.Requires) {
+			if t.Each == nil || r.dropped(f, t) || !all(r.answers, t.Refs) || !all(r.answers, t.Requires) {
 				continue
 			}
 			n, err := o.Doc.Lookup(slices.Concat(o.Root, t.Path))
 			if err != nil || n.Kind != yaml.SequenceNode {
 				continue
 			}
-			v, err := evaluate(t, r.answers, r.ns)
+			v, err := evaluate(t, r.answers, r.ns, r.liveArg)
 			if err != nil {
 				return nil, fmt.Errorf("render: %s targets[%d]: %w", f.ID, i, err)
 			}

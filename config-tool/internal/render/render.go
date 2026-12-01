@@ -41,6 +41,8 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	replaced := map[string]bool{}
 	// blocks maps a leaf's path to the block its target writes as one unit.
 	blocks := map[string]roundtrip.Path{}
+	// removed maps an owned list to the indices of its elements whose targets were dropped (ADR 0030).
+	removed := map[string]map[int]bool{}
 	for _, f := range b.CompiledFoundations() {
 		for i, t := range f.Targets {
 			if t.Element != nil || t.Each != nil {
@@ -50,7 +52,12 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 			if !holdAll(t.When, r.answers) {
 				continue
 			}
-			if !all(r.answers, t.Refs) || !all(r.answers, t.Requires) {
+			refs := r.liveRefs(t)
+			if r.dropped(f, t) || len(refs) == 0 && t.Fn == model.FnJoin {
+				markRemoved(removed, t.Path)
+				continue
+			}
+			if !all(r.answers, refs) || !all(r.answers, t.Requires) {
 				for _, l := range lists(t.Path) {
 					incomplete[l.String()] = true
 				}
@@ -59,12 +66,12 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 			if t.Only != "" && r.answers[f.ID] != any(t.Only) {
 				continue
 			}
-			v, err := evaluate(t, r.answers, r.ns)
+			v, err := evaluate(t, r.answers, r.ns, r.liveArg)
 			if err != nil {
 				return Tree{}, fmt.Errorf("render: %s targets[%d]: %w", f.ID, i, err)
 			}
 			leaves = append(leaves, Leaf{Path: slices.Clone(t.Path), Value: v, Provenance: Provenance{
-				Foundation: f.ID, Answers: append([]string{}, t.Refs...), Fn: string(t.Fn), Target: i,
+				Foundation: f.ID, Answers: append([]string{}, refs...), Fn: string(t.Fn), Target: i,
 			}})
 			if t.Replaces {
 				replaced[t.Path.String()] = true
@@ -79,6 +86,7 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	leaves = slices.DeleteFunc(leaves, func(l Leaf) bool {
 		return slices.ContainsFunc(lists(l.Path), func(k roundtrip.Path) bool { return incomplete[k.String()] })
 	})
+	blocks = compact(leaves, blocks, removed)
 	if opts.Overrides != nil {
 		pin(leaves, blocks, opts.Overrides)
 	}
@@ -111,6 +119,34 @@ type resolution struct {
 	ns map[string]any
 	// reserved holds the reserved refs that have a value.
 	reserved map[string]bool
+	// exclusion is what the profile's chosen Stage 4 modes remove from the output.
+	exclusion profile.Exclusion
+}
+
+// dropped reports whether target t of foundation f configures a component a chosen mode removes (ADR 0030).
+func (r resolution) dropped(f model.CompiledFoundation, t model.CompiledTarget) bool {
+	return r.exclusion.Drops(t.Features, f.ID)
+}
+
+// liveArg reports whether a target arg referencing refs is rendered: some ref is not an omitted foundation.
+func (r resolution) liveArg(refs []string) bool {
+	return !r.exclusion.OnlyOmitted(refs)
+}
+
+// liveRefs are the refs of t's rendered args: a join's args that read only omitted foundations are left out.
+func (r resolution) liveRefs(t model.CompiledTarget) []string {
+	if t.Fn != model.FnJoin {
+		return t.Refs
+	}
+	set := map[string]bool{}
+	for _, refs := range t.ArgRefs() {
+		if r.liveArg(refs) {
+			for _, id := range refs {
+				set[id] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(set))
 }
 
 // resolved reports whether every id is an answer or a reserved ref with a value.
@@ -133,7 +169,7 @@ func resolve(b model.Bundle, p profile.Profile) (resolution, error) {
 			return resolution{}, fmt.Errorf("render: answer %q is not declared by bundle %s %s", id, b.Chart, b.Version)
 		}
 	}
-	r := resolution{answers: map[string]any{}, ns: map[string]any{}, reserved: map[string]bool{}}
+	r := resolution{answers: map[string]any{}, ns: map[string]any{}, reserved: map[string]bool{}, exclusion: p.Exclusion(b)}
 	for ref, v := range map[string]string{
 		model.FieldTargetEnvironment: string(p.Target.Environment),
 		model.RefTargetRelease:       p.Target.ReleaseName,
@@ -214,6 +250,50 @@ func lists(p roundtrip.Path) []roundtrip.Path {
 		}
 	}
 	return ls
+}
+
+// markRemoved records, for every owned list p writes into, the index p writes there.
+func markRemoved(removed map[string]map[int]bool, p roundtrip.Path) {
+	for _, l := range lists(p) {
+		i, _ := p[len(l)].Index()
+		if removed[l.String()] == nil {
+			removed[l.String()] = map[int]bool{}
+		}
+		removed[l.String()][i] = true
+	}
+}
+
+// compact keeps every owned list contiguous after dropped elements: each index after a removed index that no leaf
+// still writes shifts down by one, in leaves and in the returned blocks. removed is in uncompacted indices.
+func compact(leaves []Leaf, blocks map[string]roundtrip.Path, removed map[string]map[int]bool) map[string]roundtrip.Path {
+	for _, l := range leaves {
+		for _, k := range lists(l.Path) {
+			i, _ := l.Path[len(k)].Index()
+			delete(removed[k.String()], i)
+		}
+	}
+	shift := func(p roundtrip.Path) roundtrip.Path {
+		out := slices.Clone(p)
+		for _, k := range lists(p) {
+			i, _ := p[len(k)].Index()
+			n := 0
+			for j := range removed[k.String()] {
+				if j < i {
+					n++
+				}
+			}
+			out[len(k)] = roundtrip.Index(i - n)
+		}
+		return out
+	}
+	shifted := make(map[string]roundtrip.Path, len(blocks))
+	for i, l := range leaves {
+		leaves[i].Path = shift(l.Path)
+		if block, ok := blocks[l.Path.String()]; ok {
+			shifted[leaves[i].Path.String()] = shift(block)
+		}
+	}
+	return shifted
 }
 
 // edit is a hand edit of the loaded file: an unknown or skipped leaf (ADR 0014 §4).

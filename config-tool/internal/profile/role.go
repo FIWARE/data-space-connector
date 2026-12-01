@@ -64,6 +64,8 @@ var (
 	ErrUnknownFeature = errors.New("unknown feature")
 	// ErrFeatureOfOtherChart means the feature sets values of another chart than the role deploys.
 	ErrFeatureOfOtherChart = errors.New("the feature sets values of another chart than the role deploys")
+	// ErrFeatureExcluded means a chosen Stage 4 mode forces the feature off (ADR 0030).
+	ErrFeatureExcluded = errors.New("the feature is excluded")
 )
 
 // msgOlderRevision is the open note for a model or catalogue saved with an older bundle revision.
