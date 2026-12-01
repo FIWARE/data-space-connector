@@ -89,6 +89,8 @@ OTLP `external` writes `QUARKUS_OTEL_EXPORTER_OTLP_TRACES_{ENDPOINT,PROTOCOL}` i
 `OTEL_EXPORTER_OTLP_{ENDPOINT,PROTOCOL,INSECURE}` into `fdsc-edc.common.deployment.additionalEnvVars` (its chart
 default sets `INSECURE` to `"true"`). Each key is already a base element of the list ([ADR 0025](0025-config-tool-proxy-and-private-ca.md)),
 so the model now lets an owned element take its base element's place; two owned elements of one key stay refused.
+A mode's own targets and its questions' targets may now write such an element, as a components row already could
+([ADR 0027](0027-config-tool-databases.md)); it renders only while the mode is chosen. `each` and `mechanism` stay Stage 3's.
 These are keyed-element lists, so a loaded list merges and is never pinned whole:
 
 | Loaded | Result |

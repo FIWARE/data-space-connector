@@ -725,3 +725,63 @@ func TestElementOverBase(t *testing.T) {
 		})
 	}
 }
+
+// TestModeElementOverBase pins a mode question's element over a base element: it renders only under its mode, in
+// the base element's place, and otherwise writes nothing, so a loaded list stays as the overrides layer has it.
+func TestModeElementOverBase(t *testing.T) {
+	const (
+		fixture  = "testdata/elements-over-base-mode.yaml"
+		endpoint = "https://otel.example.org:4318"
+		other    = "http://collector:4318"
+		baseSrc  = "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: \"\"}\n"
+		otherSrc = "scorpio:\n  env:\n    - {name: OTEL_ENDPOINT, value: " + other + "}\n"
+	)
+	enabled := map[string]any{"name": "OTEL_ENABLED", "value": "false"}
+	owned := map[string]any{"name": "OTEL_ENDPOINT", "value": endpoint}
+	loaded := map[string]any{"name": "OTEL_ENDPOINT", "value": other}
+	logLevel := map[string]any{"name": "LOG_LEVEL", "value": "info"}
+	tests := []struct {
+		name       string
+		mode       string
+		src        string
+		want       any
+		wantPinned bool
+	}{
+		{"external, nothing loaded, replaces in place", model.ModeExternal, "", []any{enabled, owned, logLevel}, false},
+		{"external, loaded base element is replaced", model.ModeExternal, baseSrc, []any{owned}, false},
+		{"external, loaded other element is pinned", model.ModeExternal, otherSrc, []any{loaded}, true},
+		{"bundled, nothing loaded, writes nothing", model.ModeBundled, "", nil, false},
+		{"bundled, loaded base element is not touched", model.ModeBundled, baseSrc, nil, false},
+		{"bundled, loaded other element is not touched", model.ModeBundled, otherSrc, nil, false},
+		{"no mode, loaded other element is not touched", "", otherSrc, nil, false},
+	}
+	b := modelFixture(t, fixture)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var opts Options
+			if tc.src != "" {
+				root := roundtrip.Path{}
+				r, err := load.Load([]byte(tc.src), "values.yaml", []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Overrides = r
+			}
+			p := profile.Profile{}
+			if tc.mode != "" {
+				p.Infrastructure = map[string]profile.InfraChoice{"otlp": {Mode: tc.mode, Answers: map[string]any{"endpoint": endpoint}}}
+			}
+			tree, err := Render(b, p, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := at(t, tree, "scorpio.env"); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("scorpio.env = %v, want %v", got, tc.want)
+			}
+			pinned := slices.ContainsFunc(tree.Leaves, func(l Leaf) bool { return l.Provenance.Pinned })
+			if pinned != tc.wantPinned {
+				t.Errorf("pinned = %v, want %v", pinned, tc.wantPinned)
+			}
+		})
+	}
+}

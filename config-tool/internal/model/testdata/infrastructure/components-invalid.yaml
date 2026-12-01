@@ -122,7 +122,7 @@
               - {path: broker.extra, element: {key: DBHOST, value: {value: "{{ .infra.db.host.broker }}"}}}
         modes: [{id: external, label: E, perComponent: [{id: host, type: hostname, label: H}]}]
 - name: row each target
-  err: 'components[0] (broker): targets[0]: each targets are not allowed on a components row'
+  err: 'components[0] (broker): targets[0]: each targets are not allowed on an infrastructure answer'
   override:
     infrastructure:
       - id: db

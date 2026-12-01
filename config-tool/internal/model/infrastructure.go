@@ -644,7 +644,7 @@ func compileComponents(d Dependency, questions []CompiledFoundation, seen map[st
 			}
 		}
 		for j, t := range r.Targets {
-			ct, err := compileRowTarget(modeID, t, when, topLevelKeys)
+			ct, err := compileInfraTarget(modeID, t, when, topLevelKeys)
 			if err == nil {
 				err = checkComponentRefs(d.ID, r, slices.Concat(ct.Refs, ct.Requires))
 			}
@@ -991,23 +991,15 @@ func replacedDefault(fs []CompiledFoundation, path string) (def string, isConst 
 	return "", false, fmt.Errorf("replaces: no unconditional foundation target writes %s", path)
 }
 
-// compileInfraTarget compiles a target of a synthetic foundation; outside a components row, list element and each
-// targets stay Stage 3's.
+// compileInfraTarget compiles a target of a synthetic foundation. It may write a keyed element, as a row's or a
+// mode's settings can sit in an env list (Scorpio's DBNAME, the OTLP endpoint); checkElements ties it to the lists
+// table. Each and mechanism targets stay Stage 3's.
 func compileInfraTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
-	if t.Element != nil || t.Each != "" {
-		return CompiledTarget{}, fmt.Errorf("element and each targets are not allowed on an infrastructure answer")
-	}
-	return compileTarget(id, t, when, topLevelKeys)
-}
-
-// compileRowTarget compiles a components row target. Unlike other infrastructure targets it may write a keyed
-// element, as a row's settings can sit in an env list (Scorpio's DBNAME); checkElements ties it to the lists table.
-func compileRowTarget(id string, t Target, when []TargetCondition, topLevelKeys []string) (CompiledTarget, error) {
 	switch {
 	case t.Each != "":
-		return CompiledTarget{}, fmt.Errorf("each targets are not allowed on a components row")
+		return CompiledTarget{}, fmt.Errorf("each targets are not allowed on an infrastructure answer")
 	case t.Mechanism != "":
-		return CompiledTarget{}, fmt.Errorf("mechanism is not allowed on a components row")
+		return CompiledTarget{}, fmt.Errorf("mechanism is not allowed on an infrastructure answer")
 	}
 	return compileTarget(id, t, when, topLevelKeys)
 }

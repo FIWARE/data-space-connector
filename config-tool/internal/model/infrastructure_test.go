@@ -469,3 +469,18 @@ func TestDependencyGated(t *testing.T) {
 		})
 	}
 }
+
+// TestModeQuestionElement pins that a mode question may write a keyed element over a base element (ADR 0030):
+// checkElements ties it to its list, and it is gated on the mode.
+func TestModeQuestionElement(t *testing.T) {
+	b := loadFixture(t, "../render/testdata/elements-over-base-mode.yaml")
+	f, ok := b.Foundation("infra.otlp.endpoint")
+	if !ok || len(f.Targets) != 1 {
+		t.Fatalf("infra.otlp.endpoint = %+v, want one target", f)
+	}
+	got := f.Targets[0]
+	want := []TargetCondition{{ID: InfraModeID("otlp"), Equals: ModeExternal}}
+	if got.Element == nil || got.Element.Key != "OTEL_ENDPOINT" || got.Element.KeyField != "name" || !reflect.DeepEqual(got.When, want) {
+		t.Errorf("target = %+v, want element OTEL_ENDPOINT keyed by name, when %v", got, want)
+	}
+}
