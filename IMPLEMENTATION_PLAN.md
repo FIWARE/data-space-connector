@@ -370,7 +370,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `internal/ownership`: `type Origin string` (`OriginProfile`, `OriginLoaded`, `OriginChartDefault`) and
   `EffectiveMode(d model.Dependency, p profile.Profile, v render.Values) (string, Origin)`: the profile's mode unless
   its `source` is `detected`/`refused` and an owner switch is loaded `true`, else `bundled` when `v.Loaded` holds
-  `true` at an owner switch, else `switch` through `v.Bool` with default `true`. `Settle(b model.Bundle, p
+  `true` at an owner switch, else, for a dependency with `chartDefault`, `chartDefault.mode` when `v.Bool(switch,
+  true)` holds, and unset otherwise. `Settle(b model.Bundle, p
   profile.Profile, res *load.Result) profile.Profile`: a copy of `p` without the `detected`/`refused` choices whose
   dependency has an owner switch loaded `true` (it reads the loaded file only); `internal/cli` `generate`,
   `internal/server/render.go` and `/api/ownership` call it before rendering, and `check.Evaluate` gets the settled
@@ -529,8 +530,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     `Refusal.Controllers` (with its version when known), so the copy fits every operator. For an unannotated
     controller the line adds *not installed by a Helm release, so the tool cannot tell which release owns it*;
   - `declared`: *You said another participant runs in this cluster*;
-  each with a link to the mode's `doc`. A dependency the user set to `bundled` also offers *Use the one already in the
-  cluster*, which sets mode `cluster` through the normal user-edit path, leaving `source` empty (it drops a
+  each with a link to the mode's `doc`. A dependency whose effective choice is `bundled` (set by the user, or listed in
+  `loadedBundled`) also offers *Use the one already in the cluster*, which sets mode `cluster` through the normal user-edit path, leaving `source` empty (it drops a
   `detected`/`refused` source). Its text says that if this release installed the operator,
   switching uninstalls it on the next upgrade (for cert-manager, with the ClusterIssuers the other participants issue
   from). For an unverified refusal the action needs a confirmation in `ConfirmDialog`.
@@ -547,7 +548,7 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   unverified refusal leaving a loaded `bundled` selected with the warning line, a `loadedBundled` dependency with
   `sharedCluster` ticked and no scan keeping its unset choice (no `refused` pre-selection) with the loaded marking,
   a stored `detected` `cluster` of a `loadedBundled` dependency cleared by the response's `ActionClear`,
-  switch action with its uninstall text
+  switch action with its uninstall text (offered for a user's and a `loadedBundled` `bundled`)
   and the confirmation when unverified, own-controller case keeps `bundled` enabled, *scan in progress does not clear
   refused choices* (a target change starts a re-scan, and the ownership response arriving meanwhile changes nothing),
   a stale ownership response dropped, ticking the checkbox with no scan gives the same infrastructure
@@ -580,6 +581,10 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   refuses a second owner and that release names must differ across namespaces. `config-tool/README.md`: the new
   endpoint, the profile field and the `refused` source. Release notes entry in `doc/release-notes/10-x.md` only if
   config-tool changes are listed there (follow the precedent of US-4.5).
-- `AGENTS.md`: flip the US-4.6 line from *planned* to *shipped* and mention `otelOperator`, `source: refused`,
-  verified/unverified refusals and `release-collision`.
+- `AGENTS.md`: flip the US-4.6 line from *planned* to *shipped* and rewrite it to the shipped scope: four
+  `clusterWide` dependencies (`otelOperator` new), reasons `otherRelease`/`foreignController`/`declared`, verified
+  refusals (`clusterWideOwner`, error) against unverified ones (`clusterWideOwnerUnverified`, warning; an unannotated
+  controller never verifies), `source: refused`, the effective mode (`chartDefault` on `postgres`, loaded owner
+  switches as `OriginLoaded`, `ownership.Settle`) read through `render.Values`, `releaseCollision` with the
+  session-only *Reconfigure*, the names-free Stage 1 lookup and `Finding.PostgresCluster`/`ReleaseName`.
 - Run `.github/scripts/check-links.sh` for the touched docs.
