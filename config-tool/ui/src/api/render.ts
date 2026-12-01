@@ -118,7 +118,7 @@ export interface RequiredSecret {
 /** Answer of POST /api/render; the groups are in bundle order and the first render diffs against an empty tree.
  *  Findings come with every render, also an unchanged one, and never fail it. */
 export interface RenderResult {
-  tree: { leaves: Leaf[]; withheld?: Withheld[] }
+  tree: { leaves: Leaf[]; withheld?: Withheld[]; truncated?: Record<string, number> }
   diff: { groups: ChangeGroup[] }
   derived: AnswerDiff
   handSet: HandSetAnswer[]

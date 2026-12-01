@@ -86,9 +86,10 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	leaves = slices.DeleteFunc(leaves, func(l Leaf) bool {
 		return slices.ContainsFunc(lists(l.Path), func(k roundtrip.Path) bool { return incomplete[k.String()] })
 	})
-	blocks = compact(leaves, blocks, removed)
+	blocks, truncated := compact(leaves, blocks, removed)
 	if opts.Overrides != nil {
 		pin(leaves, blocks, opts.Overrides)
+		unpinned(leaves, truncated)
 	}
 	// Element and each leaves are pinned by content, not by the hand edits pin reads: a loaded list holds them.
 	elements, withheld, err := composeLists(b, r, opts)
@@ -101,7 +102,10 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	}
 	leaves = slices.Concat(leaves, elements, each)
 	sortLeaves(leaves)
-	return Tree{Leaves: leaves, Withheld: withheld}, nil
+	if len(truncated) == 0 {
+		truncated = nil
+	}
+	return Tree{Leaves: leaves, Withheld: withheld, Truncated: truncated}, nil
 }
 
 // Answers returns p's given answers plus the derived defaults, keyed by foundation id; it errors as Render does.
@@ -264,14 +268,16 @@ func markRemoved(removed map[string]map[int]bool, p roundtrip.Path) {
 }
 
 // compact keeps every owned list contiguous after dropped elements: each index after a removed index that no leaf
-// still writes shifts down by one, in leaves and in the returned blocks. removed is in uncompacted indices.
-func compact(leaves []Leaf, blocks map[string]roundtrip.Path, removed map[string]map[int]bool) map[string]roundtrip.Path {
+// still writes shifts down by one, in leaves and in the returned blocks. removed is in uncompacted indices. It also
+// returns the length of every owned list that lost an element, keyed by its compacted path.
+func compact(leaves []Leaf, blocks map[string]roundtrip.Path, removed map[string]map[int]bool) (map[string]roundtrip.Path, map[string]int) {
 	for _, l := range leaves {
 		for _, k := range lists(l.Path) {
 			i, _ := l.Path[len(k)].Index()
 			delete(removed[k.String()], i)
 		}
 	}
+	truncated := map[string]int{}
 	shift := func(p roundtrip.Path) roundtrip.Path {
 		out := slices.Clone(p)
 		for _, k := range lists(p) {
@@ -289,11 +295,31 @@ func compact(leaves []Leaf, blocks map[string]roundtrip.Path, removed map[string
 	shifted := make(map[string]roundtrip.Path, len(blocks))
 	for i, l := range leaves {
 		leaves[i].Path = shift(l.Path)
+		for _, k := range lists(l.Path) {
+			if len(removed[k.String()]) == 0 {
+				continue
+			}
+			list := leaves[i].Path[:len(k)].String()
+			at, _ := leaves[i].Path[len(k)].Index()
+			truncated[list] = max(truncated[list], at+1)
+		}
 		if block, ok := blocks[l.Path.String()]; ok {
 			shifted[leaves[i].Path.String()] = shift(block)
 		}
 	}
-	return shifted
+	return shifted, truncated
+}
+
+// unpinned drops from truncated every list a hand edit pinned whole: the loaded list then stays final as written.
+func unpinned(leaves []Leaf, truncated map[string]int) {
+	for _, l := range leaves {
+		if !l.Provenance.Pinned || l.Provenance.Kept {
+			continue
+		}
+		for _, k := range lists(l.Path) {
+			delete(truncated, k.String())
+		}
+	}
 }
 
 // edit is a hand edit of the loaded file: an unknown or skipped leaf (ADR 0014 §4).

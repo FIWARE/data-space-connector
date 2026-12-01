@@ -393,3 +393,60 @@ func TestVaultExternalOmitsHost(t *testing.T) {
 		t.Errorf("alt-names = %q, want %d parts without %s and none empty", names, hostsBase-1, vaultHost)
 	}
 }
+
+// TestVaultExternalTruncated pins Tree.Truncated: Vault external reports both shortened APISIX host lists, bundled
+// reports none, and a hand-edited list, pinned whole, is left to the loaded file.
+func TestVaultExternalTruncated(t *testing.T) {
+	const (
+		ingress = "decentralizedIam.odrlAuthorization.apisix.ingress."
+		// compacted is the length of the APISIX host lists without the Vault host.
+		compacted = 12
+	)
+	provider, err := os.ReadFile(providerValues)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shortened := map[string]int{ingress + "hosts": compacted, ingress + "tls[0].hosts": compacted}
+	for _, tc := range []struct {
+		name, mode, src string
+		want            map[string]int
+	}{
+		{"bundled", model.ModeBundled, "", nil},
+		{"external", model.ModeExternal, "", shortened},
+		{"external over a hand-edited list", model.ModeExternal, string(provider), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := providerBundle(t)
+			p := profile.Profile{
+				Target:         profile.Target{ReleaseName: release, Namespace: namespace},
+				Answers:        map[string]any{"domain.base": "example.org"},
+				Infrastructure: map[string]profile.InfraChoice{vault: {Mode: tc.mode, Answers: map[string]any{"address": vaultAddress}}},
+			}
+			var opts Options
+			if tc.src != "" {
+				root := roundtrip.Path{}
+				r, err := load.Load([]byte(tc.src), "values.yaml", []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Overrides = r
+			}
+			tree, err := Render(b, p, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]int{}
+			for list, n := range tree.Truncated {
+				if strings.HasPrefix(list, ingress) {
+					got[list] = n
+				}
+			}
+			if len(got) == 0 {
+				got = nil
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Truncated = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
