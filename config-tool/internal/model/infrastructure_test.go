@@ -402,6 +402,7 @@ func TestBundleExcludedAndOmitted(t *testing.T) {
 func TestOwnExclusionFeatures(t *testing.T) {
 	b := loadFixture(t, exclusionsFixture)
 	tracing := []string{"tracing"}
+	tracingIssuer := []string{"tracing", "issuer"}
 	targets := func(id string) [][]string {
 		f, _ := b.Foundation(id)
 		var out [][]string
@@ -422,10 +423,14 @@ func TestOwnExclusionFeatures(t *testing.T) {
 		{"excluding mode's targets", targets(InfraModeID("keycloak")), [][]string{tracing}},
 		{"question excluding its own feature", features("infra.keycloak.realm"), tracing},
 		{"question", features("infra.keycloak.tokenSecret"), tracing},
-		{"declared foundation's targets", targets("host.keycloak"), [][]string{{"issuer"}}},
+		{"declared foundation's targets", targets("host.keycloak"), [][]string{{"issuer"}, {"issuer"}}},
 		{"ungated dependency's targets", targets(InfraModeID("vault")), [][]string{{"wallets"}, {"wallets"}}},
 		{"question's targets", targets("infra.vault.tokenKey"), [][]string(nil)},
 		{"requirement", b.Requirements()[0].Features, tracing},
+		{"per-ingress target carries the owner's features", targets(InfraModeID("certs"))[0], tracingIssuer},
+		{"per-ingress question carries the owner's features", features("infra.certs.secret.keycloak"), tracingIssuer},
+		{"per-ingress question's target", targets("infra.certs.secret.keycloak"), [][]string{tracingIssuer}},
+		{"per-ingress requirement", b.Requirements()[1].Features, tracingIssuer},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

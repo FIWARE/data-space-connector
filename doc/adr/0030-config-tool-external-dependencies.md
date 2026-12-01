@@ -65,7 +65,9 @@ keys together, and a requirement with an unresolved key ref is left out like one
   this one list. `Bundle.Excluded(modes)` maps each excluded feature to the excluding dependency. The exclusion is
   computed and never stored, so switching back restores the recorded or preset state. It is not display-only: the
   render, the requirements and the checks skip every item gated on an excluded feature, so compiled targets and
-  requirements carry the merged `features` of the question, row, ingress or foundation they come from.
+  requirements carry the merged `features` of the question, row, ingress or foundation they come from. A per-ingress
+  target, question or requirement also carries the features of the ingress row's owner foundation (`host.keycloak`'s
+  `identity.issuer`), so the Keycloak ingress's TLS items go with the Keycloak they serve.
 - **A dependency's own exclusion never hides the dependency itself.** `keycloak` is gated on `identity.issuer`, which
   its `external` mode excludes. The features merged onto that mode's own items leave its closed `excludes` out, and
   `Bundle.DependencyGated(dep, modes, on)`, the one predicate for a dependency's visibility, ignores the features its

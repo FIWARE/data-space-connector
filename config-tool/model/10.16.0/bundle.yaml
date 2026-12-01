@@ -131,7 +131,7 @@
 #                {{ .infra.<dependency>.<id>.<row> }}. defaults [{when: {question, equals}, value}] is ordered, and
 #                the first entry whose when holds wins; a secretName question may carry a nameless requirement
 #     perIngress [{key, fn, args, sep}]: a target below every ingresses row's path, rendered only while the row's
-#                owner resolves
+#                owner resolves; it and perIngressQuestion are gated on the owner's features too
 #     perIngressQuestion {id, type, label, help, doc, key, replaces}: asked once per ingresses row, as
 #                <id>.<ingress id>, and copied to key below the row's path. replaces writes over the owner's
 #                unconditional target at that path, whose template or constant becomes the default

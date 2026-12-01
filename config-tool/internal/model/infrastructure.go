@@ -286,6 +286,8 @@ type ingressRow struct {
 	// requires gates every target below the row: the owner target's refs and requires, plus the owner itself,
 	// since a ref-less const owner target would otherwise leave them ungated.
 	requires []string
+	// features are the owner foundation's, so what a row writes is gated like the host it serves.
+	features []string
 }
 
 // compileInfrastructure compiles the infrastructure list and the ingresses table into synthetic foundations and
@@ -391,7 +393,7 @@ func compileIngresses(ingresses []Ingress, fs []CompiledFoundation, topLevelKeys
 		for _, id := range slices.Concat(fs[o].Targets[t].Refs, fs[o].Targets[t].Requires) {
 			gate[id] = true
 		}
-		rows[i] = ingressRow{Ingress: in, requires: sortedSet(gate)}
+		rows[i] = ingressRow{Ingress: in, requires: sortedSet(gate), features: fs[o].Features}
 	}
 	if len(rows) == 0 {
 		return nil, nil
@@ -478,7 +480,7 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 				if err != nil {
 					return nil, nil, fmt.Errorf("%s: perIngress[%d] (%s): %w", where, j, r.ID, err)
 				}
-				ct.Features = own
+				ct.Features = withoutExcluded(m, mergeFeatures(d.Features, r.features))
 				mode.Targets = append(mode.Targets, ct)
 			}
 		}
@@ -523,7 +525,7 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %s: %w", qw, r.ID, err)
 			}
-			c.Features = withoutExcluded(m, d.Features)
+			c.Features = withoutExcluded(m, mergeFeatures(d.Features, r.features))
 			c.Targets[0].Features = c.Features
 			questions = append(questions, c)
 			if q.Requirement != nil {
