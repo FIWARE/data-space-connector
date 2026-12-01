@@ -118,15 +118,26 @@ the new code with fixtures in `internal/model/testdata/`.
 - **`excludes` on a mode** in `internal/model/infrastructure.go`: `Mode.Excludes []string` (yaml `excludes`), the
   feature ids that a chosen mode forces off and stops offering. At compile time, refuse:
   - an unknown feature id;
-  - a feature listed twice;
-  - an excluded feature that the same dependency lists in `features:`, because the dependency would hide itself.
-    This applies to the closed list below.
+  - a feature listed twice.
 
   The compiled mode carries the **closed** list: the listed features plus, transitively, every feature whose
   `requires` names one of them. For `excludes: [identity.issuer]` that adds `identity.wallets` and `identity.eidas`.
   Go and the UI read this one list, so neither side recomputes the closure. Add the accessor
   `Bundle.Excluded(modes map[string]string) map[string]string` (dependency id → chosen mode in, excluded feature →
   excluding dependency out; empty when nothing is excluded).
+
+  A dependency may list in `features:` a feature its own mode excludes (`keycloak` is gated on `identity.issuer` and
+  its `external` mode excludes it). **A dependency's own exclusion never hides the dependency itself.** The rule has
+  two halves:
+  - at compile time, the features merged onto the mode's own questions, targets and requirements leave out that
+    mode's closed `excludes`, so `keycloak.enabled: false` and the external Keycloak questions are not skipped by
+    Step 3 and not hidden by the UI;
+  - at run time, the dependency's own visibility (Stage 4 display and `internal/check`'s open-mode check) ignores
+    the features its own chosen mode excludes. So with issuance off and no mode chosen, the Keycloak dependency is
+    hidden like any other gated one. With `external` chosen, it stays visible, so the user can switch back.
+
+  Expose this as `Bundle.DependencyGated(dep string, modes map[string]string, on func(string) bool) bool`, the one
+  predicate Go uses for a dependency's visibility.
 - **`omits` on a mode**, next to `excludes`: `Mode.Omits []string` (yaml `omits`), the Stage 3 foundation ids whose
   items a chosen mode drops because the component they configure is not deployed. It is for a component that no
   feature owns, where `excludes` cannot express it: `vault` `external` omits `host.vault`. At compile time, refuse an
@@ -152,15 +163,19 @@ the new code with fixtures in `internal/model/testdata/`.
   The load classifier (`internal/load/elements.go`) treats such a loaded element as matching the chart, so it is
   neither a hand edit nor a source for back-deriving an answer. Existing rows have no element over a base key, so
   their output does not change.
-- **Rule kind `inClusterReference`** in `internal/model/checkrules.go` and `internal/check`: `{hosts, skip}`, with
-  field and when as its precondition. `hosts` are templates over answers and the reserved refs (`target.release`),
-  and a host whose refs do not resolve is dropped. `skip` lists chart paths whose subtrees are not searched (the
+- **Rule kind `inClusterReference`** in `internal/model/checkrules.go` and `internal/check`: `{hosts, except, skip}`,
+  with field and when as its precondition. `hosts` are templates over answers and the reserved refs
+  (`target.release`), and a host whose refs do not resolve is dropped. `except` are templates of the same kind that
+  resolve to URLs or hostnames. Each is reduced to its hostname (`url.Parse`'s `Hostname()` for a URL, the bare value
+  otherwise), and a host equal to one of them, case-insensitively, is dropped before the search. So a reference to
+  an external component that happens to sit at the derived in-cluster host is not reported. An unresolved `except`
+  entry drops nothing. `skip` lists chart paths whose subtrees are not searched (the
   disabled subchart's own key). It yields one finding of the rule's severity per final-values location that names
   a resolved host as a hostname: a string leaf, a map key (APISIX upstream `nodes`) or a string inside a JSON-encoded
   leaf. A hostname match is bounded by start, `/`, `@`, a quote or whitespace before, and by `:`, `/`, `.`, a quote or
   the end after, so `<release>-keycloak-postgres` does not match `<release>-keycloak`. It searches the same final
   values as `valueSet`. The message may use `{{ .path }}` and `{{ .host }}`. Model validation refuses an empty
-  `hosts`, an unknown ref, a `skip` path outside the chart and a combination with `distinct`/`field`-less forms, as
+  `hosts`, an unknown ref in `hosts` or `except`, a `skip` path outside the chart and a combination with `distinct`/`field`-less forms, as
   `valueSet` does.
 - Document these additions in the field glossary at the top of `model/10.16.0/bundle.yaml`. Comments only: no
   entries and no revision bump.
@@ -168,14 +183,16 @@ the new code with fixtures in `internal/model/testdata/`.
   - the token-only Vault and the double write to `vault.hashicorp` and `fdsc-edc.common.config.vault.hashicorp`;
   - OTLP option b, with no chart headers key and the Secret as a requirement only;
   - Keycloak as answers only, with the `excludes` mechanism, its closure over `requires`, the computed exclusion,
-    the render/requirements/check skip of excluded items (Step 3) and no Secret until US-5.5;
+    the render/requirements/check skip of excluded items (Step 3), the rule that a dependency's own exclusion never
+    hides the dependency itself, and no Secret until US-5.5;
   - `omits` for a component no feature owns (`host.vault` under Vault `external`), and owned-list compaction;
   - the subchart env elements OTLP `external` writes, the two header keys of its Secret, the owned element over a
     base element, and how a loaded list merges (appended, replaced in place, pinned per element, withheld when
     edited);
   - that keys the tool does not own and that still name a component a mode no longer deploys (the in-cluster
     Keycloak in `vcCredentials`, the dashboard and `kidCheck`; the collector; the Vault APISIX route) are left as they
-    are and reported by `inClusterReference` warnings, and that `identity.vcoperator` stays offered;
+    are and reported by `inClusterReference` warnings (with `except` for an external component at the derived
+    in-cluster host), and that `identity.vcoperator` stays offered;
   - who owns the subchart switches (`keycloak`, `opentelemetry-collector`, `vault`), that the rule covers the switch
     only and not other keys below a feature-owned top-level key, and how US-5.3 composes with `external` (see the
     Overview);
@@ -187,15 +204,21 @@ the new code with fixtures in `internal/model/testdata/`.
 - Acceptance:
   - Table-driven tests in `internal/model` (`foundations_test.go`, `requirements_test.go`,
     `infrastructure_test.go`) cover valid and invalid values of both types, templated keys (a valid key, a
-    reserved ref, an unknown ref, resolve and skip), every `excludes` refusal, the `requires` closure (direct,
-    transitive, and a dependent that the same dependency lists in `features:` refused), `Bundle.Excluded`, every
-    `omits` refusal, `Bundle.Omitted`, and the features copied onto compiled targets and requirements.
+    reserved ref, an unknown ref, resolve and skip), every `excludes` refusal, the `requires` closure (direct and
+    transitive), `Bundle.Excluded`, every `omits` refusal, `Bundle.Omitted`, and the features copied onto compiled
+    targets and requirements.
+  - Own exclusion: a fixture dependency gated on a feature its own mode excludes compiles. That mode's targets,
+    questions and requirements carry its other features but not the excluded ones (or their `requires` dependents).
+    A `DependencyGated` table: feature off and no mode → hidden; feature off and the excluding mode chosen → shown;
+    feature on and another mode → shown; feature excluded by a *different* dependency → hidden.
   - The element-over-base rows: model accepts it and still refuses two owned elements of one key. Render with
     nothing loaded replaces in place, a loaded base-equal element is replaced, and a loaded different element is
     pinned. A fixture covers each.
   - `inClusterReference`: model refusals. `internal/check` table: a string leaf, a URL with a port, a
     `.svc.cluster.local` form, a map key, a JSON-encoded string, a non-match on a longer name
-    (`<release>-keycloak-postgres`), a skipped subtree and an unresolved host.
+    (`<release>-keycloak-postgres`), a skipped subtree, an unresolved host, a host dropped by an `except` URL equal
+    in hostname (with a different scheme, port and path), an `except` that differs only in case, and an unresolved
+    `except` that drops nothing.
   - `go test ./...` and `make lint` are green.
 
 ### Step 2: Bundle entries for vault, otlp and keycloak, with render, requirements and credential tests
@@ -242,7 +265,9 @@ role matrix, and pick the feature set that matches.
 
   `tracing.enabled` is not written; it belongs to the feature (US-5.3).
 
-**`keycloak`.** Title "Credential issuer (Keycloak)". Deliberately no `features:`: see Step 1's self-hide check.
+**`keycloak`.** Title "Credential issuer (Keycloak)", `features: [identity.issuer]`. Its own `external` mode excludes
+that feature, which Step 1's own-exclusion rule allows: the dependency is hidden while issuance is off and no mode is
+chosen, and stays visible with `external` chosen.
 - `bundled`: no targets. The switch belongs to `identity.issuer`, and `true` is the chart default.
 - `external`: const `keycloak.enabled: false`, `excludes: [identity.issuer]`, and these questions, all without
   targets:
@@ -256,8 +281,10 @@ role matrix, and pick the feature set that matches.
 
 **Rules.** Three `inClusterReference` warnings in `rules:`, stage `infrastructure`, field `infrastructure.<dep>`:
 - `keycloak-external-references`: when `infrastructure.keycloak` equals `external`; hosts
-  `{{ .target.release }}-keycloak` and `{{ .host.keycloak }}`; skip `keycloak`. The message names the path and says
-  to point it at the existing Keycloak's issuer.
+  `{{ .target.release }}-keycloak` and `{{ .host.keycloak }}`; except `{{ .infra.keycloak.url }}`; skip `keycloak`.
+  The `except` matters because `host.keycloak` still derives `keycloak.<domain.base>` under exclusion while Stage 3
+  hides it. A platform Keycloak at that very host would otherwise warn on every correct reference, with no answer the
+  user could change. The message names the path and says to point it at the existing Keycloak's issuer.
 - `otlp-external-references`: when `infrastructure.otlp` equals `external`; host
   `{{ .target.release }}-opentelemetry-collector`; skip `opentelemetry-collector`. It catches a pinned endpoint
   element, the APISIX `opentelemetry` plugin's `collector.address` (k3s/monitoring.yaml:225) and the
@@ -302,7 +329,8 @@ Tests, table-driven:
   dashboard provider's `issuer` and `fdsc-dashboard.keycloak.url`, and nothing under `keycloak.*`. OTLP warns at the
   APISIX collector address and both consent-plugin JSON leaves. Vault warns at the APISIX route's upstream node.
   With the mode `bundled` or unset, none fires, and after the user edits a value to the external host, its warning
-  goes.
+  goes. With `infra.keycloak.url` `https://keycloak.<domain.base>` (the derived `host.keycloak`), references to
+  that host do not warn and references to `<release>-keycloak` still do.
 - Check that `vault.enabled`, `opentelemetry-collector.enabled` and `keycloak.enabled` interact correctly with
   the `noProxyServices` `enabledKeys` and the `caCoverage` rule components (`keycloak` drops out when disabled).
   Add a test where the behaviour changes.
@@ -409,6 +437,10 @@ Tests, table-driven:
     Stage 4 hides the dependent items at once, matching what the Go side skips. A sibling
     `omittedFoundations(dependencies, infrastructure)` builds the union of the chosen modes' `omits`, and Stage 3
     hides those foundations (`host.vault` under Vault `external`).
+  - **A dependency's own exclusion.** The visible-dependencies filter (`state/infrastructure.ts:134`) checks each
+    dependency against the excluded set *minus* its own chosen mode's `excludes`, mirroring `DependencyGated`. Its
+    mode questions need no special case, because the server sends their `features` without the mode's own
+    exclusions (Step 1).
   - `ui/src/stages/Infrastructure.tsx` and `infrastructureText.ts`: below every Secret-name field, show "This
     Secret must hold the keys …", with the purpose from bundle data. For a templated key, show the live answer.
     Below a mode that excludes features, add a note that it turns issuance off, with the feature titles from bundle
@@ -422,7 +454,10 @@ Tests, table-driven:
     follows the answer, exclusion note), `Features.test.tsx` (excluded feature, and `identity.wallets` excluded
     with it) and `infrastructureText.test.ts`. A Stage 4 test switches Keycloak to `external` with the stored
     `identity.issuer` still `enabled: true`: the Postgres `keycloak` row and the `keycloak` ingress TLS question
-    disappear, and they reappear on `bundled`. A Stage 3 test does the same for `host.keycloak`, and for
+    disappear, and they reappear on `bundled`; the Keycloak dependency and its external questions stay visible
+    throughout. A table test of the dependency's own visibility: `identity.issuer` off and mode unset → hidden;
+    off and `external` → shown, with its questions; off and `bundled` → hidden. A Stage 3 test does the same for
+    `host.keycloak`, and for
     `host.vault` under Vault `external`. A unit test of
     `excludedFeatures` and `featureOff` uses the same rows as the Go `Bundle.Excluded` test.
 - No UI field has `type=password`, and no field is labelled token or password. Add a test that walks every rendered
