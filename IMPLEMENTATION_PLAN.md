@@ -25,7 +25,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
      status is not `uninstalled`. This is the story's case, and it also covers a cluster where no operator runs yet:
      the operator would otherwise become part of one participant's release and disappear with it;
   2. `foreignController`: the dependency's own probe saw a controller of another release or of no release
-     (the case US-4.3 already pre-selects `cluster` for, now also refused);
+     (the case US-4.3 already pre-selects `cluster` for, now also refused). Only the first kind is evidence that the
+     target does not own it (see *A refusal never blocks ...*);
   3. `declared`: the user ticked *Another connector or Trust Anchor already runs in this cluster* on Stage 1
      (`target.sharedCluster`, FEATURE_MODEL's "or the user says ..."). This covers *File only* targets and scans
      whose `releases` probe was denied or failed.
@@ -34,13 +35,20 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - **A refusal never blocks an owner it cannot rule out.** Following the refusal on the release that installed an
   operator removes the subchart on the next `helm upgrade`: the controller and webhook go, and for cert-manager so do
   the ClusterIssuers every participant issues from. So each `Refusal` carries `Verified`. It is true only when the scan
-  shows that the target release does not run the controller, and only two observations show that: a foreign
-  controller was seen (`ReasonForeignController`), or the dependency's CRD is not served (probe `notFound`, so nothing
-  runs it). Not seeing a controller is no evidence, as in `detect.suggest`, which keeps the mode on
-  `!ControllerSeen()`: the lookup matches a label selector and, for Mongo, an image-repository suffix
+  shows that the target release does not run the controller, and only two observations show that: a controller whose
+  Helm annotations name a *different* release was seen, or the dependency's CRD is not served (probe `notFound`, so
+  nothing runs it). A controller without `meta.helm.sh/release-*` annotations is no such evidence. ADR 0028
+  (Consequences) records that the default k3s path (ADR 0007, `helm template` plus `kubectl apply`, as `pom.xml` does
+  for the `operators` release), and any release applied from rendered output (GitOps tools such as Argo CD), leave
+  operators unannotated. So the release that owns the operator looks exactly like a foreign one. An unannotated
+  controller still gives `ReasonForeignController` and still pre-selects `cluster`, as US-4.3 does, but the refusal stays
+  unverified. To tell the two apart, a controller finding carries the annotations it saw (`Finding.ReleaseName`,
+  `Finding.ReleaseNamespace`, both empty when unannotated). Not seeing a controller is no evidence either, as in
+  `detect.suggest`, which keeps the mode on `!ControllerSeen()`: the lookup matches a label selector and, for Mongo, an image-repository suffix
   (`controllerImage`), so a `nameOverride` or a mirrored image hides an own controller. Everything else is
   unverified: no scan (`declared` alone, the CLI, *File only*), an unreachable scan, the dependency's probe
-  `denied`/`failed`, a served CRD with no controller seen (Deployment list denied or no Deployment matched),
+  `denied`/`failed`, only unannotated controllers seen, a served CRD with no controller seen (Deployment list denied
+  or no Deployment matched),
   including when the `releases` probe marks the target's own release `OwnRelease` and another release exists.
   A verified refusal disables the `bundled` card and makes a user's or loaded `bundled` (empty `source`), or an unset
   mode whose effective mode is `bundled` (see *An unset mode counts ...*), the blocking error `cluster-wide-owner`. An unverified one only pre-selects `cluster` for an unset, `detected` or `refused`
@@ -74,6 +82,19 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   opts.Overrides)`, with `Rendered`, `Loaded` and `Bool(path, def)`, the last being `deployed`'s per-key logic), so
   `check` (`memoryLimit` unchanged) and `ownership` share it without a cycle. `ownership.EffectiveMode` and
   `ownership.PostgresCluster` take a `render.Values`, never a bare tree.
+- **The repo's reference layout is the acceptance scenario.** `k3s/operators.yaml` is a `data-space-connector` release
+  `operators` in namespace `operators` that owns cert-manager, both the Postgres and Mongo operators and the
+  `selfsigned-issuer` ClusterIssuer, and installs nothing else (`k3s/deploy.sh` step 2). It is the canonical "owned by
+  another release" case, and it is also the release where a wrong refusal does harm. On the Helm path (`deploy.sh`,
+  `-Phelm-install`), a `provider` target sees `operators` as another release and controllers annotated
+  `operators/operators`. Those refusals are verified, so a `bundled` choice there is the `cluster-wide-owner` error.
+  Reopening `operators` sees its own controllers, which keep `bundled` even though `provider`, `consumer` and the
+  Trust Anchor are other releases. On the default template path (`pom.xml`), no release Secret exists and every
+  controller is unannotated. `provider` then gets `cluster` pre-selected with unverified refusals. Reopening
+  `operators` is never blocked: `internal/load` does not back-derive infrastructure modes, so its choices start unset
+  and get `cluster` pre-selected (`source: refused`), marked and editable, exactly as US-4.3 already pre-selects
+  `detected` for unmanaged controllers (ADR 0028, Consequences). The card line says the tool cannot tell which release
+  owns the controller. Choosing `bundled` again gives the `cluster-wide-owner-unverified` warning, never the error.
 - **The OpenTelemetry operator is the fourth cluster-wide dependency.** The chart has an `opentelemetry-operator`
   subchart (`opentelemetry-operator.enabled`, default `false`). It installs the `opentelemetry.io` CRDs, and
   release-named ClusterRoles, ClusterRoleBindings and the `<release>-opentelemetry-operator-mutation` webhook with
@@ -126,9 +147,17 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   (`render.Values`), so a loaded `false` counts as well as the `external` mode, even when no answered foundation
   writes the key. For an existing release, the `releases` probe reads the
   same key from the release's user-supplied values (`config`) and sets `Finding.PostgresCluster`. In both cases an
-  absent key means the chart default `true`. The probe declares that one boolean per chart in `releaseMeta`, so the
-  rest of the values is still skipped and nothing else is kept (ADR 0028 is amended by ADR 0031). The two keys are one
-  Go table, `cluster.PostgresClusterKeys` (chart name → path), shared by the probe and `ownership`. The other overlap,
+  absent key means the chart default `true`. The probe declares that one boolean per chart as nested typed structs
+  under `releaseMeta.Config` (`json:"config"`), one branch per chart path. Because they are typed structs,
+  `json.Decoder` still skips every other value without building it, and nothing else is kept. The leaf is a small
+  `optionalBool` type whose `UnmarshalJSON` never fails: a JSON bool sets it, while `null` or any other type
+  (a user-supplied string, say) leaves it unset, so one odd value never turns into a corrupt-release probe failure.
+  Unset means absent and counts as the chart default `true`. `config` is never decoded into a generic
+  `map[string]any`, which would pull every user-supplied value into memory, passwords included (ADR 0028 is amended by
+  ADR 0031). The two key paths are one Go table, `cluster.PostgresClusterKeys` (chart name → `[]string` path), which
+  `ownership` reads through `render.Values`. The probe maps each chart to an accessor on `releaseMeta`, and a test keeps
+  the accessors in sync with the table: for each chart it builds a release whose `config` sets the table's path to
+  `false`, decodes it and expects the accessor to report `false`. The other overlap,
   the Secret `mongodb-admin-password`, needs `managedMongo.enabled` in both charts (default `false` in both) and is out
   of scope. A release name is free when no connector or Trust Anchor
   release uses it in *any* namespace. Helm scopes release names per namespace, but the subcharts name cluster-scoped
@@ -177,9 +206,15 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   `ScanOptions.Namespace`/`Release`. Update the field's doc in `scan.go` ("a controller installed by, or the release
   of, the scan's target release"). Add `Finding.PostgresCluster bool` (`json:"postgresCluster,omitempty"`), read from
   the release's `config` at `cluster.PostgresClusterKeys[chart]` (absent → `true`), the only value `releaseMeta`
-  declares. Update its "values and manifests are skipped" doc accordingly. Extend `scan_test.go` with table cases:
-  own release marked, a connector release with the key unset → true, with `false` → false, a Trust Anchor release
-  with `managedPostgres.enabled: false` → false.
+  declares, as nested typed structs with an `optionalBool` leaf (*Free names are free cluster-wide*). Update its
+  "values and manifests are skipped" doc accordingly. Extend `scan_test.go` with table cases: own release marked, a
+  connector release with the key unset → true, with `false` → false, with a string or `null` there → true and the
+  probe still `found`, a Trust Anchor release with `managedPostgres.enabled: false` → false, plus the sync test of
+  the accessors against `PostgresClusterKeys`.
+- `internal/cluster/probe_operators.go` `controllers`: set `Finding.ReleaseName`/`Finding.ReleaseNamespace` from the
+  Deployment's `meta.helm.sh/release-name`/`-namespace` annotations (`json:"releaseName,omitempty"`,
+  `json:"releaseNamespace,omitempty"`, empty when unannotated). Names only, like the release findings. `OwnRelease`
+  stays as it is. `scan_test.go`: an annotated controller of another release carries both, an unannotated one neither.
 - `internal/profile/profile.go`: `Target.SharedCluster bool` (`json:"sharedCluster,omitempty" yaml:"sharedCluster,omitempty"`)
   plus `FieldSharedCluster`. `internal/profile/infrastructure.go`: `SourceRefused InfraSource = "refused"`, validated
   like `SourceDetected`. Tests: strict decode of an old profile without either, round-trip with both, deterministic
@@ -215,14 +250,23 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
     `releases` probe or the (non-empty) target is already free. Name constants (`maxSuffix`, suffix separator), not
     literals.
   Share one helper for the own/foreign controller test with `internal/detect` and `internal/prerequisites` instead of a
-  third copy. Put it on `cluster.Finding` (e.g. `IsOwnController`/`IsForeignController`), so `detect`,
-  `prerequisites` and `ownership` all call it and `ownership` can import `detect` (Step 3) without a cycle.
+  third copy. Put it on `cluster.Finding` (e.g. `IsOwnController`/`IsForeignController`, the latter including
+  unannotated controllers as US-4.3 does, plus `IsOtherReleaseController` for an annotated controller of a different
+  release, the only kind that verifies a refusal), so `detect`, `prerequisites` and `ownership` all call it and
+  `ownership` can import `detect` (Step 3) without a cycle.
 - Table-driven `ownership_test.go`: no scan, unreachable, releases denied, own release only, other DSC release,
   Trust Anchor release, `uninstalled` release ignored, foreign controller, own controller plus other release (not
   refused), declared on File target, non-clusterWide dependency never listed, a lookup without names (nothing
-  `OwnRelease`) judged against a typed target. `Verified`: other release with the CRD not served → true; foreign
-  controller → true; CRD served, Deployment list visible but no controller matched → false; denied Deployment list
+  `OwnRelease`) judged against a typed target. `Verified`: other release with the CRD not served → true; controller
+  annotated with another release → true; unannotated controller (with or without another release) → refused with
+  `foreignController` but false; CRD served, Deployment list visible but no controller matched → false; denied Deployment list
   with own release plus another release → false; dependency probe `failed` → false; declared without scan → false.
+  The k3s reference layout (*Decisions*), modelled on `k3s/operators.yaml`: Helm path, target `provider/provider`
+  with release `operators/operators` and controllers annotated `operators/operators` for cert-manager, Postgres and
+  Mongo → three verified refusals with both `otherRelease` and `foreignController`; Helm path, target
+  `operators/operators` with the same controllers (own) and releases `provider`, `consumer`, `trust-anchor` → no
+  refusal; template path, no release findings and unannotated controllers, for either target → refusals with
+  `foreignController`, all unverified.
   Collisions: none, same release,
   same name and namespace of the other chart, name taken in another namespace, namespace taken by a differently named
   release of the same chart. A connector target in a namespace holding only a Trust Anchor release: with
@@ -241,11 +285,15 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
 - `doc/adr/0031-config-tool-cluster-wide-ownership.md` (format of 0028–0030): context, the three reasons, own-controller
   precedence, the effective mode of an unset choice (`chartDefault`, why only `postgres` has one), why both value
   reads go through `render.Values` rather than the tree, verified against
-  unverified refusals (why an owner it cannot rule out is never blocked, and why an unseen controller is no evidence),
+  unverified refusals (why an owner it cannot rule out is never blocked, why an unseen controller is no evidence, and
+  why an unannotated controller is not either: the `helm template` path of ADR 0007 and GitOps tools leave the owner's
+  own controller unannotated, so only another release's annotations verify), the k3s `operators` release as the
+  reference scenario on both deploy paths,
   the names-free lookup and its seed, why `otherRelease` refuses even with no operator present, ClusterIssuer names, the
   release-named cluster-scoped objects that make release names cluster-wide, the fixed-name namespaced objects that make
   a namespace per chart (`ca-certs-script`, `postgres`), why a connector may share a Trust Anchor's namespace only when
-  one of them does not render the CR `postgres`, the one value the `releases` probe now reads (amending ADR 0028), the
+  one of them does not render the CR `postgres`, the one value the `releases` probe now reads through typed structs
+  rather than a generic map, and the release annotations controller findings now carry (both amending ADR 0028), the
   four collision kinds and the session-only confirmation, the `refused` source, the OTel operator as the fourth
   dependency, why the scan is never stored, and the out-of-scope list. Add it to `doc/adr/README.md`.
 - Acceptance: `cd config-tool && go test ./...` green; `go vet ./...` clean.
@@ -322,7 +370,11 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   refusal + bundled → warning only; refused + cluster → none; own controller → none; denied Deployment list with own
   release plus another release and a loaded `bundled` → warning; CRD served with no controller matched, another
   release and a loaded `bundled` → warning; declared without scan and a loaded `bundled` → warning; other release with
-  the CRD not served and a user's `bundled` → error; foreign controller and a user's `bundled` → error; each collision
+  the CRD not served and a user's `bundled` → error; a controller annotated with another release and a user's `bundled`
+  → error; an unannotated controller and a loaded `bundled` → warning; the k3s reference layout: `k3s/operators.yaml`
+  loaded as target `operators/operators` on the template path (unannotated controllers, no release findings) with
+  the three modes set to `bundled` → three warnings and no error, on the Helm path (own controllers) → nothing, and `k3s/provider.yaml` with its three
+  modes switched to `bundled` against the Helm-path scan → three errors; each collision
   kind, including a default connector beside a Trust Anchor; same release with and without `Reconfigure`. Effective
   mode: unset postgres mode + declared without scan → warning; unset postgres mode + verified refusal → error; unset
   postgres mode with a loaded `postgres-operator.enabled: false` + declared → none; unset `certManager`, `mongo` and
@@ -335,9 +387,9 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   passes `dsc-config generate` and prints the `cluster-wide-owner-unverified` warning, and so does one with
   `sharedCluster: true` and no infrastructure choice at all (the chart default installs the operator). A server render
   with a scan
-  holding another release and the Postgres CRD not served (or a foreign Postgres controller) returns the
-  `cluster-wide-owner` error. The same render with the CRD served and no controller seen returns the
-  `cluster-wide-owner-unverified` warning.
+  holding another release and the Postgres CRD not served (or a Postgres controller annotated with another release)
+  returns the `cluster-wide-owner` error. The same render with the CRD served and no controller seen, or with an
+  unannotated controller, returns the `cluster-wide-owner-unverified` warning.
 
 ### Step 4: `POST /api/ownership`
 - `internal/server/ownership.go`, route in `internal/server/api.go`: body `{profile, sourceSha256?, scan?}` (same
@@ -396,7 +448,8 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   carries one reason line per `Reason`:
   - `otherRelease`: *`<release>` in `<namespace>` already runs a connector or Trust Anchor in this cluster*;
   - `foreignController`: *`<dependency title>` already runs in `<namespace>`*, one line per entry of
-    `Refusal.Controllers` (with its version when known), so the copy fits every operator;
+    `Refusal.Controllers` (with its version when known), so the copy fits every operator. For an unannotated
+    controller the line adds *not installed by a Helm release, so the tool cannot tell which release owns it*;
   - `declared`: *You said another participant runs in this cluster*;
   each with a link to the mode's `doc`. A dependency the user set to `bundled` also offers *Use the one already in the
   cluster*, which sets mode `cluster` through the normal user-edit path, leaving `source` empty (it drops a
@@ -417,8 +470,16 @@ Acceptance criteria (USER_STORIES.md US-4.6, FEATURE_MODEL.md "An operator is cl
   a stale ownership response dropped, ticking the checkbox with no scan gives the same infrastructure
   as a scan with another release, unticking clears the `refused` choices only, the render request carries the scan and
   `reconfigure`.
-- Acceptance: `make test` green; manual check with `make build` against a k3s cluster holding `k3s/provider.yaml`
-  (optional, `internal/cluster/live_test.go` style).
+- Acceptance: `make test` green. Manual check with `make build` against the k3s data space on both deploy paths
+  (optional, `internal/cluster/live_test.go` style; scenario in *Decisions*, *The repo's reference layout*):
+  - Helm path (`k3s/deploy.sh`): target `provider/provider` shows `operators` (and the other participants) as other
+    releases, the three `bundled` cards are disabled with the `otherRelease` and `foreignController` lines, and a
+    `bundled` set by hand is the `cluster-wide-owner` error. Reopening `k3s/operators.yaml` as `operators/operators`
+    keeps all three `bundled` cards enabled, with no finding;
+  - template path (`mvn ... -Plocal`): target `provider/provider` gets `cluster` pre-selected (`source: refused`)
+    with the unannotated-controller line. Reopening `k3s/operators.yaml` as `operators/operators` gets the same
+    pre-selection with the same line. Choosing `bundled` on each card leaves the cards enabled, gives the
+    `cluster-wide-owner-unverified` warning, and `generate` still succeeds.
 
 ### Step 7: Documentation
 - `doc/config-tool/USER_JOURNEY.md`: an *As shipped (US-4.6, ADR 0031)* paragraph under Stage 4 (the four
