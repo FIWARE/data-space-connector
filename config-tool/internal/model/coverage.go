@@ -75,7 +75,7 @@ type RuleNoProxyCoverage struct {
 	Unrenamed string `yaml:"unrenamed"`
 }
 
-// RuleValueSet holds while the chart values, rendered over loaded, set a non-empty value at Path.
+// RuleValueSet holds while the chart values, rendered over loaded, set a non-empty value other than false at Path.
 type RuleValueSet struct {
 	Path string `yaml:"path"`
 }

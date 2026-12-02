@@ -117,6 +117,8 @@ helm install opentelemetry-operator open-telemetry/opentelemetry-operator \
   --set admissionWebhooks.autoGenerateCert.enabled=true
 ```
 
+With the operator installed this way, keep `tracing.autoInstrumentation.enabled` off in every participant's release. The chart's post-install hook waits for the webhook Service `<release>-opentelemetry-operator-webhook` in the release's own namespace, which only an operator installed with that release creates, so the install or upgrade fails at the Helm timeout. dsc-config reports that combination as an error. Auto-instrumentation therefore needs the operator in the participant's own release, which only one release in the cluster can have.
+
 ```yaml
 # in the values of every connector release
 decentralizedIam:

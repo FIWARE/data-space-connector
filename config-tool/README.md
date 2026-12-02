@@ -934,6 +934,7 @@ Stage 6 (US-5.5) the existing Keycloak's URL, realm, issuer and endpoints, deriv
 | `keycloak-external-references` | warning | a final value still names `<release>-keycloak` or `host.keycloak`, unless that is the existing Keycloak's host |
 | `otlp-external-references` | warning | a final value still names `<release>-opentelemetry-collector` |
 | `vault-external-references` | warning | a final value still names `<release>-vault` |
+| `otel-auto-instrumentation-without-own-operator` | error | `otelOperator` is `cluster` and the final values turn on `tracing.autoInstrumentation.enabled`: the chart's restart hook waits for a webhook only the in-release operator creates (`valueSet`, which ignores `false`) |
 
 The last three use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
 or string inside a JSON leaf that names a resolved host as a hostname, outside the `skip` subtrees. The tool does not

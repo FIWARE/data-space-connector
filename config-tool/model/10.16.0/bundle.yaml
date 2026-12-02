@@ -81,7 +81,7 @@
 #             whose effective name the resolved answer does not bypass for a Go client. The message, for a service
 #             a loaded value renamed, may use {{ .service }} and {{ .path }}; unrenamed {{ .service }} only
 #   valueSet  {path}, with field and when as its precondition: the message while the final values hold a non-empty
-#             value at path
+#             value other than false at path
 #   componentUnset {dependency, question}, with field and when as its precondition: an error per components row of
 #             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
 #             does not resolve while the question's own when holds. The message may use {{ .component }} (the
@@ -144,7 +144,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 25
+revision: 26
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -730,6 +730,21 @@ rules:
       - {field: infrastructure.keycloak.realm, unset: true}
     message: The existing Keycloak has no realm, so its issuer and endpoints cannot be derived.
     doc: doc/deployment-integration/roles/KEYCLOAK.md
+  # templates/otel-restart-job.yaml waits for <release>-opentelemetry-operator-webhook in the release namespace,
+  # which only the in-release operator creates.
+  - id: otel-auto-instrumentation-without-own-operator
+    severity: error
+    stage: infrastructure
+    field: infrastructure.otelOperator
+    when:
+      - {field: infrastructure.otelOperator, equals: cluster}
+    valueSet: {path: tracing.autoInstrumentation.enabled}
+    message: >-
+      The loaded file turns on tracing.autoInstrumentation, which needs the OpenTelemetry operator in this release:
+      its post-install hook waits for the operator's webhook in this release's namespace, which never appears, so
+      every install and upgrade fails at the Helm timeout. Turn auto-instrumentation off, or install the operator
+      with the connector.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -1548,7 +1563,7 @@ infrastructure:
         label: Install the OpenTelemetry operator with the connector
         warning: >-
           A cluster can only have one OpenTelemetry operator. Install it with the connector only if no other release or
-          installation runs it.
+          installation runs it. Its webhook certificates come from cert-manager, so the cluster needs cert-manager.
         doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
         targets:
           - {path: opentelemetry-operator.enabled, fn: const, args: [true]}
