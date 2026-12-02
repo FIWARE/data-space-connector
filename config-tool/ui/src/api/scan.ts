@@ -44,6 +44,11 @@ export interface ScanFinding {
   default?: boolean
   /** A controller installed by the scanned target release. */
   ownRelease?: boolean
+  /** The `meta.helm.sh/release-*` annotations of a controller; empty when unannotated. */
+  releaseName?: string
+  releaseNamespace?: string
+  /** A release that renders the Zalando CR `postgres`. */
+  postgresCluster?: boolean
   /** The IngressClass controller, the StorageClass provisioner or the release's chart. */
   detail?: string
   /** An issuer's readiness or a release's Helm status. */

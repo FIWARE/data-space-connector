@@ -12,6 +12,7 @@ import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
 import type { ProbeResult, ScanReason, ScanResult } from '../api/scan'
 import { Reason, type InstallSpec, type Prerequisite } from '../api/prerequisites'
+import type { Ownership } from '../api/ownership'
 import type { ProgressEvent } from '../api/client'
 
 /** The model the real 10.16.0 bundle produces. */
@@ -1055,6 +1056,16 @@ export interface PrerequisitesBody {
   scan?: { reachable: boolean; reason?: ScanReason; probes: ProbeResult[] }
 }
 
+/** The body of POST /api/ownership; `scan` is the `cluster.Result` part of a scan or lookup only. */
+export interface OwnershipBody extends PrerequisitesBody {
+  sourceSha256?: string
+}
+
+/** An ownership answer for a cluster without other releases: nothing refused, nothing collides, the target is free. */
+export function emptyOwnership(): Ownership {
+  return { otherReleases: [], refusals: {}, suggestions: {}, loadedBundled: [], collisions: [], freeTarget: null }
+}
+
 const INSTALL_DOC = 'doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once'
 
 /** The bundle's `install:` blocks of the three cluster-wide dependencies. */
@@ -1153,7 +1164,8 @@ export function pushProgress(event: ProgressEvent) {
 /** Answers GET /api/model with `model`, GET /api/cluster/contexts with `contexts(path)` and POST /api/load with
  *  `load(name, root)`; `root` is null when the upload lets the server detect it. The profile routes use `profiles`,
  *  the trial routes `trial`, the role routes `roles`, the foundation routes `foundations`, the dataspace routes `dataspace`,
- *  GET /api/infrastructure `infrastructure`, GET /api/cluster/scan `scan` (a number is an error status). */
+ *  GET /api/infrastructure `infrastructure`, GET /api/cluster/scan `scan`, POST /api/prerequisites `prerequisites` and
+ *  POST /api/ownership `ownership` (a number is an error status). */
 export function mockApi(
   contexts: (path: string) => ContextsAnswer = () => ({ paths: [], contexts: [], current: '' }),
   model: ModelInfo = MODEL,
@@ -1166,6 +1178,7 @@ export function mockApi(
   infrastructure: (chart: string, version: string) => FoundationAnswer<InfrastructureList> = () => INFRASTRUCTURE,
   scan: (params: URLSearchParams) => ScanResult | number | Promise<ScanResult | number> = (params) => emptyScan(params.get('context') ?? ''),
   prerequisites: (body: PrerequisitesBody) => Prerequisite[] | number = () => [],
+  ownership: (body: OwnershipBody) => Ownership | number = () => emptyOwnership(),
 ) {
   vi.stubGlobal('WebSocket', FakeProgressSocket)
   const fakes = { ...PROFILE_DEFAULTS, ...profiles }
@@ -1238,6 +1251,10 @@ export function mockApi(
     if (url.pathname === '/api/prerequisites' && init?.method === 'POST') {
       const answer = prerequisites(JSON.parse(String(init.body)) as PrerequisitesBody)
       return typeof answer === 'number' ? json({ error: `prerequisites refused (${answer})` }, answer) : json({ prerequisites: answer })
+    }
+    if (url.pathname === '/api/ownership' && init?.method === 'POST') {
+      const answer = ownership(JSON.parse(String(init.body)) as OwnershipBody)
+      return typeof answer === 'number' ? json({ error: `ownership refused (${answer})` }, answer) : json(answer)
     }
     return json({ error: 'not found' }, HTTP_NOT_FOUND)
   })

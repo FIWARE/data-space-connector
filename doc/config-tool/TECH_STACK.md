@@ -109,6 +109,7 @@ Why this and not something else:
 │    POST /api/load           values.yaml → profile + overrides + conflicts        │
 │    GET  /api/cluster/scan   detection for stage 4, incl. sealed-secrets and ESO
 │    POST /api/prerequisites  stage 4: missing operators and their install command │
+│    POST /api/ownership      stage 1+4: other releases, refusals, free names      │
     POST /api/secrets/*      generate · seal · apply; values pass through, never stored                                │
 │    POST /api/install        iteration 2, streams over the WebSocket              │
 └───────────────────────────────┬──────────────────────────────────────────────────┘
