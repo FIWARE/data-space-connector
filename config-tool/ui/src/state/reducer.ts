@@ -11,7 +11,7 @@ import { dropMismatched, reservedRefs } from './foundations'
 import { declaredInfrastructure, setInfraAnswer, setInfraMode } from './infrastructure'
 import { emptyAnswers, Environment, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type Session, type Target } from './answers'
 import { answerFieldId, answerId, fieldStage, infraField, isAnswerFieldId, isInfraFieldId, type FieldId, type QuestionId } from './openQuestions'
-import { applyDetection, hiddenDependencies, resetDetected, ScanStatus, type ScanKey, type ScanState } from './scan'
+import { applyDetection, hiddenDependencies, resetDetected, ScanSlot, ScanStatus, type ScanKey, type ScanState } from './scan'
 import { FIRST_STAGE, StageId } from './stageIds'
 
 /** Store contents; `entered` is false while S0 (Start) is shown. */
@@ -57,6 +57,15 @@ export interface AppState {
   dependencies?: readonly Dependency[]
   /** The last TIR check of this session; read it through `tirCheckOf`, which tells a stale one apart. */
   tirCheck?: TirCheck
+  /** The user confirmed that the scanned release of this namespace and name is the one being reconfigured; session
+   *  state, dropped with the scan whenever the target changes (ADR 0031). */
+  reconfigure?: ReleaseRef
+}
+
+/** A release by namespace and name. */
+export interface ReleaseRef {
+  namespace: string
+  releaseName: string
 }
 
 /** A confirmed role change and the chart switch it made, if any. */
@@ -100,11 +109,13 @@ export type Action =
   | { type: 'infrastructureFailed' }
   | { type: 'setInfraMode'; dependency: string; mode: string }
   | { type: 'setInfraAnswer'; dependency: string; question: string; value: AnswerValue }
-  | { type: 'scanStarted'; key: ScanKey; id: string }
-  | { type: 'scanProbe'; id: string; probe: string; status: ProbeStatus }
-  | { type: 'scanFinished'; id: string; result: ScanResult }
-  | { type: 'scanFailed'; id: string; error: string }
-  | { type: 'scanAborted'; id: string }
+  // The scan actions fill `slot`, Stage 4's scan when absent.
+  | { type: 'scanStarted'; key: ScanKey; id: string; slot?: ScanSlot }
+  | { type: 'scanProbe'; id: string; probe: string; status: ProbeStatus; slot?: ScanSlot }
+  | { type: 'scanFinished'; id: string; result: ScanResult; slot?: ScanSlot }
+  | { type: 'scanFailed'; id: string; error: string; slot?: ScanSlot }
+  | { type: 'scanAborted'; id: string; slot?: ScanSlot }
+  | { type: 'setReconfigure'; confirmed: boolean }
   | { type: 'applyDetection'; suggestions: Record<string, Suggestion>; hidden: readonly string[] }
 
 /** The state before anything was chosen on S0. */
@@ -142,7 +153,7 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     stage,
     visited: [stage],
     answers,
-    session: { ...state.session, chosenContext: undefined, scan: undefined },
+    session: { ...state.session, chosenContext: undefined, scan: undefined, lookup: undefined },
     loaded,
     loadedFile,
     expert: false,
@@ -160,6 +171,7 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     foundations: undefined,
     dependencies: undefined,
     tirCheck: undefined,
+    reconfigure: undefined,
   }
 }
 
@@ -244,18 +256,26 @@ function withInfrastructure(state: AppState, infrastructure: Record<string, Infr
   return infrastructure === state.answers.infrastructure ? state : { ...state, answers: { ...state.answers, infrastructure } }
 }
 
-function withoutScan(state: AppState): AppState {
-  return state.session.scan === undefined ? state : { ...state, session: { ...state.session, scan: undefined } }
+function withoutScan(state: AppState, slot: ScanSlot = ScanSlot.Scan): AppState {
+  return state.session[slot] === undefined ? state : { ...state, session: { ...state.session, [slot]: undefined } }
+}
+
+// A confirmation names the scanned release, so it goes with the scan whenever the target's key changes.
+function targetKeyChanged(state: AppState): AppState {
+  const next = withoutScan(state)
+  return next.reconfigure === undefined ? next : { ...next, reconfigure: undefined }
 }
 
 // Any change of the scan's key makes the scan stale, so ownership is never judged against an old release. Detected
 // choices belong to the cluster that produced them: another context or target type resets them (ADR 0028 decision 7).
+// The lookup answers for the cluster alone, so only another cluster drops it.
 function scanTargetChanged(before: Target, next: AppState): AppState {
   const after = next.answers.target
   const otherCluster = after.context !== before.context || after.type !== before.type
   if (!otherCluster && SCAN_TARGET_FIELDS.every((f) => after[f] === before[f])) return next
-  const reset = otherCluster ? withInfrastructure(next, resetDetected(next.answers.infrastructure, next.dependencies)) : next
-  return withoutScan(reset)
+  if (!otherCluster) return targetKeyChanged(next)
+  const reset = withInfrastructure(next, resetDetected(next.answers.infrastructure, next.dependencies))
+  return withoutScan(targetKeyChanged(reset), ScanSlot.Lookup)
 }
 
 // The kubeconfig picks the cluster as much as the context does; its first prefill is no change of mind.
@@ -264,7 +284,7 @@ function setSession(state: AppState, change: Partial<Session>): AppState {
   const before = state.session.kubeconfig
   if (!('kubeconfig' in change) || (next.session.kubeconfig ?? '') === (before ?? '')) return next
   const reset = before === undefined ? next : withInfrastructure(next, resetDetected(next.answers.infrastructure, next.dependencies))
-  return withoutScan(reset)
+  return withoutScan(targetKeyChanged(reset), ScanSlot.Lookup)
 }
 
 // Render is not feature-gated yet, so a detected choice on a dependency Stage 4 hides would render unseen.
@@ -274,10 +294,17 @@ function withoutHiddenDetected(state: AppState): AppState {
 }
 
 // Events of another or an aborted scan are stale.
-function withScan(state: AppState, id: string, update: (scan: ScanState) => ScanState): AppState {
-  const scan = state.session.scan
+function withScan(state: AppState, slot: ScanSlot, id: string, update: (scan: ScanState) => ScanState): AppState {
+  const scan = state.session[slot]
   if (scan?.id !== id || scan.status !== ScanStatus.Scanning) return state
-  return { ...state, session: { ...state.session, scan: update(scan) } }
+  return { ...state, session: { ...state.session, [slot]: update(scan) } }
+}
+
+// Only a release of the target's own namespace and name can be confirmed; without both there is nothing to confirm.
+function setReconfigure(state: AppState, confirmed: boolean): AppState {
+  const { namespace, releaseName } = state.answers.target
+  if (confirmed && namespace !== '' && releaseName !== '') return { ...state, reconfigure: { namespace, releaseName } }
+  return state.reconfigure === undefined ? state : { ...state, reconfigure: undefined }
 }
 
 // An empty value or list is no answer, so clearing a field leaves the chart default in place.
@@ -402,17 +429,28 @@ export function reducer(state: AppState, action: Action): AppState {
       const infrastructure = setInfraAnswer(state.answers.infrastructure, action.dependency, action.question, action.value)
       return { ...state, answers: { ...state.answers, infrastructure } }
     }
-    case 'scanStarted':
-      return { ...state, session: { ...state.session, scan: { key: action.key, id: action.id, status: ScanStatus.Scanning, progress: [] } } }
+    case 'scanStarted': {
+      const scan: ScanState = { key: action.key, id: action.id, status: ScanStatus.Scanning, progress: [] }
+      return { ...state, session: { ...state.session, [action.slot ?? ScanSlot.Scan]: scan } }
+    }
     case 'scanProbe':
-      return withScan(state, action.id, (scan) => ({ ...scan, progress: [...scan.progress, { probe: action.probe, status: action.status }] }))
+      return withScan(state, action.slot ?? ScanSlot.Scan, action.id, (scan) => ({ ...scan, progress: [...scan.progress, { probe: action.probe, status: action.status }] }))
     case 'scanFinished':
-      return withScan(state, action.id, (scan) => ({ ...scan, status: action.result.reachable ? ScanStatus.Done : ScanStatus.Unreachable, result: action.result }))
+      return withScan(state, action.slot ?? ScanSlot.Scan, action.id, (scan) => ({
+        ...scan,
+        status: action.result.reachable ? ScanStatus.Done : ScanStatus.Unreachable,
+        result: action.result,
+      }))
     case 'scanFailed':
-      return withScan(state, action.id, (scan) => ({ ...scan, status: ScanStatus.Failed, error: action.error }))
-    case 'scanAborted':
+      return withScan(state, action.slot ?? ScanSlot.Scan, action.id, (scan) => ({ ...scan, status: ScanStatus.Failed, error: action.error }))
+    case 'scanAborted': {
       // An unfinished scan is forgotten, so the next Stage 4 visit scans again.
-      return state.session.scan?.id === action.id && state.session.scan.status === ScanStatus.Scanning ? withoutScan(state) : state
+      const slot = action.slot ?? ScanSlot.Scan
+      const scan = state.session[slot]
+      return scan?.id === action.id && scan.status === ScanStatus.Scanning ? withoutScan(state, slot) : state
+    }
+    case 'setReconfigure':
+      return setReconfigure(state, action.confirmed)
     case 'applyDetection':
       return withInfrastructure(state, applyDetection(state.answers.infrastructure, state.dependencies, action.suggestions, action.hidden))
     case 'rootRereadStarted':

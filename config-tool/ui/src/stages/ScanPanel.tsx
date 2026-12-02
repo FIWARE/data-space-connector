@@ -1,7 +1,6 @@
 /** Stage 4's detection panel: the read-only cluster scan, its findings and the degraded paths (ADR 0028). */
-import { useEffect, useRef, useState } from 'react'
-import { connectProgress } from '../api/client'
-import { fetchScan, ProbeId, ProbeStatus, scanNonce, scanProgressOf, type ProbeResult, type ScanResult } from '../api/scan'
+import { useEffect, useRef } from 'react'
+import { ProbeId, ProbeStatus, type ProbeResult, type ScanResult } from '../api/scan'
 import { INFRA_SOURCE_DETECTED } from '../state/answers'
 import { useStore } from '../state/context'
 import { currentScanResult, hiddenDependencies, ScanBlocker, scanKeyOf, scannedFor, ScanStatus, type ScanKey } from '../state/scan'
@@ -26,6 +25,7 @@ import {
   scanningText,
   unreachableText,
 } from './infrastructureText'
+import { useScan } from './useScan'
 
 const PROBE_COUNT = Object.keys(ProbeId).length
 
@@ -36,56 +36,15 @@ const BLOCKER_TEXT: Record<ScanBlocker, string> = {
   [ScanBlocker.NoRelease]: NO_RELEASE_TEXT,
 }
 
-/** The socket events after which the scan request is sent: open, or the socket failed and progress is lost anyway. */
-const SOCKET_READY_EVENTS = ['open', 'error', 'close'] as const
-
 /** Scans whenever the Target's key has no scan, or on demand; re-applies a finished scan's suggestions on each visit. */
-function useScan(key: ScanKey | undefined): () => void {
+function useStageScan(key: ScanKey | undefined): () => void {
   const { state, dispatch } = useStore()
   const latest = useRef(state)
-  const [round, setRound] = useState(0)
-  const lastRound = useRef(round)
-  const keyText = key ? JSON.stringify(key) : ''
+  const rescan = useScan(key)
 
   useEffect(() => {
     latest.current = state
   }, [state])
-
-  useEffect(() => {
-    if (keyText === '') return
-    const scanKey = JSON.parse(keyText) as ScanKey
-    const forced = round !== lastRound.current
-    lastRound.current = round
-    if (!forced && scannedFor(latest.current.session.scan, scanKey)) return
-    const id = scanNonce()
-    const controller = new AbortController()
-    dispatch({ type: 'scanStarted', key: scanKey, id })
-    const socket = connectProgress((event) => {
-      const progress = scanProgressOf(event, id)
-      if (progress) dispatch({ type: 'scanProbe', id, ...progress })
-    })
-    const { kubeconfig, context, release, namespace, chart, chartVersion } = scanKey
-    let sent = false
-    // The server keeps no replay of progress events, so the request waits for the socket; a broken socket never blocks it.
-    const send = () => {
-      if (sent || controller.signal.aborted) return
-      sent = true
-      fetchScan({ kubeconfig, context, release, namespace, chart, version: chartVersion, id }, controller.signal)
-        .then(
-          (result) => dispatch({ type: 'scanFinished', id, result }),
-          (err: Error) => dispatch(controller.signal.aborted ? { type: 'scanAborted', id } : { type: 'scanFailed', id, error: err.message }),
-        )
-        .finally(() => socket.close())
-    }
-    if (socket.readyState === WebSocket.OPEN) send()
-    for (const type of SOCKET_READY_EVENTS) socket.addEventListener(type, send, { once: true })
-    return () => {
-      controller.abort()
-      socket.close()
-      // An unsent request has no rejection to report the abort, so the scan would stay `scanning` for good.
-      if (!sent) dispatch({ type: 'scanAborted', id })
-    }
-  }, [keyText, round, dispatch])
 
   const result = currentScanResult(state.answers, state.session)
   const { dependencies } = state
@@ -95,7 +54,7 @@ function useScan(key: ScanKey | undefined): () => void {
     dispatch({ type: 'applyDetection', suggestions: result.suggestions, hidden: hiddenDependencies(dependencies, latest.current.answers) })
   }, [result, dependencies, dispatch])
 
-  return () => setRound((r) => r + 1)
+  return rescan
 }
 
 /** The found, not-found and could-not-read lines of a reachable scan. */
@@ -132,7 +91,7 @@ export function ScanPanel() {
   const { state } = useStore()
   const scanKey = scanKeyOf(state.answers, state.session)
   const key = 'key' in scanKey ? scanKey.key : undefined
-  const rescan = useScan(key)
+  const rescan = useStageScan(key)
   const scan = key && scannedFor(state.session.scan, key) ? state.session.scan : undefined
   const cluster = !('blocker' in scanKey) || (scanKey.blocker !== ScanBlocker.File && scanKey.blocker !== ScanBlocker.NoTarget)
   const kept = Object.values(state.answers.infrastructure).some((c) => c.source === INFRA_SOURCE_DETECTED)
