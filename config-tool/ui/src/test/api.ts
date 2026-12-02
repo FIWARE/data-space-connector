@@ -1178,7 +1178,7 @@ export function mockApi(
   infrastructure: (chart: string, version: string) => FoundationAnswer<InfrastructureList> = () => INFRASTRUCTURE,
   scan: (params: URLSearchParams) => ScanResult | number | Promise<ScanResult | number> = (params) => emptyScan(params.get('context') ?? ''),
   prerequisites: (body: PrerequisitesBody) => Prerequisite[] | number = () => [],
-  ownership: (body: OwnershipBody) => Ownership | number = () => emptyOwnership(),
+  ownership: (body: OwnershipBody) => Ownership | number | Promise<Ownership | number> = () => emptyOwnership(),
 ) {
   vi.stubGlobal('WebSocket', FakeProgressSocket)
   const fakes = { ...PROFILE_DEFAULTS, ...profiles }
@@ -1253,7 +1253,7 @@ export function mockApi(
       return typeof answer === 'number' ? json({ error: `prerequisites refused (${answer})` }, answer) : json({ prerequisites: answer })
     }
     if (url.pathname === '/api/ownership' && init?.method === 'POST') {
-      const answer = ownership(JSON.parse(String(init.body)) as OwnershipBody)
+      const answer = await ownership(JSON.parse(String(init.body)) as OwnershipBody)
       return typeof answer === 'number' ? json({ error: `ownership refused (${answer})` }, answer) : json(answer)
     }
     return json({ error: 'not found' }, HTTP_NOT_FOUND)

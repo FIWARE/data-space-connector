@@ -16,8 +16,9 @@ export interface TargetOwnership {
   error?: string
 }
 
-/** The ownership answer for the scan Stage 1 lists from. The last answer for that scan stays shown while a request
- *  for edited names is pending, so the list does not flicker on every keystroke. */
+/** The ownership answer for the scan Stage 1 lists from. While a request for edited names is pending, the last answer
+ *  for that scan keeps its release list, so it does not flicker, but drops the collisions and free names judged for
+ *  the old names. */
 export function useTargetOwnership(): TargetOwnership {
   const { state } = useStore()
   const latest = useRef(state)
@@ -27,7 +28,7 @@ export function useTargetOwnership(): TargetOwnership {
   const { target, role } = state.answers
   // `sharedCluster` only feeds refusals, which Stage 4 shows, so ticking the box asks nothing new here.
   const asked = JSON.stringify([target.namespace, target.releaseName, target.chart, role ?? ''])
-  const [answer, setAnswer] = useState<{ result: ScanResult } & TargetOwnership>()
+  const [answer, setAnswer] = useState<{ result: ScanResult; asked: string } & TargetOwnership>()
 
   useEffect(() => {
     latest.current = state
@@ -41,9 +42,9 @@ export function useTargetOwnership(): TargetOwnership {
         fetchOwnership(toProfile(latest.current), latest.current.loaded?.sha256, result, controller.signal).then(
           (ownership) => {
             started.current = true
-            setAnswer({ result, ownership })
+            setAnswer({ result, asked, ownership })
           },
-          (e: unknown) => controller.signal.aborted || setAnswer({ result, error: e instanceof Error ? e.message : String(e) }),
+          (e: unknown) => controller.signal.aborted || setAnswer({ result, asked, error: e instanceof Error ? e.message : String(e) }),
         ),
       started.current ? OWNERSHIP_DEBOUNCE_MS : 0,
     )
@@ -52,5 +53,8 @@ export function useTargetOwnership(): TargetOwnership {
       controller.abort()
     }
   }, [result, asked])
-  return answer && answer.result === result ? { ownership: answer.ownership, error: answer.error } : {}
+  if (!answer || answer.result !== result) return {}
+  const { ownership, error } = answer
+  if (answer.asked === asked || !ownership) return { ownership, error }
+  return { ownership: { ...ownership, collisions: [], freeTarget: null }, error }
 }

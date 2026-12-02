@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
@@ -354,7 +354,7 @@ describe('Target: other participants', () => {
     freeTarget: FREE,
   })
 
-  function mockCluster(ownership: (body: OwnershipBody) => Ownership | number, scan: (params: URLSearchParams) => ScanResult = () => emptyScan('dev')) {
+  function mockCluster(ownership: (body: OwnershipBody) => Ownership | number | Promise<Ownership | number>, scan: (params: URLSearchParams) => ScanResult = () => emptyScan('dev')) {
     return mockApi(() => ONE_FILE, MODEL, undefined, undefined, undefined, undefined, undefined, undefined, undefined, scan, undefined, ownership)
   }
 
@@ -404,6 +404,39 @@ describe('Target: other participants', () => {
     expect(probe.state.answers.target.sharedCluster).toBe(true)
     await user.click(box)
     expect(probe.state.answers.target.sharedCluster).toBe(false)
+  })
+
+  it('suggests free names before any name is typed, and Use these fills both fields', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => found([], []))
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    await user.click(await screen.findByRole('button', { name: USE_FREE }))
+    expect(probe.state.answers.target).toMatchObject(FREE)
+    expect(screen.getByLabelText('Namespace')).toHaveValue(FREE.namespace)
+    expect(screen.getByLabelText('Release name')).toHaveValue(FREE.releaseName)
+  })
+
+  it('offers no Reconfigure for edited names until they are judged', async () => {
+    const user = userEvent.setup()
+    const held = new Map<string, (o: Ownership) => void>()
+    mockCluster((body) =>
+      body.profile.target.releaseName === 'provider'
+        ? found([{ kind: Collision.SameRelease, release: PROVIDER }])
+        : new Promise<Ownership>((resolve) => held.set(body.profile.target.releaseName, resolve)),
+    )
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('button', { name: reconfigureLabel('provider') })
+    await user.type(screen.getByLabelText('Release name'), '-x')
+    expect(screen.queryByRole('button', { name: reconfigureLabel('provider') })).not.toBeInTheDocument()
+    expect(screen.queryByText(sameReleaseText(PROVIDER))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: USE_FREE })).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    const renamed = { ...PROVIDER, name: 'provider-x' }
+    await waitFor(() => expect(held.has(renamed.name)).toBe(true))
+    await act(async () => held.get(renamed.name)?.(found([{ kind: Collision.SameRelease, release: renamed }])))
+    expect(await screen.findByRole('button', { name: reconfigureLabel('provider-x') })).toBeInTheDocument()
   })
 
   it('takes the free names with Use these, dropping the scan but keeping the lookup', async () => {
