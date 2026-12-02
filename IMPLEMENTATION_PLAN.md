@@ -1,0 +1,185 @@
+# Implementation Plan: [E5 Features] US-5.1 — The feature catalogue and Stage 5 toggles
+
+## Overview
+Much of the catalogue shipped with E2 (#122–#124). `features:` in `model/10.16.0/bundle.yaml` (revision 26) lists all
+24 ids, the profile stores `features {enabled, source}`, and Stage 5 shows toggles grouped by offer. US-5.1 adds the rest:
+the missing catalogue fields, a `renders:` list per feature with `whenDisabled`, a check that each feature's chart keys
+exist, the render of enabled features, a *required / recommended / optional for <role>* badge, a key disclosure, a
+footer counter, and summaries that name no component. Dependency resolution on toggle is US-5.2 and stays out of scope.
+
+### Decisions (fixed here; record them in the new ADR 0032 `doc/adr/0032-config-tool-feature-catalogue.md`)
+1. **`keys` keeps its meaning, `renders` is new.** `keys` stays the list of subtrees the feature owns. Load, the
+   exclusion logic and `provider_test.go` read it, and the UI disclosure shows it. A new `renders:` list holds the leaves
+   the feature writes: `{path, value, whenDisabled: omit|render, off}`. `off` is the value written when the feature is
+   disabled and `whenDisabled: render`. It is required exactly then.
+2. **Render rule.** An enabled, non-excluded feature writes `value` at each render path. A disabled feature writes
+   nothing, except at a `whenDisabled: render` path, where it writes `off`. Several features may share a path (for
+   example `grafana.enabled` and `contract-management.enabled`). The path takes `value` when any owner is on. It takes
+   `off` only when every owner is off and every owner says `render`. Otherwise it is omitted. If a Stage 4 mode excludes
+   any owner (ADR 0030, e.g. an external Keycloak excludes `identity.issuer`), the path renders nothing, because the
+   mode's own targets own that key. All owners of a path must agree on `value`/`off`; the bundle check enforces this.
+3. **Key existence (US-11.6 check).** A path resolves through `values.schema.json` `properties`. At an open subchart
+   object (`additionalProperties: true`, `properties: {}`), the rest of the path is looked up in the chart's
+   `values.yaml` and in the `condition:` entries of `Chart.yaml`. `charts/trust-anchor` ships no schema, so its paths
+   resolve against its `values.yaml` and `Chart.yaml` conditions only. Do not generate a schema for the trust-anchor
+   chart; that would be a behaviour change for its users. Some keys exist only in a subchart's own values (e.g.
+   `decentralizedIam.vcAuthentication.enabled`, which the bundle already uses in `enabledKeys`). These go in an
+   explicit table in the test, one row each with the subchart and the version the key was checked against. A failure
+   names the feature and the path.
+4. **Badges.** Add the offer `required` to the presets. It behaves like `recommended` everywhere: the preset enables it,
+   *Custom* may not use it, and the consequence dialog applies. A new `Offer.Recommends()` replaces every direct
+   `== OfferRecommended` comparison (7 Go sites, plus the UI in `api/roles.ts`, `Features.tsx` and `Role.tsx`). A
+   feature is `required` for a role exactly when the authoritative HTML matrix in
+   `doc/deployment-integration/roles/README.md` marks a component mapped to it (`roleMatrix.components`) *Required* for
+   that role. The existing matrix test in `internal/model` is extended to assert this. Badge copy: required →
+   *required for <Role>*, recommended → *recommended for <Role>*, available → *optional for <Role>*, not-offered →
+   *not offered for <Role>*; with no role chosen, an empty preset → *optional*. The copy lives in the UI and the core
+   returns the offer only (ADR 0018).
+
+## Steps
+
+### Step 1: Catalogue schema in `internal/model`
+Extend `model.Feature` (`config-tool/internal/model/roles.go`):
+- New fields: `Suggests`, `Conflicts []string`; `Needs []string` (ids under `infrastructure:`); `Docs string` (a repo
+  path with an optional `#anchor` into the role guides); `Since`, `RemovedIn string` (semver, chart version);
+  `Renders []Render`; and the placeholders `Questions []string` and `Secrets []string`. The placeholders are reserved
+  for US-5.3/5.5/5.6 and Epic 8: accepted, decoded, unused. Each new field gets a one-line GoDoc.
+- `type Render struct {Path string; Value any; WhenDisabled WhenDisabled; Off any}` with
+  `WhenDisabled` constants `WhenDisabledOmit` (`omit`, the default when empty) and `WhenDisabledRender` (`render`).
+- Validation, in `checkFeatures`/`checkFeature` (decoding is already strict via `KnownFields(true)` in `model.go`):
+  - `requires`, `suggests` and `conflicts` name existing features, never the feature itself, and no id appears in
+    both `requires` and `conflicts`.
+  - Every `needs` id is an `infrastructure:` dependency of the bundle's chart.
+  - `since`/`removedIn` parse as semver, and `since` < `removedIn`.
+  - `docs` points to an existing file. Check this in a test that reads the repo, not at load time.
+  - Each render path parses as a roundtrip path, is not a wildcard, and sits under one of the feature's own `keys`.
+  - `off` is present iff `whenDisabled: render`.
+  - All owners of a shared render path agree on `value`/`off`.
+  - A render path does not collide with a foundation target path (`CompiledFoundations()`). The only exception is a
+    target gated on an infrastructure mode that `excludes` one of the render's owners.
+- Add `OfferRequired` to the offers, add `Offer.Recommends()`, and switch every `OfferRecommended` comparison to it.
+  `checkRole` refuses `required` on *Custom*, like `recommended`.
+- Table-driven tests in `internal/model/roles_test.go`: one row per refusal, each asserting its error text.
+
+Acceptance: `go test ./internal/model/...` is green, the shipped bundle still loads (no data change in this step), and
+`make lint` is green.
+
+### Step 2: Chart-key existence check
+- Add core helper `internal/model/chartkeys.go`. `ChartKeys` is built from a chart directory (`values.schema.json` if
+  present, `values.yaml`, and the `Chart.yaml` conditions) and offers `Has(path) bool` with the resolution rule from
+  Decision 3. It is pure: it takes bytes or an `fs.FS` and does no network I/O. It stays in core because US-11.6 will
+  reuse it from CI.
+- Add test `internal/model/chartkeys_test.go`:
+  - A unit table for the resolver: a schema property, an open subchart falling back to `values.yaml`, a condition-only
+    key (e.g. `fdsc-edc.enabled`), a missing key, and a trust-anchor key without a schema.
+  - The corpus check walks every bundle under `model/` and every feature's `keys` and `renders[].path` against
+    `charts/<feature.chart>/`. On failure it reports `feature <id>: chart key <path> not in charts/<chart>
+    (values.schema.json/values.yaml)`.
+  - A named `subchartOnlyKeys` table (path, subchart, checked version) holds the few keys that exist only in a
+    subchart's values.
+- Add ADR 0032 (Decisions 1–4) with its row in `doc/adr/README.md`.
+
+Acceptance: the corpus check passes on the current bundle, and a deliberately misspelled path in a test fixture fails
+with the feature-and-path message.
+
+### Step 3: Catalogue data in `model/10.16.0/bundle.yaml`
+- Fill every one of the 24 features: `suggests`, `conflicts`, `needs`, `docs` (a deep link into
+  `doc/deployment-integration/roles/**`), `since` (`10.16.0` unless the release notes say earlier), and `renders`.
+  Take the relations from `doc/config-tool/FEATURE_MODEL.md#the-feature-catalogue`, and take `needs` from the existing
+  `infrastructure:` ids (e.g. `identity.statuslist` → postgres, `market.local` → mongo, `dsp.edc` → vault).
+- Choose renders from the chart defaults; these were checked against `values.yaml`:
+  - Chart default `true`, so `whenDisabled: render, off: false`: `keycloak.enabled`, `scorpio.enabled`,
+    `tm-forum-api.enabled`, `contract-management.enabled`. Also `decentralizedIam.vcAuthentication.enabled` and
+    `decentralizedIam.odrlAuthorization.enabled`, which default to `true` in the subchart.
+  - Chart default `false` or unset, so `whenDisabled: omit`: `did`, `statusListServer`, `vc-operator`, `elsi`,
+    `vcCredentials`, `marketplace`, `fdsc-edc`, `identityhub`, `registration`, `rainbow`, `dataSpaceConfig`,
+    `consent-facade`, `consent-owner-resolver`, `tracing`, `opentelemetry-collector`, `opentelemetry-operator`, `tempo`,
+    `grafana`, `prometheus`, `fdsc-dashboard`, and `keycloak.realm.wallets.enabled`.
+  - Trust-anchor chart: `trusted-issuers-list.enabled` defaults to `true` (render/off), and `consentManagement`,
+    `consent-manager` and `consent-facade` default to `false` (omit).
+  - `decentralizedIam.enabled` stays unrendered, because the two access features render their own sub-switches.
+  - `data.external`, `market.central` and `ta.onboarding` own keys but render none: they are configured by questions
+    (US-5.3). Say so in a YAML comment.
+- Rewrite every summary in the user's language with no component name. Wording comes from the S5 mockup and
+  `USER_JOURNEY.md`. The current offenders are `identity.issuer` (Keycloak, OID4VCI), `access.verification`
+  (VCVerifier), `access.policies` (APISIX + OPA), `market.local` (BAE), `dsp.edc` (EDC/IdentityHub), `dsp.rainbow`,
+  `obs.traceStore` (Tempo + Grafana) and `ta.registry`.
+- Move the matrix *Required* cells from `recommended` to `required` in the presets (Decision 4).
+- Bump `revision` 26 → 27.
+- Test in `internal/model`: no `summary` contains a forbidden term. The terms are built from data, not a hand list:
+  the `roleMatrix.components` names, the chart top-level keys and the Chart.yaml dependency names/aliases, compared
+  case-insensitively as whole words. Allow common words that collide with a component name through a short named
+  table. The failure names the feature and the term.
+
+Acceptance: model tests, the matrix test and the key-existence test are all green. `go test ./...` passes; existing
+render, load and provider tests are unchanged because nothing renders `renders` yet.
+
+### Step 4: Render enabled features (`internal/render`)
+- Add a feature pass (`internal/render/features.go`) to `Render`. It implements Decision 2 over
+  `p.FeatureEnabled(b, id)` and `p.Exclusion(b).Features`. It emits `Leaf`s with
+  `Provenance{Foundation: "feature.<id>", Fn: "feature"}`; a shared path gets the sorted owner ids in `Answers`.
+  Hand-edit pinning (`Options.Overrides`) applies as it does for foundation targets.
+- Make sure a generated file reloads to the same feature states. The existing `recognize:` toggle rules (bundle lines
+  ~172–179) must stay consistent with the renders, so add a check that every such rule's path is a render path of its
+  feature.
+- Tests (table-driven, in `internal/render/features_test.go`):
+  - Enabling a feature renders its paths.
+  - Disabling an `omit` feature renders nothing at its paths, not even `enabled: false`.
+  - Disabling a `render` feature writes `off`.
+  - A shared path stays on while one owner is on.
+  - An excluded feature (external Keycloak) leaves `keycloak.enabled` to the mode target alone.
+  - A loaded hand edit at a render path is pinned.
+- Extend `internal/render/provider_test.go`: with the provider preset applied, every render leaf equals the value in
+  `k3s/provider.yaml`, or appears in the exclusion table with the reason for it.
+- Check `internal/check` and the server's render response (`internal/server/render.go`) handle the new provenance
+  (`feature.*` has no foundation in `b.Foundation`). Guard every lookup that assumes a foundation exists.
+
+Acceptance: `go test ./...` is green, and the ticket's "enabling renders / disabling removes" criterion is covered by a
+named test.
+
+### Step 5: API for Stage 5 (`internal/server`)
+- In `GET /api/roles` (`internal/server/role.go`), extend `featureBody` with `group`, `chart`, `keys` (owned subtrees),
+  `renders` (`{path, value, whenDisabled}`), `needs`, `docs` and `questions` (a count, 0 until US-5.3). The offers stay
+  in `roleBody.features`, now including `required`. Only the badge text is new to the UI; the data is already there.
+- `POST /api/features` needs no change in shape. Add a server test that the response features carry the offers of the
+  profile's role, and that a role change changes them (the badges follow the role).
+- Expose the group order as `groups: [id, ...]` in the roles response. The order comes from the existing `model.Group`
+  constants (`roles.go`), which already run in catalogue order; reuse or add one ordered slice there. Group titles are
+  UI copy, the same as the badge text (ADR 0018). The UI keeps them in one map, and a Vitest asserts that every group id
+  the API returns has a title.
+- Update `ui/src/test/api.ts` fixtures and the `ui/src/api/roles.ts` types to match.
+
+Acceptance: `go test ./internal/server/...` and `npm test` are green.
+
+### Step 6: Stage 5 UI (`ui/src/stages/Features.tsx`)
+- Group by capability, in bundle group order, instead of by offer. Each row has the toggle, the title, the one-line
+  summary and the badge (Decision 4 copy, with the role title taken from the roles response). A `needs` hint
+  (*needs PostgreSQL*) follows the mockup, using the dependency label from the infrastructure response. Show `⚙ n` only
+  when `questions > 0`.
+- Add a disclosure per feature (`<details>`/`<summary>`, or a button with `aria-expanded`), closed by default. It lists
+  `keys`, and `renders` as `path: value`. Keep the existing `ConfirmDialog` flow for turning off a recommended or
+  required feature, using `Offer.Recommends` semantics.
+- Footer counter: *n of m features on* for the target chart, plus the mockup legend *⚙ n = n questions still open on
+  step 6*, shown only when any feature has open questions.
+- Vitest in `ui/src/stages/Features.test.tsx` (parameterized with `it.each`):
+  - The groups render in order.
+  - The badge text per offer, and after a role change.
+  - The disclosure is closed by default and lists the keys when opened.
+  - The counter updates after a toggle.
+  - The summaries contain no component name, using the fixture.
+
+Acceptance: `make ui`, `npm test` and `make lint` are green, and the layout matches MOCKUPS S5 apart from search and
+filter, which belong to a later story.
+
+### Step 7: Documentation
+- `config-tool/README.md`: document `features:` with every field, `renders`/`whenDisabled`/`off`, the render rule, the
+  `required` offer and the key-existence test with its `subchartOnlyKeys` table.
+- `doc/adr/0015-config-tool-profile.md`: document `features: {<id>: {enabled, source}}` (strict decode, sources
+  `preset`/`user`/`loaded`, saved and restored), and state that the rendered keys are never stored.
+- `doc/config-tool/FEATURE_MODEL.md`: link the catalogue table to the bundle and ADR 0032, and note
+  `required`/`renders`.
+- `AGENTS.md`: replace the US-4.6 "planned" note with "shipped" and add a terse US-5.1 line (ADR 0032, `renders`,
+  `required` offer, `ChartKeys`).
+- Run `.github/scripts/check-links.sh` if Docker is available.
+
+Acceptance: the docs describe the shipped behaviour, links resolve, and `make test` and `make lint` are green.
