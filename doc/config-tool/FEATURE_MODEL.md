@@ -228,6 +228,7 @@ Every dependency the chart shares with the cluster carries a mode instead of a b
 | **PostgreSQL** | `…managedPostgres.enabled: true` + `postgres-operator.enabled: true` | operator off, `managedPostgres` on — the operator is someone else's release | both off; host, port, database, user and existing Secret per component (Keycloak, TIL, verifier, PAP, Scorpio, IdentityHub, status list) |
 | **MongoDB** | `mongo-operator.enabled: true` + `managedMongo.enabled: true` | operator off, `managedMongo` on | both off; host and port, plus database, user and existing Secret per BAE component (charging backend, logic proxy) |
 | **cert-manager** | `cert-manager.enabled: true` + `certManagerResources` issuers | subchart off, issuer name referenced | both off; the name of a TLS Secret per host |
+| **OpenTelemetry operator** | `opentelemetry-operator.enabled: true` | subchart off — the operator is someone else's release | — |
 | **Ingress / DNS** | — | ingress class + annotations; external-dns annotations if present | hostnames point somewhere the user manages; the tool only emits the hosts |
 | **Vault** | `vault.enabled: true` | — (an in-cluster Vault is `external` with its Service URL) | `vault.enabled: false`; address, token Secret and its key, written to `vault.hashicorp.*` and the `fdsc-edc` mirror; token auth only; drops the `host.vault` ingress host |
 | **Observability** | the in-cluster OTel collector (the switch is `obs.tracing`'s) | — (an in-cluster collector is `external` with its Service URL) | `opentelemetry-collector.enabled: false`; endpoint, protocol and `insecure` into `tracing.exporter.otlp.*` and the subchart env entries; the headers Secret is listed, not rendered (the chart has no key for it) |
@@ -243,6 +244,15 @@ Rules the tool enforces:
 - An **operator is cluster-wide**: if the tool detects one, or the user says another release
   of the connector or a Trust Anchor runs in this cluster, `bundled` is refused with the
   reason and `cluster` is selected ([PREREQUISITES](../deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once)).
+  As shipped ([ADR 0031](../adr/0031-config-tool-cluster-wide-ownership.md)): the four cluster-wide dependencies are
+  cert-manager, whose `bundled` also creates the fixed-name ClusterIssuers, the PostgreSQL and MongoDB operators and
+  the OpenTelemetry operator. A controller of the target release always keeps `bundled`. The refusal selects `cluster`
+  with `source: refused`, never over a choice the user made. The rules judge the effective mode: an unset PostgreSQL
+  mode counts as `bundled`, because the chart installs the Zalando operator by default; a loaded values file that turns
+  an operator on counts as a loaded `bundled`, outranks a stored `detected` or `refused` choice and is never switched.
+  A user's or loaded `bundled` is the error `cluster-wide-owner` when the scan rules out that the target owns the
+  operator, and the warning `cluster-wide-owner-unverified` otherwise (no cluster, or a controller without Helm
+  annotations).
 - `external` **never stores a credential**. It asks for the name of a Secret, and lists that
   Secret in `NEXT_STEPS.md` with the keys it must contain.
 - `bundled` is marked *suitable for development* for the databases and Vault, with a link to

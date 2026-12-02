@@ -85,6 +85,15 @@ Where this is going, because it changes what can be detected and what must be as
 - **Environment:** `development` · `production`. Drives defaults, not questions: resource
   profile, `did:key` vs `did:web`, self-signed vs ACME issuer, replica counts.
 
+**As shipped (US-4.6, [ADR 0031](../adr/0031-config-tool-cluster-wide-ownership.md)).** *Look for connectors in this
+cluster* needs only a context: it lists the connector and Trust Anchor releases already there, and proposes a namespace
+and release name that no other release uses (*Use these*), even before anything is typed. A release name must be free
+in the whole cluster, because the subcharts name cluster-scoped objects after it. A collision with an existing release
+is an error with the free names offered next to it; when the release has the target's namespace, name and chart, the
+user may instead confirm *Reconfigure the existing release `<name>`*, which lasts for the session only. Without a
+cluster, or when the releases cannot be listed, the checkbox *Another connector or Trust Anchor already runs in this
+cluster* gives Stage 4 the same answer by hand.
+
 ## Stage 2 — Role
 
 A card per role, with the component matrix from
@@ -251,6 +260,18 @@ endpoint, protocol, plaintext flag and the Secret with the authorization header;
 its question. An existing Keycloak asks for its URL, realm and endpoints, which Stage 6 configures against, and turns
 off the connector's own issuance, wallets and eIDAS: Stage 5 shows them disabled with a link back. Keys the tool does
 not own that still name the in-cluster component are listed as warnings for the user to fix by hand.
+
+**As shipped (US-4.6, [ADR 0031](../adr/0031-config-tool-cluster-wide-ownership.md)).** Four dependencies are
+cluster-wide: cert-manager with its fixed-name ClusterIssuers, the PostgreSQL and MongoDB operators, and the
+OpenTelemetry operator, which has its own card (*Auto-instrumentation*) while tracing is on. *Install with the
+connector* is refused for them when another connector or Trust Anchor release runs in the cluster, when another
+release's controller is seen, or when the Stage 1 checkbox is ticked, and the card lists each reason. A refused choice
+nobody made is switched to *already in the cluster* and marked *pre-selected because another participant runs here*.
+A controller of the target release itself always keeps *install with the connector*. When the scan proves that the
+target does not run the controller, the bundled option is disabled and keeping it is an error. When it cannot prove
+that (no cluster, an unannotated controller from `helm template` or GitOps), the option stays selectable and keeping
+it is a warning: keep it only if this release installed the operator. A loaded values file that turns an operator on
+is never switched, so reopening the release that owns the operators never uninstalls them.
 
 ## Stage 5 — Features
 
