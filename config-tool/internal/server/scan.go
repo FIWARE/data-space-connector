@@ -97,13 +97,16 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, body)
 }
 
-// checkScanQuery returns why the scan parameters are refused, or "". Release and namespace follow profile.Target.
+// checkScanQuery returns why the scan parameters are refused, or "". Release and namespace follow profile.Target,
+// except that both may be empty: Stage 1's names-free lookup, which marks nothing as the target's own (ADR 0031).
 func checkScanQuery(id, kubeContext, release, namespace string) string {
 	switch {
 	case len(id) > maxScanIDLength || !scanIDPattern.MatchString(id):
 		return fmt.Sprintf("%s must be 1 to %d letters, digits or '-'", queryScanID, maxScanIDLength)
 	case kubeContext == "" || len(kubeContext) > maxContextLength:
 		return fmt.Sprintf("%s must be 1 to %d characters", queryContext, maxContextLength)
+	case release == "" && namespace == "":
+		return ""
 	}
 	params := map[string]string{profile.FieldReleaseName: queryRelease, profile.FieldNamespace: queryNamespace}
 	for _, e := range (profile.Target{ReleaseName: release, Namespace: namespace}).Validate() {

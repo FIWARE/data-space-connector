@@ -1,5 +1,6 @@
 /** GET /api/cluster/scan: a read-only scan of a kube context and the Stage 4 modes it suggests (ADR 0028). */
 import { api, type ProgressEvent } from './client'
+import type { RefusalReason } from './ownership'
 
 /** The probes of a scan, `model.Probe*` in Go. */
 export const ProbeId = {
@@ -44,6 +45,11 @@ export interface ScanFinding {
   default?: boolean
   /** A controller installed by the scanned target release. */
   ownRelease?: boolean
+  /** The `meta.helm.sh/release-*` annotations of a controller; empty when unannotated. */
+  releaseName?: string
+  releaseNamespace?: string
+  /** A release that renders the Zalando CR `postgres`. */
+  postgresCluster?: boolean
   /** The IngressClass controller, the StorageClass provisioner or the release's chart. */
   detail?: string
   /** An issuer's readiness or a release's Helm status. */
@@ -74,6 +80,8 @@ export interface Suggestion {
   /** Every value found per detect answer, offered to the user. */
   options?: Record<string, string[]>
   probe: string
+  /** Why `cluster` is pre-selected for a refused `bundled`; only `/api/ownership` fills it. */
+  refused?: RefusalReason[]
 }
 
 /** Answer of GET /api/cluster/scan; an unreachable cluster or an unusable kubeconfig is a 200 with `reachable` false. */

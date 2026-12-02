@@ -333,6 +333,9 @@ func TestScanRequestErrors(t *testing.T) {
 		{"missing release", scanPath(map[string]string{queryRelease: ""}), srv.token, http.StatusBadRequest},
 		{"invalid release", scanPath(map[string]string{queryRelease: "Not_A_Release"}), srv.token, http.StatusBadRequest},
 		{"missing namespace", scanPath(map[string]string{queryNamespace: ""}), srv.token, http.StatusBadRequest},
+		{"invalid namespace", scanPath(map[string]string{queryNamespace: "Not_A_Namespace"}), srv.token, http.StatusBadRequest},
+		{"names-free lookup", scanPath(map[string]string{queryRelease: "", queryNamespace: ""}), srv.token, http.StatusOK},
+		{"valid names", scanPath(nil), srv.token, http.StatusOK},
 		{"unknown chart", scanPath(map[string]string{queryChart: "unknown"}), srv.token, http.StatusNotFound},
 		{"unknown version", scanPath(map[string]string{queryVersion: "0.0.1"}), srv.token, http.StatusNotFound},
 	}
