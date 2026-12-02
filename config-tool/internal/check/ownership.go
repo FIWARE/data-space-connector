@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
@@ -50,14 +51,10 @@ func clusterWideOwner(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		for i, x := range ref.Reasons {
 			reasons[i] = reasonText[x]
 		}
-		releases := make([]string, len(ref.Releases))
-		for i, x := range ref.Releases {
-			releases[i] = fmt.Sprintf(releaseIn, x.Name, x.Namespace)
-		}
 		msg, err := r.RenderMessage(map[string]string{
 			model.MessageDependency: d.Title,
 			model.MessageReasons:    strings.Join(reasons, listSeparator),
-			model.MessageReleases:   strings.Join(releases, listSeparator),
+			model.MessageReleases:   strings.Join(refusalReleases(ref), listSeparator),
 		})
 		if err != nil {
 			return nil, err
@@ -65,6 +62,34 @@ func clusterWideOwner(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		out = append(out, finding(r, model.InfrastructureFieldPrefix+d.ID, "", msg))
 	}
 	return out, nil
+}
+
+// refusalReleases names the other releases of ref, or, when the releases probe found none, the releases its
+// controllers' Helm annotations name, so a verified refusal always names one.
+func refusalReleases(ref ownership.Refusal) []string {
+	var out []string
+	for _, x := range ref.Releases {
+		out = append(out, fmt.Sprintf(releaseIn, x.Name, x.Namespace))
+	}
+	if len(out) > 0 {
+		return out
+	}
+	for _, c := range ref.Controllers {
+		if c.IsForeignController() && c.ReleaseName != "" {
+			out = append(out, fmt.Sprintf(releaseIn, c.ReleaseName, c.ReleaseNamespace))
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// collisionField is the field a collision points at: the namespace when the namespace is what is taken, else the
+// rule's own field.
+func collisionField(r model.CheckRule, kind ownership.Collision) string {
+	if kind == ownership.CollisionNamespaceTaken {
+		return model.FieldTargetNamespace
+	}
+	return r.Field
 }
 
 // releaseCollision returns one finding per scanned release that collides with the target, except the same release
@@ -82,7 +107,7 @@ func releaseCollision(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, finding(r, r.Field, "", msg))
+		out = append(out, finding(r, collisionField(r, c.Kind), "", msg))
 	}
 	return out, nil
 }

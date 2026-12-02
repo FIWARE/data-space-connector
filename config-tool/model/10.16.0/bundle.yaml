@@ -98,7 +98,8 @@
 #             message may use {{ .dependency }} (title), {{ .reasons }} and {{ .releases }} ("name in namespace")
 #   releaseCollision {}, with field target.namespace or target.releaseName and no when, stage target: a finding per
 #             scanned connector or Trust Anchor release that collides with the target, except the same release once
-#             reconfiguring it is confirmed. The message may use {{ .release }}, {{ .namespace }}, {{ .chart }} and
+#             reconfiguring it is confirmed. A taken namespace always points at target.namespace, every other
+#             collision at the rule's field. The message may use {{ .release }}, {{ .namespace }}, {{ .chart }} and
 #             {{ .collision }}
 #
 # The infrastructure list (ADR 0026) holds the Stage 4 dependencies. Each compiles into synthetic foundations:

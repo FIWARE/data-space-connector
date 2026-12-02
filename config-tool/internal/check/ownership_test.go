@@ -3,6 +3,7 @@ package check
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/cluster"
@@ -162,6 +163,44 @@ func TestClusterWideOwner(t *testing.T) {
 	}
 }
 
+// TestClusterWideOwnerMessage pins that a verified refusal names the owning release, from the releases probe or,
+// when that found none, from the controller's Helm annotations, and never renders empty parentheses.
+func TestClusterWideOwnerMessage(t *testing.T) {
+	b := shipped(t)
+	other := releaseOf(operators, operators, cluster.ChartConnector)
+	cert := []string{certManagerDep}
+	byOperators := annotatedController(operators, operators)
+	deniedReleases := scanWith(nil, cert, byOperators)
+	deniedReleases.Probes[0] = cluster.ProbeResult{ID: model.ProbeReleases, Status: cluster.StatusDenied}
+	const wantRelease = operators + " in " + operators
+	tests := []struct {
+		name string
+		scan *cluster.Result
+	}{
+		{name: "other release, CRD not served", scan: &cluster.Result{Reachable: true, Probes: []cluster.ProbeResult{
+			releasesProbe(other), operatorResult(certManagerDep, cluster.StatusNotFound)}}},
+		{name: "controller of another release, no release found", scan: scanWith(nil, cert, byOperators)},
+		{name: "controller of another release, releases denied", scan: deniedReleases},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := profile.Profile{Target: clusterTarget(namespace, release, false),
+				Infrastructure: map[string]profile.InfraChoice{certManagerDep: {Mode: model.ModeBundled}}}
+			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{Scan: tc.scan})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := only(findings, ownerRule)
+			if len(got) != 1 {
+				t.Fatalf("findings = %+v, want one %s", got, ownerRule)
+			}
+			if msg := got[0].Message; !strings.Contains(msg, "("+wantRelease+")") || strings.Contains(msg, "()") {
+				t.Errorf("message = %q, want it to name (%s)", msg, wantRelease)
+			}
+		})
+	}
+}
+
 // TestClusterWideOwnerEffectiveMode pins that an unset mode is judged by what the chart deploys: postgres's chart
 // default installs the operator, a loaded owner switch counts as bundled, and the other operators are off.
 func TestClusterWideOwnerEffectiveMode(t *testing.T) {
@@ -274,14 +313,15 @@ func TestReleaseCollision(t *testing.T) {
 		name        string
 		release     cluster.Finding
 		reconfigure bool
-		want        bool
+		// field is where the wanted finding points; empty when none is wanted.
+		field string
 	}{
-		{name: "same name, other namespace", release: releaseOf("elsewhere", release, cluster.ChartConnector), want: true},
-		{name: "same chart in the namespace", release: releaseOf(namespace, "second", cluster.ChartConnector), want: true},
-		{name: "default connector beside a trust anchor", release: releaseOf(namespace, "trust-anchor", cluster.ChartTrustAnchor), want: true},
+		{name: "same name, other namespace", release: releaseOf("elsewhere", release, cluster.ChartConnector), field: model.FieldTargetReleaseName},
+		{name: "same chart in the namespace", release: releaseOf(namespace, "second", cluster.ChartConnector), field: model.FieldTargetNamespace},
+		{name: "default connector beside a trust anchor", release: releaseOf(namespace, "trust-anchor", cluster.ChartTrustAnchor), field: model.FieldTargetNamespace},
 		{name: "trust anchor without postgres", release: taNoPostgres},
-		{name: "same names, other chart", release: releaseOf(namespace, release, cluster.ChartTrustAnchor), want: true},
-		{name: "same release", release: releaseOf(namespace, release, cluster.ChartConnector), want: true},
+		{name: "same names, other chart", release: releaseOf(namespace, release, cluster.ChartTrustAnchor), field: model.FieldTargetReleaseName},
+		{name: "same release", release: releaseOf(namespace, release, cluster.ChartConnector), field: model.FieldTargetReleaseName},
 		{name: "same release, reconfigure confirmed", release: releaseOf(namespace, release, cluster.ChartConnector), reconfigure: true},
 		{name: "unrelated release", release: releaseOf(consumer, consumer, cluster.ChartConnector)},
 	}
@@ -294,11 +334,12 @@ func TestReleaseCollision(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := only(findings, releaseCollisionRule)
-			if (len(got) == 1) != tc.want || len(got) > 1 {
-				t.Fatalf("findings = %+v, want one: %v", got, tc.want)
+			want := tc.field != ""
+			if (len(got) == 1) != want || len(got) > 1 {
+				t.Fatalf("findings = %+v, want one: %v", got, want)
 			}
-			if tc.want && (!Blocking(got) || got[0].Field != model.FieldTargetReleaseName) {
-				t.Errorf("finding = %+v, want a blocking error on %s", got[0], model.FieldTargetReleaseName)
+			if want && (!Blocking(got) || got[0].Field != tc.field) {
+				t.Errorf("finding = %+v, want a blocking error on %s", got[0], tc.field)
 			}
 		})
 	}
