@@ -180,6 +180,8 @@ recognize:
   # A loaded TIR address answers its foundation, so the leaf re-renders instead of being pinned (ADR 0022).
   - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress', answer: dataspace.tirAddress,
      stage: foundations, kind: value}
+# since is set only where doc/release-notes names the release that introduced the feature (tracing 10.1.0,
+# Tempo/Grafana 10.2.0). Every other feature predates what the notes record, so its since stays empty (unbounded).
 features:
   - id: identity.issuer
     title: Credential issuance
@@ -190,7 +192,6 @@ features:
     suggests: [identity.did, identity.statuslist]
     needs: [postgres]
     docs: doc/deployment-integration/roles/KEYCLOAK.md#what-keycloak-does-in-the-data-space
-    since: 10.16.0
     renders:
       - {path: keycloak.enabled, value: true, whenDisabled: render, off: false}
   - id: identity.did
@@ -200,7 +201,6 @@ features:
     summary: Publish your organization's DID document so others can verify what you sign
     consequence: "Without a DID document other participants cannot resolve your identity or verify what you sign."
     docs: doc/deployment-integration/roles/consumer/README.md#did
-    since: 10.16.0
     renders:
       - {path: did.enabled, value: true}
   - id: identity.statuslist
@@ -211,7 +211,6 @@ features:
     suggests: [identity.issuer]
     needs: [postgres]
     docs: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
-    since: 10.16.0
     renders:
       - {path: statusListServer.enabled, value: true}
   # vcCredentials belongs to the operator alone: its template creates CRs whose CRDs only the operator installs.
@@ -221,7 +220,6 @@ features:
     keys: [vc-operator, vcCredentials]
     summary: Manage credential definitions as Kubernetes resources
     docs: doc/deployment-integration/roles/operator/README.md#central-marketplace
-    since: 10.16.0
     renders:
       - {path: vc-operator.enabled, value: true}
       - {path: vcCredentials.enabled, value: true}
@@ -232,7 +230,6 @@ features:
     keys: [keycloak.realm.wallets]
     summary: Preset clients for the Lissi and EUDI wallets
     docs: doc/deployment-integration/roles/KEYCLOAK.md#credential-encryption--wallet-interop
-    since: 10.16.0
     renders:
       - {path: keycloak.realm.wallets.enabled, value: true}
   - id: identity.eidas
@@ -243,7 +240,6 @@ features:
     summary: Sign and check identities with eIDAS qualified certificates
     suggests: [access.verification]
     docs: doc/deployment-integration/eidas/README.md
-    since: 10.16.0
     renders:
       - {path: elsi.enabled, value: true}
   # The access features switch the components, never decentralizedIam.vcAuthentication or .odrlAuthorization:
@@ -258,7 +254,6 @@ features:
     suggests: [access.policies]
     needs: [postgres]
     docs: doc/deployment-integration/roles/provider/README.md#authentication-verifiable-credential-verification
-    since: 10.16.0
     renders:
       - {path: decentralizedIam.vcAuthentication.vcverifier.enabled, value: true, whenDisabled: render, off: false}
       - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.enabled, value: true, whenDisabled: render,
@@ -273,7 +268,6 @@ features:
     suggests: [access.verification]
     needs: [postgres]
     docs: doc/deployment-integration/roles/provider/README.md#authorization-policy-enforcement
-    since: 10.16.0
     renders:
       - {path: decentralizedIam.odrlAuthorization.odrl-pap.enabled, value: true, whenDisabled: render, off: false}
       - {path: decentralizedIam.odrlAuthorization.apisix.enabled, value: true, whenDisabled: render, off: false}
@@ -286,7 +280,6 @@ features:
     suggests: [access.policies]
     needs: [postgres]
     docs: doc/deployment-integration/roles/provider/README.md#databases
-    since: 10.16.0
     renders:
       - {path: scorpio.enabled, value: true, whenDisabled: render, off: false}
   # Configured by its questions (US-5.3), so it renders no switch.
@@ -297,7 +290,6 @@ features:
     keys: [decentralizedIam.odrlAuthorization.apisix.routes]
     summary: Protect data services you run yourself
     docs: doc/deployment-integration/roles/provider/README.md#apisix-configuration
-    since: 10.16.0
   - id: contract.tmforum
     title: TMForum contract APIs
     group: contracts
@@ -306,7 +298,6 @@ features:
     suggests: [contract.management]
     needs: [postgres]
     docs: doc/deployment-integration/roles/provider/README.md#tmforum-api
-    since: 10.16.0
     renders:
       - {path: tm-forum-api.enabled, value: true, whenDisabled: render, off: false}
   # Shares contract-management.enabled with market.central: the subchart stays on while either is on.
@@ -317,7 +308,6 @@ features:
     keys: [contract-management]
     summary: Turn orders into access policies automatically
     docs: doc/deployment-integration/roles/provider/README.md#contract-management
-    since: 10.16.0
     renders:
       - {path: contract-management.enabled, value: true, whenDisabled: render, off: false}
   - id: market.local
@@ -329,7 +319,6 @@ features:
     suggests: [contract.management]
     needs: [mongo]
     docs: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md
-    since: 10.16.0
     renders:
       - {path: marketplace.enabled, value: true}
   - id: market.central
@@ -339,7 +328,6 @@ features:
     keys: [contract-management]
     summary: "Publish into the data space's central marketplace"
     docs: doc/deployment-integration/roles/provider/README.md#participating-in-a-central-marketplace
-    since: 10.16.0
     renders:
       - {path: contract-management.enabled, value: true, whenDisabled: render, off: false}
   - id: dsp.edc
@@ -350,7 +338,6 @@ features:
     suggests: [identity.did, dsp.config]
     needs: [postgres, vault]
     docs: doc/deployment-integration/roles/provider/README.md#fdsc-edc-dataspace-protocol
-    since: 10.16.0
     renders:
       - {path: fdsc-edc.enabled, value: true, whenDisabled: render, off: false}
       - {path: identityhub.enabled, value: true}
@@ -363,7 +350,6 @@ features:
     suggests: [dsp.config]
     needs: [postgres]
     docs: doc/RAINBOW_INTEGRATION.md
-    since: 10.16.0
     renders:
       - {path: rainbow.enabled, value: true}
   - id: dsp.config
@@ -372,7 +358,6 @@ features:
     keys: [dataSpaceConfig]
     summary: Serve /.well-known/data-space-configuration
     docs: doc/DSP_INTEGRATION.md
-    since: 10.16.0
     renders:
       - {path: dataSpaceConfig.enabled, value: true}
   - id: consent.provider
@@ -383,7 +368,6 @@ features:
     summary: Enforce data-subject consent on provider APIs
     suggests: [access.verification]
     docs: doc/CONSENT_MANAGEMENT.md#enabling
-    since: 10.16.0
     renders:
       - {path: consent-facade.enabled, value: true}
       - {path: consent-owner-resolver.enabled, value: true}
@@ -395,7 +379,6 @@ features:
     summary: "Run the data space's consent manager"
     suggests: [ta.registry]
     docs: doc/CONSENT_MANAGEMENT.md#enabling
-    since: 10.16.0
     renders:
       - {path: consentManagement.enabled, value: true}
       - {path: consent-manager.enabled, value: true}
@@ -408,7 +391,6 @@ features:
     summary: Keep the list of issuers the data space trusts and serve it to every participant
     consequence: "Without the Trusted Issuers Registry participants cannot check which issuers the data space trusts."
     docs: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
-    since: 10.16.0
     renders:
       - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
   # Configured by its questions (US-5.3), so it renders no switch.
@@ -420,7 +402,6 @@ features:
     summary: Let new participants register with the data space
     suggests: [ta.registry]
     docs: doc/deployment-integration/roles/operator/README.md#participant-onboarding
-    since: 10.16.0
   # opentelemetry-operator.enabled is the otelOperator modes' key; tracing works without the operator.
   - id: obs.tracing
     title: Tracing
@@ -430,7 +411,7 @@ features:
     suggests: [obs.traceStore]
     needs: [otlp]
     docs: doc/deployment-integration/observability/README.md#enabling-tracing
-    since: 10.16.0
+    since: 10.1.0
     renders:
       - {path: tracing.enabled, value: true}
       - {path: opentelemetry-collector.enabled, value: true}
@@ -441,7 +422,7 @@ features:
     summary: Store the traces in the cluster and browse them
     suggests: [obs.tracing]
     docs: doc/deployment-integration/observability/README.md#grafana-tempo-backend-in-cluster
-    since: 10.16.0
+    since: 10.2.0
     renders:
       - {path: tempo.enabled, value: true}
       - {path: grafana.enabled, value: true}
@@ -451,7 +432,6 @@ features:
     keys: [prometheus, grafana, fdsc-dashboard]
     summary: Metrics and dashboards
     docs: doc/deployment-integration/observability/README.md
-    since: 10.16.0
     renders:
       - {path: prometheus.enabled, value: true}
       - {path: grafana.enabled, value: true}
