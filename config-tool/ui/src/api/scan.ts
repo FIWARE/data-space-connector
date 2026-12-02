@@ -96,6 +96,15 @@ export interface ScanResult {
   suggestions: Record<string, Suggestion>
 }
 
+/** The `cluster.Result` part of a scan, as POST bodies echo it: the server decodes it strictly, so the UI-only fields
+ *  stay behind. */
+export type ClusterResult = Pick<ScanResult, 'reachable' | 'reason' | 'probes'>
+
+/** `scan` reduced to what a POST body may echo; undefined without a scan. */
+export function clusterResult(scan: ScanResult | undefined): ClusterResult | undefined {
+  return scan && { reachable: scan.reachable, reason: scan.reason, probes: scan.probes }
+}
+
 /** What a scan is taken for; `version` empty means the chart's latest. */
 export interface ScanParams {
   kubeconfig: string

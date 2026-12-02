@@ -241,3 +241,43 @@ export function excludesText(titles: readonly string[]): string {
 
 /** The heading over the list elements of a mode that the loaded file keeps from being written (`Tree.Withheld`). */
 export const WITHHELD_HEADING = 'Not written because of the loaded file:'
+
+/** The badge on a card whose mode was switched to `cluster` because `bundled` was refused (ADR 0031). */
+export const REFUSED_BADGE = 'pre-selected because another participant runs here'
+/** The marking of a `bundled` the loaded values file turns on without a stored mode. */
+export const LOADED_BUNDLED_BADGE = 'turned on in the loaded values file'
+export const DECLARED_TEXT = 'You said another participant runs in this cluster.'
+export const REFUSAL_LINK = 'Why only one release may install it ↗'
+export const USE_CLUSTER = 'Use the one already in the cluster'
+export const KEEP_BUNDLED = 'Keep it'
+export const SWITCH_TO_CLUSTER = 'Switch'
+
+/** The line of a refusal the scan could not verify. */
+export function unverifiedText(title: string): string {
+  return `Could not see who runs ${title}; keep this only if this release installed it.`
+}
+
+/** The `otherRelease` reason line. */
+export function otherReleaseText(release: { name: string; namespace: string }): string {
+  return `${release.name} in ${release.namespace} already runs a connector or Trust Anchor in this cluster.`
+}
+
+/** The `foreignController` reason line of one controller; an unannotated one cannot be traced to a release. */
+export function foreignControllerText(title: string, controller: ScanFinding): string {
+  const version = controller.version ? ` ${controller.version}` : ''
+  const owner = controller.releaseName
+    ? `, installed by release ${controller.releaseName} in ${controller.releaseNamespace ?? ''}`
+    : ', not installed by a Helm release, so the tool cannot tell which release owns it'
+  return `${title}${version} already runs in ${controller.namespace ?? ''}${owner}.`
+}
+
+/** What switching a `bundled` to the cluster's one does when this release installed it. */
+export function switchText(title: string, withIssuers: boolean): string {
+  const issuers = withIssuers ? ', together with the ClusterIssuers the other participants issue from' : ''
+  return `If this release installed ${title}, switching uninstalls it on the next upgrade${issuers}.`
+}
+
+/** The title of the confirmation an unverified switch needs. */
+export function switchConfirmTitle(title: string): string {
+  return `Use the ${title} already in the cluster?`
+}

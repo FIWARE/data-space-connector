@@ -1,9 +1,8 @@
 /** Stage 4's detection panel: the read-only cluster scan, its findings and the degraded paths (ADR 0028). */
-import { useEffect, useRef } from 'react'
 import { ProbeId, ProbeStatus, type ProbeResult, type ScanResult } from '../api/scan'
-import { INFRA_SOURCE_DETECTED } from '../state/answers'
+import { INFRA_SOURCE_DETECTED, INFRA_SOURCE_REFUSED } from '../state/answers'
 import { useStore } from '../state/context'
-import { currentScanResult, hiddenDependencies, ScanBlocker, scanKeyOf, scannedFor, ScanStatus, type ScanKey } from '../state/scan'
+import { ScanBlocker, scanKeyOf, scannedFor, ScanStatus } from '../state/scan'
 import {
   couldNotCheckText,
   couldNotReadText,
@@ -34,27 +33,6 @@ const BLOCKER_TEXT: Record<ScanBlocker, string> = {
   [ScanBlocker.File]: FILE_ONLY_TEXT,
   [ScanBlocker.NoContext]: NO_CONTEXT_TEXT,
   [ScanBlocker.NoRelease]: NO_RELEASE_TEXT,
-}
-
-/** Scans whenever the Target's key has no scan, or on demand; re-applies a finished scan's suggestions on each visit. */
-function useStageScan(key: ScanKey | undefined): () => void {
-  const { state, dispatch } = useStore()
-  const latest = useRef(state)
-  const rescan = useScan(key)
-
-  useEffect(() => {
-    latest.current = state
-  }, [state])
-
-  const result = currentScanResult(state.answers, state.session)
-  const { dependencies } = state
-  // Runs on each visit, so a dependency a feature change has just shown gets its pre-selection without a new scan.
-  useEffect(() => {
-    if (!result || !dependencies) return
-    dispatch({ type: 'applyDetection', suggestions: result.suggestions, hidden: hiddenDependencies(dependencies, latest.current.answers) })
-  }, [result, dependencies, dispatch])
-
-  return rescan
 }
 
 /** The found, not-found and could-not-read lines of a reachable scan. */
@@ -91,10 +69,11 @@ export function ScanPanel() {
   const { state } = useStore()
   const scanKey = scanKeyOf(state.answers, state.session)
   const key = 'key' in scanKey ? scanKey.key : undefined
-  const rescan = useStageScan(key)
+  // Stage 4 applies the scan's suggestions through ownership, which merges them with the refusals (ADR 0031).
+  const rescan = useScan(key)
   const scan = key && scannedFor(state.session.scan, key) ? state.session.scan : undefined
   const cluster = !('blocker' in scanKey) || (scanKey.blocker !== ScanBlocker.File && scanKey.blocker !== ScanBlocker.NoTarget)
-  const kept = Object.values(state.answers.infrastructure).some((c) => c.source === INFRA_SOURCE_DETECTED)
+  const kept = Object.values(state.answers.infrastructure).some((c) => c.source === INFRA_SOURCE_DETECTED || c.source === INFRA_SOURCE_REFUSED)
   const context = state.answers.target.context ?? ''
   return (
     <section className="panel" aria-labelledby="detection-heading">

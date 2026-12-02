@@ -10,7 +10,7 @@ import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, Ren
 import type { Feature, Offer, PresetResult, RoleCatalogue, RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
-import type { ProbeResult, ScanReason, ScanResult } from '../api/scan'
+import type { ClusterResult, ProbeResult, ScanReason, ScanResult } from '../api/scan'
 import { Reason, type InstallSpec, type Prerequisite } from '../api/prerequisites'
 import type { Ownership } from '../api/ownership'
 import type { ProgressEvent } from '../api/client'
@@ -492,6 +492,8 @@ export const EGRESS_FOUNDATIONS: FoundationList = { foundations: [...FOUNDATIONS
 export interface RenderBody {
   profile: Profile
   sourceSha256?: string
+  scan?: ClusterResult
+  reconfigure?: boolean
 }
 
 /** An answer of a foundations route, or a status code it fails with. */
@@ -1178,8 +1180,13 @@ export function mockApi(
   infrastructure: (chart: string, version: string) => FoundationAnswer<InfrastructureList> = () => INFRASTRUCTURE,
   scan: (params: URLSearchParams) => ScanResult | number | Promise<ScanResult | number> = (params) => emptyScan(params.get('context') ?? ''),
   prerequisites: (body: PrerequisitesBody) => Prerequisite[] | number = () => [],
-  ownership: (body: OwnershipBody) => Ownership | number | Promise<Ownership | number> = () => emptyOwnership(),
+  ownership?: (body: OwnershipBody) => Ownership | number | Promise<Ownership | number>,
 ) {
+  // By default ownership passes on the suggestions of the scan whose probes it is sent, as the server's merge does
+  // when nothing is refused.
+  const scanned = new Map<string, ScanResult['suggestions']>()
+  const ownershipFake =
+    ownership ?? ((body: OwnershipBody) => ({ ...emptyOwnership(), suggestions: (body.scan && scanned.get(JSON.stringify(body.scan.probes))) ?? {} }))
   vi.stubGlobal('WebSocket', FakeProgressSocket)
   const fakes = { ...PROFILE_DEFAULTS, ...profiles }
   const trialFakes = { ...TRIAL_DEFAULTS, ...trial }
@@ -1246,6 +1253,7 @@ export function mockApi(
     }
     if (url.pathname === '/api/cluster/scan') {
       const answer = await scan(url.searchParams)
+      if (typeof answer !== 'number') scanned.set(JSON.stringify(answer.probes), answer.suggestions)
       return typeof answer === 'number' ? json({ error: `scan refused (${answer})` }, answer) : json(answer)
     }
     if (url.pathname === '/api/prerequisites' && init?.method === 'POST') {
@@ -1253,7 +1261,7 @@ export function mockApi(
       return typeof answer === 'number' ? json({ error: `prerequisites refused (${answer})` }, answer) : json({ prerequisites: answer })
     }
     if (url.pathname === '/api/ownership' && init?.method === 'POST') {
-      const answer = await ownership(JSON.parse(String(init.body)) as OwnershipBody)
+      const answer = await ownershipFake(JSON.parse(String(init.body)) as OwnershipBody)
       return typeof answer === 'number' ? json({ error: `ownership refused (${answer})` }, answer) : json(answer)
     }
     return json({ error: 'not found' }, HTTP_NOT_FOUND)
