@@ -25,7 +25,7 @@ import {
   shownQuestions,
   type InfraContext,
 } from '../state/infrastructure'
-import { currentScanResult, reconfiguring } from '../state/scan'
+import { currentScanResult, renderCluster } from '../state/scan'
 import { fieldElementId, fieldStage, infraModeFieldId, infraQuestionFieldId } from '../state/openQuestions'
 import { StageId } from '../state/stageIds'
 import { AnswerField, ChoiceField, FieldNotes, type FieldBinding } from './AnswerField'
@@ -508,8 +508,7 @@ function useFindings(): { findings: readonly Finding[]; withheld: readonly Withh
     withheld: NO_WITHHELD,
   })
   const { infrastructure, values } = state.answers
-  const scan = currentScanResult(state.answers, state.session)
-  const reconfigure = reconfiguring(state.answers, state.reconfigure)
+  const { scan, reconfigure } = renderCluster(state.answers, state.session, state.reconfigure)
   // Until the dependencies are known, toProfile cannot leave out a malformed answer and the server would refuse it.
   const ready = state.dependencies !== undefined
 

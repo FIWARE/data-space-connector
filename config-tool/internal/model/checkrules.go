@@ -70,6 +70,10 @@ const (
 	MessageReasons = "reasons"
 	// MessageReleases lists the other releases, each as "name in namespace".
 	MessageReleases = "releases"
+	// MessageDependencyID is the refused dependency's id, as in infrastructure.<id>.mode.
+	MessageDependencyID = "dependencyId"
+	// MessageClusterLabel is the label of the dependency's cluster mode card.
+	MessageClusterLabel = "clusterLabel"
 )
 
 // The keys a releaseCollision message template may use (ADR 0031).
@@ -92,7 +96,7 @@ var (
 	// componentUnsetKeys are the keys a componentUnset message may use.
 	componentUnsetKeys = []string{MessageComponent, MessageField}
 	// clusterWideOwnerKeys are the keys a clusterWideOwner or clusterWideOwnerUnverified message may use.
-	clusterWideOwnerKeys = []string{MessageDependency, MessageReasons, MessageReleases}
+	clusterWideOwnerKeys = []string{MessageDependency, MessageReasons, MessageReleases, MessageDependencyID, MessageClusterLabel}
 	// releaseCollisionKeys are the keys a releaseCollision message may use.
 	releaseCollisionKeys = []string{MessageRelease, MessageNamespace, MessageChart, MessageCollision}
 	// releaseCollisionFields are the fields a releaseCollision finding may point at.

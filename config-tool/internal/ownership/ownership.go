@@ -103,13 +103,17 @@ func Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[strin
 		if len(r.Reasons) == 0 {
 			continue
 		}
-		// Only another release's annotations, or no served CRD, show that the target does not run the controller.
+		// Only no served CRD, or controllers that all carry another release's annotations, show that the target does
+		// not run the controller: an unannotated one beside them may still be the target's own.
 		r.Verified = scanned && (probe.Status == cluster.StatusNotFound ||
-			slices.ContainsFunc(r.Controllers, cluster.Finding.HasReleaseAnnotations))
+			len(r.Controllers) > 0 && !slices.ContainsFunc(r.Controllers, withoutReleaseAnnotations))
 		out[d.ID] = r
 	}
 	return out
 }
+
+// withoutReleaseAnnotations reports whether f carries no Helm release annotations, so it may belong to any release.
+func withoutReleaseAnnotations(f cluster.Finding) bool { return !f.HasReleaseAnnotations() }
 
 // dependencyProbe returns the probe result of d's detect entry; false without a reachable scan reporting it.
 func dependencyProbe(scan *cluster.Result, d model.Dependency) (cluster.ProbeResult, bool) {

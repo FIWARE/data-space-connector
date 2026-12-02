@@ -83,10 +83,13 @@ func clusterWideOwner(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		for i, x := range ref.Reasons {
 			reasons[i] = reasonPhrase(ref, x)
 		}
+		cluster, _ := d.Mode(model.ModeCluster)
 		msg, err := r.RenderMessage(map[string]string{
-			model.MessageDependency: d.Title,
-			model.MessageReasons:    strings.Join(reasons, listSeparator),
-			model.MessageReleases:   strings.Join(refusalReleases(ref), listSeparator),
+			model.MessageDependency:   d.Title,
+			model.MessageReasons:      strings.Join(reasons, listSeparator),
+			model.MessageReleases:     strings.Join(refusalReleases(ref), listSeparator),
+			model.MessageDependencyID: d.ID,
+			model.MessageClusterLabel: cluster.Label,
 		})
 		if err != nil {
 			return nil, err

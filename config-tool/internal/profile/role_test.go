@@ -23,7 +23,7 @@ const (
 	shippedDSCRevision = 26
 )
 
-// Feature ids of the shipped catalogue, grouped as in the preset table of IMPLEMENTATION_PLAN.md decision 5.
+// Feature ids of the shipped catalogue, grouped as the role guide's component matrix (doc/deployment-integration/roles/README.md).
 var (
 	identityCore    = []string{"identity.issuer", "identity.did"}
 	identityExtra   = []string{"identity.statuslist", "identity.vcoperator", "identity.wallets", "identity.eidas"}

@@ -769,8 +769,8 @@ rules:
     clusterWideOwner: {}
     message: >-
       {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
-      ({{ .releases }}). Choose *Use the … already in the cluster* on its card, or set its mode to cluster in the
-      profile (infrastructure.<dependency>.mode: cluster). Installing a second copy with the connector fails on the
+      ({{ .releases }}). Choose *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode:
+      cluster in the profile. Installing a second copy with the connector fails on the
       objects the other release already owns.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: cluster-wide-owner-unverified
@@ -779,9 +779,8 @@ rules:
     clusterWideOwnerUnverified: {}
     message: >-
       {{ .dependency }} runs once per cluster, and the tool cannot tell whether this release installed it
-      ({{ .reasons }}). If this release installed it, keep it: nothing needs to change. Otherwise choose *Use the …
-      already in the cluster* on its card, or set its mode to cluster in the profile
-      (infrastructure.<dependency>.mode: cluster). On the release that did install it, that switch uninstalls the
+      ({{ .reasons }}). If this release installed it, keep it: nothing needs to change. Otherwise choose *{{ .clusterLabel }}* on its
+      card, or set infrastructure.{{ .dependencyId }}.mode: cluster in the profile. On the release that did install it, that switch uninstalls the
       operator on the next upgrade; for cert-manager it also removes the ClusterIssuers the other participants issue
       from.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once

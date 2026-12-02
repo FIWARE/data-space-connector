@@ -150,6 +150,8 @@ func TestClusterWideOwner(t *testing.T) {
 		{name: "other release, CRD not served, user's bundled", infra: userBundled, scan: crdNotServed, wantError: true},
 		{name: "controller of another release, user's bundled", infra: userBundled, scan: scanWith(nil, cert, byOperators), wantError: true},
 		{name: "unannotated controller, loaded bundled", loaded: certManagerOn, scan: scanWith(nil, cert, unannotated), wantWarn: true},
+		{name: "another release's controller beside an unannotated one, loaded bundled", loaded: certManagerOn,
+			scan: scanWith(nil, cert, byOperators, unannotated), wantWarn: true},
 		{name: "not refused, user's bundled", infra: userBundled},
 	}
 	for _, tc := range tests {

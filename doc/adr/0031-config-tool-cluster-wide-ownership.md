@@ -55,10 +55,11 @@ release that installed an operator never removes it. Releases and controllers ar
 Following a refusal on the owning release uninstalls the operator, so each `Refusal` carries `Verified`. It is true
 only when the scan shows that the target does not run the controller, and only two observations show that:
 
-- a controller whose annotations name a release other than the target;
+- every controller seen carries annotations naming a release other than the target;
 - the dependency's CRD is not served (probe `notFound`), so nothing runs it.
 
-An unannotated controller is no such evidence (template path, GitOps). Not seeing a controller is no evidence either:
+An unannotated controller is no such evidence (template path, GitOps), and one seen beside another release's
+annotated controller keeps the refusal unverified: it may be the target's own. Not seeing a controller is no evidence either:
 the lookup matches a label selector and, for Mongo, an image suffix, so a `nameOverride` or a mirrored image hides an
 own controller, as `detect` already assumes. Everything else is unverified: no scan, an unreachable one, the
 dependency's probe `denied`/`failed`, only unannotated controllers, a served CRD with no controller seen.
@@ -137,8 +138,10 @@ already have. cert-manager needs no chart change: `certManager`'s `bundled` is t
   id, or with the chart name for no role or `custom`; both are valid DNS-1035 labels. It never rewrites the target.
 - **Lookup without names.** Stage 1's *Look for connectors in this cluster* needs only a context: it scans with
   release and namespace both empty (one without the other stays a 400). Only its `releases` probe is used, so a
-  cluster that holds `provider` proposes `provider-2` before anything is typed. Stage 4 never judges refusals from it,
-  because without names it cannot tell an own controller from a foreign one.
+  cluster that holds `provider` proposes `provider-2` before anything is typed. Stage 4 never takes suggestions from it,
+  because detection reads the scan-time `OwnRelease` mark, which a lookup without names never sets. A render (Stage 4's
+  findings, Review, `generate`'s blocking) does read it when the current target has no scan of its own: refusals and
+  collisions are judged against the target itself (§ 1), so a collision shown on Stage 1 also blocks on Review.
 
 ### 8. Collisions
 

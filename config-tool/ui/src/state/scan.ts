@@ -91,9 +91,11 @@ export function reconfiguring(answers: Answers, reconfigure: ReleaseRef | undefi
   return reconfigure !== undefined && reconfigure.namespace === namespace && reconfigure.releaseName === releaseName
 }
 
-/** What a render checks the cluster rules against: the current Target's scan and the reconfigure confirmation. */
+/** What a render checks the cluster rules against: the current Target's scan, else Stage 1's lookup, and the
+ *  reconfigure confirmation. The lookup is safe here: refusals and collisions are judged against the Target itself. */
 export function renderCluster(answers: Answers, session: Session, reconfigure: ReleaseRef | undefined): RenderCluster {
-  return { scan: currentScanResult(answers, session), reconfigure: reconfiguring(answers, reconfigure) }
+  const scan = currentScanResult(answers, session) ?? participantsScan(answers, session)?.result
+  return { scan, reconfigure: reconfiguring(answers, reconfigure) }
 }
 
 /** Whether Stage 4 may apply ownership suggestions: nothing is left to wait for, because the target is File only or

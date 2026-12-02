@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyAnswers, TargetType, type Answers, type Session } from './answers'
-import { participantsScan, ScanStatus, type ScanKey, type ScanState } from './scan'
+import type { ScanResult } from '../api/scan'
+import { participantsScan, renderCluster, ScanStatus, type ScanKey, type ScanState } from './scan'
 
 const KUBECONFIG = '/home/me/.kube/config'
 const CONTEXT = 'k3s'
@@ -39,5 +40,29 @@ describe('participantsScan', () => {
     ['a cluster target without a context gives none', answers({ context: '' }), { kubeconfig: KUBECONFIG, scan: SCAN, lookup: LOOKUP }, undefined],
   ])('%s', (_name, a, session, want) => {
     expect(participantsScan(a, session)).toEqual(want)
+  })
+})
+
+function withResult(state: ScanState): ScanState {
+  const result: ScanResult = { reachable: true, context: state.key.context, probes: [], suggestions: {} }
+  return { ...state, result }
+}
+
+describe('renderCluster', () => {
+  const scan = withResult(SCAN)
+  const lookup = withResult(LOOKUP)
+  it.each<[string, Session, ScanState | undefined]>([
+    ['the current-key scan wins over the lookup', { kubeconfig: KUBECONFIG, scan, lookup }, scan],
+    ['the lookup stands in without a current-key scan', { kubeconfig: KUBECONFIG, lookup }, lookup],
+    ['a scan taken for other names falls back to the lookup', { kubeconfig: KUBECONFIG, scan: withResult(scanState({ ...TARGET_KEY, release: 'consumer' })), lookup }, lookup],
+    ['nothing without either', { kubeconfig: KUBECONFIG }, undefined],
+  ])('%s', (_name, session, want) => {
+    expect(renderCluster(answers(), session, undefined).scan).toBe(want?.result)
+  })
+
+  it('confirms reconfiguring only the current namespace and name', () => {
+    const session = { kubeconfig: KUBECONFIG }
+    expect(renderCluster(answers(), session, { namespace: 'provider', releaseName: 'provider' }).reconfigure).toBe(true)
+    expect(renderCluster(answers(), session, { namespace: 'provider', releaseName: 'consumer' }).reconfigure).toBe(false)
   })
 })

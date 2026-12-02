@@ -533,7 +533,8 @@ limit (none rendered, loaded or at a fallback path, and no `chartMemoryLimit`, w
 component from being named. `check.Evaluate` takes the loaded overrides as `render.Options`.
 
 `caCoverage`, `noProxyCoverage` and `valueSet` ([ADR 0025](../doc/adr/0025-config-tool-proxy-and-private-ca.md#10-l2-rules-and-the-no-insecure-guard))
-check the egress fan-out against the final values. The 10.16.0 bundle has eight rules:
+check the egress fan-out against the final values. The 10.16.0 bundle's rules include the following; the Stage 4 rules
+are listed under [Infrastructure](#infrastructure-stage-4) and [Cluster-wide ownership](#cluster-wide-ownership):
 
 - `did-key-in-production` warns when the environment is `production` and the DID method is `did:key`;
 - `tir-address-for-verification` is an error on `answers.dataspace.tirAddress` while the feature
@@ -701,7 +702,8 @@ A cluster scan (ADR 0028) can pre-select a mode. The bundle's `detect: {probe, m
 dependency maps a probe of `internal/cluster` to it: `ownRelease` while the target release runs the controller,
 `mode` while only other releases' controllers are seen, and an answer from a probe attribute found exactly once. Core
 `internal/detect.Suggest` turns a scan into `set`, `clear` or `keep` per dependency. A pre-selected choice is saved
-with `source: detected` (it requires a mode; any user edit drops it). Render ignores the source.
+with `source: detected`, or `source: refused` when the tool switched it because `bundled` is refused (see
+[Cluster-wide ownership](#cluster-wide-ownership)); either requires a mode, and any user edit drops it. Render ignores the source.
 
 Every place that names a field uses one scheme: `infrastructure.<dep>` is the mode, `infrastructure.<dep>.<question>`
 a question (`model.InfraFieldAnswer` / `InfraAnswerField`). Field errors, *Ask later*, findings and Review links use
@@ -806,7 +808,7 @@ a detected choice is reset) or `keep` (denied, failed, no controller seen, unrea
 
 **`source: detected`.** A pre-selected choice is saved as `infrastructure.<dep>.source: detected` (still `format: 1`).
 Any edit of the dependency, mode or answer, drops it, and a re-scan only ever changes choices that have no mode or are
-still `detected`. A hidden dependency (its feature off) is never pre-selected. Changing the kubeconfig or context, or
+still `detected` or `refused`. A hidden dependency (its feature off) is never pre-selected. Changing the kubeconfig or context, or
 switching the target to File, resets every detected choice; a new release or namespace keeps them until the re-scan.
 
 **Degraded paths.** A File target, a cluster target without a context, an unusable kubeconfig, an unreachable context
@@ -900,9 +902,9 @@ these reasons, unless the dependency's probe saw a controller of the target rele
 | `foreignController` | the dependency's probe saw a controller of another release, or one without Helm annotations |
 | `declared` | the user ticked *Another connector or Trust Anchor already runs in this cluster* (`target.sharedCluster`) |
 
-A refusal is `verified` only when the scan rules out that the target runs the controller: a controller annotated with a
-different release was seen, or the CRD is not served. An unannotated controller (`helm template` plus `kubectl apply`,
-GitOps) and a missing or failed scan never verify. A verified refusal disables the `bundled` card, and a user's or
+A refusal is `verified` only when the scan rules out that the target runs the controller: every controller seen is
+annotated with a different release, or the CRD is not served. An unannotated controller (`helm template` plus
+`kubectl apply`, GitOps), even beside an annotated one, and a missing or failed scan never verify. A verified refusal disables the `bundled` card, and a user's or
 loaded `bundled` is the error `cluster-wide-owner`. An unverified one leaves the card selectable, and keeping `bundled`
 gives the warning `cluster-wide-owner-unverified`. The CLI never scans, so it only ever sees `declared` and warns.
 
@@ -950,7 +952,8 @@ The tool never rewrites the target by itself.
 names-free lookup). It returns `{otherReleases, refusals, suggestions, loadedBundled, collisions, freeTarget}`: lists
 and maps are never `null`, and `freeTarget` is `null` when the target is free or nothing can be suggested. A malformed
 body or scan gives 400, and a profile that does not validate gives 422. `POST /api/render` takes the same optional
-`scan` plus `reconfigure`. Nothing is stored: refusals and collisions are computed on each call, and the profile holds
+`scan` plus `reconfigure`; the UI sends the current target's scan, else Stage 1's lookup, so a collision shown on
+Stage 1 also blocks on Review. Nothing is stored: refusals and collisions are computed on each call, and the profile holds
 only `target.sharedCluster` and the `refused` source.
 
 ### Vault, tracing and Keycloak
