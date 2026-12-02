@@ -49,9 +49,10 @@ footer counter, and summaries that name no component. Dependency resolution on t
    `values.yaml` and in the `condition:` entries of `Chart.yaml`. `charts/trust-anchor` ships no schema, so its paths
    resolve against its `values.yaml` and `Chart.yaml` conditions only. Do not generate a schema for the trust-anchor
    chart; that would be a behaviour change for its users. Some keys exist only in a subchart's own values (e.g.
-   `decentralizedIam.vcAuthentication.enabled`, which the bundle already uses in `enabledKeys`). These go in an
-   explicit table in the test, one row each with the subchart and the version the key was checked against. A failure
-   names the feature and the path.
+   `decentralizedIam.odrlAuthorization.apisix.enabled`, a `Chart.yaml` condition of odrl-authorization 2.4.4 inside
+   decentralized-iam 2.1.30, which the umbrella `values.yaml` does not set). These go in an explicit table in the
+   test, one row each with the subchart and the version the key was checked against; `internal/model/resources_test.go`
+   already keeps such a table and is the pattern. A failure names the feature and the path.
 4. **Badges.** Add the offer `required` to the presets. It behaves like `recommended` everywhere: the preset enables it,
    *Custom* may not use it, and the consequence dialog applies. A new `Offer.Recommends()` replaces every direct
    `== OfferRecommended` comparison (7 Go sites, plus the UI in `api/roles.ts`, `Features.tsx`, `Role.tsx` and
@@ -133,9 +134,26 @@ with the feature-and-path message.
   re-checked against `values.yaml` under that rule; `fdsc-edc.enabled` is the only unset one.
   - Default on (`true`, or an unset condition), so `whenDisabled: render, off: false`: `keycloak.enabled`,
     `scorpio.enabled`, `tm-forum-api.enabled`, `contract-management.enabled`, and `fdsc-edc.enabled` (unset; the
-    bundle already records it as on, `components` row `edc`: `enabledKeys: {fdsc-edc.enabled: true}`). Also
-    `decentralizedIam.vcAuthentication.enabled` and `decentralizedIam.odrlAuthorization.enabled`, which default to
-    `true` in the subchart.
+    bundle already records it as on, `components` row `edc`: `enabledKeys: {fdsc-edc.enabled: true}`).
+  - The access features render the component sub-switches, never `decentralizedIam.vcAuthentication.enabled` or
+    `decentralizedIam.odrlAuthorization.enabled`. The vc-authentication subchart also holds the connector's bundled
+    Postgres (`managedPostgres`, written by the `postgres` modes for Keycloak and the status list server), so
+    switching it off would take that database away from `identity.issuer`/`identity.statuslist`. `k3s/consumer.yaml`
+    is the reference: it keeps both subcharts on and turns off the components inside them. So:
+    - `access.verification` renders `decentralizedIam.vcAuthentication.vcverifier.enabled` and
+      `decentralizedIam.vcAuthentication.trusted-issuers-list.enabled` (both `true` in the umbrella `values.yaml`, so
+      `render, off: false`), and `decentralizedIam.vcAuthentication.credentials-config-service.enabled` (explicit
+      `false`, so `omit`).
+    - `access.policies` renders `decentralizedIam.odrlAuthorization.odrl-pap.enabled` (`true` in the umbrella) and
+      `decentralizedIam.odrlAuthorization.apisix.enabled` (unset in the umbrella, `true` in odrl-authorization 2.4.4,
+      a `subchartOnlyKeys` row), both `render, off: false`. OPA runs inside the APISIX pod and has no switch of its
+      own to render.
+    Checked against decentralized-iam 2.1.30 (vc-authentication 1.5.3, odrl-authorization 2.4.4).
+  - `vcCredentials.enabled` is rendered by `identity.vcoperator` only (`true`, `omit`), next to `vc-operator.enabled`.
+    `templates/vc-operator-resources.yaml` creates CRs whose CRDs only vc-operator installs, so the issuer alone must
+    never switch it on. `identity.issuer` drops `vcCredentials` from its `keys` (it keeps `keycloak`): the subtree is
+    read only by that template, so it belongs to the operator feature. `k3s/provider.yaml` (both `true`) and
+    `k3s/consumer.yaml` (`vcCredentials.enabled: false`, issuer on) agree with this split.
   - Default `false`, so `whenDisabled: omit`: `did`, `statusListServer`, `vc-operator`, `elsi`, `vcCredentials`,
     `marketplace`, `identityhub`, `registration`, `rainbow`, `dataSpaceConfig`, `consent-facade`,
     `consent-owner-resolver`, `tracing`, `opentelemetry-collector`, `tempo`, `grafana`, `prometheus`,
@@ -153,7 +171,11 @@ with the feature-and-path message.
     the two permitted overlaps.
   - Trust-anchor chart: `trusted-issuers-list.enabled` defaults to `true` (render/off), and `consentManagement`,
     `consent-manager` and `consent-facade` default to `false` (omit).
-  - `decentralizedIam.enabled` stays unrendered, because the two access features render their own sub-switches.
+  - `decentralizedIam.enabled`, `decentralizedIam.vcAuthentication.enabled` and
+    `decentralizedIam.odrlAuthorization.enabled` stay unrendered (see the access features above). A data test asserts
+    that no `render`-path `<subtree>.enabled` has a `<subtree>` that contains a mode target writing a bundled
+    database (today `decentralizedIam.vcAuthentication.managedPostgres.*` and `managedMongo.*`), so no feature can
+    switch off a subchart that carries a database other features use.
   - `market.central` renders `contract-management.enabled: true` (`render, off: false`), shared with
     `contract.management`, because it owns `contract-management` and US-5.3 configures it there; with `market.central`
     on and `contract.management` off the subchart therefore stays on. Its other settings come from questions.
@@ -199,10 +221,16 @@ render, load and provider tests are unchanged because nothing renders `renders` 
   - A trust-anchor render of `ta.registry` on writes `trusted-issuers-list.enabled: true`, and off writes `false`.
   - `market.central` on with `contract.management` off keeps `contract-management.enabled: true`.
   - `dsp.edc` off writes `fdsc-edc.enabled: false`.
+  - `access.verification` off writes `vcverifier.enabled` and `trusted-issuers-list.enabled` `false` under
+    `decentralizedIam.vcAuthentication`, and never writes `decentralizedIam.vcAuthentication.enabled`; with
+    `postgres: bundled` the `managedPostgres.*` leaves are still rendered.
+  - `identity.issuer` on with `identity.vcoperator` off emits no `vcCredentials.enabled`; `identity.vcoperator` on
+    writes `vcCredentials.enabled: true` and `vc-operator.enabled: true`.
   - A loaded hand edit at a render path is pinned.
   - Feature states: a profile with no role renders no feature leaf at all (in particular no `keycloak.enabled`,
-    `scorpio.enabled`, `fdsc-edc.enabled`, `tm-forum-api.enabled`, `contract-management.enabled` or
-    `decentralizedIam.*.enabled`); a recorded `Enabled: false` writes `off`; under the Consumer preset the unrecorded
+    `scorpio.enabled`, `fdsc-edc.enabled`, `tm-forum-api.enabled`, `contract-management.enabled`,
+    `decentralizedIam.vcAuthentication.{vcverifier,trusted-issuers-list}.enabled` or
+    `decentralizedIam.odrlAuthorization.{odrl-pap,apisix}.enabled`); a recorded `Enabled: false` writes `off`; under the Consumer preset the unrecorded
     `not-offered` `data.scorpio` writes `scorpio.enabled: false`; the same feature turned on by `source: user`
     writes `true`.
   - Mode precedence: `obs.tracing` on with `otlp: bundled` writes `opentelemetry-collector.enabled: true`, and with
@@ -214,8 +242,14 @@ render, load and provider tests are unchanged because nothing renders `renders` 
 - Extend `internal/check` tests (Decision 5), table-driven: with `identity.issuer` off under a chosen role
   (`keycloak.enabled: false` rendered), Keycloak drops out of the `java-memory-limit`, `ca-coverage` and
   `no-proxy-coverage` findings; with no role chosen the same profile's Keycloak is still counted (chart default).
-- Extend `internal/render/provider_test.go`: with the provider preset applied, every render leaf equals the value in
-  `k3s/provider.yaml`, or appears in the exclusion table with the reason for it.
+- Reference profiles per preset, table-driven in `internal/render/presets_test.go` (rows: `provider` →
+  `k3s/provider.yaml`, `consumer` → `k3s/consumer.yaml`, `operator` → `k3s/trust-anchor.yaml` with the trust-anchor
+  target and bundle). For each row, apply the preset and render: every feature leaf (provenance `feature.*`) equals
+  the value at that path in the reference file, where an absent path compares as the chart default (the same
+  default `check` reads). A mismatch is allowed only through the row's own exclusion table, one line per path with the
+  reason. The feature-leaf comparison lives here so that `provider_test.go` keeps comparing foundation targets only.
+  The `consumer` row is what catches a switch that turns off a component a recommended feature needs (for example
+  `vcAuthentication.enabled`, which takes the bundled Postgres with it).
 - Check `internal/check` and the server's render response (`internal/server/render.go`) handle the new provenance
   (`feature.*` has no foundation in `b.Foundation`). Guard every lookup that assumes a foundation exists.
 
