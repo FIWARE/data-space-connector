@@ -27,6 +27,8 @@ export interface Target {
   chart: string
   chartVersion: string
   environment: Environment | Unanswered
+  /** The user's answer that another connector or Trust Anchor already runs in the cluster; a scan never sets it. */
+  sharedCluster?: boolean
 }
 
 /** Who decided a feature's state; a re-applied preset only touches `preset` (ADR 0015 §7). */
@@ -90,6 +92,9 @@ export interface Session {
   chosenContext?: string
   /** The last cluster scan; cleared whenever its key (context, release, chart, ...) changes. */
   scan?: ScanState
+  /** Stage 1's names-free lookup of the releases in the cluster; cleared only when the cluster (kubeconfig, context,
+   *  target type) changes, so typing names keeps it. */
+  lookup?: ScanState
 }
 
 /** `Session.chosenContext` once the user picked the empty option; undefined means never picked. */

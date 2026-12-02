@@ -11,7 +11,23 @@ import type { ChartSwitch } from '../api/roles'
 import { initialState, reducer, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { HTTP_NOT_FOUND, MODEL, mockApi, refusedKubeconfig, type ContextsAnswer } from '../test/api'
+import { Collision, type Ownership, type Release, type TargetCollision } from '../api/ownership'
+import { ProbeId, ProbeStatus, type ScanResult } from '../api/scan'
+import { emptyOwnership, emptyScan, HTTP_NOT_FOUND, MODEL, mockApi, refusedKubeconfig, type ContextsAnswer, type OwnershipBody } from '../test/api'
+import {
+  ALREADY_DETECTED_HINT,
+  LOOKUP_BUTTON,
+  namespaceTakenText,
+  otherChartText,
+  otherNamespaceText,
+  reconfigureLabel,
+  reconfiguringText,
+  releasesUnreadText,
+  releaseText,
+  sameReleaseText,
+  SHARED_CLUSTER_LABEL,
+  USE_FREE,
+} from './targetText'
 
 // The footer counts every stage, and the mocked bundle's cert-manager mode stays unchosen in these tests.
 const INFRA_OPEN = 1
@@ -318,5 +334,140 @@ describe('Target', () => {
     expect(probe.state.profileCatalogue).toBeUndefined()
     await waitFor(() => expect(screen.getByLabelText('Validation')).toHaveTextContent(`✖ 0 errors○ ${1 + INFRA_OPEN} open questions`))
     expect(within(railEntry(1)).getByLabelText('has open questions')).toHaveTextContent('○')
+  })
+})
+
+describe('Target: other participants', () => {
+  const PROVIDER: Release = { name: 'provider', namespace: 'provider', chart: DSC, version: '10.16.0', state: 'deployed' }
+  const ANCHOR: Release = { name: 'trust-anchor', namespace: 'provider', chart: TRUST_ANCHOR, version: '1.3.6', state: 'deployed' }
+  const FREE = { namespace: 'provider-2', releaseName: 'provider-2' }
+  const NAMED = { type: TargetType.Cluster, context: 'dev', namespace: 'provider', releaseName: 'provider' }
+  const UNNAMED = { ...NAMED, namespace: '', releaseName: '' }
+  const SESSION: Session = { kubeconfig: KUBECONFIG }
+  const found = (collisions: TargetCollision[] = [], releases: Release[] = [PROVIDER]): Ownership => ({
+    ...emptyOwnership(),
+    otherReleases: releases,
+    collisions,
+    freeTarget: FREE,
+  })
+
+  function mockCluster(ownership: (body: OwnershipBody) => Ownership, scan: (params: URLSearchParams) => ScanResult = () => emptyScan('dev')) {
+    return mockApi(() => ONE_FILE, MODEL, undefined, undefined, undefined, undefined, undefined, undefined, undefined, scan, undefined, ownership)
+  }
+
+  async function lookUp(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: LOOKUP_BUTTON }))
+  }
+
+  it('round-trips the checkbox, and offers neither a lookup nor a suggestion for File only', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockCluster(() => found())
+    renderTarget({ type: TargetType.File })
+    const box = await screen.findByRole('checkbox', { name: SHARED_CLUSTER_LABEL })
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(true)
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(false)
+    expect(screen.queryByRole('button', { name: LOOKUP_BUTTON })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: USE_FREE })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/ownership'))).toBe(false)
+  })
+
+  it('looks up without names, lists a release as detected and leaves the answer to the user', async () => {
+    const user = userEvent.setup()
+    const scans: URLSearchParams[] = []
+    const bodies: OwnershipBody[] = []
+    mockCluster(
+      (body) => {
+        bodies.push(body)
+        return found()
+      },
+      (params) => {
+        scans.push(params)
+        return emptyScan('dev')
+      },
+    )
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    const detected = await screen.findByRole('list', { name: 'Detected:' })
+    expect(within(detected).getByText(releaseText(PROVIDER))).toBeInTheDocument()
+    expect(scans.map((p) => [p.get('release'), p.get('namespace')])).toEqual([['', '']])
+    expect(bodies[0]?.scan).toEqual({ reachable: true, probes: [] })
+    expect(screen.getByText(ALREADY_DETECTED_HINT)).toBeInTheDocument()
+    const box = screen.getByRole('checkbox', { name: SHARED_CLUSTER_LABEL })
+    expect(box).not.toBeChecked()
+    expect(probe.state.answers.target.sharedCluster).toBeUndefined()
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(true)
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(false)
+  })
+
+  it('takes the free names with Use these, dropping the scan but keeping the lookup', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => found())
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    await user.click(await screen.findByRole('button', { name: USE_FREE }))
+    expect(probe.state.answers.target).toMatchObject(FREE)
+    expect(probe.state.session.scan).toBeUndefined()
+    expect(probe.state.session.lookup?.status).toBe('done')
+  })
+
+  it('drops the lookup on a context change', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => found())
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('list', { name: 'Detected:' })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Context' }), 'prod')
+    expect(probe.state.session.lookup).toBeUndefined()
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Detected:' })).not.toBeInTheDocument())
+  })
+
+  it.each<[Collision, Release, string]>([
+    [Collision.OtherNamespace, { ...PROVIDER, namespace: 'consumer' }, otherNamespaceText({ ...PROVIDER, namespace: 'consumer' })],
+    [Collision.NamespaceTaken, { ...PROVIDER, name: 'consumer' }, namespaceTakenText({ ...PROVIDER, name: 'consumer' })],
+    [Collision.OtherChart, { ...PROVIDER, chart: TRUST_ANCHOR }, otherChartText({ ...PROVIDER, chart: TRUST_ANCHOR })],
+    [Collision.SameRelease, PROVIDER, sameReleaseText(PROVIDER)],
+  ])('shows a %s collision as an error with the free names', async (kind, release, text) => {
+    const user = userEvent.setup()
+    mockCluster(() => found([{ kind, release }], [release]))
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    expect(await screen.findByText(text)).toHaveClass('field-error')
+    expect(screen.getByRole('button', { name: USE_FREE })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: reconfigureLabel(release.name) }) !== null).toBe(kind === Collision.SameRelease)
+  })
+
+  it('clears only the same-release collision on Reconfigure, and drops the confirmation on a target change', async () => {
+    const user = userEvent.setup()
+    mockCluster(() =>
+      found(
+        [
+          { kind: Collision.SameRelease, release: PROVIDER },
+          { kind: Collision.NamespaceTaken, release: ANCHOR },
+        ],
+        [ANCHOR],
+      ),
+    )
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await user.click(await screen.findByRole('button', { name: reconfigureLabel('provider') }))
+    expect(probe.state.reconfigure).toEqual({ namespace: 'provider', releaseName: 'provider' })
+    expect(screen.getByText(reconfiguringText('provider'))).toBeInTheDocument()
+    expect(screen.queryByText(sameReleaseText(PROVIDER))).not.toBeInTheDocument()
+    expect(screen.getByText(namespaceTakenText(ANCHOR))).toHaveClass('field-error')
+    await user.type(screen.getByLabelText('Release name'), 'x')
+    expect(probe.state.reconfigure).toBeUndefined()
+  })
+
+  it('shows the fixed reason when the releases probe is denied', async () => {
+    const user = userEvent.setup()
+    const denied: ScanResult = { ...emptyScan('dev'), probes: [{ id: ProbeId.Releases, status: ProbeStatus.Denied, reason: 'forbidden' }] }
+    mockCluster(() => emptyOwnership(), () => denied)
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    expect(await screen.findByText(releasesUnreadText('forbidden'))).toBeInTheDocument()
   })
 })

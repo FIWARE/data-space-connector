@@ -10,6 +10,8 @@ import { fieldElementId, fieldStage, targetFieldId } from '../state/openQuestion
 import type { RoleCleared } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { MSG_REQUIRED, TargetField, validateTarget } from '../state/target'
+import { FreeTargetLine, NamespaceCollisions, Participants, ReleaseCollisions } from './Participants'
+import { useTargetOwnership } from './useTargetOwnership'
 
 /** Pause after the last keystroke in the kubeconfig field before the contexts are read again. */
 const KUBECONFIG_DEBOUNCE_MS = 300
@@ -243,6 +245,7 @@ export function Target() {
   const set = (change: Partial<TargetAnswers>) => dispatch({ type: 'setTarget', target: change })
   const { model, error: modelError } = useModel()
   const cluster = target.type === TargetType.Cluster
+  const ownership = useTargetOwnership()
 
   const chartVersions = model?.charts.find((c) => c.name === target.chart)?.versions
 
@@ -296,12 +299,17 @@ export function Target() {
             </>
           )}
         </Row>
+        <NamespaceCollisions ownership={ownership} />
         <Row id={RELEASE_NAME_ID} label="Release name" error={errorOf(TargetField.ReleaseName)}>
           <input id={RELEASE_NAME_ID} type="text" value={target.releaseName} onChange={(e) => set({ releaseName: e.target.value })} />
           <AskLater field={targetFieldId(TargetField.ReleaseName)} />
         </Row>
+        <ReleaseCollisions ownership={ownership} />
+        <FreeTargetLine ownership={ownership} />
         <p className="hint">ⓘ Both appear in generated service URLs and in the Trust Anchor registration.</p>
       </div>
+
+      <Participants ownership={ownership} />
 
       <div className="panel">
         <h3>Chart</h3>

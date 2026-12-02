@@ -7,7 +7,7 @@ import { CERT_MANAGER, FOUNDATIONS, MONGO, POSTGRES, REPORT, TRIAL } from '../te
 import { emptyAnswers, Environment, INFRA_SOURCE_DETECTED, TargetType, type InfraChoice } from './answers'
 import { tirCheckOf, TIR_ADDRESS_ID, type TirCheck } from './dataspace'
 import { initialState, reducer, type Action, type AppState } from './reducer'
-import { ScanStatus, type ScanKey } from './scan'
+import { ScanSlot, ScanStatus, type ScanKey } from './scan'
 import { StageId } from './stageIds'
 
 const KUBECONFIG = '/home/me/.kube/config'
@@ -569,5 +569,60 @@ describe('reducer: cluster detection', () => {
     expect(probed.session.scan?.progress).toEqual([{ probe: 'otel', status: 'found' }])
     const unreachable = reducer(probed, { type: 'scanFinished', id: 'scan-2', result: { ...RESULT, reachable: false, reason: 'timeout' } })
     expect(unreachable.session.scan?.status).toBe(ScanStatus.Unreachable)
+  })
+})
+
+describe('reducer: participants lookup and reconfigure', () => {
+  const KEY: ScanKey = { kubeconfig: KUBECONFIG, context: 'kind-a', release: 'provider', namespace: 'provider', chart: 'data-space-connector', chartVersion: '10.16.0' }
+  const LOOKUP_KEY: ScanKey = { ...KEY, release: '', namespace: '' }
+  const RESULT: ScanResult = { reachable: true, context: 'kind-a', probes: [], suggestions: {} }
+  const BOTH: AppState = {
+    ...BUSY,
+    answers: {
+      ...BUSY.answers,
+      target: { ...BUSY.answers.target, type: TargetType.Cluster, context: 'kind-a', namespace: 'provider', releaseName: 'provider' },
+    },
+    session: {
+      kubeconfig: KUBECONFIG,
+      scan: { key: KEY, id: 'scan-1', status: ScanStatus.Done, progress: [], result: RESULT },
+      lookup: { key: LOOKUP_KEY, id: 'lookup-1', status: ScanStatus.Done, progress: [], result: RESULT },
+    },
+    reconfigure: { namespace: 'provider', releaseName: 'provider' },
+  }
+
+  it('fills the lookup slot and leaves the scan alone', () => {
+    const started = reducer({ ...BOTH, session: { kubeconfig: KUBECONFIG } }, { type: 'scanStarted', key: LOOKUP_KEY, id: 'lookup-2', slot: ScanSlot.Lookup })
+    expect(started.session.scan).toBeUndefined()
+    expect(reducer(started, { type: 'scanFinished', id: 'lookup-2', result: RESULT }).session.lookup?.status).toBe(ScanStatus.Scanning)
+    const done = reducer(started, { type: 'scanFinished', id: 'lookup-2', result: RESULT, slot: ScanSlot.Lookup })
+    expect(done.session.lookup).toMatchObject({ status: ScanStatus.Done, result: RESULT })
+    expect(reducer(started, { type: 'scanAborted', id: 'lookup-2', slot: ScanSlot.Lookup }).session.lookup).toBeUndefined()
+  })
+
+  it.each<[string, Action, boolean, boolean]>([
+    ['a typed namespace', { type: 'setTarget', target: { namespace: 'provider-2' } }, false, true],
+    ['a typed release name', { type: 'setTarget', target: { releaseName: 'provider-2' } }, false, true],
+    ['the shared-cluster answer', { type: 'setTarget', target: { sharedCluster: true } }, true, true],
+    ['another context', { type: 'setTarget', target: { context: 'kind-b' } }, false, false],
+    ['another kubeconfig', { type: 'setSession', session: { kubeconfig: '/other/config' } }, false, false],
+  ])('on %s keeps scan and confirmation %s, the lookup %s', (_name, action, keepsScan, keepsLookup) => {
+    const next = reducer(BOTH, action)
+    expect(next.session.scan !== undefined).toBe(keepsScan)
+    expect(next.reconfigure !== undefined).toBe(keepsScan)
+    expect(next.session.lookup !== undefined).toBe(keepsLookup)
+  })
+
+  it('confirms only a named target and withdraws the confirmation', () => {
+    const unconfirmed = { ...BOTH, reconfigure: undefined }
+    expect(reducer(unconfirmed, { type: 'setReconfigure', confirmed: true }).reconfigure).toEqual({ namespace: 'provider', releaseName: 'provider' })
+    const unnamed = { ...unconfirmed, answers: { ...unconfirmed.answers, target: { ...unconfirmed.answers.target, releaseName: '' } } }
+    expect(reducer(unnamed, { type: 'setReconfigure', confirmed: true }).reconfigure).toBeUndefined()
+    expect(reducer(BOTH, { type: 'setReconfigure', confirmed: false }).reconfigure).toBeUndefined()
+  })
+
+  it('round-trips the shared-cluster answer through the profile', () => {
+    const shared = reducer(BOTH, { type: 'setTarget', target: { sharedCluster: true } })
+    expect(toProfile(shared).target.sharedCluster).toBe(true)
+    expect(reducer(shared, { type: 'setTarget', target: { sharedCluster: false } }).answers.target.sharedCluster).toBe(false)
   })
 })
