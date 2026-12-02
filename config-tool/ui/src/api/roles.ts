@@ -3,7 +3,12 @@ import { api } from './client'
 import type { FeatureSource, Profile } from './profile'
 
 /** How a role preset offers a feature. */
-export type Offer = 'recommended' | 'available' | 'not-offered'
+export type Offer = 'required' | 'recommended' | 'available' | 'not-offered'
+
+/** Whether the preset turns a feature on, mirroring `model.Offer.Recommends`. */
+export function recommends(offer: Offer): boolean {
+  return offer === 'required' || offer === 'recommended'
+}
 
 /** A role's minimum footprint as Kubernetes quantities, measured with chart version `measuredWith`. */
 export interface Floor {

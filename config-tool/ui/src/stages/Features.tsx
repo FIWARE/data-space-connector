@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchFeatures, type FeatureChoice, type FeatureToggle } from '../api/features'
 import { toProfile, type FeatureState, type Profile } from '../api/profile'
-import type { Feature, Offer, Role as RoleDef } from '../api/roles'
+import { recommends, type Feature, type Offer, type Role as RoleDef } from '../api/roles'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { repositoryDocUrl } from '../links'
 import { useStore } from '../state/context'
@@ -35,6 +35,7 @@ export const TURN_OFF = 'Turn it off'
 export const EXCLUDED_LINK = 'Stage 4'
 
 const SECTIONS: readonly { offer: Offer; title: (role: RoleDef) => string }[] = [
+  { offer: 'required', title: (role) => `Required for ${role.title}` },
   { offer: 'recommended', title: (role) => `Recommended for ${role.title}` },
   { offer: 'available', title: () => AVAILABLE_SECTION },
   { offer: 'not-offered', title: () => NOT_RECOMMENDED_SECTION },
@@ -170,7 +171,7 @@ function FeatureList({ roleId }: { roleId: string }) {
   if (!role || !catalogue || !choices) return null
 
   const toggle = (feature: Feature, choice: FeatureChoice) => {
-    if (choice.enabled && choice.offer === 'recommended') setConfirming(feature)
+    if (choice.enabled && recommends(choice.offer)) setConfirming(feature)
     else send({ feature: feature.id, enabled: !choice.enabled })
   }
   const titled = choices.flatMap((choice) => {

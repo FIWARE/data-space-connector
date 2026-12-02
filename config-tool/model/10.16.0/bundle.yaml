@@ -210,7 +210,7 @@ features:
     summary: Revoke credentials you issued, through a token status list
     suggests: [identity.issuer]
     needs: [postgres]
-    docs: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
+    docs: doc/deployment-integration/roles/provider/README.md#databases
     renders:
       - {path: statusListServer.enabled, value: true}
   # vcCredentials belongs to the operator alone: its template creates CRs whose CRDs only the operator installs.
@@ -219,7 +219,7 @@ features:
     group: identity
     keys: [vc-operator, vcCredentials]
     summary: Manage credential definitions as Kubernetes resources
-    docs: doc/deployment-integration/roles/operator/README.md#central-marketplace
+    docs: doc/deployment-integration/roles/operator/README.md#deployment-values
     renders:
       - {path: vc-operator.enabled, value: true}
       - {path: vcCredentials.enabled, value: true}

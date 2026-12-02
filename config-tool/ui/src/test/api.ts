@@ -7,7 +7,7 @@ import type { Foundation, FoundationList, ResourceTable } from '../api/foundatio
 import type { ImportPreview, ImportResult, TIRCheckResult } from '../api/dataspace'
 import type { Dependency, InfraQuestion, InfrastructureList, QuestionComponent } from '../api/infrastructure'
 import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, RenderResult } from '../api/render'
-import type { Feature, Offer, PresetResult, RoleCatalogue, RoleChange } from '../api/roles'
+import { recommends, type Feature, type Offer, type PresetResult, type RoleCatalogue, type RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
 import type { ClusterResult, ProbeResult, ScanReason, ScanResult } from '../api/scan'
@@ -162,11 +162,11 @@ const TRIAL_DEFAULTS: Required<TrialFakes> = {
   write: (dir) => ({ dir, files: TRIAL.releases.map((release) => `${dir}/${release.file}`) }),
 }
 
-/** Offers of one fake role for its recommended, its available and the remaining catalogue features. */
-function offers(recommended: string[], available: string[]): Record<string, Offer> {
-  return Object.fromEntries(
-    ROLE_FEATURES.map((id) => [id, recommended.includes(id) ? 'recommended' : available.includes(id) ? 'available' : 'not-offered']),
-  )
+/** Offers of one fake role for its recommended, its available, its required and the remaining catalogue features. */
+function offers(recommended: string[], available: string[], required: string[] = []): Record<string, Offer> {
+  const offer = (id: string): Offer =>
+    required.includes(id) ? 'required' : recommended.includes(id) ? 'recommended' : available.includes(id) ? 'available' : 'not-offered'
+  return Object.fromEntries(ROLE_FEATURES.map((id) => [id, offer(id)]))
 }
 
 const ROLE_FEATURES = ['identity.issuer', 'data.scorpio', 'obs.tracing', 'ta.registry']
@@ -180,9 +180,9 @@ export const ROLES: RoleCatalogue = {
     { id: 'provider', title: 'Provider', summary: 'Offers data.', chart: DSC_CHART, docs: 'roles#provider',
       floor: { memory: '2.3Gi', cpu: '200m', measuredWith: '10.13.2' }, features: offers(['identity.issuer', 'data.scorpio'], ['obs.tracing']) },
     { id: 'consumer-provider', title: 'Consumer + Provider', summary: 'Both.', chart: DSC_CHART, docs: 'roles#consumer-provider',
-      floor: { memory: '2.3Gi', cpu: '200m', measuredWith: '10.13.2' }, features: offers(['identity.issuer', 'data.scorpio'], ['obs.tracing']) },
+      floor: { memory: '2.3Gi', cpu: '200m', measuredWith: '10.13.2' }, features: offers(['data.scorpio'], ['obs.tracing'], ['identity.issuer']) },
     { id: 'operator', title: 'Operator', summary: 'Runs the trust anchor.', chart: TRUST_ANCHOR, docs: 'roles#operator',
-      floor: { memory: '0.3Gi', cpu: '20m', measuredWith: '1.3.0' }, features: offers(['ta.registry'], []) },
+      floor: { memory: '0.3Gi', cpu: '20m', measuredWith: '1.3.0' }, features: offers([], [], ['ta.registry']) },
     { id: 'custom', title: 'Custom', summary: 'Pick every feature.', chart: DSC_CHART, docs: 'roles#custom', floor: null,
       features: offers([], DSC_FEATURES) },
   ],
@@ -236,7 +236,7 @@ export function featureChoices(profile: Profile): FeatureChoice[] {
     .filter((f) => inChart(f.id))
     .map((f) => {
       const offer = role.features[f.id] ?? 'not-offered'
-      const preset = offer === 'recommended'
+      const preset = recommends(offer)
       const state = profile.features?.[f.id] ?? { enabled: false, source: 'preset' as const }
       return { id: f.id, offer, preset, ...state, deliberate: state.enabled !== preset && state.source !== 'preset' }
     })
@@ -253,7 +253,7 @@ export function recordToggle(body: FeaturesBody): FeaturesResult {
 /** A feature's state as the server reads it: recorded, else the preset of the profile's ROLES role. */
 function effectiveState(profile: Profile, id: string): FeatureState {
   const role = ROLES.roles.find((r) => r.id === profile.role)
-  return profile.features?.[id] ?? { enabled: role?.features[id] === 'recommended', source: 'preset' }
+  return profile.features?.[id] ?? { enabled: role !== undefined && recommends(role.features[id] ?? 'not-offered'), source: 'preset' }
 }
 
 /** The RoleChange the server reports for `before` -> `after`, both with a ROLES role; null when `before` has none. */
