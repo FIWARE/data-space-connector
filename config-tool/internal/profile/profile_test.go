@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -83,5 +84,42 @@ func TestTargetNeverStoresKubeconfig(t *testing.T) {
 				t.Errorf("marshalled target mentions kubeconfig:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestSharedClusterRoundTrip stores the answer only when given: an old profile still decodes strictly, and a saved
+// one reopens and saves again to the same bytes.
+func TestSharedClusterRoundTrip(t *testing.T) {
+	const line = "  sharedCluster: true\n"
+	plain := readGolden(t)
+	old, err := Unmarshal(plain)
+	if err != nil {
+		t.Fatalf("a profile without sharedCluster: %v", err)
+	}
+	if old.Target.SharedCluster {
+		t.Error("a profile without sharedCluster reopens shared")
+	}
+	shared := fullProfile()
+	shared.Target.SharedCluster = true
+	saved, err := Marshal(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(string(plain), "  environment: production\n", "  environment: production\n"+line, 1); string(saved) != want {
+		t.Errorf("saved =\n%s\nwant\n%s", saved, want)
+	}
+	reopened, err := Unmarshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reopened.Target.SharedCluster {
+		t.Error("sharedCluster lost on reopening")
+	}
+	again, err := Marshal(reopened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(saved, again) {
+		t.Errorf("second save =\n%s\nwant\n%s", again, saved)
 	}
 }

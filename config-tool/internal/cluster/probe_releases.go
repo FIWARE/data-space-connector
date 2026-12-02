@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -43,7 +44,24 @@ var (
 	errReleaseCorrupt  = errors.New("release payload cannot be decoded")
 )
 
-// releaseMeta declares the only fields read from a release payload; values and manifests are skipped.
+// Charts whose releases render the Zalando CR postgres, the only value a release probe reads (ADR 0031).
+const (
+	ChartConnector   = "data-space-connector"
+	ChartTrustAnchor = "trust-anchor"
+)
+
+// PostgresClusterKeys is, per chart, the values path whose bool decides whether a release renders the CR postgres;
+// an absent key means the chart default true.
+var PostgresClusterKeys = map[string][]string{
+	ChartConnector:   {"decentralizedIam", "vcAuthentication", "managedPostgres", "enabled"},
+	ChartTrustAnchor: {"managedPostgres", "enabled"},
+}
+
+// configField is the JSON field of a release's user-supplied values.
+const configField = "config"
+
+// releaseMeta declares the only fields read from a release payload; manifests and every value but the
+// PostgresClusterKeys are skipped undecoded.
 type releaseMeta struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
@@ -57,6 +75,58 @@ type releaseMeta struct {
 			Version string `json:"version"`
 		} `json:"metadata"`
 	} `json:"chart"`
+	Config releaseConfig `json:"config"`
+}
+
+// releaseConfig mirrors PostgresClusterKeys, one branch per chart; releaseConfigAccessors reads them.
+type releaseConfig struct {
+	DecentralizedIam struct {
+		VCAuthentication struct {
+			ManagedPostgres enabledFlag `json:"managedPostgres"`
+		} `json:"vcAuthentication"`
+	} `json:"decentralizedIam"`
+	ManagedPostgres enabledFlag `json:"managedPostgres"`
+}
+
+type enabledFlag struct {
+	Enabled optionalBool `json:"enabled"`
+}
+
+// optionalBool is set only by a JSON bool; null or any other type leaves it unset and is no decode error.
+type optionalBool struct {
+	set, value bool
+}
+
+// UnmarshalJSON implements json.Unmarshaler and never fails.
+func (b *optionalBool) UnmarshalJSON(data []byte) error {
+	// Decoding a bool from null succeeds without setting it, so the literal decides.
+	switch string(data) {
+	case "true":
+		b.set, b.value = true, true
+	case "false":
+		b.set, b.value = true, false
+	}
+	return nil
+}
+
+// or returns the value, or def when unset.
+func (b optionalBool) or(def bool) bool {
+	if !b.set {
+		return def
+	}
+	return b.value
+}
+
+// releaseConfigAccessors reads each chart's PostgresClusterKeys leaf; a test keeps both in sync.
+var releaseConfigAccessors = map[string]func(releaseConfig) optionalBool{
+	ChartConnector:   func(c releaseConfig) optionalBool { return c.DecentralizedIam.VCAuthentication.ManagedPostgres.Enabled },
+	ChartTrustAnchor: func(c releaseConfig) optionalBool { return c.ManagedPostgres.Enabled },
+}
+
+// postgresCluster reports whether a release of chart with config renders the CR postgres; true when unknown.
+func postgresCluster(chart string, c releaseConfig) bool {
+	read, ok := releaseConfigAccessors[chart]
+	return !ok || read(c).or(true)
 }
 
 type releaseKeyID struct{ namespace, name string }
@@ -68,7 +138,7 @@ type latestRelease struct {
 }
 
 // probeReleases reports the latest revision of every release of opts.ReleaseCharts. It reads the
-// release Secrets page by page and keeps only metadata; one corrupt payload fails the probe.
+// release Secrets page by page and keeps only metadata and the postgres switch; one corrupt payload fails the probe.
 func probeReleases(ctx context.Context, c Clients, opts ScanOptions) ProbeResult {
 	latest := map[releaseKeyID]latestRelease{}
 	list := metav1.ListOptions{LabelSelector: releaseSelector, Limit: opts.ReleasePageSize}
@@ -78,7 +148,7 @@ func probeReleases(ctx context.Context, c Clients, opts ScanOptions) ProbeResult
 			return failure(err)
 		}
 		for i := range page.Items {
-			if err := keepLatest(latest, &page.Items[i], opts.ReleaseCharts); err != nil {
+			if err := keepLatest(latest, &page.Items[i], opts); err != nil {
 				return ProbeResult{Status: StatusFailed, Reason: Failed}
 			}
 		}
@@ -101,7 +171,7 @@ func probeReleases(ctx context.Context, c Clients, opts ScanOptions) ProbeResult
 }
 
 // keepLatest decodes s when its revision beats the one kept for its release.
-func keepLatest(latest map[releaseKeyID]latestRelease, s *corev1.Secret, charts []string) error {
+func keepLatest(latest map[releaseKeyID]latestRelease, s *corev1.Secret, opts ScanOptions) error {
 	if s.Type != releaseSecretType {
 		return nil
 	}
@@ -119,7 +189,7 @@ func keepLatest(latest map[releaseKeyID]latestRelease, s *corev1.Secret, charts 
 		return nil
 	}
 	entry := latestRelease{revision: meta.Version}
-	if slices.Contains(charts, meta.Chart.Metadata.Name) {
+	if chart := meta.Chart.Metadata.Name; slices.Contains(opts.ReleaseCharts, chart) {
 		status := meta.Info.Status
 		if !slices.Contains(helmStatuses, status) {
 			status = unknownReleaseStatus
@@ -129,9 +199,12 @@ func keepLatest(latest map[releaseKeyID]latestRelease, s *corev1.Secret, charts 
 			Name:      meta.Name,
 			Namespace: s.Namespace,
 			Version:   meta.Chart.Metadata.Version,
-			Detail:    meta.Chart.Metadata.Name,
+			Detail:    chart,
 			State:     status,
 			Revision:  meta.Version,
+			// The scan's Release is a release name, so an empty one never matches a stored release.
+			OwnRelease:      opts.Release != "" && meta.Name == opts.Release && s.Namespace == opts.Namespace,
+			PostgresCluster: postgresCluster(chart, meta.Config),
 		}
 	}
 	latest[key] = entry
@@ -157,10 +230,16 @@ func decodeRelease(data []byte, limit int64) (releaseMeta, error) {
 		r = gz
 	}
 	var meta releaseMeta
-	if err := json.NewDecoder(&cappedReader{r: r, left: limit}).Decode(&meta); err != nil {
-		if errors.Is(err, errReleaseTooLarge) {
-			return releaseMeta{}, err
-		}
+	err = json.NewDecoder(&cappedReader{r: r, left: limit}).Decode(&meta)
+	var typeErr *json.UnmarshalTypeError
+	switch {
+	case err == nil:
+	case errors.Is(err, errReleaseTooLarge):
+		return releaseMeta{}, err
+	// A user-supplied value of an unexpected type on the way to a read key is no corrupt release; the decoder
+	// still fills everything else.
+	case errors.As(err, &typeErr) && strings.HasPrefix(typeErr.Field, configField+"."):
+	default:
 		return releaseMeta{}, errReleaseCorrupt
 	}
 	return meta, nil

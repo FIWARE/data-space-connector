@@ -390,8 +390,19 @@ func probeCases(t testing.TB) []probeCase {
 				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "x", Name: "other", Labels: map[string]string{"owner": "helm"}}},
 			}},
 			want: ProbeResult{ID: model.ProbeReleases, Status: StatusFound, Items: []Finding{
-				{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: "10.16.0", Detail: dscChart, State: "deployed", Revision: 3},
-				{Kind: KindRelease, Name: "ta", Namespace: "trust", Version: "1.3.6", Detail: taChart, State: "deployed", Revision: 1},
+				{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: "10.16.0", Detail: dscChart, State: "deployed",
+					Revision: 3, OwnRelease: true, PostgresCluster: true},
+				{Kind: KindRelease, Name: "ta", Namespace: "trust", Version: "1.3.6", Detail: taChart, State: "deployed", Revision: 1,
+					PostgresCluster: true},
+			}},
+		},
+		{
+			name:  "releases: same name in another namespace is not the own release",
+			probe: model.ProbeReleases,
+			world: world{core: []runtime.Object{releaseSecret(t, "elsewhere", targetRelease, 1, dscChart, "10.16.0", nil)}},
+			want: ProbeResult{ID: model.ProbeReleases, Status: StatusFound, Items: []Finding{
+				{Kind: KindRelease, Name: targetRelease, Namespace: "elsewhere", Version: "10.16.0", Detail: dscChart, State: "deployed",
+					Revision: 1, PostgresCluster: true},
 			}},
 		},
 		{
@@ -500,6 +511,7 @@ func TestOwnRelease(t *testing.T) {
 		{"other release", owned("infra", targetNamespace), false},
 		{"no annotation", nil, false},
 	}
+	// Every controller carries the annotations it was seen with, own or not.
 	for id, controller := range controllersOf {
 		for _, a := range annotations {
 			t.Run(id+"/"+a.name, func(t *testing.T) {
@@ -510,6 +522,10 @@ func TestOwnRelease(t *testing.T) {
 				}
 				if got := p.Items[0].OwnRelease; got != a.want {
 					t.Errorf("OwnRelease = %v, want %v", got, a.want)
+				}
+				f := p.Items[0]
+				if f.ReleaseName != a.annotations[releaseNameAnnotation] || f.ReleaseNamespace != a.annotations[releaseNamespaceAnnotation] {
+					t.Errorf("release annotations = %q/%q, want %v", f.ReleaseNamespace, f.ReleaseName, a.annotations)
 				}
 			})
 		}
@@ -592,8 +608,10 @@ func TestReleasesArePaged(t *testing.T) {
 	clients, _, _ := w.fakes()
 	p := probeByID(t, Scan(context.Background(), clients, ScanOptions{ReleaseCharts: releaseCharts, ReleasePageSize: pageSize}), model.ProbeReleases)
 	want := []Finding{
-		{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: "10.16.0", Detail: dscChart, State: "deployed", Revision: 2},
-		{Kind: KindRelease, Name: "ta", Namespace: "trust", Version: "1.3.6", Detail: taChart, State: "deployed", Revision: 5},
+		{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: "10.16.0", Detail: dscChart, State: "deployed",
+			Revision: 2, PostgresCluster: true},
+		{Kind: KindRelease, Name: "ta", Namespace: "trust", Version: "1.3.6", Detail: taChart, State: "deployed", Revision: 5,
+			PostgresCluster: true},
 	}
 	if p.Status != StatusFound || !reflect.DeepEqual(p.Items, want) {
 		t.Errorf("releases %+v, want %+v", p, want)
@@ -608,6 +626,70 @@ func TestReleasesArePaged(t *testing.T) {
 	}
 	if calls[0].Continue != "" || calls[1].Continue != "2" || calls[2].Continue != "4" {
 		t.Errorf("continue tokens not followed: %+v", calls)
+	}
+}
+
+// nested builds the values map that sets path to v.
+func nested(path []string, v any) map[string]any {
+	for i := len(path) - 1; i >= 0; i-- {
+		v = map[string]any{path[i]: v}
+	}
+	return v.(map[string]any)
+}
+
+func TestReleasePostgresCluster(t *testing.T) {
+	connectorKey := PostgresClusterKeys[dscChart]
+	taKey := PostgresClusterKeys[taChart]
+	tests := []struct {
+		name   string
+		chart  string
+		values map[string]any
+		want   bool
+	}{
+		{"connector, key unset", dscChart, nil, true},
+		{"connector, other values only", dscChart, map[string]any{"keycloak": map[string]any{"enabled": false}}, true},
+		{"connector, false", dscChart, nested(connectorKey, false), false},
+		{"connector, true", dscChart, nested(connectorKey, true), true},
+		{"connector, a string", dscChart, nested(connectorKey, "false"), true},
+		{"connector, null", dscChart, nested(connectorKey, nil), true},
+		{"connector, a string on the way", dscChart, map[string]any{connectorKey[0]: "odd"}, true},
+		{"connector, the Trust Anchor's key", dscChart, nested(taKey, false), true},
+		{"Trust Anchor, key unset", taChart, nil, true},
+		{"Trust Anchor, false", taChart, nested(taKey, false), false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			clients, _, _ := world{core: []runtime.Object{releaseSecret(t, "ns", "rel", 1, tc.chart, "1.0.0", tc.values)}}.fakes()
+			p := probeByID(t, Scan(context.Background(), clients, scanOptions()), model.ProbeReleases)
+			if p.Status != StatusFound || len(p.Items) != 1 {
+				t.Fatalf("probe = %+v, want one found release", p)
+			}
+			if got := p.Items[0].PostgresCluster; got != tc.want {
+				t.Errorf("PostgresCluster = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestReleaseConfigAccessorsMatchKeys keeps the typed releaseConfig branches in sync with PostgresClusterKeys.
+func TestReleaseConfigAccessorsMatchKeys(t *testing.T) {
+	if got, want := slices.Sorted(maps.Keys(releaseConfigAccessors)), slices.Sorted(maps.Keys(PostgresClusterKeys)); !slices.Equal(got, want) {
+		t.Fatalf("accessors for %v, keys for %v", got, want)
+	}
+	for chart, path := range PostgresClusterKeys {
+		t.Run(chart, func(t *testing.T) {
+			payload, err := json.Marshal(map[string]any{configField: nested(path, false)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta, err := decodeRelease([]byte(base64.StdEncoding.EncodeToString(payload)), maxReleasePayloadBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := releaseConfigAccessors[chart](meta.Config); !got.set || got.value {
+				t.Errorf("accessor reads %+v at %v, want a set false", got, path)
+			}
+		})
 	}
 }
 

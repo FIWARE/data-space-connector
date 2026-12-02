@@ -48,6 +48,7 @@ const (
 	FieldChart           = "chart"
 	FieldChartVersion    = "chartVersion"
 	FieldEnvironment     = "environment"
+	FieldSharedCluster   = "sharedCluster"
 )
 
 // msgRequired marks an unanswered field, which the UI counts as an open question rather than an error.
@@ -76,6 +77,8 @@ type Target struct {
 	Chart           string      `json:"chart" yaml:"chart"`
 	ChartVersion    string      `json:"chartVersion" yaml:"chartVersion"`
 	Environment     Environment `json:"environment" yaml:"environment"`
+	// SharedCluster is the user's answer that another connector or Trust Anchor already runs in the cluster (ADR 0031).
+	SharedCluster bool `json:"sharedCluster,omitempty" yaml:"sharedCluster,omitempty"`
 }
 
 // FieldError is a validation failure of a single profile field.

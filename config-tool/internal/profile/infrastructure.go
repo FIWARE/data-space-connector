@@ -2,6 +2,7 @@ package profile
 
 import (
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
@@ -10,15 +11,23 @@ import (
 // InfraSource records who decided a dependency's mode; empty means the user, or a loaded values file.
 type InfraSource string
 
-// SourceDetected marks a mode a cluster scan pre-selected (ADR 0028); any user edit of the dependency drops it.
-const SourceDetected InfraSource = "detected"
+// The tool's own sources; any user edit of the dependency drops them, and each requires a Mode.
+const (
+	// SourceDetected marks a mode a cluster scan pre-selected (ADR 0028).
+	SourceDetected InfraSource = "detected"
+	// SourceRefused marks the cluster mode selected because bundled was refused for a cluster-wide dependency (ADR 0031).
+	SourceRefused InfraSource = "refused"
+)
+
+// toolSources are the InfraSource values other than the user's empty one.
+var toolSources = []InfraSource{SourceDetected, SourceRefused}
 
 // InfraChoice is the stored state of one Stage 4 dependency (ADR 0026).
 // Answers is keyed by local question id and keeps the answers of inactive modes, so switching back restores them.
 type InfraChoice struct {
 	// Mode is the chosen mode id; "" while none is chosen.
 	Mode string `json:"mode" yaml:"mode,omitempty"`
-	// Source is SourceDetected or empty; SourceDetected requires a Mode.
+	// Source is empty or one of toolSources, which require a Mode.
 	Source  InfraSource    `json:"source,omitempty" yaml:"source,omitempty"`
 	Answers map[string]any `json:"answers,omitempty" yaml:"answers,omitempty"`
 }
@@ -71,7 +80,7 @@ func (p Profile) withInfra(dep string, edit func(*InfraChoice)) Profile {
 	return p
 }
 
-// validateInfrastructure refuses an unknown dependency, a mode it does not offer, a source other than detected or
+// validateInfrastructure refuses an unknown dependency, a mode it does not offer, a source not in toolSources or
 // one without a mode, a question none of its modes declares, an answer to a read-only question and a value the
 // question's type refuses; fields are infrastructure.<dep>[.<question>|.source].
 func (p Profile) validateInfrastructure(b *model.Bundle) []FieldError {
@@ -92,9 +101,9 @@ func (p Profile) validateInfrastructure(b *model.Bundle) []FieldError {
 			errs = append(errs, FieldError{field, "must be " + quotedAlternatives(modeIDs(d))})
 		}
 		switch {
-		case c.Source != "" && c.Source != SourceDetected:
-			errs = append(errs, FieldError{field + sourceSuffix, "must be " + quotedAlternatives([]InfraSource{SourceDetected})})
-		case c.Source == SourceDetected && c.Mode == "":
+		case c.Source != "" && !slices.Contains(toolSources, c.Source):
+			errs = append(errs, FieldError{field + sourceSuffix, "must be " + quotedAlternatives(toolSources)})
+		case c.Source != "" && c.Mode == "":
 			errs = append(errs, FieldError{field + sourceSuffix, "needs a mode"})
 		}
 		for _, q := range sortedKeys(c.Answers) {
