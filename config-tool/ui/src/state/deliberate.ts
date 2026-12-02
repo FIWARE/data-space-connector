@@ -3,6 +3,7 @@ import type { FeatureChoice } from '../api/features'
 import type { Offer } from '../api/roles'
 
 const PRESET_WORDS: Record<Offer, string> = {
+  required: 'required for',
   recommended: 'recommended on for',
   available: 'off by default for',
   'not-offered': 'not recommended for',

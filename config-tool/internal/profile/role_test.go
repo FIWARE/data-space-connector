@@ -20,7 +20,7 @@ const (
 	// shippedTAVersion, shippedTARevision and shippedDSCRevision identify the shipped bundles.
 	shippedTAVersion   = "1.3.6"
 	shippedTARevision  = 2
-	shippedDSCRevision = 26
+	shippedDSCRevision = 27
 )
 
 // Feature ids of the shipped catalogue, grouped as the role guide's component matrix (doc/deployment-integration/roles/README.md).

@@ -6,7 +6,7 @@ import { App } from '../App'
 import { Chrome } from '../chrome/Chrome'
 import type { FeatureState, Profile } from '../api/profile'
 import { toProfile } from '../api/profile'
-import type { ChartSwitch, PresetResult } from '../api/roles'
+import { recommends, type ChartSwitch, type PresetResult } from '../api/roles'
 import { SIZING_URL } from '../links'
 import { STAGES } from '../stages'
 import { Environment, TargetType, type Target } from '../state/answers'
@@ -69,7 +69,7 @@ const SECTIONS = [TURNS_ON, TURNS_OFF, KEPT, CARRIED_OVER, DROPPED]
 function withRole(role: string, toggles: Record<string, boolean> = {}): AppState {
   const offers = ROLES.roles.find((r) => r.id === role)?.features ?? {}
   const features: Record<string, FeatureState> = {}
-  for (const [id, offer] of Object.entries(offers)) if (offer === 'recommended') features[id] = { enabled: true, source: 'preset' }
+  for (const [id, offer] of Object.entries(offers)) if (recommends(offer)) features[id] = { enabled: true, source: 'preset' }
   for (const [id, enabled] of Object.entries(toggles)) features[id] = { enabled, source: 'user' }
   return { ...ON_ROLE, answers: { ...ON_ROLE.answers, role, features } }
 }
@@ -102,7 +102,7 @@ function serverPreset(loaded: Record<string, boolean> = {}, droppedChoices: stri
       const fromFile = body.sourceSha256 ? loaded[id] : undefined
       if (features[id]) continue
       if (fromFile !== undefined) features[id] = { enabled: fromFile, source: 'loaded' }
-      else if (offer === 'recommended') features[id] = { enabled: true, source: 'preset' }
+      else if (recommends(offer)) features[id] = { enabled: true, source: 'preset' }
     }
     const operator = role.chart === TRUST_ANCHOR
     const profile: Profile = {
@@ -156,6 +156,7 @@ describe('Role', () => {
     expect(screen.getByRole('radiogroup', { name: 'Role' })).toBeInTheDocument()
     expect(card('Consumer')).toHaveTextContent('1 feature · ~0.8Gi memory · 50m CPU')
     expect(card('Provider')).toHaveTextContent('2 features · ~2.3Gi memory · 200m CPU')
+    expect(card('Consumer + Provider')).toHaveTextContent('2 features · ~2.3Gi memory · 200m CPU')
     expect(card('Operator')).toHaveTextContent('chart: trust-anchor')
     expect(card('Operator')).toHaveTextContent('1 feature · ~0.3Gi memory · 20m CPU')
     expect(card('Provider')).not.toHaveTextContent('chart:')

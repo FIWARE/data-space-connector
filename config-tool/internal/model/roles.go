@@ -199,7 +199,7 @@ func newer(a, b Bundle) bool {
 
 // checkCatalogue validates features, roles and roleMatrix of b and fills each feature's default chart.
 func checkCatalogue(b *Bundle) error {
-	if err := checkFeatures(b.Features, b.Chart); err != nil {
+	if err := checkFeatures(b.Features, b.Chart, b.Version); err != nil {
 		return err
 	}
 	if err := checkRoles(b.Roles, b.Features); err != nil {
@@ -211,7 +211,7 @@ func checkCatalogue(b *Bundle) error {
 	return checkFeatureRules(b.rules, b.Features)
 }
 
-func checkFeatures(features []Feature, chart string) error {
+func checkFeatures(features []Feature, chart, version string) error {
 	seen := map[string]int{}
 	for i := range features {
 		f := &features[i]
@@ -226,6 +226,9 @@ func checkFeatures(features []Feature, chart string) error {
 		}
 		seen[f.ID] = i
 		if err := checkFeature(*f); err != nil {
+			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
+		}
+		if err := checkSince(*f, chart, version); err != nil {
 			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
 		}
 	}
@@ -290,6 +293,22 @@ func checkLifetime(since, removedIn string) error {
 	}
 	if from != nil && to != nil && !from.LessThan(to) {
 		return fmt.Errorf("since %s is not below removedIn %s", since, removedIn)
+	}
+	return nil
+}
+
+// checkSince refuses a since above the bundle's version for a feature of the bundle's own chart: such a feature
+// would not exist in the chart the bundle describes. Other charts' versions are unrelated and not compared.
+func checkSince(f Feature, chart, version string) error {
+	if f.Since == "" || f.Chart != chart {
+		return nil
+	}
+	v, err := semver.StrictNewVersion(version)
+	if err != nil {
+		return fmt.Errorf("bundle version %q is not semver: %w", version, err)
+	}
+	if semver.MustParse(f.Since).GreaterThan(v) {
+		return fmt.Errorf("since %s is above the bundle's %s %s", f.Since, chart, version)
 	}
 	return nil
 }

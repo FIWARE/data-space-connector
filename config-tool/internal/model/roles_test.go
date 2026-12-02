@@ -70,6 +70,15 @@ func TestCatalogue(t *testing.T) {
 	}
 }
 
+// TestSinceOfAnotherChartNotCompared pins that a feature's since is compared only with its own chart's version.
+func TestSinceOfAnotherChartNotCompared(t *testing.T) {
+	const taFeature = "group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}"
+	fsys := catalogueFS(t, taFeature, "group: operator, chart: trust-anchor, keys: [trusted-issuers-list], since: 2.0.0}")
+	if _, err := Versions(fsys); err != nil {
+		t.Fatalf("Versions: %v", err)
+	}
+}
+
 func TestCatalogueValidation(t *testing.T) {
 	const (
 		didFeature   = "{id: identity.did, title: DID, summary: Publish a DID, group: identity, keys: [did]}"
@@ -113,6 +122,7 @@ func TestCatalogueValidation(t *testing.T) {
 		{"since not semver", "keys: [did]", "keys: [did], since: '10.16'", `features[1] (identity.did): since "10.16" is not semver`},
 		{"removedIn not semver", "keys: [did]", "keys: [did], removedIn: next", `features[1] (identity.did): removedIn "next" is not semver`},
 		{"since not below removedIn", "keys: [did]", "keys: [did], since: 10.16.0, removedIn: 10.16.0", "features[1] (identity.did): since 10.16.0 is not below removedIn 10.16.0"},
+		{"since above the bundle version", "keys: [did]", "keys: [did], since: 1.0.1", "features[1] (identity.did): since 1.0.1 is above the bundle's " + chart + " 1.0.0"},
 		{"render malformed", "keys: [did]", "keys: [did], renders: [{path: 'did..x', value: true}]", "features[1] (identity.did): renders[0]: roundtrip: invalid path"},
 		{"render path missing", "keys: [did]", "keys: [did], renders: [{value: true}]", "features[1] (identity.did): renders[0]: path is missing"},
 		{"render wildcard", "keys: [did]", "keys: [did], renders: [{path: did.*, value: true}]", `features[1] (identity.did): renders[0]: "did.*" holds "*"`},

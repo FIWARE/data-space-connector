@@ -52,7 +52,7 @@ func TestFeatureChoicesExcluded(t *testing.T) {
 			base := preset(t, shipped, model.RoleProvider, nil, toggles)
 			recorded := maps.Clone(base.Features)
 			want := map[string]FeatureChoice{
-				featIssuer:  {Offer: model.OfferRecommended, Preset: true, Enabled: true, Source: SourcePreset},
+				featIssuer:  {Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourcePreset},
 				featWallets: {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
 				featEIDAS:   {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
 			}

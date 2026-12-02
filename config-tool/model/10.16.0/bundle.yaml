@@ -160,7 +160,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 26
+revision: 27
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -180,62 +180,262 @@ recognize:
   # A loaded TIR address answers its foundation, so the leaf re-renders instead of being pinned (ADR 0022).
   - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress', answer: dataspace.tirAddress,
      stage: foundations, kind: value}
+# since is set only where doc/release-notes names the release that introduced the feature (tracing 10.1.0,
+# Tempo/Grafana 10.2.0). Every other feature predates what the notes record, so its since stays empty (unbounded).
 features:
-  - {id: identity.issuer, title: Credential issuance, group: identity, keys: [keycloak, vcCredentials],
-     summary: "Issue Verifiable Credentials to your users (Keycloak, OID4VCI)",
-     consequence: "Without credential issuance your users cannot get Verifiable Credentials to prove who they are."}
-  - {id: identity.did, title: DID document, group: identity, keys: [did],
-     summary: "Publish the organization's DID document (did:web/did:key)",
-     consequence: "Without a DID document other participants cannot resolve your identity or verify what you sign."}
-  - {id: identity.statuslist, title: Credential revocation, group: identity, keys: [statusListServer],
-     summary: Revoke issued credentials (token status list)}
-  - {id: identity.vcoperator, title: Credentials as Kubernetes resources, group: identity, keys: [vc-operator, vcCredentials],
-     summary: Manage credential definitions as Kubernetes resources}
-  - {id: identity.wallets, title: Wallet clients, group: identity, requires: [identity.issuer],
-     keys: [keycloak.realm.wallets], summary: Preset clients for the Lissi and EUDI wallets}
-  - {id: identity.eidas, title: eIDAS identity, group: identity, requires: [identity.issuer],
-     keys: [elsi, decentralizedIam.vcAuthentication.vcverifier.deployment.eidas],
-     summary: eIDAS/ELSI certificate-based identity and validation}
-  - {id: access.verification, title: Credential verification, group: access, keys: [decentralizedIam.vcAuthentication],
-     summary: "Verify incoming credentials, hand out access tokens (VCVerifier + local Trusted Issuers List)",
-     consequence: "Without credential verification this connector cannot accept a participant's access token."}
-  - {id: access.policies, title: Policy enforcement, group: access, keys: [decentralizedIam.odrlAuthorization],
-     summary: Enforce ODRL policies on every request (APISIX + OPA + ODRL-PAP),
-     consequence: "Without policy enforcement nothing checks who may access your data services."}
-  - {id: data.scorpio, title: NGSI-LD data service, group: data, keys: [scorpio],
-     summary: An NGSI-LD context broker as the data service,
-     consequence: "Without the NGSI-LD data service you offer no data unless you protect a data service of your own."}
-  - {id: data.external, title: Your own data services, group: data, requires: [access.policies],
-     keys: [decentralizedIam.odrlAuthorization.apisix.routes], summary: Protect data services you run yourself}
-  - {id: contract.tmforum, title: TMForum contract APIs, group: contracts, keys: [tm-forum-api],
-     summary: TMForum product/contract APIs}
-  - {id: contract.management, title: Contract management, group: contracts, requires: [contract.tmforum, access.policies],
-     keys: [contract-management], summary: Turn orders into access policies automatically}
-  - {id: market.local, title: Local marketplace, group: marketplace, requires: [contract.tmforum],
-     keys: [marketplace], summary: A marketplace of your own (BAE)}
-  - {id: market.central, title: Central marketplace, group: marketplace, requires: [contract.tmforum],
-     keys: [contract-management], summary: "Publish into the data space's central marketplace"}
-  - {id: dsp.edc, title: Dataspace Protocol (DSP), group: interop, keys: [fdsc-edc, identityhub, registration],
-     summary: "Dataspace Protocol via EDC, with DCP identity (IdentityHub)"}
-  - {id: dsp.rainbow, title: Rainbow DSP, group: interop, keys: [rainbow],
-     summary: The Rust DSP implementation (Rainbow)}
-  - {id: dsp.config, title: Data space configuration, group: interop, keys: [dataSpaceConfig],
-     summary: Serve /.well-known/data-space-configuration}
-  - {id: consent.provider, title: Consent enforcement, group: consent, requires: [access.policies],
-     keys: [consent-facade, consent-owner-resolver], summary: Enforce data-subject consent on provider APIs}
-  - {id: consent.authority, title: Consent authority, group: consent, chart: trust-anchor,
-     keys: [consentManagement, consent-manager, consent-facade], summary: "Run the data space's consent manager"}
-  - {id: ta.registry, title: Trusted Issuers Registry, group: operator, chart: trust-anchor, keys: [trusted-issuers-list],
-     summary: Trusted Issuers Registry + Trusted Issuers List API,
-     consequence: "Without the Trusted Issuers Registry participants cannot check which issuers the data space trusts."}
-  - {id: ta.onboarding, title: Participant onboarding, group: operator, chart: trust-anchor,
-     keys: [trusted-issuers-list.ingress.til], summary: Participant onboarding}
-  - {id: obs.tracing, title: Tracing, group: observability,
-     keys: [tracing, opentelemetry-collector, opentelemetry-operator], summary: Distributed traces from every component}
-  - {id: obs.traceStore, title: Trace store, group: observability, keys: [tempo, grafana],
-     summary: Store and browse traces (Tempo + Grafana)}
-  - {id: obs.metrics, title: Metrics, group: observability, keys: [prometheus, grafana, fdsc-dashboard],
-     summary: Metrics and dashboards}
+  - id: identity.issuer
+    title: Credential issuance
+    group: identity
+    keys: [keycloak]
+    summary: Issue Verifiable Credentials to your users so they can prove who they are
+    consequence: "Without credential issuance your users cannot get Verifiable Credentials to prove who they are."
+    suggests: [identity.did, identity.statuslist]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/KEYCLOAK.md#what-keycloak-does-in-the-data-space
+    renders:
+      - {path: keycloak.enabled, value: true, whenDisabled: render, off: false}
+  - id: identity.did
+    title: DID document
+    group: identity
+    keys: [did]
+    summary: Publish your organization's DID document so others can verify what you sign
+    consequence: "Without a DID document other participants cannot resolve your identity or verify what you sign."
+    docs: doc/deployment-integration/roles/consumer/README.md#did
+    renders:
+      - {path: did.enabled, value: true}
+  - id: identity.statuslist
+    title: Credential revocation
+    group: identity
+    keys: [statusListServer]
+    summary: Revoke credentials you issued, through a token status list
+    suggests: [identity.issuer]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#databases
+    renders:
+      - {path: statusListServer.enabled, value: true}
+  # vcCredentials belongs to the operator alone: its template creates CRs whose CRDs only the operator installs.
+  - id: identity.vcoperator
+    title: Credentials as Kubernetes resources
+    group: identity
+    keys: [vc-operator, vcCredentials]
+    summary: Manage credential definitions as Kubernetes resources
+    docs: doc/deployment-integration/roles/operator/README.md#deployment-values
+    renders:
+      - {path: vc-operator.enabled, value: true}
+      - {path: vcCredentials.enabled, value: true}
+  - id: identity.wallets
+    title: Wallet clients
+    group: identity
+    requires: [identity.issuer]
+    keys: [keycloak.realm.wallets]
+    summary: Preset clients for the Lissi and EUDI wallets
+    docs: doc/deployment-integration/roles/KEYCLOAK.md#credential-encryption--wallet-interop
+    renders:
+      - {path: keycloak.realm.wallets.enabled, value: true}
+  - id: identity.eidas
+    title: eIDAS identity
+    group: identity
+    requires: [identity.issuer]
+    keys: [elsi, decentralizedIam.vcAuthentication.vcverifier.deployment.eidas]
+    summary: Sign and check identities with eIDAS qualified certificates
+    suggests: [access.verification]
+    docs: doc/deployment-integration/eidas/README.md
+    renders:
+      - {path: elsi.enabled, value: true}
+  # The access features switch the components, never decentralizedIam.vcAuthentication or .odrlAuthorization:
+  # vc-authentication also carries the bundled Postgres other features use (k3s/consumer.yaml does the same).
+  # The standalone credentials-config-service stays off: the verifier serves its API itself (role guide matrix).
+  - id: access.verification
+    title: Credential verification
+    group: access
+    keys: [decentralizedIam.vcAuthentication]
+    summary: Check incoming credentials against the issuers the data space trusts, and hand out access tokens
+    consequence: "Without credential verification this connector cannot accept a participant's access token."
+    suggests: [access.policies]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#authentication-verifiable-credential-verification
+    renders:
+      - {path: decentralizedIam.vcAuthentication.vcverifier.enabled, value: true, whenDisabled: render, off: false}
+      - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.enabled, value: true, whenDisabled: render,
+         off: false}
+  # OPA runs inside the gateway pod and has no switch of its own.
+  - id: access.policies
+    title: Policy enforcement
+    group: access
+    keys: [decentralizedIam.odrlAuthorization]
+    summary: Enforce the access policies you define on every request to your services
+    consequence: "Without policy enforcement nothing checks who may access your data services."
+    suggests: [access.verification]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#authorization-policy-enforcement
+    renders:
+      - {path: decentralizedIam.odrlAuthorization.odrl-pap.enabled, value: true, whenDisabled: render, off: false}
+      - {path: decentralizedIam.odrlAuthorization.apisix.enabled, value: true, whenDisabled: render, off: false}
+  - id: data.scorpio
+    title: NGSI-LD data service
+    group: data
+    keys: [scorpio]
+    summary: An NGSI-LD context broker as the data service
+    consequence: "Without the NGSI-LD data service you offer no data unless you protect a data service of your own."
+    suggests: [access.policies]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#databases
+    renders:
+      - {path: scorpio.enabled, value: true, whenDisabled: render, off: false}
+  # Configured by its questions (US-5.3), so it renders no switch.
+  - id: data.external
+    title: Your own data services
+    group: data
+    requires: [access.policies]
+    keys: [decentralizedIam.odrlAuthorization.apisix.routes]
+    summary: Protect data services you run yourself
+    docs: doc/deployment-integration/roles/provider/README.md#apisix-configuration
+  - id: contract.tmforum
+    title: TMForum contract APIs
+    group: contracts
+    keys: [tm-forum-api]
+    summary: Standard TMForum APIs for product offerings, orders and contracts
+    suggests: [contract.management]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#tmforum-api
+    renders:
+      - {path: tm-forum-api.enabled, value: true, whenDisabled: render, off: false}
+  # Shares contract-management.enabled with market.central: the subchart stays on while either is on.
+  - id: contract.management
+    title: Contract management
+    group: contracts
+    requires: [contract.tmforum, access.policies]
+    keys: [contract-management]
+    summary: Turn orders into access policies automatically
+    docs: doc/deployment-integration/roles/provider/README.md#contract-management
+    renders:
+      - {path: contract-management.enabled, value: true, whenDisabled: render, off: false}
+  - id: market.local
+    title: Local marketplace
+    group: marketplace
+    requires: [contract.tmforum]
+    keys: [marketplace]
+    summary: A marketplace of your own, where customers browse and order your offerings
+    suggests: [contract.management]
+    needs: [mongo]
+    docs: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md
+    renders:
+      - {path: marketplace.enabled, value: true}
+  - id: market.central
+    title: Central marketplace
+    group: marketplace
+    requires: [contract.tmforum]
+    keys: [contract-management]
+    summary: "Publish into the data space's central marketplace"
+    docs: doc/deployment-integration/roles/provider/README.md#participating-in-a-central-marketplace
+    renders:
+      - {path: contract-management.enabled, value: true, whenDisabled: render, off: false}
+  - id: dsp.edc
+    title: Dataspace Protocol (DSP)
+    group: interop
+    keys: [fdsc-edc, identityhub, registration]
+    summary: Negotiate contracts and transfer data over the Dataspace Protocol, with decentralized identity (DCP)
+    suggests: [identity.did, dsp.config]
+    needs: [postgres, vault]
+    docs: doc/deployment-integration/roles/provider/README.md#fdsc-edc-dataspace-protocol
+    renders:
+      - {path: fdsc-edc.enabled, value: true, whenDisabled: render, off: false}
+      - {path: identityhub.enabled, value: true}
+      - {path: registration.enabled, value: true}
+  - id: dsp.rainbow
+    title: Rainbow DSP
+    group: interop
+    keys: [rainbow]
+    summary: The Dataspace Protocol through a lightweight implementation written in Rust
+    suggests: [dsp.config]
+    needs: [postgres]
+    docs: doc/RAINBOW_INTEGRATION.md
+    renders:
+      - {path: rainbow.enabled, value: true}
+  - id: dsp.config
+    title: Data space configuration
+    group: interop
+    keys: [dataSpaceConfig]
+    summary: Serve /.well-known/data-space-configuration
+    docs: doc/DSP_INTEGRATION.md
+    renders:
+      - {path: dataSpaceConfig.enabled, value: true}
+  - id: consent.provider
+    title: Consent enforcement
+    group: consent
+    requires: [access.policies]
+    keys: [consent-facade, consent-owner-resolver]
+    summary: Enforce data-subject consent on provider APIs
+    suggests: [access.verification]
+    docs: doc/CONSENT_MANAGEMENT.md#enabling
+    renders:
+      - {path: consent-facade.enabled, value: true}
+      - {path: consent-owner-resolver.enabled, value: true}
+  - id: consent.authority
+    title: Consent authority
+    group: consent
+    chart: trust-anchor
+    keys: [consentManagement, consent-manager, consent-facade]
+    summary: "Run the data space's consent manager"
+    suggests: [ta.registry]
+    docs: doc/CONSENT_MANAGEMENT.md#enabling
+    renders:
+      - {path: consentManagement.enabled, value: true}
+      - {path: consent-manager.enabled, value: true}
+      - {path: consent-facade.enabled, value: true}
+  - id: ta.registry
+    title: Trusted Issuers Registry
+    group: operator
+    chart: trust-anchor
+    keys: [trusted-issuers-list]
+    summary: Keep the list of issuers the data space trusts and serve it to every participant
+    consequence: "Without the Trusted Issuers Registry participants cannot check which issuers the data space trusts."
+    docs: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
+    renders:
+      - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
+  # Configured by its questions (US-5.3), so it renders no switch.
+  - id: ta.onboarding
+    title: Participant onboarding
+    group: operator
+    chart: trust-anchor
+    keys: [trusted-issuers-list.ingress.til]
+    summary: Let new participants register with the data space
+    suggests: [ta.registry]
+    docs: doc/deployment-integration/roles/operator/README.md#participant-onboarding
+  # opentelemetry-operator.enabled is the otelOperator modes' key; tracing works without the operator.
+  - id: obs.tracing
+    title: Tracing
+    group: observability
+    keys: [tracing, opentelemetry-collector, opentelemetry-operator]
+    summary: Distributed traces from every component
+    suggests: [obs.traceStore]
+    needs: [otlp]
+    docs: doc/deployment-integration/observability/README.md#enabling-tracing
+    since: 10.1.0
+    renders:
+      - {path: tracing.enabled, value: true}
+      - {path: opentelemetry-collector.enabled, value: true}
+  - id: obs.traceStore
+    title: Trace store
+    group: observability
+    keys: [tempo, grafana]
+    summary: Store the traces in the cluster and browse them
+    suggests: [obs.tracing]
+    docs: doc/deployment-integration/observability/README.md#grafana-tempo-backend-in-cluster
+    since: 10.2.0
+    renders:
+      - {path: tempo.enabled, value: true}
+      - {path: grafana.enabled, value: true}
+  - id: obs.metrics
+    title: Metrics
+    group: observability
+    keys: [prometheus, grafana, fdsc-dashboard]
+    summary: Metrics and dashboards
+    docs: doc/deployment-integration/observability/README.md
+    renders:
+      - {path: prometheus.enabled, value: true}
+      - {path: grafana.enabled, value: true}
+      - {path: fdsc-dashboard.enabled, value: true}
 # Floors: measured footprint without load, doc/deployment-integration/roles/PREREQUISITES.md#sizing.
 # consumer-provider has no row there and takes the provider's.
 roles:
@@ -246,8 +446,8 @@ roles:
     floor: {memory: 0.8Gi, cpu: 50m, measuredWith: 10.13.2}
     docs: doc/deployment-integration/roles/consumer/README.md
     features:
-      identity.issuer: recommended
-      identity.did: recommended
+      identity.issuer: required
+      identity.did: required
       identity.statuslist: available
       identity.vcoperator: available
       identity.wallets: available
@@ -277,14 +477,14 @@ roles:
     floor: {memory: 2.3Gi, cpu: 200m, measuredWith: 10.13.2}
     docs: doc/deployment-integration/roles/provider/README.md
     features:
-      identity.issuer: recommended
-      identity.did: recommended
+      identity.issuer: required
+      identity.did: required
       identity.statuslist: available
       identity.vcoperator: available
       identity.wallets: available
       identity.eidas: available
-      access.verification: recommended
-      access.policies: recommended
+      access.verification: required
+      access.policies: required
       data.scorpio: recommended
       data.external: available
       contract.tmforum: available
@@ -308,14 +508,14 @@ roles:
     floor: {memory: 2.3Gi, cpu: 200m, measuredWith: 10.13.2}
     docs: doc/deployment-integration/roles/consumer-provider/README.md
     features:
-      identity.issuer: recommended
-      identity.did: recommended
+      identity.issuer: required
+      identity.did: required
       identity.statuslist: available
       identity.vcoperator: available
       identity.wallets: available
       identity.eidas: available
-      access.verification: recommended
-      access.policies: recommended
+      access.verification: required
+      access.policies: required
       data.scorpio: recommended
       data.external: available
       contract.tmforum: available
@@ -358,7 +558,7 @@ roles:
       dsp.config: not-offered
       consent.provider: not-offered
       consent.authority: available
-      ta.registry: recommended
+      ta.registry: required
       ta.onboarding: available
       obs.tracing: not-offered
       obs.traceStore: not-offered
@@ -448,8 +648,8 @@ rules:
       The DID resolves on another host than the one serving its DID document. Pin the DID document host to the
       DID's host, or reset the DID to derived.
     doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
-  # Whether a component deploys is read from its enabledKeys (rendered, loaded, else the chart default), not from
-  # the features: the tool renders no enabled key until US-5.3, so a feature that is off still deploys (ADR 0024).
+  # Whether a component deploys is read from its enabledKeys (rendered, loaded, else the chart default). Features
+  # render their switches, so once a role is chosen a feature that is off no longer deploys (ADR 0032, Decision 5).
   - id: java-memory-limit
     severity: warning
     stage: foundations
@@ -1501,8 +1701,9 @@ infrastructure:
               A Vault token with read and write access to the connector's KV v2 engine, mounted at /v1/secret
               (vault.hashicorp.paths.secret). The engine has to exist already: the bundled Vault's setup does not
               run against an existing one.
-  # The switch belongs to obs.tracing (US-5.3), so bundled writes nothing. The subchart workloads carry static env
-  # elements, which external writes as well; the elements that turn tracing on stay with the feature.
+  # obs.tracing renders the collector switch: bundled writes nothing, external overrides it with false (ADR 0032).
+  # The subchart workloads carry static env elements, which external writes as well; the elements that turn tracing
+  # on stay with the feature.
   - id: otlp
     title: Tracing (OTLP collector)
     help: Where the components send their traces.

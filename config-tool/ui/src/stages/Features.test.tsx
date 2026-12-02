@@ -36,6 +36,7 @@ const PINNED: Target = {
 const PRESETS: Record<string, Record<string, FeatureState>> = {
   consumer: { [ISSUER.id]: PRESET_ON },
   provider: { [ISSUER.id]: PRESET_ON, [BROKER.id]: PRESET_ON },
+  'consumer-provider': { [ISSUER.id]: PRESET_ON, [BROKER.id]: PRESET_ON },
 }
 
 /** The store on S5 after `role` was picked, with `features` laid over its preset. */
@@ -127,6 +128,15 @@ describe('Features', () => {
     expect(screen.queryByRole('checkbox', { name: REGISTRY.title })).not.toBeInTheDocument()
     expect(box(ISSUER.title)).toBeChecked()
     expect(box(TRACING.title)).not.toBeChecked()
+  })
+
+  it('lists the required features in their own section first', async () => {
+    renderFeatures(onFeatures('consumer-provider'))
+    await findBox(ISSUER.title)
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    expect(headings).toEqual(['Required for Consumer + Provider', 'Recommended for Consumer + Provider', AVAILABLE_SECTION])
+    expect(titlesIn('Required for Consumer + Provider')).toEqual([ISSUER.title])
+    expect(box(ISSUER.title)).toBeChecked()
   })
 
   it('points to step 2 while no role is picked', async () => {
@@ -242,6 +252,16 @@ describe('Features', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(box(ISSUER.title)).toBeChecked()
     expect(server.toggles()).toHaveLength(0)
+  })
+
+  it('asks before turning off a required feature and marks the choice', async () => {
+    const server = serverFeatures()
+    renderFeatures(onFeatures('consumer-provider'), { features: server.features })
+    await userEvent.click(await findBox(ISSUER.title))
+    expect(screen.getByRole('dialog', { name: `Turn off ${ISSUER.title}?` })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: TURN_OFF }))
+    await waitFor(() => expect(box(ISSUER.title)).not.toBeChecked())
+    expect(rowOf(ISSUER.title)).toHaveTextContent('required for Consumer + Provider — you turned it off')
   })
 
   it('turns the feature off on confirm and marks the choice', async () => {

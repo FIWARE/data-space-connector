@@ -222,7 +222,7 @@ func TestFeaturesEndpoint(t *testing.T) {
 	}{
 		{name: "choices without a toggle", profile: provider, want: http.StatusOK},
 		{name: "recommended feature turned off", profile: provider, toggle: &featureToggle{Feature: featureVerification},
-			want: http.StatusOK, wantChoice: &profile.FeatureChoice{ID: featureVerification, Offer: model.OfferRecommended,
+			want: http.StatusOK, wantChoice: &profile.FeatureChoice{ID: featureVerification, Offer: model.OfferRequired,
 				Preset: true, Enabled: false, Deliberate: true, Source: profile.SourceUser}},
 		{name: "not-offered feature of the chart turned on", profile: consumer, toggle: &featureToggle{Feature: featureMarket, Enabled: true},
 			want: http.StatusOK, wantChoice: &profile.FeatureChoice{ID: featureMarket, Offer: model.OfferNotOffered,
