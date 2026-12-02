@@ -765,18 +765,19 @@ rules:
     stage: infrastructure
     clusterWideOwner: {}
     message: >-
-      {{ .dependency }} runs once per cluster, and the scan shows this release does not run it: {{ .reasons }}
-      ({{ .releases }}). Choose "already in the cluster", or another participant's next upgrade fails or removes it.
+      {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
+      ({{ .releases }}). Choose "Use the one already in the cluster" (mode cluster). Installing a second copy with
+      the connector fails on the objects the other release already owns.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: cluster-wide-owner-unverified
     severity: warning
     stage: infrastructure
     clusterWideOwnerUnverified: {}
     message: >-
-      {{ .dependency }} runs once per cluster and another participant runs in this cluster ({{ .reasons }}), but the
-      tool could not see which release runs it. Keep "bundled" only if this release installed it: "already in the
-      cluster" uninstalls it from this release on the next upgrade, for cert-manager also the ClusterIssuers the other
-      participants issue from.
+      {{ .dependency }} runs once per cluster, and another participant runs in this cluster ({{ .reasons }}), but the
+      tool could not see which release runs it. Keep "Install with the connector" (mode bundled) only if this release
+      installed it. Switching to "Use the one already in the cluster" (mode cluster) uninstalls it from this release on
+      the next upgrade, and for cert-manager also the ClusterIssuers the other participants issue from.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: release-collision
     severity: error
@@ -787,7 +788,7 @@ rules:
       The release {{ .release }} ({{ .chart }}) in namespace {{ .namespace }} collides with this one:
       {{ .collision }}. Use the suggested free namespace and release name, or, if it is this very release, confirm
       reconfiguring it.
-    doc: doc/adr/0031-config-tool-cluster-wide-ownership.md#8-collisions
+    doc: config-tool/README.md#cluster-wide-ownership
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -1601,7 +1602,8 @@ infrastructure:
         - admissionWebhooks.autoGenerateCert.enabled=true
       why: >-
         The OpenTelemetry operator owns the cluster-wide opentelemetry.io CRDs and a pod webhook; a second release that
-        installs it fails on the resources the first one owns.
+        installs it fails on the resources the first one owns. The chart's own auto-instrumentation still needs the
+        operator in the participant's release.
       doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
     modes:
       - id: bundled

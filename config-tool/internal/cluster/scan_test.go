@@ -920,3 +920,32 @@ func TestScanDeadlineBindsCallsIgnoringContext(t *testing.T) {
 		})
 	}
 }
+
+// TestControllerAnnotations pins the annotation tests ownership judges controllers by.
+func TestControllerAnnotations(t *testing.T) {
+	const ns, rel = "operators", "operators"
+	tests := []struct {
+		name          string
+		f             Finding
+		of, annotated bool
+	}{
+		{"own", Finding{Kind: KindController, ReleaseName: rel, ReleaseNamespace: ns}, true, true},
+		{"other release", Finding{Kind: KindController, ReleaseName: "provider", ReleaseNamespace: ns}, false, true},
+		{"other namespace", Finding{Kind: KindController, ReleaseName: rel, ReleaseNamespace: "provider"}, false, true},
+		{"unannotated", Finding{Kind: KindController}, false, false},
+		{"release, not a controller", Finding{Kind: KindRelease, ReleaseName: rel, ReleaseNamespace: ns}, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.f.IsControllerOf(ns, rel); got != tc.of {
+				t.Errorf("IsControllerOf = %v, want %v", got, tc.of)
+			}
+			if got := tc.f.HasReleaseAnnotations(); got != tc.annotated {
+				t.Errorf("HasReleaseAnnotations = %v, want %v", got, tc.annotated)
+			}
+		})
+	}
+	if (Finding{Kind: KindController}).IsControllerOf("", "") {
+		t.Error("an empty release owns an unannotated controller")
+	}
+}

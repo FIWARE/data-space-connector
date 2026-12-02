@@ -741,13 +741,37 @@ func TestGenerateClusterWideOwner(t *testing.T) {
 	}
 }
 
-// TestGenerateRefusesChangedSource refuses answers given over other values than the file now holds.
-func TestGenerateRefusesChangedSource(t *testing.T) {
+// TestGenerateWarnsOnSource renders a profile whose values file changed or went missing, as reopening it in the GUI does.
+func TestGenerateWarnsOnSource(t *testing.T) {
 	path := writeProfile(t, validProfile+"source: {file: values.yaml, root: \"\", sha256: "+strings.Repeat("0", sha256.Size*2)+"}\n")
-	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "values.yaml"), []byte("keycloak: {}\n"), roundtrip.ValuesFileMode); err != nil {
-		t.Fatal(err)
+	name := filepath.Join(filepath.Dir(path), "values.yaml")
+	// The load error that follows " (" depends on the platform and the parser.
+	notLoaded := fmt.Sprintf(strings.Split(sourceNotLoaded, " (%v)")[0], name)
+	tests := []struct {
+		name string
+		// values is written as the profile's source file; nil leaves it missing.
+		values []byte
+		want   string
+	}{
+		{name: "changed", values: []byte("keycloak: {}\n"), want: fmt.Sprintf(sourceChanged, name)},
+		{name: "missing", want: notLoaded},
+		{name: "broken", values: []byte("keycloak: [\n"), want: notLoaded},
 	}
-	if _, _, err := executeSplit(t, "generate", "-p", path); !errors.Is(err, errSourceChanged) {
-		t.Fatalf("error = %v, want %v", err, errSourceChanged)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Remove(name)
+			if tc.values != nil {
+				if err := os.WriteFile(name, tc.values, roundtrip.ValuesFileMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, stderr, err := executeSplit(t, "generate", "-p", path)
+			if !errors.Is(err, errGeneratePending) {
+				t.Fatalf("error = %v, want only %v; stderr %q", err, errGeneratePending, stderr)
+			}
+			if !strings.Contains(stderr, warningPrefix+tc.want) {
+				t.Errorf("stderr = %q, want the warning %q", stderr, tc.want)
+			}
+		})
 	}
 }

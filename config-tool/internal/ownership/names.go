@@ -25,6 +25,9 @@ const (
 	// CollisionSameRelease: a release of the target's namespace, name and chart; it is reopened or a second
 	// participant given the same names.
 	CollisionSameRelease Collision = "sameRelease"
+	// CollisionUninstalled: a release of the target's namespace and name was uninstalled with its history kept;
+	// Helm refuses to install that name again until the history is purged.
+	CollisionUninstalled Collision = "uninstalled"
 )
 
 // TargetCollision is one existing release that collides with the target.
@@ -62,6 +65,11 @@ func Collisions(scan *cluster.Result, t profile.Target, postgresCluster bool) []
 func collision(r Release, t profile.Target, postgresCluster bool) (Collision, bool) {
 	sameNamespace, sameName := r.Namespace == t.Namespace, r.Name == t.ReleaseName
 	switch {
+	case r.uninstalled():
+		// Its objects are gone; only the history in its namespace holds the name.
+		if sameNamespace && sameName {
+			return CollisionUninstalled, true
+		}
 	case sameNamespace && sameName && r.Chart == t.Chart:
 		return CollisionSameRelease, true
 	case sameNamespace && sameName:
@@ -96,7 +104,7 @@ func FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result, postgre
 	}
 	namespace, ns := free(cmp.Or(p.Target.Namespace, seed), profile.MaxNamespaceLength, func(v string) bool {
 		for _, r := range existing {
-			if r.Namespace == v && namespaceClash(r, chart, postgresCluster) {
+			if r.Namespace == v && !r.uninstalled() && namespaceClash(r, chart, postgresCluster) {
 				return true
 			}
 		}
@@ -104,7 +112,7 @@ func FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result, postgre
 	})
 	name, nameOK := free(cmp.Or(p.Target.ReleaseName, seed), profile.MaxReleaseNameLength, func(v string) bool {
 		for _, r := range existing {
-			if r.Name == v {
+			if r.Name == v && (!r.uninstalled() || r.Namespace == namespace) {
 				return true
 			}
 		}

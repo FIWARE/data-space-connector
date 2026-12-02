@@ -691,6 +691,17 @@ variables from the `Instrumentation` custom resource.
    (`opentelemetry-operator.enabled: true`). This deploys the operator
    and registers the `Instrumentation` CRD.
 
+3. **One release per cluster.** The operator is cluster-wide: its CRDs
+   and its pod-mutation webhook exist once per cluster, so only one
+   connector release in a cluster can set
+   `opentelemetry-operator.enabled: true`.
+   `tracing.autoInstrumentation.enabled` works only in that release. Its
+   post-install hook waits for the webhook Service
+   `<release>-opentelemetry-operator-webhook` in the release's own
+   namespace, so in any other release the install or upgrade fails at the
+   Helm timeout. See
+   [Installing the operators once](../roles/PREREQUISITES.md#installing-the-operators-once).
+
 ### Enabling Auto-Instrumentation
 
 Enable the operator and auto-instrumentation with these values:
@@ -822,6 +833,17 @@ variables from the `Instrumentation` custom resource.
 2. **OpenTelemetry Operator** must be enabled
    (`opentelemetry-operator.enabled: true`). This deploys the operator
    and registers the `Instrumentation` CRD.
+
+3. **One release per cluster.** The operator is cluster-wide: its CRDs
+   and its pod-mutation webhook exist once per cluster, so only one
+   connector release in a cluster can set
+   `opentelemetry-operator.enabled: true`.
+   `tracing.autoInstrumentation.enabled` works only in that release. Its
+   post-install hook waits for the webhook Service
+   `<release>-opentelemetry-operator-webhook` in the release's own
+   namespace, so in any other release the install or upgrade fails at the
+   Helm timeout. See
+   [Installing the operators once](../roles/PREREQUISITES.md#installing-the-operators-once).
 
 ### Enabling Auto-Instrumentation
 

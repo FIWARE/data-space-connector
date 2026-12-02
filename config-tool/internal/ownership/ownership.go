@@ -26,7 +26,7 @@ const (
 	ReasonDeclared Reason = "declared"
 )
 
-// statusUninstalled is the Helm status of a release uninstalled with its history kept; its objects are gone.
+// statusUninstalled is the Helm status of a release uninstalled with its history kept.
 const statusUninstalled = "uninstalled"
 
 // Release is an existing connector or Trust Anchor release, as the UI shows it.
@@ -38,6 +38,12 @@ type Release struct {
 	State     string `json:"state,omitempty"`
 	// postgresCluster is cluster.Finding.PostgresCluster; only collisions read it.
 	postgresCluster bool
+}
+
+// uninstalled reports whether r was uninstalled with its history kept: its objects are gone, but Helm still holds
+// its name in its namespace.
+func (r Release) uninstalled() bool {
+	return r.State == statusUninstalled
 }
 
 // Refusal is why one cluster-wide dependency must not be bundled by the target release.
@@ -55,7 +61,7 @@ type Refusal struct {
 func OtherReleases(scan *cluster.Result, t profile.Target) []Release {
 	var out []Release
 	for _, r := range releases(scan) {
-		if r.Namespace != t.Namespace || r.Name != t.ReleaseName {
+		if !r.uninstalled() && (r.Namespace != t.Namespace || r.Name != t.ReleaseName) {
 			out = append(out, r)
 		}
 	}
@@ -68,7 +74,7 @@ func OtherReleases(scan *cluster.Result, t profile.Target) []Release {
 func Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[string]Refusal {
 	out := map[string]Refusal{}
 	others := OtherReleases(scan, p.Target)
-	own := func(f cluster.Finding) bool { return ownController(f, p.Target) }
+	own := func(f cluster.Finding) bool { return f.IsControllerOf(p.Target.Namespace, p.Target.ReleaseName) }
 	for _, d := range b.Infrastructure {
 		if _, ok := d.Mode(model.ModeBundled); !d.ClusterWide || !ok {
 			continue
@@ -99,22 +105,10 @@ func Refusals(b model.Bundle, p profile.Profile, scan *cluster.Result) map[strin
 		}
 		// Only another release's annotations, or no served CRD, show that the target does not run the controller.
 		r.Verified = scanned && (probe.Status == cluster.StatusNotFound ||
-			slices.ContainsFunc(r.Controllers, annotated))
+			slices.ContainsFunc(r.Controllers, cluster.Finding.HasReleaseAnnotations))
 		out[d.ID] = r
 	}
 	return out
-}
-
-// ownController reports whether f is a controller annotated with target t; a target without a name owns nothing.
-func ownController(f cluster.Finding, t profile.Target) bool {
-	return f.Kind == cluster.KindController && t.ReleaseName != "" &&
-		f.ReleaseName == t.ReleaseName && f.ReleaseNamespace == t.Namespace
-}
-
-// annotated reports whether f carries Helm release annotations; for a controller that is not the target's own, the
-// only evidence that the target does not run it.
-func annotated(f cluster.Finding) bool {
-	return f.ReleaseName != ""
 }
 
 // dependencyProbe returns the probe result of d's detect entry; false without a reachable scan reporting it.
@@ -137,7 +131,7 @@ func probeResult(scan *cluster.Result, id string) (cluster.ProbeResult, bool) {
 	return scan.Probes[i], true
 }
 
-// releases lists the scan's releases that are not uninstalled, sorted; nil unless the releases probe found some.
+// releases lists the scan's releases, uninstalled ones included, sorted; nil unless the releases probe found some.
 func releases(scan *cluster.Result) []Release {
 	probe, ok := probeResult(scan, model.ProbeReleases)
 	if !ok || probe.Status != cluster.StatusFound {
@@ -145,7 +139,7 @@ func releases(scan *cluster.Result) []Release {
 	}
 	var out []Release
 	for _, f := range probe.Items {
-		if f.Kind != cluster.KindRelease || f.State == statusUninstalled {
+		if f.Kind != cluster.KindRelease {
 			continue
 		}
 		out = append(out, Release{

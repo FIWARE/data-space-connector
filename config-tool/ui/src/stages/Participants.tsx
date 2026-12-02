@@ -24,6 +24,7 @@ import {
   SHARED_CLUSTER_HINT,
   SHARED_CLUSTER_LABEL,
   UNDO,
+  uninstalledText,
   USE_FREE,
 } from './targetText'
 import { UNKNOWN_REASON } from './infrastructureText'
@@ -34,11 +35,12 @@ const COLLISION_TEXT: Record<Collision, (c: TargetCollision) => string> = {
   [Collision.NamespaceTaken]: (c) => namespaceTakenText(c.release),
   [Collision.OtherChart]: (c) => otherChartText(c.release),
   [Collision.SameRelease]: (c) => sameReleaseText(c.release),
+  [Collision.Uninstalled]: (c) => uninstalledText(c.release),
 }
 
 /** The collisions shown under the namespace field; every other kind is about the release name. */
 const NAMESPACE_COLLISIONS: readonly Collision[] = [Collision.NamespaceTaken]
-const RELEASE_COLLISIONS: readonly Collision[] = [Collision.OtherNamespace, Collision.OtherChart, Collision.SameRelease]
+const RELEASE_COLLISIONS: readonly Collision[] = [Collision.OtherNamespace, Collision.OtherChart, Collision.SameRelease, Collision.Uninstalled]
 
 function reconfigured(state: ReturnType<typeof useStore>['state']): boolean {
   return reconfiguring(state.answers, state.reconfigure)

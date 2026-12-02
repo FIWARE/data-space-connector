@@ -17,6 +17,7 @@ export const Collision = {
   NamespaceTaken: 'namespaceTaken',
   OtherChart: 'otherChart',
   SameRelease: 'sameRelease',
+  Uninstalled: 'uninstalled',
 } as const
 export type Collision = (typeof Collision)[keyof typeof Collision]
 

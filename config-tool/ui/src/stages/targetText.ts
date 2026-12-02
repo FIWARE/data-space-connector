@@ -67,6 +67,11 @@ export function sameReleaseText(r: Release): string {
   return `${r.name} already exists in ${r.namespace}. Confirm that you reconfigure it, or install this participant under free names.`
 }
 
+/** A release of the target's namespace and name was uninstalled with its history kept; Helm still holds the name. */
+export function uninstalledText(r: Release): string {
+  return `${r.name} in ${r.namespace} was uninstalled with its history kept, and Helm refuses to install that name there again. Use free names, or purge the history with helm uninstall ${r.name} -n ${r.namespace}.`
+}
+
 /** The confirmation offered for the same release. */
 export function reconfigureLabel(name: string): string {
   return `Reconfigure the existing release ${name}`

@@ -58,7 +58,8 @@ printed URL yourself. `dsc-config --no-browser` only prints the URL.
 `dsc-config generate -p <name>.dscprofile.yaml [-o values.yaml]` renders a saved
 [profile](#profiles) without the GUI (stdout by default). It refuses a profile with an unanswered or malformed Target field, naming the file and the field,
 because rendering needs a complete target. A profile with a `source` loads that values file from its own directory and
-renders over it like the GUI, and is refused when the file no longer matches the recorded digest. It then renders the answers, so bundle and profile errors surface, and
+renders over it like the GUI. As on reopening the profile in the GUI, a changed file is still loaded with a warning,
+and a missing or broken one gives a warning and renders the answers alone. It then renders the answers, so bundle and profile errors surface, and
 prints every [finding](#rules-and-findings) to stderr (`warning: Stage 3 Foundations, answers.did.method: ...`), fails
 on an error finding only, and otherwise stops with "writing values.yaml lands with US-7.1". An existing output file is refused until the render
 epic decides how rendered keys merge with overrides (ADR 0015).
@@ -924,6 +925,7 @@ collision:
 | `namespaceTaken` | the target namespace holds another release of the same chart, or of the other chart while both render `postgres` |
 | `otherChart` | a release of the target's namespace and name is of the other chart |
 | `sameRelease` | a release of the target's namespace, name and chart: reopened, or a second participant with the same names |
+| `uninstalled` | a release of the target's namespace and name was uninstalled with its history kept (`--keep-history`); Helm refuses that name there until the history is purged |
 
 Only `sameRelease` can be confirmed, with *Reconfigure the existing release `<name>`*. The confirmation is session
 state, dropped with the scan when the target changes, and reaches the rule as `reconfigure` on `POST /api/render`.
@@ -1005,7 +1007,7 @@ Stage 6 (US-5.5) the existing Keycloak's URL, realm, issuer and endpoints, deriv
 | `vault-external-references` | warning | a final value still names `<release>-vault` |
 | `otel-auto-instrumentation-without-own-operator` | error | `otelOperator` is `cluster` and the final values turn on `tracing.autoInstrumentation.enabled`: the chart's restart hook waits for a webhook only the in-release operator creates (`valueSet`, which ignores `false`) |
 
-The last three use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
+The three `*-external-references` rules use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
 or string inside a JSON leaf that names a resolved host as a hostname, outside the `skip` subtrees. The tool does not
 rewrite keys it does not own, so the user fixes each by hand: for Keycloak `vcCredentials.issuers[*].{issuerURL,tokenURL}`,
 the dashboard's issuer and `identityhub.bootstrap.kidCheck.keycloakUrl`; for tracing a pinned endpoint element, the
@@ -1018,6 +1020,9 @@ on a mode (an unknown or repeated id fails the bundle, as does an `infra.*` id i
 TM Forum, charging backend and fdsc-edc env lists, and the rules above. `GET /api/infrastructure` adds per mode
 `excludes` (closed), `omits` and `elements` (the list elements it may write), and per question a `requirement`
 (`{keys: [{source, answer}], purpose}`, where `answer` is the answer id a templated key reads).
+Revision 25 adds the dependency `otelOperator` with its `install:` entry. Revision 26 adds
+`otel-auto-instrumentation-without-own-operator` and makes `valueSet` ignore a final `false`. US-4.6 kept revision 26
+and added `chartDefault` on `postgres` and the rules of [Cluster-wide ownership](#cluster-wide-ownership).
 
 ## Features (Stage 5)
 

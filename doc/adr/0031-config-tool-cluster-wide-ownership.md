@@ -147,6 +147,11 @@ Stage 1 error `release-collision`:
 | `namespaceTaken` | another release of the target's chart is in the target namespace, or one of the other chart while both render the CR `postgres` | free suggestion |
 | `otherChart` | the target's namespace and name, but the other chart | free suggestion |
 | `sameRelease` | the target's namespace, name and chart | *Reconfigure the existing release* or the free suggestion |
+| `uninstalled` | the target's namespace and name, held by a release uninstalled with its history kept | free suggestion, or purging the history |
+
+An uninstalled release's objects are gone, so it never refuses a dependency or takes a namespace, but Helm still
+holds its name in its namespace: `helm install` refuses to reuse it and `helm upgrade --install` finds no deployed
+release. `FreeTarget` therefore skips that name in that namespace too.
 
 `sameRelease` is either the release being reopened or a second participant typed with the same names, so it stays
 an error until the user confirms reconfiguring. The confirmation is session state (`AppState.reconfigure`, keyed by

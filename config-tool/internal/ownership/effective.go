@@ -90,6 +90,8 @@ func Settle(b model.Bundle, p profile.Profile, res *load.Result) profile.Profile
 // Suggest merges US-4.3's detection over scan (nil for none) with the refusals: a refused cluster-wide dependency
 // whose choice is unset or a tool suggestion gets cluster, a refused choice whose refusal has gone is cleared, and a
 // loaded bundled is kept, its stored suggestion cleared. The user's choice is never touched.
+// Detection reads the scan-time OwnRelease while refusals compare annotations with p.Target, so scan must have been
+// taken for p.Target; Stage 4 drops the scan on every target change.
 func Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result, v render.Values) map[string]detect.Suggestion {
 	out := map[string]detect.Suggestion{}
 	if scan != nil {

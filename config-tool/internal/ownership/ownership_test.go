@@ -299,8 +299,12 @@ func TestCollisions(t *testing.T) {
 		{"Trust Anchor beside a connector with postgres", taTarget, true, []cluster.Finding{consent},
 			[]Collision{CollisionNamespaceTaken}},
 		{"Trust Anchor beside the k3s consent-authority", taTarget, true, []cluster.Finding{withoutPostgres(consent)}, nil},
-		{"uninstalled release ignored", providerTarget, true, []cluster.Finding{{Kind: cluster.KindRelease, Name: provider,
-			Namespace: provider, Detail: connector, State: statusUninstalled}}, nil},
+		{"uninstalled release with the same names", providerTarget, true, []cluster.Finding{uninstalled(provider, provider, connector)},
+			[]Collision{CollisionUninstalled}},
+		{"uninstalled release of the other chart, same names", providerTarget, true,
+			[]cluster.Finding{uninstalled(provider, provider, trustAnchor)}, []Collision{CollisionUninstalled}},
+		{"uninstalled release, name elsewhere", providerTarget, true, []cluster.Finding{uninstalled("elsewhere", provider, connector)}, nil},
+		{"uninstalled release in the namespace", providerTarget, true, []cluster.Finding{uninstalled(provider, "other", connector)}, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -357,6 +361,11 @@ func TestFreeTarget(t *testing.T) {
 			Suggestion{provider + "-2", provider + "-2"}, true},
 		{"custom role seeded from the chart", roled(model.RoleCustom), true, nil, Suggestion{connector, connector}, true},
 		{"no role seeded from the chart", roled(""), true, nil, Suggestion{connector, connector}, true},
+		{"uninstalled release holds its name", typed(provider, provider), true,
+			[]cluster.Finding{uninstalled(provider, provider, connector)}, Suggestion{provider, provider + "-2"}, true},
+		{"uninstalled release frees name elsewhere and namespace", typed(provider, provider), true,
+			[]cluster.Finding{uninstalled("elsewhere", provider, connector), uninstalled(provider, "other", connector)},
+			Suggestion{}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -376,9 +385,16 @@ func TestFreeTarget(t *testing.T) {
 	}
 }
 
+// uninstalled is a release uninstalled with its history kept.
+func uninstalled(namespace, name, chart string) cluster.Finding {
+	f := rel(namespace, name, chart)
+	f.State = statusUninstalled
+	return f
+}
+
 func TestOtherReleases(t *testing.T) {
 	scan := scanOf(releaseProbe(rel(provider, provider, connector), rel(consumer, consumer, connector),
-		rel("a", "trust-anchor", trustAnchor)))
+		rel("a", "trust-anchor", trustAnchor), uninstalled("b", "gone", connector)))
 	got := OtherReleases(scan, target(provider, provider, connector))
 	want := []string{"a/trust-anchor", "consumer/consumer"}
 	var names []string

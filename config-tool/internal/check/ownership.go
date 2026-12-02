@@ -33,6 +33,7 @@ var collisionText = map[ownership.Collision]string{
 	ownership.CollisionNamespaceTaken: "it already lives in this namespace and would share its fixed-name objects",
 	ownership.CollisionOtherChart:     "it has this namespace and release name but is of the other chart",
 	ownership.CollisionSameRelease:    "it has this namespace, release name and chart",
+	ownership.CollisionUninstalled:    "it was uninstalled with its history kept, and Helm refuses to reuse its name in this namespace",
 }
 
 // clusterWideOwner returns one finding per refused cluster-wide dependency whose effective mode is bundled and whose

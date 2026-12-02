@@ -28,6 +28,7 @@ import {
   releaseText,
   sameReleaseText,
   SHARED_CLUSTER_LABEL,
+  uninstalledText,
   USE_FREE,
 } from './targetText'
 
@@ -499,6 +500,7 @@ describe('Target: other participants', () => {
     [Collision.NamespaceTaken, { ...PROVIDER, name: 'consumer' }, namespaceTakenText({ ...PROVIDER, name: 'consumer' })],
     [Collision.OtherChart, { ...PROVIDER, chart: TRUST_ANCHOR }, otherChartText({ ...PROVIDER, chart: TRUST_ANCHOR })],
     [Collision.SameRelease, PROVIDER, sameReleaseText(PROVIDER)],
+    [Collision.Uninstalled, { ...PROVIDER, state: 'uninstalled' }, uninstalledText({ ...PROVIDER, state: 'uninstalled' })],
   ])('shows a %s collision as an error with the free names', async (kind, release, text) => {
     const user = userEvent.setup()
     mockCluster(() => found([{ kind, release }], [release]))

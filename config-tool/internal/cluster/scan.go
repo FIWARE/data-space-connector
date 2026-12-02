@@ -105,6 +105,18 @@ func (f Finding) IsForeignController() bool {
 	return f.Kind == KindController && !f.OwnRelease
 }
 
+// IsControllerOf reports whether f is a controller whose Helm annotations name release in namespace; false for an
+// empty release, so a names-free lookup owns nothing.
+func (f Finding) IsControllerOf(namespace, release string) bool {
+	return f.Kind == KindController && release != "" && f.ReleaseName == release && f.ReleaseNamespace == namespace
+}
+
+// HasReleaseAnnotations reports whether f carries Helm release annotations. For a controller that is not the
+// target's own, that is the only evidence that the target does not run it.
+func (f Finding) HasReleaseAnnotations() bool {
+	return f.ReleaseName != ""
+}
+
 // ControllerSeen reports whether the probe saw the controller Deployment of its API group.
 func (p ProbeResult) ControllerSeen() bool {
 	return slices.ContainsFunc(p.Items, func(f Finding) bool { return f.Kind == KindController })
