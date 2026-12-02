@@ -9,17 +9,25 @@ import { participantsScan, ScanStatus } from '../state/scan'
 /** Pause after the last target edit before ownership is asked again. */
 const OWNERSHIP_DEBOUNCE_MS = 300
 
-/** The ownership answer for the current target and the scan Stage 1 lists from; undefined without a finished scan,
- *  while the first answer is pending, or when the request failed. */
-export function useTargetOwnership(): Ownership | undefined {
+/** What Stage 1 shows of the ownership judgement; both empty without a finished scan or before the first answer. */
+export interface TargetOwnership {
+  ownership?: Ownership
+  /** Message of the last failed request for the current scan. */
+  error?: string
+}
+
+/** The ownership answer for the scan Stage 1 lists from. The last answer for that scan stays shown while a request
+ *  for edited names is pending, so the list does not flicker on every keystroke. */
+export function useTargetOwnership(): TargetOwnership {
   const { state } = useStore()
   const latest = useRef(state)
   const started = useRef(false)
   const scan = participantsScan(state.answers, state.session)
   const result = scan?.status === ScanStatus.Done ? scan.result : undefined
   const { target, role } = state.answers
-  const asked = JSON.stringify([target.namespace, target.releaseName, target.chart, target.sharedCluster ?? false, role ?? ''])
-  const [answer, setAnswer] = useState<{ result: ScanResult; asked: string; ownership: Ownership }>()
+  // `sharedCluster` only feeds refusals, which Stage 4 shows, so ticking the box asks nothing new here.
+  const asked = JSON.stringify([target.namespace, target.releaseName, target.chart, role ?? ''])
+  const [answer, setAnswer] = useState<{ result: ScanResult } & TargetOwnership>()
 
   useEffect(() => {
     latest.current = state
@@ -33,9 +41,9 @@ export function useTargetOwnership(): Ownership | undefined {
         fetchOwnership(toProfile(latest.current), latest.current.loaded?.sha256, result, controller.signal).then(
           (ownership) => {
             started.current = true
-            setAnswer({ result, asked, ownership })
+            setAnswer({ result, ownership })
           },
-          () => controller.signal.aborted || setAnswer(undefined),
+          (e: unknown) => controller.signal.aborted || setAnswer({ result, error: e instanceof Error ? e.message : String(e) }),
         ),
       started.current ? OWNERSHIP_DEBOUNCE_MS : 0,
     )
@@ -44,5 +52,5 @@ export function useTargetOwnership(): Ownership | undefined {
       controller.abort()
     }
   }, [result, asked])
-  return answer && answer.result === result && answer.asked === asked ? answer.ownership : undefined
+  return answer && answer.result === result ? { ownership: answer.ownership, error: answer.error } : {}
 }

@@ -13,6 +13,7 @@ import {
   lookupUnreachableText,
   namespaceTakenText,
   noneFoundText,
+  ownershipFailedText,
   otherChartText,
   otherNamespaceText,
   reconfigureLabel,
@@ -107,7 +108,11 @@ export function FreeTargetLine({ ownership }: { ownership?: Ownership }) {
 }
 
 /** Why the scan Stage 1 lists from says nothing about other releases, or undefined when it does. */
-function lookupStatusText(ownership: Ownership | undefined, scan: ReturnType<typeof participantsScan>): string | undefined {
+function lookupStatusText(
+  ownership: Ownership | undefined,
+  error: string | undefined,
+  scan: ReturnType<typeof participantsScan>,
+): string | undefined {
   if (!scan) return undefined
   const context = scan.key.context
   switch (scan.status) {
@@ -120,18 +125,20 @@ function lookupStatusText(ownership: Ownership | undefined, scan: ReturnType<typ
   }
   const releases = scan.result?.probes.find((p) => p.id === ProbeId.Releases)
   if (releases && (releases.status === ProbeStatus.Denied || releases.status === ProbeStatus.Failed)) return releasesUnreadText(releases.reason)
+  if (error !== undefined) return ownershipFailedText(error)
   return ownership && ownership.otherReleases.length === 0 ? noneFoundText(context) : undefined
 }
 
-/** The shared-cluster checkbox, the names-free lookup and the read-only list of the releases found. */
-export function Participants({ ownership }: { ownership?: Ownership }) {
+/** The shared-cluster checkbox, the names-free lookup and the read-only list of the releases found; `error` is a
+ *  failed ownership request. */
+export function Participants({ ownership, error }: { ownership?: Ownership; error?: string }) {
   const { state, dispatch } = useStore()
   const target = state.answers.target
   const lookupKey = lookupKeyOf(state.answers, state.session)
   const look = useScan(lookupKey, ScanSlot.Lookup, false)
   const scan = participantsScan(state.answers, state.session)
   const releases = ownership?.otherReleases ?? []
-  const status = lookupStatusText(ownership, scan)
+  const status = lookupStatusText(ownership, error, scan)
   return (
     <div className="panel">
       <label className="inline">

@@ -245,7 +245,7 @@ export function Target() {
   const set = (change: Partial<TargetAnswers>) => dispatch({ type: 'setTarget', target: change })
   const { model, error: modelError } = useModel()
   const cluster = target.type === TargetType.Cluster
-  const ownership = useTargetOwnership()
+  const { ownership, error: ownershipError } = useTargetOwnership()
 
   const chartVersions = model?.charts.find((c) => c.name === target.chart)?.versions
 
@@ -309,7 +309,7 @@ export function Target() {
         <p className="hint">ⓘ Both appear in generated service URLs and in the Trust Anchor registration.</p>
       </div>
 
-      <Participants ownership={ownership} />
+      <Participants ownership={ownership} error={ownershipError} />
 
       <div className="panel">
         <h3>Chart</h3>

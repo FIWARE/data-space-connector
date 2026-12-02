@@ -18,8 +18,10 @@ import {
   ALREADY_DETECTED_HINT,
   LOOKUP_BUTTON,
   namespaceTakenText,
+  noneFoundText,
   otherChartText,
   otherNamespaceText,
+  ownershipFailedText,
   reconfigureLabel,
   reconfiguringText,
   releasesUnreadText,
@@ -31,6 +33,7 @@ import {
 
 // The footer counts every stage, and the mocked bundle's cert-manager mode stays unchosen in these tests.
 const INFRA_OPEN = 1
+const HTTP_UNPROCESSABLE = 422
 const KUBECONFIG = '/home/me/.kube/config'
 const ONE_FILE: ContextsAnswer = { paths: [KUBECONFIG], contexts: ['dev', 'prod'], current: 'dev' }
 const TWO_FILES: ContextsAnswer = { paths: ['/a/config', '/b/config'], contexts: ['dev', 'prod'], current: 'prod' }
@@ -351,7 +354,7 @@ describe('Target: other participants', () => {
     freeTarget: FREE,
   })
 
-  function mockCluster(ownership: (body: OwnershipBody) => Ownership, scan: (params: URLSearchParams) => ScanResult = () => emptyScan('dev')) {
+  function mockCluster(ownership: (body: OwnershipBody) => Ownership | number, scan: (params: URLSearchParams) => ScanResult = () => emptyScan('dev')) {
     return mockApi(() => ONE_FILE, MODEL, undefined, undefined, undefined, undefined, undefined, undefined, undefined, scan, undefined, ownership)
   }
 
@@ -405,13 +408,46 @@ describe('Target: other participants', () => {
 
   it('takes the free names with Use these, dropping the scan but keeping the lookup', async () => {
     const user = userEvent.setup()
-    mockCluster(() => found())
-    renderTarget(UNNAMED, SESSION)
+    mockCluster(() => found([{ kind: Collision.SameRelease, release: PROVIDER }]))
+    const named = { ...NAMED, chart: DSC, chartVersion: '10.16.0' }
+    const key = { kubeconfig: KUBECONFIG, context: 'dev', release: 'provider', namespace: 'provider', chart: DSC, chartVersion: '10.16.0' }
+    renderTarget(named, { ...SESSION, scan: { key, id: 'stage-4', status: 'done', progress: [], result: emptyScan('dev') } })
     await lookUp(user)
+    await waitFor(() => expect(probe.state.session.lookup?.status).toBe('done'))
+    expect(probe.state.session.scan?.status).toBe('done')
     await user.click(await screen.findByRole('button', { name: USE_FREE }))
     expect(probe.state.answers.target).toMatchObject(FREE)
     expect(probe.state.session.scan).toBeUndefined()
     expect(probe.state.session.lookup?.status).toBe('done')
+  })
+
+  it('keeps the list without asking again when the checkbox is ticked, and while names are typed', async () => {
+    const user = userEvent.setup()
+    const asked: OwnershipBody[] = []
+    mockCluster((body) => {
+      asked.push(body)
+      return found()
+    })
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('list', { name: 'Detected:' })
+    const before = asked.length
+    await user.click(screen.getByRole('checkbox', { name: SHARED_CLUSTER_LABEL }))
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    expect(screen.getByText(ALREADY_DETECTED_HINT)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Release name'), '-x')
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    await waitFor(() => expect(asked.at(-1)?.profile.target.releaseName).toBe('provider-x'))
+    expect(asked.slice(before).every((b) => b.profile.target.releaseName !== 'provider')).toBe(true)
+  })
+
+  it('tells a failed ownership request from an empty cluster', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => HTTP_UNPROCESSABLE)
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    expect(await screen.findByText(ownershipFailedText(`ownership refused (${HTTP_UNPROCESSABLE})`))).toBeInTheDocument()
+    expect(screen.queryByText(noneFoundText('dev'))).not.toBeInTheDocument()
   })
 
   it('drops the lookup on a context change', async () => {

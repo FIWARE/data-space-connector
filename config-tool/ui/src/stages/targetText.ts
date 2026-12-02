@@ -36,6 +36,11 @@ export function lookupFailedText(error: string): string {
   return `The lookup did not run: ${error}.`
 }
 
+/** The scan ran but the ownership request failed, so nothing is known about other releases yet. */
+export function ownershipFailedText(error: string): string {
+  return `Could not judge the releases found: ${error}. Correct the namespace or release name, or look again.`
+}
+
 /** One detected release, e.g. "provider in provider — data-space-connector 10.16.0, deployed". */
 export function releaseText(r: Release): string {
   const chart = r.version ? `${r.chart} ${r.version}` : r.chart
