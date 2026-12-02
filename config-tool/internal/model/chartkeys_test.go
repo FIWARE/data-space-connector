@@ -26,6 +26,7 @@ type subchartOnlyKey struct {
 // sets them. Each was checked by hand against the subchart release named here; re-check on a dependency bump.
 var subchartOnlyKeys = []subchartOnlyKey{
 	{chart, "decentralizedIam.odrlAuthorization.apisix.routes", "odrl-authorization (in decentralized-iam 2.1.30)", "2.4.4"},
+	{chart, "decentralizedIam.odrlAuthorization.apisix.enabled", "odrl-authorization (in decentralized-iam 2.1.30)", "2.4.4"},
 	{trustAnchor, "trusted-issuers-list.ingress.til", "trusted-issuers-list", "0.19.2"},
 }
 

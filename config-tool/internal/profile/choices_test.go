@@ -116,17 +116,17 @@ func TestFeatureChoices(t *testing.T) {
 		want FeatureChoice
 	}{
 		{"recommended turned off by the user", consumer,
-			FeatureChoice{ID: featIssuer, Offer: model.OfferRecommended, Preset: true, Enabled: false, Deliberate: true, Source: SourceUser}},
+			FeatureChoice{ID: featIssuer, Offer: model.OfferRequired, Preset: true, Enabled: false, Deliberate: true, Source: SourceUser}},
 		{"not-offered turned on by the user", consumer,
 			FeatureChoice{ID: featMarketLocal, Offer: model.OfferNotOffered, Enabled: true, Deliberate: true, Source: SourceUser}},
 		{"available turned on by the values file", consumer,
 			FeatureChoice{ID: featRainbow, Offer: model.OfferAvailable, Enabled: true, Deliberate: true, Source: SourceLoaded}},
 		{"user choice equal to the preset", consumer,
-			FeatureChoice{ID: featDID, Offer: model.OfferRecommended, Preset: true, Enabled: true, Source: SourceUser}},
+			FeatureChoice{ID: featDID, Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourceUser}},
 		{"absent not-offered feature", consumer,
 			FeatureChoice{ID: featScorpio, Offer: model.OfferNotOffered, Source: SourcePreset}},
 		{"absent recommended feature", bare,
-			FeatureChoice{ID: featVerification, Offer: model.OfferRecommended, Preset: true, Enabled: true, Source: SourcePreset}},
+			FeatureChoice{ID: featVerification, Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourcePreset}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

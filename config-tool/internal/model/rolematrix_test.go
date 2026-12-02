@@ -148,7 +148,7 @@ func (m matrix) offer(compCol, col int, row []string) (Offer, error) {
 	}
 	switch text {
 	case cellRequired:
-		return OfferRecommended, nil
+		return OfferRequired, nil
 	case cellOptional:
 		return OfferAvailable, nil
 	case cellNotOffered:
@@ -350,7 +350,7 @@ func TestRoleMatrixMutations(t *testing.T) {
 	}{
 		{"single-component feature flipped", func(t *testing.T, src string) string {
 			return setCell(t, src, "Keycloak", "Provider", cellOptional)
-		}, `role "provider", feature "identity.issuer": bundle says recommended, matrix says available (component "Keycloak")`},
+		}, `role "provider", feature "identity.issuer": bundle says required, matrix says available (component "Keycloak")`},
 		{"one component of several flipped", func(t *testing.T, src string) string {
 			return setCell(t, src, "OPA", "Provider", cellOptional)
 		}, `role "provider", feature "access.policies": components "APISIX" and "OPA" disagree`},
