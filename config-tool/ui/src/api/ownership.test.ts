@@ -17,7 +17,7 @@ const REFUSED: Ownership = {
   ...emptyOwnership(),
   otherReleases: [OTHER],
   refusals: { certManager: { dependency: 'certManager', reasons: [RefusalReason.OtherRelease], releases: [OTHER], verified: false } },
-  suggestions: { certManager: { action: 'set', mode: 'cluster', probe: ProbeId.CertManager } },
+  suggestions: { certManager: { action: 'set', mode: 'cluster', probe: ProbeId.CertManager, refused: [RefusalReason.OtherRelease] } },
   collisions: [{ kind: Collision.SameRelease, release: OTHER }],
   freeTarget: { namespace: 'provider-2', releaseName: 'provider-2' },
 }
