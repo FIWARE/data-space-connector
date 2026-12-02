@@ -25,17 +25,25 @@ footer counter, and summaries that name no component. Dependency resolution on t
    target bundle, because `model/1.3.6/bundle.yaml` has no `features:`; the exclusion still comes from the target
    bundle's Stage 4 modes. (c) Shared-path owners and the `value`/`off` agreement group by `(chart, path)`:
    `consent-facade` is a path in both charts and the two are unrelated.
-   **Feature states.** "On" and "off" above are decided per feature from three states, never from
-   `p.FeatureEnabled` (which folds them together):
-   - *No role chosen* (`p.Role == ""`, so `p.Features` is empty): the pass renders nothing for any feature, neither
-     `value` nor `off`. An unanswered role is an unanswered question and emits no key, so a Stage 3 render before
-     Stage 2, or a load without a role, keeps every chart default.
+   **Feature states.** "On" and "off" above come from the state Stage 5 already shows: `effectiveState` in
+   `internal/profile/choices.go`, which `FeatureChoices` (the toggles) and `RoleChangeTo` (the role-change summary)
+   share (ADR 0019). The render calls the same function through an exported wrapper (Step 4), never its own rule and
+   never `p.FeatureEnabled` (which treats every unrecorded feature as off). So the toggle the user sees, the summary
+   and the render cannot drift apart. `effectiveState` gives:
    - *Recorded* (`p.Features[id]` exists, any source): `Enabled: true` is on, `Enabled: false` is off.
-   - *Role chosen, not recorded*: `ApplyPreset` records only `required`/`recommended`/`available`, so this is a
-     `not-offered` feature (or one the role does not list) that no user toggle or load turned on. It counts as **off**
-     and writes `off` at its `render` paths. This is deliberate: it is what makes a Consumer actually drop Scorpio,
-     TMForum and contract management. A user or a loaded file that turns such a feature on records it (US-2.2), so it
-     is then *recorded*.
+   - *Not recorded*: the role's preset value, which is on exactly when the offer `Recommends()` (`required` or
+     `recommended`, Decision 4) and off otherwise (`available`, `not-offered`, or not listed by the role). This covers
+     a profile saved with an older bundle revision: opening it only adds a `RevisionNotes` entry and does not re-apply
+     the preset, so a feature that a later revision adds, or makes `recommended`/`required`, is unrecorded there.
+     Stage 5 shows it on, and the render writes `value`. An unrecorded `not-offered` feature is off and writes `off`
+     at its `render` paths, which is what makes a Consumer actually drop Scorpio, TMForum and contract management.
+     A user or a loaded file that turns such a feature on records it (US-2.2).
+   - *Excluded* by a chosen mode: off (`effectiveState` already applies the exclusion), and the path then belongs to
+     the mode (above).
+   The render adds exactly two rules on top: with *no role chosen* (`p.Role == ""`, so `p.Features` is empty) the pass
+   renders nothing for any feature, neither `value` nor `off`, because an unanswered role is an unanswered question
+   and emits no key (a Stage 3 render before Stage 2, or a load without a role, keeps every chart default); and the
+   chart scope (a) above.
    **Mode targets win.** Some infrastructure modes write the same switch as a feature, because the mode decides how the
    dependency is provided while the feature decides whether it is wanted. Whenever a compiled mode target is active
    (its `When` gate holds) at a render path, the feature render is dropped for that path and the mode target's value
@@ -98,7 +106,8 @@ Extend `model.Feature` (`config-tool/internal/model/roles.go`):
     targets: `keycloak.enabled` (`keycloak: external` excludes `identity.issuer`) and `opentelemetry-collector.enabled`
     (`otlp: external`, whose dependency lists `obs.tracing`). `opentelemetry-operator.enabled` is not a render at all
     (Step 3). A test row covers each exception and one refused collision.
-- Add `OfferRequired` to the offers, add `Offer.Recommends()`, and switch every `OfferRecommended` comparison to it.
+- Add `OfferRequired` to the offers, add `Offer.Recommends()`, and switch every `OfferRecommended` comparison to it,
+  including the preset fallback in `effectiveState` (`profile/choices.go`), which the render shares from Step 4 on.
   `checkRole` refuses `required` on *Custom*, like `recommended`.
 - Table-driven tests in `internal/model/roles_test.go`: one row per refusal, each asserting its error text.
 
@@ -199,11 +208,14 @@ render, load and provider tests are unchanged because nothing renders `renders` 
 
 ### Step 4: Render enabled features (`internal/render`)
 - Add a feature pass (`internal/render/features.go`) to `Render`. It implements Decision 2 including the chart scope:
-  it takes the features of the catalogue bundle (`profile.CatalogueBundle`) whose `Chart` is the target chart, reads
-  their state per the three *feature states* of Decision 2 (no role → skip the pass; recorded → `Enabled`; role
-  chosen but unrecorded → off), and the exclusion via `p.Exclusion(b).Features` of the target bundle `b`.
-  `p.FeatureEnabled`/`FeaturesOn` alone are not enough, because they treat a feature of another chart, and every
-  feature of a role-less profile, as off. It groups owners by `(chart, path)`, and drops a render at any path where a
+  it takes the features of the catalogue bundle (`profile.CatalogueBundle`) whose `Chart` is the target chart. Their
+  state comes from one exported function in `internal/profile`, `(Profile).FeatureStates(cat, b model.Bundle)
+  map[string]FeatureState`, which runs `effectiveState` for every feature of `cat` with the exclusion of the target
+  bundle `b` (`p.Exclusion(b).Features`). `FeatureChoices` and `RoleChangeTo` keep calling `effectiveState`, which
+  uses `Offer.Recommends()` instead of `== OfferRecommended` from Step 1 on. The pass skips itself when
+  `p.Role == ""` and applies the chart scope; it has no state rule of its own. `Render` gets the resolved catalogue
+  through a new `Options.Catalogue` (callers fill it from `profile.CatalogueBundle`; empty when no role is chosen).
+  It groups owners by `(chart, path)`, and drops a render at any path where a
   compiled mode target is active (mode targets win). It emits `Leaf`s with
   `Provenance{Foundation: "feature.<id>", Fn: "feature"}`; a shared path gets the sorted owner ids in `Answers`.
   Hand-edit pinning (`Options.Overrides`) applies as it does for foundation targets.
@@ -233,6 +245,10 @@ render, load and provider tests are unchanged because nothing renders `renders` 
     `decentralizedIam.odrlAuthorization.{odrl-pap,apisix}.enabled`); a recorded `Enabled: false` writes `off`; under the Consumer preset the unrecorded
     `not-offered` `data.scorpio` writes `scorpio.enabled: false`; the same feature turned on by `source: user`
     writes `true`.
+  - Render and Stage 5 agree: a role-chosen profile with a `recommended` (and one with a `required`) feature left
+    unrecorded, as after opening a profile of an older bundle revision, renders `value` at that feature's paths, not
+    `off`. For every feature of the role's chart, the on/off state behind the rendered leaves equals `Enabled` in
+    `FeatureChoices` for the same profile.
   - Mode precedence: `obs.tracing` on with `otlp: bundled` writes `opentelemetry-collector.enabled: true`, and with
     `otlp: external` writes `false` from the mode target (provenance names the mode foundation, not the feature).
     No combination writes `opentelemetry-operator.enabled` from a feature.
