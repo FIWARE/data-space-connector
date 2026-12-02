@@ -115,6 +115,12 @@ nav:
       - Marketplace Integration: MARKETPLACE_INTEGRATION.md
       - Central Marketplace: CENTRAL_MARKETPLACE.md
       - Rainbow Integration: RAINBOW_INTEGRATION.md
+      - Data Space Eventing:
+          - Overview and Demo: EVENTING.md
+          - How it Works: eventing/architecture.md
+          - Interoperability Specification: eventing/specification.md
+          - Participant Setup: eventing/participant-setup.md
+          - Trust Anchor Setup: eventing/trust-anchor-setup.md
   - Operations & Production:
       - Production (Vault & Identity): deployment-integration/production/VAULT.md
       - Observability: deployment-integration/observability/README.md
@@ -144,4 +150,13 @@ nav:
           - "ADR-0007: Test Both Deployment Paths": adr/0007-test-both-deployment-paths.md
           - "ADR-0008: DSC Consent Manager": adr/0008-dsc-consent-manager.md
           - "ADR-0009: fdsc-edc Multi-dataspace via Additional Properties": adr/0009-fdsc-edc-multi-dataspace-via-additional-properties.md
+          - "ADR-0010: Events Routes as a Validated Operator Snippet": adr/0010-events-routes-as-validated-operator-snippet.md
+          - "ADR-0011: CloudEvents over OID4VP": adr/0011-cloudevents-over-oid4vp.md
+          - "ADR-0012: Detect Removal by Diffing the Registry": adr/0012-detect-removal-by-diffing-the-registry.md
+          - "ADR-0013: Authorize Events per Publisher and Type": adr/0013-authorize-events-per-publisher-and-type.md
+          - "ADR-0014: Attribute Local Trust to the Data Space": adr/0014-attribute-local-trust-to-the-dataspace.md
+          - "ADR-0015: CloudEvents Webhook Handshake": adr/0015-cloudevents-webhook-handshake.md
+          - "ADR-0016: Publisher in the Authority Release": adr/0016-publisher-in-the-authority-release.md
+          - "ADR-0017: Best-effort Stateless Event Delivery": adr/0017-best-effort-stateless-event-delivery.md
+          - "ADR-0018: No Event Payload Signature": adr/0018-no-event-payload-signature.md
       - Ongoing Work: ONGOING_WORK.md
