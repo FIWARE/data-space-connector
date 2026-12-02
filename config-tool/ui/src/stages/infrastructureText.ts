@@ -54,6 +54,8 @@ const PROBE_LABELS: Record<string, string> = {
   [ProbeId.Releases]: 'Connector and trust-anchor releases',
 }
 
+const OTEL_OPERATOR_LABEL = 'OpenTelemetry operator'
+
 const STATUS_TEXT: Record<ProbeStatus, string> = {
   found: 'found',
   notFound: 'not found',
@@ -175,8 +177,10 @@ export function foundText(p: ProbeResult): string {
       return `${label}: ${classes(items, 'controller')}`
     case ProbeId.StorageClasses:
       return `${label}: ${classes(items, 'provisioner')}`
-    case ProbeId.OTel:
-      return `${label}: ${items.map((f) => `${f.name}${f.version ? ` (${f.version})` : ''}`).join(', ')}`
+    case ProbeId.OTel: {
+      const crds = items.filter((f) => f.kind === FindingKind.Resource)
+      return `${label}: ${crds.map((f) => `${f.name}${f.version ? ` (${f.version})` : ''}`).join(', ')}; ${controllers(OTEL_OPERATOR_LABEL, p)}`
+    }
     case ProbeId.Releases:
       return `Releases: ${items.map((f) => `${f.name} in ${f.namespace ?? ''} (${f.detail ?? ''} ${f.version ?? ''}, ${f.state ?? ''})`).join(', ')}`
     default:

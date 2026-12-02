@@ -729,7 +729,7 @@ dependency's mode and marks the card *pre-selected by detection in `<context>`*;
 | `mongoOperator` | API group `mongodbcommunity.mongodb.com`, the community operator Deployment | `mongo` mode |
 | `ingressClasses` | IngressClasses, the default one, the controller | summary only |
 | `storageClasses` | StorageClasses, the default one, the provisioner | summary only |
-| `otel` | the `opentelemetry.io` CRDs that are served | summary only |
+| `otel` | the `opentelemetry.io` CRDs that are served, the OpenTelemetry operator Deployment | `otelOperator` mode |
 | `releases` | Helm release Secrets (`owner=helm`) of `data-space-connector` and `trust-anchor` | summary only |
 
 A served API group is `found`. The controller Deployment adds namespace, version and its
