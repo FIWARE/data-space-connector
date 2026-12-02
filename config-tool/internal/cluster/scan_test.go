@@ -118,6 +118,12 @@ func mongoController(annotations map[string]string) *appsv1.Deployment {
 		annotations, "quay.io/mongodb/mongodb-kubernetes-operator:0.13.0@sha256:abc")
 }
 
+func otelController(annotations map[string]string) *appsv1.Deployment {
+	return deployment("telemetry", "opentelemetry-operator", map[string]string{
+		"app.kubernetes.io/name": "opentelemetry-operator", "app.kubernetes.io/component": "controller-manager", versionLabel: "0.162.0",
+	}, annotations, "ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.162.0")
+}
+
 func owned(release, namespace string) map[string]string {
 	return map[string]string{releaseNameAnnotation: release, releaseNamespaceAnnotation: namespace}
 }
@@ -195,6 +201,8 @@ func rawReleaseSecret(ns, name string, revision int, data []byte) *corev1.Secret
 var (
 	certManagerServed = map[string][]string{certManagerGroupVersion: {"certificates", issuersResource, clusterIssuersResource}}
 	controllerFinding = Finding{Kind: KindController, Name: "cert-manager", Namespace: "cert-manager", Version: "v1.21.3"}
+	otelServed        = map[string][]string{otelGroupVersions[1].groupVersion: {"instrumentations"}}
+	otelCRDFinding    = Finding{Kind: KindResource, Name: "instrumentations", Version: "v1alpha1"}
 )
 
 // probeCase is one cluster state and the result one probe must report for it.
@@ -376,7 +384,42 @@ func probeCases(t testing.TB) []probeCase {
 		{
 			name:  "no OTel group",
 			probe: model.ProbeOTel,
+			world: world{core: []runtime.Object{otelController(nil)}},
 			want:  ProbeResult{ID: model.ProbeOTel, Status: StatusNotFound},
+		},
+		{
+			name:  "OTel operator controller after the resources, other component ignored",
+			probe: model.ProbeOTel,
+			world: world{
+				served: otelServed,
+				core: []runtime.Object{
+					otelController(owned("infra", "telemetry")),
+					deployment("telemetry", "opentelemetry-operator-webhook", map[string]string{
+						"app.kubernetes.io/name": "opentelemetry-operator", "app.kubernetes.io/component": "webhook",
+					}, nil, "example.org/webhook:1"),
+				},
+			},
+			want: ProbeResult{ID: model.ProbeOTel, Status: StatusFound, Items: []Finding{
+				otelCRDFinding,
+				{Kind: KindController, Name: "opentelemetry-operator", Namespace: "telemetry", Version: "0.162.0",
+					ReleaseName: "infra", ReleaseNamespace: "telemetry"},
+			}},
+		},
+		{
+			name:  "OTel CRDs left behind without a controller",
+			probe: model.ProbeOTel,
+			world: world{served: otelServed},
+			want:  ProbeResult{ID: model.ProbeOTel, Status: StatusFound, Items: []Finding{otelCRDFinding}},
+		},
+		{
+			name:  "OTel with the Deployment list denied",
+			probe: model.ProbeOTel,
+			world: world{
+				served: otelServed,
+				react:  func(c *fake.Clientset) { c.PrependReactor("list", "deployments", forbidden("deployments")) },
+			},
+			want: ProbeResult{ID: model.ProbeOTel, Status: StatusFound, Denied: []string{DeploymentsResource},
+				Items: []Finding{otelCRDFinding}},
 		},
 		{
 			name:  "releases: highest revision wins, foreign chart ignored",
@@ -474,7 +517,7 @@ func TestAttributes(t *testing.T) {
 			}
 		})
 	}
-	if got := (ProbeResult{ID: model.ProbeOTel}).Attributes(); len(got) != 0 {
+	if got := (ProbeResult{ID: model.ProbeIngressClasses}).Attributes(); len(got) != 0 {
 		t.Errorf("a detect-only probe offers attributes %v", got)
 	}
 }
@@ -495,11 +538,13 @@ func TestOwnRelease(t *testing.T) {
 		model.ProbeCertManager:      certManagerController,
 		model.ProbePostgresOperator: postgresController,
 		model.ProbeMongoOperator:    mongoController,
+		model.ProbeOTel:             otelController,
 	}
 	served := map[string][]string{
-		certManagerGroupVersion: {clusterIssuersResource},
-		postgresGroupVersion:    {postgresResource},
-		mongoGroupVersion:       {mongoResource},
+		certManagerGroupVersion:           {clusterIssuersResource},
+		postgresGroupVersion:              {postgresResource},
+		mongoGroupVersion:                 {mongoResource},
+		otelGroupVersions[1].groupVersion: {"instrumentations"},
 	}
 	annotations := []struct {
 		name        string
@@ -517,13 +562,14 @@ func TestOwnRelease(t *testing.T) {
 			t.Run(id+"/"+a.name, func(t *testing.T) {
 				clients, _, _ := world{served: served, core: []runtime.Object{controller(a.annotations)}}.fakes()
 				p := probeByID(t, Scan(context.Background(), clients, scanOptions()), id)
-				if !p.ControllerSeen() || len(p.Items) == 0 {
+				i := slices.IndexFunc(p.Items, func(f Finding) bool { return f.Kind == KindController })
+				if i < 0 {
 					t.Fatalf("no controller: %+v", p)
 				}
-				if got := p.Items[0].OwnRelease; got != a.want {
+				f := p.Items[i]
+				if got := f.OwnRelease; got != a.want {
 					t.Errorf("OwnRelease = %v, want %v", got, a.want)
 				}
-				f := p.Items[0]
 				if f.ReleaseName != a.annotations[releaseNameAnnotation] || f.ReleaseNamespace != a.annotations[releaseNamespaceAnnotation] {
 					t.Errorf("release annotations = %q/%q, want %v", f.ReleaseNamespace, f.ReleaseName, a.annotations)
 				}

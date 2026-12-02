@@ -106,6 +106,17 @@ helm install cert-manager jetstack/cert-manager \
   --set crds.enabled=true
 ```
 
+The OpenTelemetry Operator, only for auto-instrumentation (see [Observability](../observability/README.md)). It takes the collector image the connector chart sets and generates its own webhook certificates, so it does not need cert-manager:
+
+```shell
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+helm install opentelemetry-operator open-telemetry/opentelemetry-operator \
+  --version 0.128.0 --namespace opentelemetry-operator --create-namespace \
+  --set manager.collectorImage.repository=otel/opentelemetry-collector-contrib \
+  --set admissionWebhooks.certManager.enabled=false \
+  --set admissionWebhooks.autoGenerateCert.enabled=true
+```
+
 ```yaml
 # in the values of every connector release
 decentralizedIam:
@@ -120,7 +131,7 @@ postgres-operator:
   enabled: false
 ```
 
-The connector chart's own `mongo-operator.enabled` and `cert-manager.enabled` are already `false` by default; keep them off in every participant's release.
+The connector chart's own `mongo-operator.enabled`, `cert-manager.enabled` and `opentelemetry-operator.enabled` are already `false` by default; keep them off in every participant's release.
 
 The local deployment follows the same pattern with the connector chart itself: [`k3s/operators.yaml`](../../../k3s/operators.yaml) installs the Postgres and MongoDB operators and cert-manager as a release of their own, with every other component disabled, and the participants' profiles turn them off. It is a test setup; in a production cluster, the upstream charts keep the operators' lifecycle independent of the connector's.
 

@@ -36,7 +36,7 @@ var DetectProbes = map[string]DetectProbe{
 	ProbeMongoOperator:    {FeedsMode: true},
 	ProbeIngressClasses:   {},
 	ProbeStorageClasses:   {},
-	ProbeOTel:             {},
+	ProbeOTel:             {FeedsMode: true},
 	ProbeReleases:         {},
 }
 
