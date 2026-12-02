@@ -164,7 +164,8 @@ func TestClusterWideOwner(t *testing.T) {
 }
 
 // TestClusterWideOwnerMessage pins that a verified refusal names the owning release, from the releases probe or,
-// when that found none, from the controller's Helm annotations, and never renders empty parentheses.
+// when that found none, from the controller's Helm annotations, else says no release is named, and never renders
+// empty parentheses.
 func TestClusterWideOwnerMessage(t *testing.T) {
 	b := shipped(t)
 	other := releaseOf(operators, operators, cluster.ChartConnector)
@@ -172,19 +173,31 @@ func TestClusterWideOwnerMessage(t *testing.T) {
 	byOperators := annotatedController(operators, operators)
 	deniedReleases := scanWith(nil, cert, byOperators)
 	deniedReleases.Probes[0] = cluster.ProbeResult{ID: model.ProbeReleases, Status: cluster.StatusDenied}
+	// A scan taken under the operators names marks its controller own; judged against this target it is not.
+	scannedAsOperators := annotatedController(operators, operators)
+	scannedAsOperators.OwnRelease = true
+	declaredNotServed := &cluster.Result{Reachable: true, Probes: []cluster.ProbeResult{
+		{ID: model.ProbeReleases, Status: cluster.StatusDenied}, operatorResult(certManagerDep, cluster.StatusNotFound)}}
 	const wantRelease = operators + " in " + operators
 	tests := []struct {
-		name string
-		scan *cluster.Result
+		name   string
+		scan   *cluster.Result
+		shared bool
+		want   string
 	}{
 		{name: "other release, CRD not served", scan: &cluster.Result{Reachable: true, Probes: []cluster.ProbeResult{
-			releasesProbe(other), operatorResult(certManagerDep, cluster.StatusNotFound)}}},
-		{name: "controller of another release, no release found", scan: scanWith(nil, cert, byOperators)},
-		{name: "controller of another release, releases denied", scan: deniedReleases},
+			releasesProbe(other), operatorResult(certManagerDep, cluster.StatusNotFound)}}, want: wantRelease},
+		{name: "controller of another release, no release found", scan: scanWith(nil, cert, byOperators),
+			want: wantRelease},
+		{name: "controller of another release, releases denied", scan: deniedReleases, want: wantRelease},
+		{name: "controller scanned under its own names", scan: scanWith(nil, cert, scannedAsOperators),
+			want: wantRelease},
+		{name: "declared, releases denied, CRD not served", scan: declaredNotServed, shared: true,
+			want: noReleaseNamed},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := profile.Profile{Target: clusterTarget(namespace, release, false),
+			p := profile.Profile{Target: clusterTarget(namespace, release, tc.shared),
 				Infrastructure: map[string]profile.InfraChoice{certManagerDep: {Mode: model.ModeBundled}}}
 			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{Scan: tc.scan})
 			if err != nil {
@@ -194,8 +207,8 @@ func TestClusterWideOwnerMessage(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("findings = %+v, want one %s", got, ownerRule)
 			}
-			if msg := got[0].Message; !strings.Contains(msg, "("+wantRelease+")") || strings.Contains(msg, "()") {
-				t.Errorf("message = %q, want it to name (%s)", msg, wantRelease)
+			if msg := got[0].Message; !strings.Contains(msg, "("+tc.want+")") || strings.Contains(msg, "()") {
+				t.Errorf("message = %q, want it to name (%s)", msg, tc.want)
 			}
 		})
 	}

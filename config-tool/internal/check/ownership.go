@@ -16,6 +16,8 @@ const (
 	listSeparator = "; "
 	// releaseIn formats one release of a message as "name in namespace".
 	releaseIn = "%s in %s"
+	// noReleaseNamed fills {{ .releases }} when neither the releases probe nor a controller names a release.
+	noReleaseNamed = "no release named"
 )
 
 // reasonText is how a clusterWideOwner message names each reason.
@@ -64,8 +66,8 @@ func clusterWideOwner(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 	return out, nil
 }
 
-// refusalReleases names the other releases of ref, or, when the releases probe found none, the releases its
-// controllers' Helm annotations name, so a verified refusal always names one.
+// refusalReleases names the other releases of ref, else the releases its controllers' Helm annotations name, else
+// noReleaseNamed, so the message never renders empty parentheses. ref.Controllers already excludes the target's own.
 func refusalReleases(ref ownership.Refusal) []string {
 	var out []string
 	for _, x := range ref.Releases {
@@ -75,9 +77,12 @@ func refusalReleases(ref ownership.Refusal) []string {
 		return out
 	}
 	for _, c := range ref.Controllers {
-		if c.IsForeignController() && c.ReleaseName != "" {
+		if c.ReleaseName != "" {
 			out = append(out, fmt.Sprintf(releaseIn, c.ReleaseName, c.ReleaseNamespace))
 		}
+	}
+	if len(out) == 0 {
+		return []string{noReleaseNamed}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
