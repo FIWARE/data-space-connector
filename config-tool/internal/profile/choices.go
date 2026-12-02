@@ -75,21 +75,22 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 }
 
 // FeatureStates is the state Stage 5 shows for every feature of catalogue cat, with the exclusion of p's modes of
-// model bundle b; nil when p has no role or cat lacks it. The render reads it, so the two never drift (ADR 0032).
-func (p Profile) FeatureStates(cat, b model.Bundle) map[string]FeatureState {
+// model bundle b; nil when p has no role, ErrUnknownRole when cat lacks it. The render reads it, so the two never
+// drift (ADR 0032).
+func (p Profile) FeatureStates(cat, b model.Bundle) (map[string]FeatureState, error) {
 	if p.Role == "" {
-		return nil
+		return nil, nil
 	}
 	r := findRole(cat, p.Role)
 	if r == nil {
-		return nil
+		return nil, fmt.Errorf("%w %q in bundle %s@%s", ErrUnknownRole, p.Role, cat.Chart, cat.Version)
 	}
 	excluded := p.Exclusion(b).Features
 	out := make(map[string]FeatureState, len(cat.Features))
 	for _, f := range cat.Features {
 		out[f.ID] = effectiveState(r, f.ID, p.Features, excluded)
 	}
-	return out
+	return out, nil
 }
 
 // FeatureCatalogue is the role catalogue among bundles that p's features come from; the zero bundle when p has no role.

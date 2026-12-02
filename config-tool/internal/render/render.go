@@ -25,11 +25,15 @@ const (
 type Options struct {
 	// Overrides is the loaded file whose hand edits pin leaves; nil when nothing is loaded.
 	Overrides *load.Result
+	// Catalogue is the role catalogue the profile's features come from (profile.Profile.FeatureCatalogue); the zero
+	// bundle renders no feature.
+	Catalogue model.Bundle
 }
 
-// Render evaluates b's foundation targets, synthetic ones included, over p's answers. It errors on an answer b does
-// not declare and on a derived answer its type refuses; an unanswered target, one whose requires are, or one whose
-// When does not hold writes nothing.
+// Render evaluates b's foundation targets, synthetic ones included, over p's answers, then the switches of the
+// features opts.Catalogue holds. It errors on an answer b does not declare, on a derived answer its type refuses and
+// on a role the catalogue lacks; an unanswered target, one whose requires are, or one whose When does not hold writes
+// nothing.
 func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	r, err := resolve(b, p)
 	if err != nil {
@@ -43,6 +47,8 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	blocks := map[string]roundtrip.Path{}
 	// removed maps an owned list to the indices of its elements whose targets were dropped (ADR 0030).
 	removed := map[string]map[int]bool{}
+	// active holds the paths of targets whose When holds; a mode target there wins over a feature render.
+	active := map[string]bool{}
 	for _, f := range b.CompiledFoundations() {
 		for i, t := range f.Targets {
 			if t.Element != nil || t.Each != nil {
@@ -52,6 +58,7 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 			if !holdAll(t.When, r.answers) {
 				continue
 			}
+			active[t.Path.String()] = true
 			refs := r.liveRefs(t)
 			if r.dropped(f, t) || len(refs) == 0 && t.Fn == model.FnJoin {
 				markRemoved(removed, t.Path)
@@ -86,6 +93,11 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	leaves = slices.DeleteFunc(leaves, func(l Leaf) bool {
 		return slices.ContainsFunc(lists(l.Path), func(k roundtrip.Path) bool { return incomplete[k.String()] })
 	})
+	features, err := featureLeaves(b, p, opts, active)
+	if err != nil {
+		return Tree{}, fmt.Errorf("render: %w", err)
+	}
+	leaves = append(leaves, features...)
 	blocks, truncated := compact(leaves, blocks, removed)
 	if opts.Overrides != nil {
 		pin(leaves, blocks, opts.Overrides)

@@ -55,7 +55,12 @@ func (s *Server) handleOwnership(w http.ResponseWriter, r *http.Request) {
 	}
 	// prepareProfile validated p, so its bundle is shipped.
 	b := findBundle(bundles, p.Model.Chart, p.Model.Version)
-	opts := render.Options{Overrides: overridesFor(res, b.Chart)}
+	cat, err := p.FeatureCatalogue(bundles)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
+	opts := render.Options{Overrides: overridesFor(res, b.Chart), Catalogue: cat}
 	tree, err := render.Render(*b, ownership.Settle(*b, p, opts.Overrides), opts)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")

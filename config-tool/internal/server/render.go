@@ -131,7 +131,12 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, errSourceMismatch.Error(), "")
 		return
 	}
-	opts := render.Options{Overrides: overridesFor(res, b.Chart)}
+	cat, err := p.FeatureCatalogue(bundles)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
+	opts := render.Options{Overrides: overridesFor(res, b.Chart), Catalogue: cat}
 	p = ownership.Settle(*b, p, opts.Overrides)
 	tree, err := render.Render(*b, p, opts)
 	if err != nil {
