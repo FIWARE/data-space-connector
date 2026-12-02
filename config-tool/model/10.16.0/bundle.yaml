@@ -80,8 +80,8 @@
 #   noProxyCoverage {answer, unrenamed}, with field and when as its precondition: a warning per noProxyServices row
 #             whose effective name the resolved answer does not bypass for a Go client. The message, for a service
 #             a loaded value renamed, may use {{ .service }} and {{ .path }}; unrenamed {{ .service }} only
-#   valueSet  {path}, with field and when as its precondition: the message while the final values hold a non-empty
-#             value other than false at path
+#   valueSet  {path, unless}, with field and when as its precondition: the message while the final values hold a
+#             non-empty value other than false at path and, when unless is given, not true at unless
 #   componentUnset {dependency, question}, with field and when as its precondition: an error per components row of
 #             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
 #             does not resolve while the question's own when holds. The message may use {{ .component }} (the
@@ -751,13 +751,13 @@ rules:
     stage: infrastructure
     field: infrastructure.otelOperator
     when:
-      - {field: infrastructure.otelOperator, equals: cluster}
-    valueSet: {path: tracing.autoInstrumentation.enabled}
+      - {field: infrastructure.otelOperator, notEquals: bundled}
+    valueSet: {path: tracing.autoInstrumentation.enabled, unless: opentelemetry-operator.enabled}
     message: >-
       The loaded file turns on tracing.autoInstrumentation, which needs the OpenTelemetry operator in this release:
       its post-install hook waits for the operator's webhook in this release's namespace, which never appears, so
-      every install and upgrade fails at the Helm timeout. Turn auto-instrumentation off, or install the operator
-      with the connector.
+      every install and upgrade fails at the Helm timeout. Turn auto-instrumentation off. Tracing works without it,
+      and only the one release in the cluster that installs the operator (mode bundled) can use it.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   # Only a refusal the scan verifies blocks: the release that installed an operator must never be told to drop it.
   - id: cluster-wide-owner
@@ -766,18 +766,18 @@ rules:
     clusterWideOwner: {}
     message: >-
       {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
-      ({{ .releases }}). Choose "Use the one already in the cluster" (mode cluster). Installing a second copy with
-      the connector fails on the objects the other release already owns.
+      ({{ .releases }}). Switch to mode cluster ("Use the one already in the cluster" on the card). Installing a
+      second copy with the connector fails on the objects the other release already owns.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: cluster-wide-owner-unverified
     severity: warning
     stage: infrastructure
     clusterWideOwnerUnverified: {}
     message: >-
-      {{ .dependency }} runs once per cluster, and another participant runs in this cluster ({{ .reasons }}), but the
-      tool could not see which release runs it. Keep "Install with the connector" (mode bundled) only if this release
-      installed it. Switching to "Use the one already in the cluster" (mode cluster) uninstalls it from this release on
-      the next upgrade, and for cert-manager also the ClusterIssuers the other participants issue from.
+      {{ .dependency }} runs once per cluster, and this release may not be the one that installed it ({{ .reasons }}).
+      The tool cannot tell which release runs it. Keep mode bundled only if this release installed it: switching to
+      mode cluster uninstalls it from this release on the next upgrade, and for cert-manager also removes the
+      ClusterIssuers the other participants issue from.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: release-collision
     severity: error

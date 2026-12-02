@@ -63,6 +63,11 @@ func (v Values) Rendered(p roundtrip.Path) (any, bool) {
 	return l.Value, true
 }
 
+// HasLoaded reports whether a values file is loaded.
+func (v Values) HasLoaded() bool {
+	return v.res != nil
+}
+
 // Loaded returns the node of the loaded file at chart path p.
 func (v Values) Loaded(p roundtrip.Path) (*yaml.Node, bool) {
 	if v.res == nil || v.Cut(p) {

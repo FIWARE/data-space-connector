@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/cluster"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
@@ -20,11 +21,29 @@ const (
 	noReleaseNamed = "no release named"
 )
 
-// reasonText is how a clusterWideOwner message names each reason.
+// reasonText is how a clusterWideOwner message names each reason; ReasonForeignController is worded by reasonPhrase.
 var reasonText = map[ownership.Reason]string{
-	ownership.ReasonOtherRelease:      "another connector or Trust Anchor release runs in this cluster",
-	ownership.ReasonForeignController: "its controller runs outside this release",
-	ownership.ReasonDeclared:          "Stage 1 says another connector or Trust Anchor runs in this cluster",
+	ownership.ReasonOtherRelease: "another connector or Trust Anchor release runs in this cluster",
+	ownership.ReasonDeclared:     "Stage 1 says another connector or Trust Anchor runs in this cluster",
+}
+
+const (
+	// reasonAnnotated names ReasonForeignController when a controller carries another release's annotations.
+	reasonAnnotated = "its controller belongs to another Helm release"
+	// reasonUnannotated names it when no controller carries Helm release annotations, so its owner is unknown.
+	reasonUnannotated = "a controller without Helm release annotations runs in this cluster"
+)
+
+// reasonPhrase names reason x of ref from the evidence: a foreign controller is only said to belong to another
+// release when its annotations show it.
+func reasonPhrase(ref ownership.Refusal, x ownership.Reason) string {
+	if x != ownership.ReasonForeignController {
+		return reasonText[x]
+	}
+	if slices.ContainsFunc(ref.Controllers, cluster.Finding.HasReleaseAnnotations) {
+		return reasonAnnotated
+	}
+	return reasonUnannotated
 }
 
 // collisionText is how a releaseCollision message names each collision.
@@ -52,7 +71,7 @@ func clusterWideOwner(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		}
 		reasons := make([]string, len(ref.Reasons))
 		for i, x := range ref.Reasons {
-			reasons[i] = reasonText[x]
+			reasons[i] = reasonPhrase(ref, x)
 		}
 		msg, err := r.RenderMessage(map[string]string{
 			model.MessageDependency: d.Title,

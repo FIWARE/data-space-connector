@@ -75,9 +75,11 @@ type RuleNoProxyCoverage struct {
 	Unrenamed string `yaml:"unrenamed"`
 }
 
-// RuleValueSet holds while the chart values, rendered over loaded, set a non-empty value other than false at Path.
+// RuleValueSet holds while the chart values, rendered over loaded, set a non-empty value other than false at Path
+// and, when Unless is given, do not set true at Unless.
 type RuleValueSet struct {
-	Path string `yaml:"path"`
+	Path   string `yaml:"path"`
+	Unless string `yaml:"unless"`
 }
 
 var (
@@ -188,6 +190,11 @@ func checkNoProxyCoverage(r CheckRule, fs []CompiledFoundation) error {
 func checkValueSet(r CheckRule, topLevelKeys []string) error {
 	if err := checkResourcePath(r.ValueSet.Path, false, topLevelKeys); err != nil {
 		return fmt.Errorf("valueSet: path: %w", err)
+	}
+	if u := r.ValueSet.Unless; u != "" {
+		if err := checkResourcePath(u, false, topLevelKeys); err != nil {
+			return fmt.Errorf("valueSet: unless: %w", err)
+		}
 	}
 	return nil
 }

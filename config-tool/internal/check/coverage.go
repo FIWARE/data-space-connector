@@ -223,7 +223,7 @@ func effectiveName(s model.CompiledNoProxyService, t profile.Target, v chartValu
 func valueSet(r model.CheckRule, v chartValues) bool {
 	// The bundle validated the path.
 	p, _ := roundtrip.ParsePath(r.ValueSet.Path)
-	if v.falseAt(p) {
+	if v.falseAt(p) || v.trueAt(r.ValueSet.Unless) {
 		return false
 	}
 	val, ok := v.final(p)
@@ -268,6 +268,16 @@ func (v chartValues) falseAt(p roundtrip.Path) bool {
 	}
 	b, ok := v.LoadedBool(p)
 	return ok && !b
+}
+
+// trueAt reports whether the chart values set true at the path p; false for an empty p.
+func (v chartValues) trueAt(p string) bool {
+	if p == "" {
+		return false
+	}
+	// The bundle validated the path.
+	path, _ := roundtrip.ParsePath(p)
+	return v.Bool(path, false)
 }
 
 // indices lists, sorted, the indices of the list at p in the rendered tree and the loaded file.

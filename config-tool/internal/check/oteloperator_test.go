@@ -15,10 +15,12 @@ const (
 	autoInstrOn     = "tracing:\n  autoInstrumentation:\n    enabled: true\n"
 	autoInstrOff    = "tracing:\n  autoInstrumentation:\n    enabled: false\n"
 	autoInstrOffY11 = "tracing:\n  autoInstrumentation:\n    enabled: off\n"
+	// autoInstrOwnOperator also turns the in-release operator on, an effective bundled for an unset mode.
+	autoInstrOwnOperator = autoInstrOn + "opentelemetry-operator:\n  enabled: true\n"
 )
 
-// TestAutoInstrumentationWithoutOwnOperator pins that a loaded tracing.autoInstrumentation blocks the cluster mode
-// of otelOperator: the chart's restart hook would wait forever for a webhook only the in-release operator creates.
+// TestAutoInstrumentationWithoutOwnOperator pins that a loaded tracing.autoInstrumentation blocks unless the final
+// values turn the in-release operator on: the chart's restart hook would wait forever for a webhook only it creates.
 func TestAutoInstrumentationWithoutOwnOperator(t *testing.T) {
 	b := shipped(t)
 	tests := []struct {
@@ -32,7 +34,8 @@ func TestAutoInstrumentationWithoutOwnOperator(t *testing.T) {
 		{name: "cluster, YAML 1.1 off", mode: model.ModeCluster, loaded: autoInstrOffY11},
 		{name: "cluster, nothing loaded", mode: model.ModeCluster},
 		{name: "bundled, auto-instrumentation on", mode: model.ModeBundled, loaded: autoInstrOn},
-		{name: "no mode, auto-instrumentation on", loaded: autoInstrOn},
+		{name: "no mode, auto-instrumentation on (chart default off)", loaded: autoInstrOn, want: true},
+		{name: "no mode, operator loaded on", loaded: autoInstrOwnOperator},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
