@@ -613,8 +613,9 @@ func renderOwners(features []Feature) map[string][]string {
 	return owners
 }
 
-// checkRenderCollisions refuses a render path of f that overlaps a foundation target of ref, unless the target is
-// gated on an infrastructure mode that excludes an owner of the path or whose dependency lists one (ADR 0032).
+// checkRenderCollisions refuses a render path of f that overlaps a foundation target of ref, unless the target sits
+// at that exact path and is gated on an infrastructure mode that excludes an owner of it or whose dependency lists one
+// (ADR 0032).
 func checkRenderCollisions(f Feature, owners map[string][]string, ref Bundle) error {
 	for i, r := range f.Renders {
 		// checkRenders has parsed every path already.
@@ -622,10 +623,12 @@ func checkRenderCollisions(f Feature, owners map[string][]string, ref Bundle) er
 		ids := owners[f.Chart+" "+p.String()]
 		for _, fd := range ref.foundations {
 			for _, t := range fd.Targets {
-				if !slices.Equal(p, t.Path) && !isUnder(p, t.Path) && !isUnder(t.Path, p) {
+				exact := slices.Equal(p, t.Path)
+				if !exact && !isUnder(p, t.Path) && !isUnder(t.Path, p) {
 					continue
 				}
-				if !modeOwnsPath(ref, t, ids) {
+				// A mode target wins only at the render path itself; a nested overlap would mix a scalar and a map.
+				if !exact || !modeOwnsPath(ref, t, ids) {
 					return fmt.Errorf("renders[%d]: %q collides with a target of foundation %s at %s", i, r.Path, fd.ID, t.Path)
 				}
 			}
