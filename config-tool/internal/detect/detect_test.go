@@ -16,6 +16,7 @@ const (
 	certManager    = "certManager"
 	postgres       = "postgres"
 	mongo          = "mongo"
+	otel           = "otelOperator"
 	issuer         = "issuer"
 	issuerA        = "letsencrypt"
 	issuerB        = "self-signed"
@@ -34,7 +35,7 @@ func shipped(t *testing.T) *model.Bundle {
 	return &all[i]
 }
 
-// TestShippedDetect pins the three detect: entries of the shipped bundle, decoded with KnownFields.
+// TestShippedDetect pins the four detect: entries of the shipped bundle, decoded with KnownFields.
 func TestShippedDetect(t *testing.T) {
 	b := shipped(t)
 	want := map[string]model.Detect{
@@ -42,6 +43,7 @@ func TestShippedDetect(t *testing.T) {
 			Answers: map[string]string{issuer: model.AttrClusterIssuer}},
 		postgres: {Probe: model.ProbePostgresOperator, Mode: model.ModeCluster, OwnRelease: model.ModeBundled},
 		mongo:    {Probe: model.ProbeMongoOperator, Mode: model.ModeCluster, OwnRelease: model.ModeBundled},
+		otel:     {Probe: model.ProbeOTel, Mode: model.ModeCluster, OwnRelease: model.ModeBundled},
 	}
 	got := map[string]model.Detect{}
 	for _, d := range b.Infrastructure {
@@ -58,6 +60,9 @@ func controller(own bool) cluster.Finding {
 	return cluster.Finding{Kind: cluster.KindController, Name: "controller", Namespace: "ops", OwnRelease: own}
 }
 
+// otelCRD is a resource the opentelemetry.io group serves, which is no controller.
+var otelCRD = cluster.Finding{Kind: cluster.KindResource, Name: "instrumentations", Version: "v1alpha1"}
+
 func clusterIssuer(name string) cluster.Finding {
 	return cluster.Finding{Kind: cluster.KindClusterIssuer, Name: name}
 }
@@ -68,6 +73,7 @@ func TestSuggest(t *testing.T) {
 		certManager: {Action: ActionKeep, Probe: model.ProbeCertManager},
 		postgres:    {Action: ActionKeep, Probe: model.ProbePostgresOperator},
 		mongo:       {Action: ActionKeep, Probe: model.ProbeMongoOperator},
+		otel:        {Action: ActionKeep, Probe: model.ProbeOTel},
 	}
 	tests := []struct {
 		name   string
@@ -140,6 +146,27 @@ func TestSuggest(t *testing.T) {
 				Reason: cluster.Timeout}),
 			dep:  postgres,
 			want: Suggestion{Action: ActionKeep, Probe: model.ProbePostgresOperator},
+		},
+		{
+			name: "OTel operator of this release",
+			result: reachable(cluster.ProbeResult{ID: model.ProbeOTel, Status: cluster.StatusFound,
+				Items: []cluster.Finding{otelCRD, controller(true)}}),
+			dep:  otel,
+			want: Suggestion{Action: ActionSet, Mode: model.ModeBundled, Probe: model.ProbeOTel},
+		},
+		{
+			name: "OTel operator of another release",
+			result: reachable(cluster.ProbeResult{ID: model.ProbeOTel, Status: cluster.StatusFound,
+				Items: []cluster.Finding{otelCRD, controller(false)}}),
+			dep:  otel,
+			want: Suggestion{Action: ActionSet, Mode: model.ModeCluster, Probe: model.ProbeOTel},
+		},
+		{
+			name: "OTel CRDs only",
+			result: reachable(cluster.ProbeResult{ID: model.ProbeOTel, Status: cluster.StatusFound,
+				Items: []cluster.Finding{otelCRD}}),
+			dep:  otel,
+			want: Suggestion{Action: ActionKeep, Probe: model.ProbeOTel},
 		},
 		{
 			name:   "probe not reported",

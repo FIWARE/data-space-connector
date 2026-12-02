@@ -21,6 +21,7 @@ const (
 	certManager    = "certManager"
 	postgres       = "postgres"
 	mongo          = "mongo"
+	otelOperator   = "otelOperator"
 	connector      = cluster.ChartConnector
 	trustAnchor    = cluster.ChartTrustAnchor
 	provider       = "provider"
@@ -31,11 +32,12 @@ const (
 	deploymentsResource = "deployments.apps"
 )
 
-// operatorProbes are the probes of the three cluster-wide dependencies of the shipped bundle.
+// operatorProbes are the probes of the four cluster-wide dependencies of the shipped bundle.
 var operatorProbes = map[string]string{
-	certManager: model.ProbeCertManager,
-	postgres:    model.ProbePostgresOperator,
-	mongo:       model.ProbeMongoOperator,
+	certManager:  model.ProbeCertManager,
+	postgres:     model.ProbePostgresOperator,
+	mongo:        model.ProbeMongoOperator,
+	otelOperator: model.ProbeOTel,
 }
 
 func shipped(t *testing.T) model.Bundle {
@@ -99,7 +101,7 @@ type judged struct {
 
 // all returns the same judgement for every cluster-wide dependency.
 func all(j judged) map[string]judged {
-	return map[string]judged{certManager: j, postgres: j, mongo: j}
+	return map[string]judged{certManager: j, postgres: j, mongo: j, otelOperator: j}
 }
 
 func TestRefusals(t *testing.T) {
@@ -149,7 +151,8 @@ func TestRefusals(t *testing.T) {
 			with(all(unverified(ReasonOtherRelease)), certManager, unverified(ReasonOtherRelease, ReasonForeignController))},
 		{"own controller and another release", providerTarget,
 			scanOf(releaseProbe(own, other), probe(certManager, cluster.StatusFound, ownController)),
-			map[string]judged{postgres: unverified(ReasonOtherRelease), mongo: unverified(ReasonOtherRelease)}},
+			map[string]judged{postgres: unverified(ReasonOtherRelease), mongo: unverified(ReasonOtherRelease),
+				otelOperator: unverified(ReasonOtherRelease)}},
 		{"CRD served, no controller matched", providerTarget,
 			scanOf(append(eachOperator(cluster.StatusFound), releaseProbe(other))...), all(unverified(ReasonOtherRelease))},
 		{"Deployment list denied, own and other release", providerTarget,

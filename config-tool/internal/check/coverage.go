@@ -218,10 +218,14 @@ func effectiveName(s model.CompiledNoProxyService, t profile.Target, v chartValu
 	return name, "", true, err
 }
 
-// valueSet reports whether the final values hold a non-empty value at r's path.
+// valueSet reports whether the final values hold a non-empty value other than false at r's path, as a chart's
+// if reads it.
 func valueSet(r model.CheckRule, v chartValues) bool {
 	// The bundle validated the path.
 	p, _ := roundtrip.ParsePath(r.ValueSet.Path)
+	if v.falseAt(p) {
+		return false
+	}
 	val, ok := v.final(p)
 	if !ok || val == nil {
 		return false

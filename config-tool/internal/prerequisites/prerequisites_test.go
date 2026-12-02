@@ -17,7 +17,9 @@ const (
 	certManager    = "certManager"
 	postgres       = "postgres"
 	mongo          = "mongo"
+	otelOperator   = "otelOperator"
 	marketLocal    = "market.local"
+	obsTracing     = "obs.tracing"
 	namespace      = "provider"
 	modeUnset      = ""
 )
@@ -46,12 +48,22 @@ var commands = map[string]map[string][]string{
 			`helm install mongo-operator mongodb/community-operator --version 0.13.0 --namespace mongo-operator --create-namespace --set operator.watchNamespace="*" --set database.namespace=provider`,
 		},
 	},
+	otelOperator: {
+		"": {
+			"helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts",
+			"helm install opentelemetry-operator open-telemetry/opentelemetry-operator --version 0.128.0 --namespace opentelemetry-operator --create-namespace --set manager.collectorImage.repository=otel/opentelemetry-collector-contrib --set admissionWebhooks.certManager.enabled=false --set admissionWebhooks.autoGenerateCert.enabled=true",
+		},
+	},
 }
 
+// clusterWide are the dependencies with an install entry, in bundle order.
+var clusterWide = []string{certManager, postgres, mongo, otelOperator}
+
 var probes = map[string]string{
-	certManager: model.ProbeCertManager,
-	postgres:    model.ProbePostgresOperator,
-	mongo:       model.ProbeMongoOperator,
+	certManager:  model.ProbeCertManager,
+	postgres:     model.ProbePostgresOperator,
+	mongo:        model.ProbeMongoOperator,
+	otelOperator: model.ProbeOTel,
 }
 
 func shipped(t *testing.T) model.Bundle {
@@ -67,11 +79,14 @@ func shipped(t *testing.T) model.Bundle {
 	return all[i]
 }
 
-// withModes returns a profile with market.local on, the given namespace, and every dependency of modes set.
+// withModes returns a profile with market.local and obs.tracing on, the given namespace, and every dependency of modes set.
 func withModes(ns string, modes map[string]string) profile.Profile {
 	p := profile.Profile{
-		Target:   profile.Target{Namespace: ns},
-		Features: map[string]profile.FeatureState{marketLocal: {Enabled: true, Source: profile.SourcePreset}},
+		Target: profile.Target{Namespace: ns},
+		Features: map[string]profile.FeatureState{
+			marketLocal: {Enabled: true, Source: profile.SourcePreset},
+			obsTracing:  {Enabled: true, Source: profile.SourcePreset},
+		},
 	}
 	for dep, m := range modes {
 		p = p.SetInfraMode(dep, m)
@@ -90,7 +105,7 @@ func crd() cluster.Finding {
 // scanAll returns a reachable scan that reports the same probe outcome for every dependency.
 func scanAll(status cluster.Status, items ...cluster.Finding) *cluster.Result {
 	r := &cluster.Result{Reachable: true}
-	for _, dep := range []string{certManager, postgres, mongo} {
+	for _, dep := range clusterWide {
 		r.Probes = append(r.Probes, cluster.ProbeResult{ID: probes[dep], Status: status, Items: items})
 	}
 	return r
@@ -126,7 +141,7 @@ func TestMissingScan(t *testing.T) {
 		{"failed", scanAll(cluster.StatusFailed), ReasonUnknown},
 	}
 	for _, tc := range tests {
-		for _, dep := range []string{certManager, postgres, mongo} {
+		for _, dep := range clusterWide {
 			t.Run(tc.name+"/"+dep, func(t *testing.T) {
 				got := Missing(b, withModes("", map[string]string{dep: model.ModeCluster}), tc.scan)
 				want := []Prerequisite{}
@@ -145,7 +160,7 @@ func TestMissingScan(t *testing.T) {
 
 func TestMissingModes(t *testing.T) {
 	b := shipped(t)
-	for _, dep := range []string{certManager, postgres, mongo} {
+	for _, dep := range clusterWide {
 		for _, mode := range []string{model.ModeBundled, model.ModeCluster, model.ModeExternal, modeUnset} {
 			t.Run(dep+"/"+mode, func(t *testing.T) {
 				got := Missing(b, withModes("", map[string]string{dep: mode}), nil)
@@ -160,7 +175,10 @@ func TestMissingModes(t *testing.T) {
 
 func TestMissingOrderAndCommands(t *testing.T) {
 	b := shipped(t)
-	all := map[string]string{certManager: model.ModeCluster, postgres: model.ModeCluster, mongo: model.ModeCluster}
+	all := map[string]string{}
+	for _, dep := range clusterWide {
+		all[dep] = model.ModeCluster
+	}
 	for _, ns := range []string{"", namespace} {
 		t.Run("namespace "+ns, func(t *testing.T) {
 			got := Missing(b, withModes(ns, all), nil)
@@ -175,7 +193,7 @@ func TestMissingOrderAndCommands(t *testing.T) {
 					t.Errorf("%s commands = %q, want %q", p.Dependency, p.Commands, want)
 				}
 			}
-			if want := []string{certManager, postgres, mongo}; !reflect.DeepEqual(deps, want) {
+			if want := clusterWide; !reflect.DeepEqual(deps, want) {
 				t.Errorf("dependencies = %v, want bundle order %v", deps, want)
 			}
 		})

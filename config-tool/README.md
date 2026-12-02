@@ -729,7 +729,7 @@ dependency's mode and marks the card *pre-selected by detection in `<context>`*;
 | `mongoOperator` | API group `mongodbcommunity.mongodb.com`, the community operator Deployment | `mongo` mode |
 | `ingressClasses` | IngressClasses, the default one, the controller | summary only |
 | `storageClasses` | StorageClasses, the default one, the provisioner | summary only |
-| `otel` | the `opentelemetry.io` CRDs that are served | summary only |
+| `otel` | the `opentelemetry.io` CRDs that are served, the OpenTelemetry operator Deployment | `otelOperator` mode |
 | `releases` | Helm release Secrets (`owner=helm`) of `data-space-connector` and `trust-anchor` | summary only |
 
 A served API group is `found`. The controller Deployment adds namespace, version and its
@@ -934,6 +934,7 @@ Stage 6 (US-5.5) the existing Keycloak's URL, realm, issuer and endpoints, deriv
 | `keycloak-external-references` | warning | a final value still names `<release>-keycloak` or `host.keycloak`, unless that is the existing Keycloak's host |
 | `otlp-external-references` | warning | a final value still names `<release>-opentelemetry-collector` |
 | `vault-external-references` | warning | a final value still names `<release>-vault` |
+| `otel-auto-instrumentation-without-own-operator` | error | `otelOperator` is `cluster` and the final values turn on `tracing.autoInstrumentation.enabled`: the chart's restart hook waits for a webhook only the in-release operator creates (`valueSet`, which ignores `false`) |
 
 The last three use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
 or string inside a JSON leaf that names a resolved host as a hostname, outside the `skip` subtrees. The tool does not

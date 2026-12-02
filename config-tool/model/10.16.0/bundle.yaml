@@ -81,7 +81,7 @@
 #             whose effective name the resolved answer does not bypass for a Go client. The message, for a service
 #             a loaded value renamed, may use {{ .service }} and {{ .path }}; unrenamed {{ .service }} only
 #   valueSet  {path}, with field and when as its precondition: the message while the final values hold a non-empty
-#             value at path
+#             value other than false at path
 #   componentUnset {dependency, question}, with field and when as its precondition: an error per components row of
 #             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
 #             does not resolve while the question's own when holds. The message may use {{ .component }} (the
@@ -144,7 +144,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 24
+revision: 26
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -730,6 +730,21 @@ rules:
       - {field: infrastructure.keycloak.realm, unset: true}
     message: The existing Keycloak has no realm, so its issuer and endpoints cannot be derived.
     doc: doc/deployment-integration/roles/KEYCLOAK.md
+  # templates/otel-restart-job.yaml waits for <release>-opentelemetry-operator-webhook in the release namespace,
+  # which only the in-release operator creates.
+  - id: otel-auto-instrumentation-without-own-operator
+    severity: error
+    stage: infrastructure
+    field: infrastructure.otelOperator
+    when:
+      - {field: infrastructure.otelOperator, equals: cluster}
+    valueSet: {path: tracing.autoInstrumentation.enabled}
+    message: >-
+      The loaded file turns on tracing.autoInstrumentation, which needs the OpenTelemetry operator in this release:
+      its post-install hook waits for the operator's webhook in this release's namespace, which never appears, so
+      every install and upgrade fails at the Helm timeout. Turn auto-instrumentation off, or install the operator
+      with the connector.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -1518,6 +1533,44 @@ infrastructure:
               QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS (the same value) is read by Scorpio.
               KC_TRACING_HEADER_AUTHORIZATION (Bearer <token>, without the header name) is read by Keycloak. An
               fdsc-edc deployment that sets its own additionalEnvVars replaces the common list, endpoint included.
+  # ADR 0031. The mutation webhook intercepts every pod creation in the cluster, so it is cluster-wide like the CRDs.
+  # The standalone install takes the umbrella's collector image and self-generated webhook certificates, so it needs
+  # no cert-manager.
+  - id: otelOperator
+    title: Auto-instrumentation (OpenTelemetry operator)
+    help: The operator that injects the OpenTelemetry agents into annotated pods.
+    doc: doc/deployment-integration/observability/README.md
+    clusterWide: true
+    features: [obs.tracing]
+    detect: {probe: otel, mode: cluster, ownRelease: bundled}
+    install:
+      repo: open-telemetry
+      repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-operator
+      version: 0.128.0
+      release: opentelemetry-operator
+      namespace: opentelemetry-operator
+      set:
+        - manager.collectorImage.repository=otel/opentelemetry-collector-contrib
+        - admissionWebhooks.certManager.enabled=false
+        - admissionWebhooks.autoGenerateCert.enabled=true
+      why: >-
+        The OpenTelemetry operator owns the cluster-wide opentelemetry.io CRDs and a pod webhook; a second release that
+        installs it fails on the resources the first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    modes:
+      - id: bundled
+        label: Install the OpenTelemetry operator with the connector
+        warning: >-
+          A cluster can only have one OpenTelemetry operator. Install it with the connector only if no other release or
+          installation runs it. Its webhook certificates come from cert-manager, so the cluster needs cert-manager.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: opentelemetry-operator.enabled, fn: const, args: [true]}
+      - id: cluster
+        label: Use the OpenTelemetry operator already in the cluster
+        targets:
+          - {path: opentelemetry-operator.enabled, fn: const, args: [false]}
   # identity.issuer owns the switch, so bundled writes nothing; external switches it off and excludes that feature.
   # The tool keeps the issuer's answers for Stage 6 (internal/issuer) and renders none of them (ADR 0030).
   - id: keycloak
