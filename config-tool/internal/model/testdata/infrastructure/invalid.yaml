@@ -425,3 +425,50 @@
         title: DB
         install: {repo: r, repoURL: https://r.example, chart: c, version: "1", release: c, namespace: c, why: Once., doc: doc/README.md#a}
         modes: [{id: cluster, label: Cluster}]
+- name: cluster-wide dependency without an owner switch
+  err: 'the dependency is cluster-wide, so its bundled mode needs a const true target its cluster mode writes const false'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        clusterWide: true
+        install: {repo: r, repoURL: https://r.example, chart: c, version: "1", release: c, namespace: c, why: Once., doc: doc/README.md#a}
+        modes:
+          - {id: bundled, label: Bundled, warning: Only one., doc: doc/README.md, targets: [{path: db.enabled, fn: const, args: [true]}]}
+          - {id: cluster, label: Cluster, targets: [{path: db.crds, fn: const, args: [false]}]}
+- name: chartDefault with an unknown mode
+  err: 'chartDefault: mode "external" is not a mode of the dependency'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        clusterWide: true
+        install: {repo: r, repoURL: https://r.example, chart: c, version: "1", release: c, namespace: c, why: Once., doc: doc/README.md#a}
+        chartDefault: {mode: external, switch: db.enabled}
+        modes:
+          - {id: bundled, label: Bundled, warning: Only one., doc: doc/README.md, targets: [{path: db.enabled, fn: const, args: [true]}]}
+          - {id: cluster, label: Cluster, targets: [{path: db.enabled, fn: const, args: [false]}]}
+- name: chartDefault switch not a const true target of its mode
+  err: 'chartDefault: switch db.other is no const true target of mode bundled'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        clusterWide: true
+        install: {repo: r, repoURL: https://r.example, chart: c, version: "1", release: c, namespace: c, why: Once., doc: doc/README.md#a}
+        chartDefault: {mode: bundled, switch: db.other}
+        modes:
+          - {id: bundled, label: Bundled, warning: Only one., doc: doc/README.md, targets: [{path: db.enabled, fn: const, args: [true]}]}
+          - {id: cluster, label: Cluster, targets: [{path: db.enabled, fn: const, args: [false]}]}
+- name: chartDefault switch not an owner switch
+  err: 'chartDefault: switch db.crds is no owner switch of the dependency'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        clusterWide: true
+        install: {repo: r, repoURL: https://r.example, chart: c, version: "1", release: c, namespace: c, why: Once., doc: doc/README.md#a}
+        chartDefault: {mode: bundled, switch: db.crds}
+        modes:
+          - {id: bundled, label: Bundled, warning: Only one., doc: doc/README.md, targets: [{path: db.enabled, fn: const, args: [true]}, {path: db.crds, fn: const, args: [true]}]}
+          - {id: cluster, label: Cluster, targets: [{path: db.enabled, fn: const, args: [false]}]}

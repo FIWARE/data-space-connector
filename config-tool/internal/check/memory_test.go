@@ -5,6 +5,7 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
@@ -107,7 +108,7 @@ func TestJavaMemoryLimit(t *testing.T) {
 			}
 			p := profileOf(tc.env, answers)
 			p.Features = tc.features
-			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded))
+			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

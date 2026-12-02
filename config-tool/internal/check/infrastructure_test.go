@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
@@ -72,7 +73,7 @@ func TestInfrastructureFields(t *testing.T) {
 			if tc.choice != nil {
 				p.Infrastructure = map[string]profile.InfraChoice{certManager: *tc.choice}
 			}
-			got, err := Evaluate(b, p, render.Options{})
+			got, err := Evaluate(b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

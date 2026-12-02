@@ -33,6 +33,8 @@ type Suggestion struct {
 	// Options lists every value found for each detect answer, as suggestions for the user.
 	Options map[string][]string `json:"options,omitempty"`
 	Probe   string              `json:"probe"`
+	// Refused lists why bundled is refused (ownership.Reason values); only ownership fills it, never Suggest.
+	Refused []string `json:"refused,omitempty"`
 }
 
 // Suggest returns a suggestion for every dependency of b that has a detect: entry, keyed by dependency id.

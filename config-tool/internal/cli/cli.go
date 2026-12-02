@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -15,7 +16,9 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
@@ -46,6 +49,8 @@ var (
 	errGeneratePending = errors.New("writing values.yaml lands with US-7.1")
 	// errBlockingFindings refuses a profile with an error finding; warnings never block.
 	errBlockingFindings = errors.New("error findings block generate")
+	// errSourceChanged refuses a profile whose values file no longer matches the recorded digest.
+	errSourceChanged = errors.New("the values file changed since the profile was saved; reopen it in the GUI")
 )
 
 // GUIOptions are the root command's settings for the GUI.
@@ -176,10 +181,17 @@ func renderProfile(stderr io.Writer, path string, models fs.FS) error {
 	if err != nil {
 		return err
 	}
-	if _, err := render.Render(b, p, render.Options{}); err != nil {
+	res, err := loadSource(path, p, b)
+	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	findings, err := check.Evaluate(b, p, render.Options{})
+	opts := render.Options{Overrides: res}
+	p = ownership.Settle(b, p, res)
+	if _, err := render.Render(b, p, opts); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	// The CLI never scans, so only the declared shared cluster refuses, and only as a warning.
+	findings, err := check.Evaluate(b, p, opts, ownership.Env{})
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -191,6 +203,31 @@ func renderProfile(stderr io.Writer, path string, models fs.FS) error {
 		return fmt.Errorf("%s: %w", path, errBlockingFindings)
 	}
 	return nil
+}
+
+// loadSource loads the values file the profile at path references, resolved against its directory; nil without
+// one. A file whose digest differs from the recorded one is refused: the answers were given over other values.
+func loadSource(path string, p profile.Profile, b model.Bundle) (*load.Result, error) {
+	if p.Source == nil {
+		return nil, nil
+	}
+	name := filepath.Join(filepath.Dir(path), p.Source.File)
+	src, err := os.ReadFile(name)
+	if err != nil {
+		return nil, fmt.Errorf("source: %w", err)
+	}
+	root, err := roundtrip.ParsePath(p.Source.Root)
+	if err != nil {
+		return nil, fmt.Errorf("source root: %w", err)
+	}
+	res, err := load.Load(src, name, []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+	if err != nil {
+		return nil, err
+	}
+	if res.Report.SHA256 != p.Source.SHA256 {
+		return nil, fmt.Errorf("source %s: %w", name, errSourceChanged)
+	}
+	return res, nil
 }
 
 // stageLabel is the wizard's rail label of s, which is its id capitalized.

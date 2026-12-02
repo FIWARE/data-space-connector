@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
@@ -38,8 +39,9 @@ const (
 // Evaluate returns the findings of b's rules over p, sorted by severity, stage and rule id; a rule's own
 // findings keep foundation order. Rules read resolved answers, so a derived default counts, and read features only
 // through a when on features.<id> and in componentUnset, which skips the rows Stage 4 hides. The precondition kinds
-// read the tree rendered with opts over the loaded file. It errors when the answers do not resolve or the render fails.
-func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding, error) {
+// read the tree rendered with opts over the loaded file, the ownership kinds also env. p should be settled
+// (ownership.Settle). It errors when the answers do not resolve or the render fails.
+func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env ownership.Env) ([]Finding, error) {
 	answers, err := render.Answers(b, p)
 	if err != nil {
 		return nil, err
@@ -60,6 +62,10 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options) ([]Finding
 			}
 		case r.DIDWebHost != nil:
 			fs = didWebHost(r, answers)
+		case r.ClusterWideOwner != nil, r.ClusterWideOwnerUnverified != nil:
+			fs, err = clusterWideOwner(b, r, p, env, values.Values)
+		case r.ReleaseCollision != nil:
+			fs, err = releaseCollision(b, r, p, env, values.Values)
 		// Before the plain when case: a memoryLimit rule's when is only its precondition.
 		case r.MemoryLimit != nil:
 			if allHold(b, r.When, p, answers) {
@@ -307,8 +313,13 @@ func holds(b model.Bundle, w model.RuleWhen, p profile.Profile, answers map[stri
 
 // value reads a field the bundle validated as addressable.
 func value(b model.Bundle, field string, p profile.Profile, answers map[string]any) (string, bool) {
-	if field == model.FieldTargetEnvironment {
+	switch field {
+	case model.FieldTargetEnvironment:
 		return string(p.Target.Environment), p.Target.Environment != ""
+	case model.FieldTargetNamespace:
+		return p.Target.Namespace, p.Target.Namespace != ""
+	case model.FieldTargetReleaseName:
+		return p.Target.ReleaseName, p.Target.ReleaseName != ""
 	}
 	if id, ok := strings.CutPrefix(field, model.FeatureFieldPrefix); ok {
 		if p.FeatureEnabled(b, id) {
