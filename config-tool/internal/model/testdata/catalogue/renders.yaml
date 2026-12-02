@@ -1,0 +1,51 @@
+# Feature renders next to Stage 4 mode targets (ADR 0032): keycloak's external mode excludes issuer, otlp lists tracing
+# in its features, so both modes may write the switch the feature renders; host.grafana writes below metrics' key.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [keycloak, opentelemetry-collector, grafana]
+features:
+  - id: issuer
+    title: Issuer
+    summary: Issues credentials.
+    group: identity
+    keys: [keycloak]
+    renders: [{path: keycloak.enabled, value: true, whenDisabled: render, off: false}]
+  - id: tracing
+    title: Tracing
+    summary: Traces.
+    group: observability
+    needs: [otlp]
+    keys: [opentelemetry-collector]
+    renders: [{path: opentelemetry-collector.enabled, value: true, whenDisabled: render, off: false}]
+  - id: metrics
+    title: Metrics
+    summary: Dashboards.
+    group: observability
+    keys: [grafana]
+    renders: [{path: grafana.enabled, value: true}]
+foundations:
+  - id: host.grafana
+    stage: foundations
+    type: hostname
+    label: Grafana host
+    targets: [{path: grafana.ingress.hostname, fn: copy, args: ["{{ .host.grafana }}"]}]
+infrastructure:
+  - id: keycloak
+    title: Keycloak
+    modes:
+      - id: bundled
+        label: Deploy Keycloak
+      - id: external
+        label: Use an existing Keycloak
+        excludes: [issuer]
+        targets: [{path: keycloak.enabled, fn: const, args: [false]}]
+  - id: otlp
+    title: OTLP
+    features: [tracing]
+    modes:
+      - id: bundled
+        label: Deploy a collector
+      - id: external
+        label: Use an existing collector
+        targets: [{path: opentelemetry-collector.enabled, fn: const, args: [false]}]

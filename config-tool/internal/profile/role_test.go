@@ -496,7 +496,7 @@ func recommended(t *testing.T, shipped []model.Bundle, chart, role string) map[s
 	}
 	ids := map[string]bool{}
 	for id, o := range r.Features {
-		if o == model.OfferRecommended {
+		if o.Recommends() {
 			ids[id] = true
 		}
 	}

@@ -60,7 +60,7 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 		if !ok || !inScope(cat, r, f.ID) {
 			continue
 		}
-		preset := o == model.OfferRecommended
+		preset := o.Recommends()
 		s := effectiveState(r, f.ID, p.Features, excluded)
 		by := excluded[f.ID]
 		if by != "" {
@@ -80,7 +80,7 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 func effectiveState(r *model.Role, id string, recorded map[string]FeatureState, excluded map[string]string) FeatureState {
 	s, ok := recorded[id]
 	if !ok {
-		s = FeatureState{Enabled: r.Features[id] == model.OfferRecommended, Source: SourcePreset}
+		s = FeatureState{Enabled: r.Features[id].Recommends(), Source: SourcePreset}
 	}
 	if _, out := excluded[id]; out {
 		s.Enabled = false

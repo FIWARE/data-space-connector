@@ -1,0 +1,18 @@
+# Each case replaces top-level sections of renders.yaml with override; Versions must refuse the result with an error
+# containing err.
+- name: mode target without exclusion or feature
+  err: 'features[0] (issuer): renders[0]: "keycloak.enabled" collides with a target of foundation infra.keycloak.mode at keycloak.enabled'
+  override:
+    infrastructure:
+      - id: keycloak
+        title: Keycloak
+        modes:
+          - {id: bundled, label: Deploy Keycloak}
+          - {id: external, label: Use an existing Keycloak, targets: [{path: keycloak.enabled, fn: const, args: [false]}]}
+- name: ungated foundation target below the render
+  err: 'features[2] (metrics): renders[0]: "grafana.ingress" collides with a target of foundation host.grafana at grafana.ingress.hostname'
+  override:
+    features:
+      - {id: issuer, title: Issuer, summary: Issues., group: identity, keys: [keycloak]}
+      - {id: tracing, title: Tracing, summary: Traces., group: observability, keys: [opentelemetry-collector]}
+      - {id: metrics, title: Metrics, summary: Dashboards., group: observability, keys: [grafana], renders: [{path: grafana.ingress, value: {enabled: true}}]}
