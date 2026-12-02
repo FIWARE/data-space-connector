@@ -283,8 +283,14 @@ function RefusalNote({ dep, mode, refusal, id }: { dep: Dependency; mode: Mode; 
         return (refusal.releases ?? []).map(otherReleaseText)
       case RefusalReason.ForeignController:
         return (refusal.controllers ?? []).map((c) => foreignControllerText(dep.title, c))
-      default:
+      case RefusalReason.Declared:
         return [DECLARED_TEXT]
+      default: {
+        // A reason the UI does not know yet gets no line rather than a wrong one.
+        const unknown: never = reason
+        void unknown
+        return []
+      }
     }
   })
   return (
@@ -313,7 +319,7 @@ function SwitchToCluster({ dep, verified }: { dep: Dependency; verified: boolean
   const id = `${fieldElementId(infraModeFieldId(dep.id))}-switch`
   const switchMode = () => dispatch({ type: 'setInfraMode', dependency: dep.id, mode: ModeId.Cluster })
   return (
-    <p className="hint">
+    <div className="hint">
       <span id={id}>{text}</span>{' '}
       <button type="button" aria-describedby={id} onClick={() => (verified ? switchMode() : setConfirming(true))}>
         {USE_CLUSTER}
@@ -333,7 +339,7 @@ function SwitchToCluster({ dep, verified }: { dep: Dependency; verified: boolean
           <p>{text}</p>
         </ConfirmDialog>
       )}
-    </p>
+    </div>
   )
 }
 
@@ -357,19 +363,22 @@ interface DependencyCardProps {
 function DependencyCard({ dep, ctx, findings, withheld, featureTitle, prerequisite, refusal, loadedBundled }: DependencyCardProps) {
   const { state, dispatch } = useStore()
   const choice = choiceOf(state.answers.infrastructure, dep.id)
-  const mode = activeMode(dep, choice)
+  // A tool's choice does not outrank a loaded switch: the server clears it, and the card shows the loaded bundled.
+  const loaded = loadedBundled === true && (choice.mode === '' || choice.source !== undefined)
+  const shownMode = loaded ? ModeId.Bundled : choice.mode
+  const stored = activeMode(dep, choice)
+  // Display only: the loaded bundled's warning and keys. Its questions stay hidden, because an answer under an
+  // unset mode renders nothing and the loaded file's values stand.
+  const mode = loaded ? activeMode(dep, { ...choice, mode: shownMode }) : stored
   const field = infraModeFieldId(dep.id)
   const id = fieldElementId(field)
   const legendId = `${id}-legend`
   // A finding on a field the card does not show (a hidden question, a whole row) appears with the mode's own.
-  const fields = new Set<string>(mode ? shownQuestions(mode, choice, ctx).map((q) => infraQuestionFieldId(dep.id, q.id)) : [])
+  const fields = new Set<string>(stored ? shownQuestions(stored, choice, ctx).map((q) => infraQuestionFieldId(dep.id, q.id)) : [])
   const own = findings.filter((f) => f.field === field || (f.field.startsWith(`${field}.`) && !fields.has(f.field)))
   const scan = currentScanResult(state.answers, state.session)
   const detected = choice.source === INFRA_SOURCE_DETECTED
   const line = detected ? detectionLine(scan, dep.id) : undefined
-  // A tool's choice does not outrank a loaded switch: the server clears it, and the card shows the loaded bundled.
-  const loaded = loadedBundled === true && (choice.mode === '' || choice.source !== undefined)
-  const shownMode = loaded ? ModeId.Bundled : choice.mode
   const ownBundled = loaded || (choice.mode === ModeId.Bundled && choice.source === undefined)
   // Other dependencies and egress write into the same lists, so an element counts only when this mode writes it.
   const blocked = mode ? withheld.filter((w) => mode.elements.some((e) => e.list === w.list && e.element === w.element)) : []
@@ -458,8 +467,8 @@ function DependencyCard({ dep, ctx, findings, withheld, featureTitle, prerequisi
         </p>
       )}
       {/* The answer may lag a mode change; only mode cluster ever needs an install. */}
-      {prerequisite && mode?.id === ModeId.Cluster && <PrerequisitePanel prerequisite={prerequisite} />}
-      {mode && <ModeQuestions dep={dep} mode={mode} choice={choice} ctx={ctx} findings={findings} options={scan?.suggestions[dep.id]?.options} />}
+      {prerequisite && stored?.id === ModeId.Cluster && <PrerequisitePanel prerequisite={prerequisite} />}
+      {stored && <ModeQuestions dep={dep} mode={stored} choice={choice} ctx={ctx} findings={findings} options={scan?.suggestions[dep.id]?.options} />}
       {blocked.length > 0 && (
         <div role="note" aria-labelledby={`${id}-withheld`}>
           <p className="hint" id={`${id}-withheld`}>

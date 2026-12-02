@@ -39,6 +39,7 @@ const OPERATORS: Release = { name: 'operators', namespace: 'operators', chart: '
 const CM_CONTROLLER: ScanFinding = { kind: 'controller', name: 'cert-manager', namespace: 'operators', version: 'v1.21.3', releaseName: 'operators', releaseNamespace: 'operators' }
 const PG_CONTROLLER: ScanFinding = { kind: 'controller', name: 'postgres-operator', namespace: 'operators' }
 const REFUSE: Suggestion = { action: DetectAction.Set, mode: 'cluster', refused: [RefusalReason.Declared], probe: '' }
+const CM_WARNING = 'A cluster can only have one cert-manager.'
 const USER_BUNDLED: InfraChoice = { mode: 'bundled', answers: {} }
 
 /** A scan of the k3s layout: cert-manager annotated by release `operators`, the Postgres operator unannotated. */
@@ -231,6 +232,10 @@ describe('Infrastructure: cluster-wide ownership (ADR 0031)', () => {
     expect(await within(cm).findByText(LOADED_BUNDLED_BADGE)).toBeInTheDocument()
     expect(await radio(CERT_MANAGER.title, BUNDLED)).toBeChecked()
     expect(within(cm).getByRole('button', { name: USE_CLUSTER })).toBeInTheDocument()
+    // The loaded bundled's warning and keys are shown; its questions are not, since nothing is stored.
+    expect(within(cm).getByText(CM_WARNING, { exact: false })).toBeInTheDocument()
+    expect(within(cm).getByText('cert-manager.enabled')).toBeInTheDocument()
+    expect(within(cm).queryByText('Issuer')).toBeNull()
     await waitFor(() => expect(seen.ownership.length).toBeGreaterThan(0))
     expect(choiceOf('certManager')).toBeUndefined()
     expect(within(cm).queryByText(REFUSED_BADGE)).toBeNull()
