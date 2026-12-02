@@ -247,10 +247,10 @@ func holdAll(cs []model.TargetCondition, answers map[string]any) bool {
 	return !slices.ContainsFunc(cs, func(c model.TargetCondition) bool { return !c.Holds(answers) })
 }
 
-// replaces reports whether l was written by a replacing target.
+// replaces reports whether l was written by a replacing target; a feature leaf has no foundation and never is.
 func replaces(b model.Bundle, l Leaf) bool {
-	f, _ := b.Foundation(l.Provenance.Foundation)
-	return f.Targets[l.Provenance.Target].Replaces
+	f, ok := b.Foundation(l.Provenance.Foundation)
+	return ok && f.Targets[l.Provenance.Target].Replaces
 }
 
 func all(answers map[string]any, ids []string) bool {
