@@ -24,8 +24,10 @@ type dependencyBody struct {
 	// Features hide the dependency on Stage 4 while any is off; display only.
 	Features []string `json:"features"`
 	// DetectAnswers are the questions a cluster scan fills; resetting a detected choice removes them (ADR 0028).
-	DetectAnswers []string   `json:"detectAnswers"`
-	Modes         []modeBody `json:"modes"`
+	DetectAnswers []string `json:"detectAnswers"`
+	// SwitchNote is what else leaves with the operator when a bundled is switched to cluster; empty for nothing.
+	SwitchNote string     `json:"switchNote"`
+	Modes      []modeBody `json:"modes"`
 }
 
 type modeBody struct {
@@ -122,7 +124,7 @@ func (s *Server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
 	for _, d := range deps {
 		dep := dependencyBody{
 			ID: d.ID, Title: d.Title, Help: d.Help, Doc: d.Doc, ClusterWide: d.ClusterWide,
-			Features: orEmpty(d.Features), DetectAnswers: []string{}, Modes: make([]modeBody, 0, len(d.Modes)),
+			SwitchNote: d.SwitchNote, Features: orEmpty(d.Features), DetectAnswers: []string{}, Modes: make([]modeBody, 0, len(d.Modes)),
 		}
 		if d.Detect != nil && len(d.Detect.Answers) > 0 {
 			dep.DetectAnswers = slices.Sorted(maps.Keys(d.Detect.Answers))

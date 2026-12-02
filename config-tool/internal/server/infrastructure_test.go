@@ -35,6 +35,7 @@ type infrastructureJSON struct {
 		Features    []string `json:"features"`
 		// DetectAnswers is never null.
 		DetectAnswers []string `json:"detectAnswers"`
+		SwitchNote    string   `json:"switchNote"`
 		Modes         []struct {
 			ID      string `json:"id"`
 			Label   string `json:"label"`
@@ -136,9 +137,15 @@ func TestInfrastructureEndpointShape(t *testing.T) {
 	if want := []string{"issuer"}; !slices.Equal(d.DetectAnswers, want) {
 		t.Errorf("detectAnswers = %v, want %v", d.DetectAnswers, want)
 	}
+	if !strings.Contains(d.SwitchNote, "ClusterIssuers") {
+		t.Errorf("switchNote = %q, want the ClusterIssuers named", d.SwitchNote)
+	}
 	for _, other := range got.Dependencies[1:] {
 		if other.DetectAnswers == nil || len(other.DetectAnswers) != 0 {
 			t.Errorf("%s: detectAnswers = %#v, want []", other.ID, other.DetectAnswers)
+		}
+		if other.SwitchNote != "" {
+			t.Errorf("%s: switchNote = %q, want empty", other.ID, other.SwitchNote)
 		}
 	}
 	modes := []string{}

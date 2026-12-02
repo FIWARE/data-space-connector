@@ -266,7 +266,7 @@ cluster-wide: cert-manager with its fixed-name ClusterIssuers, the PostgreSQL an
 OpenTelemetry operator, which has its own card (*Auto-instrumentation*) while tracing is on. *Install with the
 connector* is refused for them when another connector or Trust Anchor release runs in the cluster, when another
 release's controller is seen, or when the Stage 1 checkbox is ticked, and the card lists each reason. A refused choice
-nobody made is switched to *already in the cluster* and marked *pre-selected because another participant runs here*.
+nobody made is switched to *already in the cluster* and marked *pre-selected because this operator already runs in the cluster or another participant runs here*.
 A controller of the target release itself always keeps *install with the connector*. When the scan proves that the
 target does not run the controller, the bundled option is disabled and keeping it is an error. When it cannot prove
 that (no cluster, an unannotated controller from `helm template` or GitOps), the option stays selectable and keeping

@@ -747,6 +747,7 @@ export const CERT_MANAGER: Dependency = {
   clusterWide: true,
   features: [],
   detectAnswers: ['issuer'],
+  switchNote: 'together with the ClusterIssuers the other participants issue from',
   modes: [
     {
       id: 'bundled',
@@ -860,6 +861,7 @@ export const POSTGRES: Dependency = {
   clusterWide: true,
   features: [],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the PostgreSQL operator with the connector', keys: [], questions: [] },
     {
@@ -927,6 +929,7 @@ export const MONGO: Dependency = {
   clusterWide: true,
   features: ['market.local'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the MongoDB operator with the connector', keys: [], questions: [] },
     { ...NO_MODE_TEXT, id: 'cluster', label: 'Use the MongoDB operator already in the cluster', keys: [], questions: [] },
@@ -946,6 +949,7 @@ export const VAULT: Dependency = {
   clusterWide: false,
   features: ['dsp.edc'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy Vault with the connector', keys: [{ path: 'vault.enabled', component: 'vault' }], questions: [] },
     {
@@ -977,6 +981,7 @@ export const OTLP: Dependency = {
   clusterWide: false,
   features: ['obs.tracing'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy the OpenTelemetry Collector with the connector', keys: [], questions: [] },
     {
@@ -1025,6 +1030,7 @@ export const KEYCLOAK: Dependency = {
   clusterWide: false,
   features: ['identity.issuer'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy Keycloak with the connector', keys: [], questions: [] },
     {

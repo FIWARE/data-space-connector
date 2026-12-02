@@ -494,7 +494,8 @@ is pinned.
 `defaultWhen`, prefix, `features` (empty when ungated), stage and their
 fan-out (`targets`, `count`, sorted `components`), transitive through derived hosts, and `resources` (the table's
 `answer`, `measuredOn`, `doc`, sized components and profiles, without `unsized`; `null` without a table). `POST /api/render` takes
-`{profile, sourceSha256}` (422 with field errors when the profile does not validate, or when the sha is not the
+`{profile, sourceSha256, scan, reconfigure}` (`scan` and `reconfigure` optional; see
+[Cluster-wide ownership](#cluster-wide-ownership); 422 with field errors when the profile does not validate, or when the sha is not the
 loaded file's), renders it with the load the sha names as the overrides layer (none when it is empty, as on save) and
 returns `{tree, diff, derived, handSet, findings, secrets}`. `tree.withheld` lists the mechanisms that did not
 render, and `secrets` (`{namespace, name, keys, purpose}`, from `requirements.Secrets`) the Secrets the values reference; rows that name the same Secret merge their keys into one entry, which keeps the first row's purpose. `derived` (`render.DerivedDiff`) lists the answers whose default
@@ -550,6 +551,16 @@ check the egress fan-out against the final values. The 10.16.0 bundle has eight 
   the loaded file renames;
 - `keycloak-proxy-mappings` (`valueSet`) warns while the loaded file sets `keycloak.proxy.spiProxyMappings`, which makes
   Keycloak ignore the proxy settings.
+
+`valueSet: {path, unless}` fires while the final values hold a non-empty value other than `false` at `path` and, when
+`unless` is given, do not set `true` at `unless`.
+
+`clusterWideOwner: {}` and `clusterWideOwnerUnverified: {}`
+([ADR 0031](../doc/adr/0031-config-tool-cluster-wide-ownership.md)) take no `field` or `when`; stage `infrastructure`,
+severity fixed to `error` and `warning`; one finding per refused cluster-wide dependency whose effective mode is
+`bundled`, on `infrastructure.<dep>`; the message may use `{{ .dependency }}`, `{{ .reasons }}`, `{{ .releases }}`.
+`releaseCollision: {}` takes `field` `target.namespace` or `target.releaseName`, no `when`, stage `target`; the message
+may use `{{ .release }}`, `{{ .namespace }}`, `{{ .chart }}`, `{{ .collision }}`.
 
 ## Infrastructure (Stage 4)
 
@@ -1005,7 +1016,7 @@ Stage 6 (US-5.5) the existing Keycloak's URL, realm, issuer and endpoints, deriv
 | `keycloak-external-references` | warning | a final value still names `<release>-keycloak` or `host.keycloak`, unless that is the existing Keycloak's host |
 | `otlp-external-references` | warning | a final value still names `<release>-opentelemetry-collector` |
 | `vault-external-references` | warning | a final value still names `<release>-vault` |
-| `otel-auto-instrumentation-without-own-operator` | error | `otelOperator` is `cluster` and the final values turn on `tracing.autoInstrumentation.enabled`: the chart's restart hook waits for a webhook only the in-release operator creates (`valueSet`, which ignores `false`) |
+| `otel-auto-instrumentation-without-own-operator` | error | `otelOperator` is not `bundled` and the final values turn on `tracing.autoInstrumentation.enabled` but not `opentelemetry-operator.enabled`: the chart's restart hook waits for a webhook only the in-release operator creates. The fix is to turn auto-instrumentation off (`valueSet` with `unless`, which ignores `false`) |
 
 The three `*-external-references` rules use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
 or string inside a JSON leaf that names a resolved host as a hostname, outside the `skip` subtrees. The tool does not
@@ -1020,9 +1031,10 @@ on a mode (an unknown or repeated id fails the bundle, as does an `infra.*` id i
 TM Forum, charging backend and fdsc-edc env lists, and the rules above. `GET /api/infrastructure` adds per mode
 `excludes` (closed), `omits` and `elements` (the list elements it may write), and per question a `requirement`
 (`{keys: [{source, answer}], purpose}`, where `answer` is the answer id a templated key reads).
-Revision 25 adds the dependency `otelOperator` with its `install:` entry. Revision 26 adds
-`otel-auto-instrumentation-without-own-operator` and makes `valueSet` ignore a final `false`. US-4.6 kept revision 26
-and added `chartDefault` on `postgres` and the rules of [Cluster-wide ownership](#cluster-wide-ownership).
+Revision 26 adds the dependency `otelOperator` with its `install:` entry, the rule
+`otel-auto-instrumentation-without-own-operator`, `valueSet` ignoring a final `false` (and its `unless`),
+`chartDefault` on `postgres`, `switchNote` on `certManager` and the rules of
+[Cluster-wide ownership](#cluster-wide-ownership).
 
 ## Features (Stage 5)
 

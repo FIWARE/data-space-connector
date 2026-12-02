@@ -48,6 +48,8 @@ type Dependency struct {
 	Install *InstallSpec `yaml:"install"`
 	// ChartDefault, when set, is the mode the chart runs while the user chose none (ADR 0031).
 	ChartDefault *ChartDefault `yaml:"chartDefault"`
+	// SwitchNote names what else a release loses when it switches its bundled to cluster, as a clause; display only.
+	SwitchNote string `yaml:"switchNote"`
 }
 
 // ChartDefault is the mode a chart deploys by default: it holds while the mode is unset and Switch is not false.

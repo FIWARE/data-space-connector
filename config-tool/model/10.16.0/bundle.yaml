@@ -124,6 +124,8 @@
 #                of mode and an owner switch, is not false in the values. It renders nothing; the ownership rules judge
 #                this effective mode (ADR 0031). A cluster-wide dependency's owner switches are the paths its bundled
 #                mode writes const true and its cluster mode const false; it needs at least one
+#   switchNote   what else a release loses with the operator when it switches bundled to cluster, as a clause the
+#                UI appends to its uninstall note (the ClusterIssuers of cert-manager); display only
 #   install      {repo, repoURL, chart, version, release, namespace, set, why, doc}: the upstream chart that installs
 #                a cluster-wide dependency with a cluster mode once, outside the connector (ADR 0029); every such
 #                dependency carries one. model.InstallSpec.Commands composes `helm repo add` and `helm install` from
@@ -1016,6 +1018,7 @@ infrastructure:
     doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
     clusterWide: true
     detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: clusterIssuer}}
+    switchNote: together with the ClusterIssuers the other participants issue from
     install:
       repo: jetstack
       repoURL: https://charts.jetstack.io
@@ -1601,9 +1604,9 @@ infrastructure:
         - admissionWebhooks.certManager.enabled=false
         - admissionWebhooks.autoGenerateCert.enabled=true
       why: >-
-        The OpenTelemetry operator owns the cluster-wide opentelemetry.io CRDs and a pod webhook; a second release that
-        installs it fails on the resources the first one owns. The chart's own auto-instrumentation still needs the
-        operator in the participant's release.
+        The OpenTelemetry operator owns the cluster-wide opentelemetry.io CRDs and a pod webhook, so only one release
+        may install it. Tracing does not need it. Install it on its own only if you manage Instrumentation resources
+        yourself; the connector's auto-instrumentation works only with the operator installed in that same release.
       doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
     modes:
       - id: bundled

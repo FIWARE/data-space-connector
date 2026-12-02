@@ -76,8 +76,6 @@ import {
 const NO_FINDINGS: readonly Finding[] = []
 const NO_WITHHELD: readonly Withheld[] = []
 const NO_PREREQUISITES: ReadonlyMap<string, Prerequisite> = new Map()
-/** The dependency whose `bundled` mode also writes the fixed-name ClusterIssuers every participant issues from. */
-const CERT_MANAGER_ID = 'certManager'
 
 // The shared field components take a foundation; a question is shown through one that has no keys of its own.
 function asFoundation(q: InfraQuestion, label: string, help: string): Foundation {
@@ -315,7 +313,7 @@ function RefusalNote({ dep, mode, refusal, id }: { dep: Dependency; mode: Mode; 
 function SwitchToCluster({ dep, verified }: { dep: Dependency; verified: boolean }) {
   const { dispatch } = useStore()
   const [confirming, setConfirming] = useState(false)
-  const text = switchText(dep.title, dep.id === CERT_MANAGER_ID)
+  const text = switchText(dep.title, dep.switchNote)
   const id = `${fieldElementId(infraModeFieldId(dep.id))}-switch`
   const switchMode = () => dispatch({ type: 'setInfraMode', dependency: dep.id, mode: ModeId.Cluster })
   return (

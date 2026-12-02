@@ -106,6 +106,8 @@ export interface Dependency {
   features: string[]
   /** The questions a cluster scan fills; resetting a detected choice removes their answers (ADR 0028). */
   detectAnswers: string[]
+  /** What else leaves with the operator when a `bundled` is switched to `cluster`, as a clause; empty for nothing. */
+  switchNote: string
   modes: Mode[]
 }
 
