@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
@@ -123,7 +124,7 @@ func TestPostgresRules(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			findings, err := Evaluate(b, tc.p, render.Options{})
+			findings, err := Evaluate(b, tc.p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

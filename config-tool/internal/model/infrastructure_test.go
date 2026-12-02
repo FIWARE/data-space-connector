@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 )
 
 const (
@@ -483,6 +484,32 @@ func TestModeQuestionElement(t *testing.T) {
 		want := []TargetCondition{{ID: InfraModeID("otlp"), Equals: mode}}
 		if got.Element == nil || got.Element.Key != "OTEL_ENDPOINT" || got.Element.KeyField != "name" || !reflect.DeepEqual(got.When, want) {
 			t.Errorf("%s: target = %+v, want element OTEL_ENDPOINT keyed by name, when %v", id, got, want)
+		}
+	}
+}
+
+func TestShippedOwnerSwitches(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(got, func(b Bundle) bool { return b.Chart == chart && b.Latest })
+	if i < 0 {
+		t.Fatalf("no latest %s bundle", chart)
+	}
+	want := map[string][]string{
+		"certManager":  {"cert-manager.enabled", "certManagerResources.enabled"},
+		"postgres":     {"decentralizedIam.vcAuthentication.postgres-operator.enabled"},
+		"mongo":        {"mongo-operator.enabled"},
+		"otelOperator": {"opentelemetry-operator.enabled"},
+	}
+	for _, d := range got[i].Infrastructure {
+		var paths []string
+		for _, p := range d.OwnerSwitches() {
+			paths = append(paths, p.String())
+		}
+		if !reflect.DeepEqual(paths, want[d.ID]) {
+			t.Errorf("%s: OwnerSwitches = %v, want %v", d.ID, paths, want[d.ID])
 		}
 	}
 }

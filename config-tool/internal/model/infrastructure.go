@@ -46,6 +46,15 @@ type Dependency struct {
 	Detect *Detect `yaml:"detect"`
 	// Install, on a cluster-wide dependency with a cluster mode, is the upstream chart that installs it once.
 	Install *InstallSpec `yaml:"install"`
+	// ChartDefault, when set, is the mode the chart runs while the user chose none (ADR 0031).
+	ChartDefault *ChartDefault `yaml:"chartDefault"`
+}
+
+// ChartDefault is the mode a chart deploys by default: it holds while the mode is unset and Switch is not false.
+type ChartDefault struct {
+	Mode string `yaml:"mode"`
+	// Switch is one of the dependency's owner switches, a const true target of Mode.
+	Switch string `yaml:"switch"`
 }
 
 // Mode is one way to meet a dependency; its targets render only while it is the chosen mode.
@@ -188,6 +197,70 @@ func (d Dependency) Mode(id string) (Mode, bool) {
 		return Mode{}, false
 	}
 	return d.Modes[i], true
+}
+
+// OwnerSwitches lists the paths d's bundled mode writes const true and its cluster mode const false, in target order:
+// the switches that install the dependency with the release (ADR 0031). Nil when d lacks either mode.
+func (d Dependency) OwnerSwitches() []roundtrip.Path {
+	bundled, okB := d.Mode(ModeBundled)
+	cluster, okC := d.Mode(ModeCluster)
+	if !okB || !okC {
+		return nil
+	}
+	off := constPaths(cluster, false)
+	var out []roundtrip.Path
+	for _, p := range constPaths(bundled, true) {
+		if slices.ContainsFunc(off, func(o roundtrip.Path) bool { return o.String() == p.String() }) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// constPaths lists the paths of m's plain targets that write the bool v; paths that do not parse are skipped, since
+// the compiler refuses them.
+func constPaths(m Mode, v bool) []roundtrip.Path {
+	var out []roundtrip.Path
+	for _, t := range m.Targets {
+		if t.Fn != FnConst || t.Element != nil || t.Each != "" || len(t.Args) != 1 || t.Args[0] != v {
+			continue
+		}
+		if p, err := roundtrip.ParsePath(t.Path); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// checkOwnership refuses a cluster-wide dependency with bundled and cluster modes but no owner switch, and a
+// chartDefault whose mode d lacks or whose switch is no owner switch written const true by that mode.
+func checkOwnership(d Dependency) error {
+	_, okB := d.Mode(ModeBundled)
+	_, okC := d.Mode(ModeCluster)
+	if d.ClusterWide && okB && okC && len(d.OwnerSwitches()) == 0 {
+		return fmt.Errorf("the dependency is cluster-wide, so its %s mode needs a const true target its %s mode writes const false",
+			ModeBundled, ModeCluster)
+	}
+	cd := d.ChartDefault
+	if cd == nil {
+		return nil
+	}
+	m, ok := d.Mode(cd.Mode)
+	if !ok {
+		return fmt.Errorf("chartDefault: mode %q is not a mode of the dependency", cd.Mode)
+	}
+	sw, err := roundtrip.ParsePath(cd.Switch)
+	if err != nil {
+		return fmt.Errorf("chartDefault: switch: %w", err)
+	}
+	same := func(p roundtrip.Path) bool { return p.String() == sw.String() }
+	switch {
+	case !slices.ContainsFunc(constPaths(m, true), same):
+		return fmt.Errorf("chartDefault: switch %s is no const true target of mode %s", cd.Switch, cd.Mode)
+	case !slices.ContainsFunc(d.OwnerSwitches(), same):
+		return fmt.Errorf("chartDefault: switch %s is no owner switch of the dependency", cd.Switch)
+	}
+	return nil
 }
 
 // InfraModeID is the synthetic answer id of dependency dep's mode.
@@ -443,6 +516,9 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 	}
 	if err := checkInstall(d); err != nil {
 		return nil, nil, fmt.Errorf("install: %w", err)
+	}
+	if err := checkOwnership(d); err != nil {
+		return nil, nil, err
 	}
 	modeID := InfraModeID(d.ID)
 	mode, err := compileFoundation(Foundation{ID: modeID, Stage: StageInfrastructure, Type: TypeChoice, Label: d.Title, Options: options}, topLevelKeys)

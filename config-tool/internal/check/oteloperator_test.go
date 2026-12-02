@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 )
 
@@ -39,7 +40,7 @@ func TestAutoInstrumentationWithoutOwnOperator(t *testing.T) {
 			if tc.mode != "" {
 				p.Infrastructure = map[string]profile.InfraChoice{otelOperator: {Mode: tc.mode}}
 			}
-			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded))
+			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

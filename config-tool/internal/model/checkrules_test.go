@@ -18,7 +18,7 @@ const (
 	ruleHead     = didFoundations
 	// hostRules holds the foundations the distinct and didWebHost fixtures are written against.
 	hostRules = "testdata/rules/hosts.yaml"
-	// invalidKindRules holds the distinct and didWebHost rules Versions refuses over hostRules.
+	// invalidKindRules holds the rules of the kinds without when that Versions refuses over hostRules.
 	invalidKindRules = "testdata/rules/invalid-kinds.yaml"
 	// ruleFeatures gives the rule fixtures a catalogue for features.<id> to address.
 	ruleFeatures = "features:\n  - {id: access.verification, title: T, summary: S, group: access}\n"

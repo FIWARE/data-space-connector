@@ -3,7 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -678,5 +681,73 @@ func TestGenerateCertManagerModes(t *testing.T) {
 				t.Errorf("stderr = %q, want no %q", stderr, tc.wantAbsent)
 			}
 		})
+	}
+}
+
+// TestGenerateClusterWideOwner pins the CLI side of ADR 0031: without a scan only the declared shared cluster
+// refuses, so a bundled operator, stored, defaulted by the chart or loaded, only ever warns.
+func TestGenerateClusterWideOwner(t *testing.T) {
+	const (
+		unverified = "warning: Stage 4 Infrastructure, infrastructure.%s: "
+		// operatorsFile is the k3s release that owns the operators; its unset choices are loaded bundled ones.
+		operatorsFile = "../../../k3s/operators.yaml"
+		shared        = "  sharedCluster: true\n"
+	)
+	operators, err := os.ReadFile(operatorsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(operators)
+	source := "source: {file: operators.yaml, root: \"\", sha256: " + hex.EncodeToString(sum[:]) + "}\n"
+	sharedProfile := strings.Replace(validProfile, "  environment: production\n", "  environment: production\n"+shared, 1)
+	refusedAll := "infrastructure: {certManager: {mode: cluster, source: refused}, postgres: {mode: cluster, source: refused}, " +
+		"mongo: {mode: cluster, source: refused}}\n"
+	tests := []struct {
+		name    string
+		profile string
+		// operators writes k3s/operators.yaml next to the profile.
+		operators bool
+		wantDeps  []string
+	}{
+		{name: "bundled postgres", profile: sharedProfile + "infrastructure: {postgres: {mode: bundled}}\n", wantDeps: []string{"postgres"}},
+		{name: "no choice, the chart default", profile: sharedProfile, wantDeps: []string{"postgres"}},
+		{name: "not shared", profile: validProfile + "infrastructure: {postgres: {mode: bundled}}\n"},
+		{name: "operators.yaml loaded", profile: sharedProfile + source, operators: true,
+			wantDeps: []string{"certManager", "mongo", "postgres"}},
+		{name: "operators.yaml loaded, stored refusals settled away", profile: sharedProfile + source + refusedAll, operators: true,
+			wantDeps: []string{"certManager", "mongo", "postgres"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeProfile(t, tc.profile)
+			if tc.operators {
+				if err := os.WriteFile(filepath.Join(filepath.Dir(path), "operators.yaml"), operators, roundtrip.ValuesFileMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, stderr, err := executeSplit(t, "generate", "-p", path)
+			if !errors.Is(err, errGeneratePending) {
+				t.Fatalf("error = %v, want only %v; stderr %q", err, errGeneratePending, stderr)
+			}
+			if got := strings.Count(stderr, "\n"); got != len(tc.wantDeps) {
+				t.Errorf("stderr = %q, want %d warnings", stderr, len(tc.wantDeps))
+			}
+			for _, dep := range tc.wantDeps {
+				if !strings.Contains(stderr, fmt.Sprintf(unverified, dep)) {
+					t.Errorf("stderr = %q, want the unverified warning on %s", stderr, dep)
+				}
+			}
+		})
+	}
+}
+
+// TestGenerateRefusesChangedSource refuses answers given over other values than the file now holds.
+func TestGenerateRefusesChangedSource(t *testing.T) {
+	path := writeProfile(t, validProfile+"source: {file: values.yaml, root: \"\", sha256: "+strings.Repeat("0", sha256.Size*2)+"}\n")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "values.yaml"), []byte("keycloak: {}\n"), roundtrip.ValuesFileMode); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := executeSplit(t, "generate", "-p", path); !errors.Is(err, errSourceChanged) {
+		t.Fatalf("error = %v, want %v", err, errSourceChanged)
 	}
 }

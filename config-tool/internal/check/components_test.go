@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
@@ -92,7 +93,7 @@ func TestComponentRules(t *testing.T) {
 			if tc.mode != "" {
 				p.Infrastructure = map[string]profile.InfraChoice{"db": {Mode: tc.mode, Answers: tc.answers}}
 			}
-			findings, err := Evaluate(b, p, render.Options{})
+			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

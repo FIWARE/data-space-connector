@@ -8,6 +8,7 @@ import (
 	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 )
 
@@ -101,7 +102,7 @@ func TestInClusterReference(t *testing.T) {
 			for k, v := range tc.answers {
 				answers[k] = v
 			}
-			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded))
+			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -30,7 +30,7 @@
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, message: M, doc: doc/a.md}
 - name: field is not a foundation
-  err: 'field: "answers.did.typo" is neither one of target.environment nor answers.<foundation id>'
+  err: 'field: "answers.did.typo" is neither one of target.environment, target.namespace, target.releaseName nor answers.<foundation id>'
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.typo, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
 - name: field without prefix
@@ -38,9 +38,9 @@
   rules:
     - {id: r, severity: warning, stage: foundations, field: did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
 - name: when field unknown
-  err: 'when[0]: "target.namespace" is neither'
+  err: 'when[0]: "target.chart" is neither'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.namespace, equals: x}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.chart, equals: x}], message: M, doc: doc/a.md}
 - name: when value not an option
   err: 'when[0]: "did:jwk" is not a value of answers.did.method (did:web, did:key)'
   rules:

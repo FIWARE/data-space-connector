@@ -57,7 +57,8 @@ printed URL yourself. `dsc-config --no-browser` only prints the URL.
 
 `dsc-config generate -p <name>.dscprofile.yaml [-o values.yaml]` renders a saved
 [profile](#profiles) without the GUI (stdout by default). It refuses a profile with an unanswered or malformed Target field, naming the file and the field,
-because rendering needs a complete target. It then renders the answers, so bundle and profile errors surface, and
+because rendering needs a complete target. A profile with a `source` loads that values file from its own directory and
+renders over it like the GUI, and is refused when the file no longer matches the recorded digest. It then renders the answers, so bundle and profile errors surface, and
 prints every [finding](#rules-and-findings) to stderr (`warning: Stage 3 Foundations, answers.did.method: ...`), fails
 on an error finding only, and otherwise stops with "writing values.yaml lands with US-7.1". An existing output file is refused until the render
 epic decides how rendered keys merge with overrides (ADR 0015).
