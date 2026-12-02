@@ -137,6 +137,8 @@ The connector chart's own `mongo-operator.enabled`, `cert-manager.enabled` and `
 
 The local deployment follows the same pattern with the connector chart itself: [`k3s/operators.yaml`](../../../k3s/operators.yaml) installs the Postgres and MongoDB operators and cert-manager as a release of their own, with every other component disabled, and the participants' profiles turn them off. It is a test setup; in a production cluster, the upstream charts keep the operators' lifecycle independent of the connector's.
 
+Release names must differ across namespaces too: the subcharts name cluster-scoped objects (ClusterRoles, webhooks, PriorityClasses) after the release, so two releases called `provider` collide even in different namespaces. [dsc-config](../../../config-tool/README.md#cluster-wide-ownership) refuses to let a second release install any of these operators once another connector or Trust Anchor runs in the cluster, selects the one already there, and suggests a namespace and release name that are free.
+
 ## cert-manager
 
 [cert-manager](https://cert-manager.io/) is not required, but the guides use it for the TLS certificates of the public hosts and for the identity key. The connector chart can install it (`cert-manager.enabled`, chart v1.21.3, off by default); like the operators, it can be installed only once per cluster.
