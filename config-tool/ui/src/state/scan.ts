@@ -1,7 +1,9 @@
-/** The session's cluster scan and the one merge of its suggestions into Stage 4's choices (ADR 0028 decision 7). */
+/** The session's cluster scan and the one merge of ownership's suggestions into Stage 4's choices (ADR 0028, 0031). */
 import type { Dependency } from '../api/infrastructure'
+import type { RenderCluster } from '../api/render'
+import type { ReleaseRef } from './reducer'
 import { DetectAction, type ProbeStatus, type ScanResult, type Suggestion } from '../api/scan'
-import { INFRA_SOURCE_DETECTED, TargetType, type Answers, type InfraChoice, type Session } from './answers'
+import { INFRA_SOURCE_DETECTED, INFRA_SOURCE_REFUSED, TargetType, type Answers, type InfraChoice, type Session } from './answers'
 import { dependencyHidden } from './infrastructure'
 
 /** What a scan was taken for; any change makes it stale. `kubeconfig` empty means the default rules. */
@@ -83,6 +85,25 @@ export function currentScanResult(answers: Answers, session: Session): ScanResul
   return 'key' in key && scannedFor(session.scan, key.key) ? session.scan?.result : undefined
 }
 
+/** Whether the user confirmed that the scanned release of the current namespace and name is the one being reopened. */
+export function reconfiguring(answers: Answers, reconfigure: ReleaseRef | undefined): boolean {
+  const { namespace, releaseName } = answers.target
+  return reconfigure !== undefined && reconfigure.namespace === namespace && reconfigure.releaseName === releaseName
+}
+
+/** What a render checks the cluster rules against: the current Target's scan and the reconfigure confirmation. */
+export function renderCluster(answers: Answers, session: Session, reconfigure: ReleaseRef | undefined): RenderCluster {
+  return { scan: currentScanResult(answers, session), reconfigure: reconfiguring(answers, reconfigure) }
+}
+
+/** Whether Stage 4 may apply ownership suggestions: nothing is left to wait for, because the target is File only or
+ *  cannot be scanned, or the current key's scan has finished (done, unreachable or failed). */
+export function scanSettled(answers: Answers, session: Session): boolean {
+  const key = scanKeyOf(answers, session)
+  if ('blocker' in key) return true
+  return scannedFor(session.scan, key.key) && session.scan?.status !== ScanStatus.Scanning
+}
+
 /** The scan Stage 1 lists other releases from: the current Target's finished scan, else the cluster's lookup. */
 export function participantsScan(answers: Answers, session: Session): ScanState | undefined {
   const key = scanKeyOf(answers, session)
@@ -96,8 +117,9 @@ export function hiddenDependencies(dependencies: readonly Dependency[] = [], ans
   return dependencies.filter((d) => dependencyHidden(d, dependencies, answers)).map((d) => d.id)
 }
 
-function isDetected(choice: InfraChoice | undefined): choice is InfraChoice {
-  return choice?.source === INFRA_SOURCE_DETECTED
+// A detected or a refused choice is the tool's, never the user's: it is reset, replaced and dropped alike.
+function isToolChoice(choice: InfraChoice | undefined): choice is InfraChoice {
+  return choice?.source === INFRA_SOURCE_DETECTED || choice?.source === INFRA_SOURCE_REFUSED
 }
 
 // Without the dependency's list the detect answers are unknown, so only the mode and the source go.
@@ -117,7 +139,7 @@ function withChoice(infrastructure: Record<string, InfraChoice>, id: string, cho
   return Object.fromEntries(Object.entries(infrastructure).filter(([dep]) => dep !== id))
 }
 
-/** `infrastructure` with every detected choice `which` selects reset; unchanged when there is none. */
+/** `infrastructure` with every detected or refused choice `which` selects reset; unchanged when there is none. */
 export function resetDetected(
   infrastructure: Record<string, InfraChoice>,
   dependencies: readonly Dependency[] | undefined,
@@ -125,7 +147,7 @@ export function resetDetected(
 ): Record<string, InfraChoice> {
   let out = infrastructure
   for (const [id, choice] of Object.entries(infrastructure)) {
-    if (isDetected(choice) && which(id)) out = withChoice(out, id, resetChoice(choice, dependencies?.find((d) => d.id === id)))
+    if (isToolChoice(choice) && which(id)) out = withChoice(out, id, resetChoice(choice, dependencies?.find((d) => d.id === id)))
   }
   return out
 }
@@ -137,24 +159,25 @@ function sameChoice(a: InfraChoice | undefined, b: InfraChoice | undefined): boo
 }
 
 function suggested(choice: InfraChoice | undefined, dep: Dependency, s: Suggestion): InfraChoice | undefined {
-  // A user's or a loaded choice is never touched; only an unchosen or a detected one is detection's.
-  if (choice && choice.mode !== '' && !isDetected(choice)) return choice
+  // A user's or a loaded choice is never touched; only an unchosen or a tool's one is the suggestion's.
+  if (choice && choice.mode !== '' && !isToolChoice(choice)) return choice
   switch (s.action) {
     case DetectAction.Set: {
       if (!s.mode) return choice
       const kept = choice ? withoutDetectAnswers(choice, dep) : {}
-      return { mode: s.mode, source: INFRA_SOURCE_DETECTED, answers: { ...kept, ...s.answers } }
+      const source = s.refused?.length ? INFRA_SOURCE_REFUSED : INFRA_SOURCE_DETECTED
+      return { mode: s.mode, source, answers: { ...kept, ...s.answers } }
     }
     case DetectAction.Clear:
-      return isDetected(choice) ? resetChoice(choice, dep) : choice
+      return isToolChoice(choice) ? resetChoice(choice, dep) : choice
     default:
       return choice
   }
 }
 
 /**
- * Merges a scan's suggestions into `infrastructure`: only declared dependencies, never a user's or a loaded choice, and
- * a dependency Stage 4 hides gets no `set` and loses a detected choice. Unchanged when nothing changes.
+ * Merges ownership's suggestions into `infrastructure`: only declared dependencies, never a user's or a loaded choice,
+ * and a dependency Stage 4 hides gets no `set` and loses a tool's choice. Unchanged when nothing changes.
  */
 export function applyDetection(
   infrastructure: Record<string, InfraChoice>,
@@ -166,7 +189,7 @@ export function applyDetection(
   for (const dep of dependencies ?? []) {
     const choice = out[dep.id]
     if (hidden.includes(dep.id)) {
-      if (isDetected(choice)) out = withChoice(out, dep.id, resetChoice(choice, dep))
+      if (isToolChoice(choice)) out = withChoice(out, dep.id, resetChoice(choice, dep))
       continue
     }
     const s = suggestions[dep.id]

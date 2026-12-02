@@ -1,7 +1,7 @@
 /** POST /api/ownership: other releases, refused cluster-wide dependencies, collisions and free names (ADR 0031). */
 import { api } from './client'
 import type { Profile } from './profile'
-import type { ScanFinding, ScanResult, Suggestion as DetectSuggestion } from './scan'
+import { clusterResult, type ScanFinding, type ScanResult, type Suggestion as DetectSuggestion } from './scan'
 
 /** Why `bundled` is refused, `ownership.Reason`. */
 export const RefusalReason = {
@@ -70,7 +70,6 @@ export async function fetchOwnership(
   scan?: ScanResult,
   signal?: AbortSignal,
 ): Promise<Ownership> {
-  // The server decodes the scan strictly as `cluster.Result`, so the UI-only fields stay behind.
-  const body = { profile, sourceSha256, scan: scan && { reachable: scan.reachable, reason: scan.reason, probes: scan.probes } }
+  const body = { profile, sourceSha256, scan: clusterResult(scan) }
   return api<Ownership>('/ownership', { method: 'POST', body: JSON.stringify(body), signal })
 }

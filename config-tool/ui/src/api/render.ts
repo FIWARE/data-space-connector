@@ -2,6 +2,7 @@
 import { api } from './client'
 import type { StageId } from '../state/stageIds'
 import type { Profile } from './profile'
+import { clusterResult, type ScanResult } from './scan'
 
 /** Where a leaf came from, mirroring `render.Provenance`. */
 export interface Provenance {
@@ -126,8 +127,21 @@ export interface RenderResult {
   secrets: RequiredSecret[]
 }
 
+/** The session's cluster view a render checks the cluster rules against (ADR 0031); both parts are optional. */
+export interface RenderCluster {
+  scan?: ScanResult
+  /** The user confirmed the scanned release of the target's namespace and name is the one being reopened. */
+  reconfigure?: boolean
+}
+
 /** POST /api/render. `sourceSha256` names the held load as on save; without it nothing is pinned.
  *  422 (invalid profile, stale load) arrives as ApiError. */
-export function fetchRender(profile: Profile, sourceSha256?: string, signal?: AbortSignal): Promise<RenderResult> {
-  return api<RenderResult>('/render', { method: 'POST', body: JSON.stringify({ profile, sourceSha256 }), signal })
+export function fetchRender(
+  profile: Profile,
+  sourceSha256?: string,
+  signal?: AbortSignal,
+  cluster: RenderCluster = {},
+): Promise<RenderResult> {
+  const body = { profile, sourceSha256, scan: clusterResult(cluster.scan), reconfigure: cluster.reconfigure || undefined }
+  return api<RenderResult>('/render', { method: 'POST', body: JSON.stringify(body), signal })
 }

@@ -2,7 +2,7 @@
 import { Collision, type Ownership, type TargetCollision } from '../api/ownership'
 import { ProbeId, ProbeStatus } from '../api/scan'
 import { useStore } from '../state/context'
-import { lookupKeyOf, participantsScan, ScanSlot, ScanStatus } from '../state/scan'
+import { lookupKeyOf, participantsScan, reconfiguring, ScanSlot, ScanStatus } from '../state/scan'
 import {
   ALREADY_DETECTED_HINT,
   DETECTED_HEADING,
@@ -41,8 +41,7 @@ const NAMESPACE_COLLISIONS: readonly Collision[] = [Collision.NamespaceTaken]
 const RELEASE_COLLISIONS: readonly Collision[] = [Collision.OtherNamespace, Collision.OtherChart, Collision.SameRelease]
 
 function reconfigured(state: ReturnType<typeof useStore>['state']): boolean {
-  const { namespace, releaseName } = state.answers.target
-  return state.reconfigure?.namespace === namespace && state.reconfigure.releaseName === releaseName
+  return reconfiguring(state.answers, state.reconfigure)
 }
 
 /** The error lines of `kinds` among the collisions; a confirmed same release shows as reconfigured instead. */

@@ -55,14 +55,17 @@ export interface Answers {
  *  UNANSWERED while none is chosen. */
 export interface InfraChoice {
   mode: string
-  /** Set only while a cluster scan decided the mode; any user edit drops it. Never set without a mode. */
+  /** Set only while the tool decided the mode (a scan, or a refused `bundled`); any user edit drops it. Never set
+   *  without a mode. */
   source?: InfraSource
   answers: Record<string, AnswerValue>
 }
 
 /** `profile.SourceDetected`: a mode a cluster scan pre-selected (ADR 0028). */
 export const INFRA_SOURCE_DETECTED = 'detected'
-export type InfraSource = typeof INFRA_SOURCE_DETECTED
+/** `profile.SourceRefused`: mode cluster selected because `bundled` was refused for a cluster-wide dependency (ADR 0031). */
+export const INFRA_SOURCE_REFUSED = 'refused'
+export type InfraSource = typeof INFRA_SOURCE_DETECTED | typeof INFRA_SOURCE_REFUSED
 
 /** A foundation answer's value: a string, a `bool` answer or a `credentialTypes` list. */
 export type AnswerValue = string | boolean | CredentialType[]
