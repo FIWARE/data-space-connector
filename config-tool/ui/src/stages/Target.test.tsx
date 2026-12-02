@@ -14,6 +14,7 @@ import { StoreProvider } from '../state/store'
 import { Collision, type Ownership, type Release, type TargetCollision } from '../api/ownership'
 import { ProbeId, ProbeStatus, type ScanResult } from '../api/scan'
 import { emptyOwnership, emptyScan, HTTP_NOT_FOUND, MODEL, mockApi, refusedKubeconfig, type ContextsAnswer, type OwnershipBody } from '../test/api'
+import { RENDER_DEBOUNCE_MS } from './debounce'
 import {
   ALREADY_DETECTED_HINT,
   LOOKUP_BUTTON,
@@ -473,6 +474,25 @@ describe('Target: other participants', () => {
     expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
     await waitFor(() => expect(asked.at(-1)?.profile.target.releaseName).toBe('provider-x'))
     expect(asked.slice(before).every((b) => b.profile.target.releaseName !== 'provider')).toBe(true)
+  })
+
+  it('asks nothing for a half-typed name and keeps the list when a request fails', async () => {
+    const user = userEvent.setup()
+    const asked: OwnershipBody[] = []
+    mockCluster((body) => {
+      asked.push(body)
+      return body.profile.target.releaseName === 'provider' ? found() : HTTP_UNPROCESSABLE
+    })
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('list', { name: 'Detected:' })
+    await user.type(screen.getByLabelText('Release name'), '-')
+    await new Promise((resolve) => setTimeout(resolve, RENDER_DEBOUNCE_MS * 2))
+    expect(asked.some((b) => b.profile.target.releaseName === 'provider-')).toBe(false)
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Release name'), 'x')
+    expect(await screen.findByText(ownershipFailedText(`ownership refused (${HTTP_UNPROCESSABLE})`))).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
   })
 
   it('tells a failed ownership request from an empty cluster', async () => {

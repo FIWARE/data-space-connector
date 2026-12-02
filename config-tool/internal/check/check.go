@@ -39,9 +39,10 @@ const (
 // Evaluate returns the findings of b's rules over p, sorted by severity, stage and rule id; a rule's own
 // findings keep foundation order. Rules read resolved answers, so a derived default counts, and read features only
 // through a when on features.<id> and in componentUnset, which skips the rows Stage 4 hides. The precondition kinds
-// read the tree rendered with opts over the loaded file, the ownership kinds also env. p should be settled
-// (ownership.Settle). It errors when the answers do not resolve or the render fails.
+// read the tree rendered with opts over the loaded file, the ownership kinds also env. p is settled
+// first (ownership.Settle). It errors when the answers do not resolve or the render fails.
 func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env ownership.Env) ([]Finding, error) {
+	p = ownership.Settle(b, p, opts.Overrides)
 	answers, err := render.Answers(b, p)
 	if err != nil {
 		return nil, err

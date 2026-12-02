@@ -917,7 +917,11 @@ switch set `true` (`cert-manager.enabled`, `certManagerResources.enabled`, `…p
 
 `ownership.Suggest` merges US-4.3's detection with the refusals. A refused dependency whose choice is unset, `detected`
 or `refused` gets `{mode: cluster, source: refused}`; a `refused` choice whose refusal has gone is cleared. A choice
-with an empty `source` (the user's or loaded) and a loaded `bundled` are never switched. Stage 4 applies the
+with an empty `source` (the user's or loaded) and a loaded `bundled` are never switched. Under an unverified refusal, a
+dependency is also kept (warning only, a stored `refused` choice cleared) when the scan holds the target's own
+release, and an unset `postgres` whose chart default installs the operator is kept when a values file is loaded. So a
+newcomer who starts from a copied values file does not get `postgres` pre-selected, while one starting from scratch
+does. Stage 4 applies the
 suggestions only to a settled scan: a File target, a cluster target that cannot be scanned, or a scan of the current
 target that is `done`, `unreachable` or `failed`; an older response than the latest request is dropped.
 

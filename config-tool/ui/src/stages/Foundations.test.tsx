@@ -26,9 +26,9 @@ import {
   PINNED_BADGE,
   PINNED_HEADING,
   REDERIVED_HEADING,
-  RENDER_DEBOUNCE_MS,
   RESOLVE_LINK,
 } from './Foundations'
+import { RENDER_DEBOUNCE_MS } from './debounce'
 import { PINNED_LABEL, wouldDerive } from './handSetText'
 
 function foundation(id: string): Foundation {

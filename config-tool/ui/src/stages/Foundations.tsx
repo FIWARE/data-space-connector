@@ -19,9 +19,7 @@ import { EgressPanel, type EgressRender } from './EgressPanel'
 import { PlatformPanel } from './PlatformPanel'
 import { describedBy } from './foundationText'
 import { PINNED_LABEL, wouldDerive } from './handSetText'
-
-/** Pause after the last keystroke before the answers are rendered again. */
-export const RENDER_DEBOUNCE_MS = 300
+import { RENDER_DEBOUNCE_MS } from './debounce'
 
 export const FOUNDATIONS_HEADING = 'Foundations — asked once, used everywhere'
 export const ORGANIZATION_PANEL = 'Organization'

@@ -89,8 +89,8 @@ func Settle(b model.Bundle, p profile.Profile, res *load.Result) profile.Profile
 
 // Suggest merges US-4.3's detection over scan (nil for none) with the refusals: a refused cluster-wide dependency
 // whose choice is unset or a tool suggestion gets cluster, a refused choice whose refusal has gone is cleared, and a
-// loaded bundled is kept, its stored suggestion cleared. So is a chart-default bundled under an unverified refusal
-// when the target may be the owner (see mayOwn). The user's choice is never touched.
+// loaded bundled is kept, its stored suggestion cleared. So is every dependency under an unverified refusal when the
+// target may be the owner (see mayOwn). The user's choice is never touched.
 // Detection reads the scan-time OwnRelease while refusals compare annotations with p.Target, so scan must have been
 // taken for p.Target; Stage 4 drops the scan on every target change.
 func Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result, v render.Values) map[string]detect.Suggestion {
@@ -113,7 +113,7 @@ func Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result, v render.
 			s.Refused = reasonStrings(r.Reasons)
 		}
 		_, origin := EffectiveMode(d, p, v)
-		protected := origin == OriginLoaded || refused && !r.Verified && chartDefaultBundled(d, p, v) && mayOwn(*b, p, scan, v)
+		protected := origin == OriginLoaded || refused && !r.Verified && mayOwn(*b, d, p, scan, v)
 		switch {
 		case protected && toolChoice(c) && c.Mode != model.ModeBundled:
 			s = clearOf(s)
@@ -135,23 +135,25 @@ func Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result, v render.
 }
 
 // chartDefaultBundled reports whether d runs bundled by the chart default once a stored tool suggestion is set aside.
+// It reads the loaded file only, since the rendered tree still holds the switch the stored suggestion writes.
 func chartDefaultBundled(d model.Dependency, p profile.Profile, v render.Values) bool {
 	if c := p.Infrastructure[d.ID]; toolChoice(c) {
 		p.Infrastructure = maps.Clone(p.Infrastructure)
 		delete(p.Infrastructure, d.ID)
 	}
-	mode, origin := EffectiveMode(d, p, v)
+	mode, origin := EffectiveMode(d, p, v.LoadedOnly())
 	return origin == OriginChartDefault && mode == model.ModeBundled
 }
 
-// mayOwn reports whether the target may be a release that already runs its chart-default operators: a values file
-// is loaded (an existing release is reopened) or the scan holds the target's own release. Switching such a release
+// mayOwn reports whether the target may be the release that runs d: the scan holds the target's own release, or a
+// values file is loaded (an existing release is reopened) and the chart default installs d. Switching such a release
 // to cluster would uninstall the operator every participant depends on.
-func mayOwn(b model.Bundle, p profile.Profile, scan *cluster.Result, v render.Values) bool {
+func mayOwn(b model.Bundle, d model.Dependency, p profile.Profile, scan *cluster.Result, v render.Values) bool {
 	t := p.Target
-	return v.HasLoaded() || slices.ContainsFunc(releases(scan), func(r Release) bool {
+	own := slices.ContainsFunc(releases(scan), func(r Release) bool {
 		return !r.uninstalled() && r.Namespace == t.Namespace && r.Name == t.ReleaseName && r.Chart == b.Chart
 	})
+	return own || v.HasLoaded() && chartDefaultBundled(d, p, v)
 }
 
 // keepOf is s turned into ActionKeep; options and refusal reasons stay for display.

@@ -4,7 +4,8 @@ import type { ScanReason } from '../api/scan'
 import { reasonText } from './infrastructureText'
 
 export const SHARED_CLUSTER_LABEL = 'Another connector or Trust Anchor already runs in this cluster'
-export const SHARED_CLUSTER_HINT = 'Stage 4 will then pre-select the operators already in the cluster instead of installing them.'
+export const SHARED_CLUSTER_HINT =
+  "Stage 4 then pre-selects the operators already in the cluster, except those this release's loaded values already install."
 export const ALREADY_DETECTED_HINT = 'Already detected; Stage 4 treats the cluster as shared either way.'
 export const LOOKUP_BUTTON = 'Look for connectors in this cluster'
 export const DETECTED_HEADING = 'Detected:'

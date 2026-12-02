@@ -4,7 +4,7 @@ import { fetchOwnership, type Ownership } from '../api/ownership'
 import { toProfile } from '../api/profile'
 import { useStore } from '../state/context'
 import { currentScanResult, hiddenDependencies, scanSettled } from '../state/scan'
-import { RENDER_DEBOUNCE_MS } from './Foundations'
+import { RENDER_DEBOUNCE_MS } from './debounce'
 
 /** The ownership of the current profile and scan, re-fetched (debounced) whenever either changes. Its suggestions are
  *  applied only to a settled scan, and a response older than the latest request is dropped. A failed request shows

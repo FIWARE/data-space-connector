@@ -46,13 +46,23 @@ func reasonPhrase(ref ownership.Refusal, x ownership.Reason) string {
 	return reasonUnannotated
 }
 
-// collisionText is how a releaseCollision message names each collision.
+// collisionText is how a releaseCollision message names each collision, with the fix only that kind offers.
 var collisionText = map[ownership.Collision]string{
 	ownership.CollisionOtherNamespace: "it has this release name in another namespace",
 	ownership.CollisionNamespaceTaken: "it already lives in this namespace and would share its fixed-name objects",
 	ownership.CollisionOtherChart:     "it has this namespace and release name but is of the other chart",
-	ownership.CollisionSameRelease:    "it has this namespace, release name and chart",
-	ownership.CollisionUninstalled:    "it was uninstalled with its history kept, and Helm refuses to reuse its name in this namespace",
+	ownership.CollisionSameRelease: "it has this namespace, release name and chart; confirm *Reconfigure the existing " +
+		"release* on Stage 1 if this is the release you are reopening",
+	ownership.CollisionUninstalled: "it was uninstalled with its history kept, and Helm refuses to reuse its name in " +
+		"this namespace until you purge it with `helm uninstall %s -n %s`",
+}
+
+// collisionPhrase is collisionText for c, filled with its release where the text names it.
+func collisionPhrase(c ownership.TargetCollision) string {
+	if c.Kind == ownership.CollisionUninstalled {
+		return fmt.Sprintf(collisionText[c.Kind], c.Release.Name, c.Release.Namespace)
+	}
+	return collisionText[c.Kind]
 }
 
 // clusterWideOwner returns one finding per refused cluster-wide dependency whose effective mode is bundled and whose
@@ -127,7 +137,7 @@ func releaseCollision(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		}
 		msg, err := r.RenderMessage(map[string]string{
 			model.MessageRelease: c.Release.Name, model.MessageNamespace: c.Release.Namespace,
-			model.MessageChart: c.Release.Chart, model.MessageCollision: collisionText[c.Kind],
+			model.MessageChart: c.Release.Chart, model.MessageCollision: collisionPhrase(c),
 		})
 		if err != nil {
 			return nil, err

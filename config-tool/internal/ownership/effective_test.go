@@ -176,6 +176,10 @@ func TestSuggest(t *testing.T) {
 	templatePath := func() *cluster.Result {
 		return scanOf(append(eachOperator(cluster.StatusFound, unannotated), releaseProbe())...)
 	}
+	ownUnannotated := func() *cluster.Result {
+		return scanOf(append(eachOperator(cluster.StatusFound, unannotated),
+			releaseProbe(other, rel(provider, provider, connector)))...)
+	}
 	helmOperators := scanOf(append(eachOperator(cluster.StatusFound, controller(operators, operators, true)),
 		releaseProbe(rel(operators, operators, connector), rel(provider, provider, connector)))...)
 	ownBundled := map[string]profile.InfraChoice{certManager: {Mode: model.ModeBundled, Source: profile.SourceDetected}}
@@ -213,9 +217,11 @@ func TestSuggest(t *testing.T) {
 		{"reopened file clears a refused postgres", declared,
 			map[string]profile.InfraChoice{postgres: {Mode: model.ModeCluster, Source: profile.SourceRefused}}, nil, mongoOn,
 			map[string]string{certManager: setCluster, postgres: clear, mongo: keep, otelOperator: setCluster}},
-		{"own release in the scan keeps the chart-default postgres", providerTarget, nil,
-			scanOf(append(eachOperator(cluster.StatusFound, unannotated), releaseProbe(other, rel(provider, provider, connector)))...),
-			"", map[string]string{certManager: setCluster, postgres: keep, mongo: setCluster, otelOperator: setCluster}},
+		{"own release in the scan keeps every unverified refusal", providerTarget, nil, ownUnannotated(),
+			"", each(keep)},
+		{"own release in the scan clears a refused cert-manager", providerTarget,
+			choice(model.ModeCluster, profile.SourceRefused), ownUnannotated(), "",
+			map[string]string{certManager: clear, postgres: keep, mongo: keep, otelOperator: keep}},
 		{"verified refusal pre-selects the chart-default postgres of a loaded file", providerTarget, nil,
 			scanOf(append(eachOperator(cluster.StatusNotFound), releaseProbe(other))...), mongoOn,
 			map[string]string{certManager: setCluster, postgres: setCluster, mongo: keep, otelOperator: setCluster}},
@@ -258,5 +264,22 @@ func TestDeclaredMatchesScan(t *testing.T) {
 	scanned := actions(Suggest(&b, profile.Profile{Target: providerTarget}, scan, v))
 	if !reflect.DeepEqual(byHand, scanned) {
 		t.Errorf("declared = %v, scanned = %v, want the same modes", byHand, scanned)
+	}
+}
+
+// TestSuggestRenderedSwitch pins the server's view: the tree rendered from a stored refused postgres cluster writes
+// the operator switch false, and Suggest must still clear that choice for a reopened file.
+func TestSuggestRenderedSwitch(t *testing.T) {
+	b := shipped(t)
+	p := profile.Profile{Target: target(provider, provider, connector),
+		Infrastructure: map[string]profile.InfraChoice{postgres: {Mode: model.ModeCluster, Source: profile.SourceRefused}}}
+	p.Target.SharedCluster = true
+	sw, err := roundtrip.ParsePath(postgresSwitch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := valuesWith(t, []render.Leaf{{Path: sw, Value: false}}, mongoOn)
+	if got := actions(Suggest(&b, p, nil, v))[postgres]; got != clear {
+		t.Errorf("postgres = %q, want %q", got, clear)
 	}
 }

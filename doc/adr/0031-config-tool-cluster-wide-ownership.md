@@ -86,8 +86,9 @@ The rules judge the effective mode (`ownership.EffectiveMode`, returning a mode 
 3. for an unset mode, the bundle field `chartDefault: {mode, switch}`: `mode` unless the chart values set `switch` to
    `false`. Only `postgres` has it, because `postgres-operator.enabled` defaults to `true` in the decentralized-iam
    subchart; the other three operators are off by default. The field renders nothing. Under an unverified refusal a
-   chart-default `bundled` is kept like a loaded one (`ActionKeep`, the unverified warning) when the target may be the
-   owner: a values file is loaded, so an existing release is reopened, or the scan holds the target's own release.
+   chart-default `bundled` is kept like a loaded one (`ActionKeep`, the unverified warning) when a values file is
+   loaded, so an existing release is reopened. When the scan holds the target's own release, every dependency under an
+   unverified refusal is kept: that release may run the operators, and pre-selecting `cluster` would uninstall them.
    Only a new configuration gets `cluster` pre-selected there.
 
 ### 4. Values are read as the chart receives them

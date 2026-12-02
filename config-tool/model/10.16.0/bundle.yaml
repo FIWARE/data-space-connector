@@ -758,8 +758,9 @@ rules:
     message: >-
       The loaded file turns on tracing.autoInstrumentation, which needs the OpenTelemetry operator in this release:
       its post-install hook waits for the operator's webhook in this release's namespace, which never appears, so
-      every install and upgrade fails at the Helm timeout. Turn auto-instrumentation off. Tracing works without it,
-      and only the one release in the cluster that installs the operator (mode bundled) can use it.
+      every install and upgrade fails at the Helm timeout. Set tracing.autoInstrumentation.enabled: false in the
+      values file, or, if this is the one release in the cluster that installs the operator, choose *Install the
+      OpenTelemetry operator with the connector*. Tracing works without auto-instrumentation.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   # Only a refusal the scan verifies blocks: the release that installed an operator must never be told to drop it.
   - id: cluster-wide-owner
@@ -768,18 +769,21 @@ rules:
     clusterWideOwner: {}
     message: >-
       {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
-      ({{ .releases }}). Switch to mode cluster ("Use the one already in the cluster" on the card). Installing a
-      second copy with the connector fails on the objects the other release already owns.
+      ({{ .releases }}). Choose *Use the … already in the cluster* on its card, or set its mode to cluster in the
+      profile (infrastructure.<dependency>.mode: cluster). Installing a second copy with the connector fails on the
+      objects the other release already owns.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: cluster-wide-owner-unverified
     severity: warning
     stage: infrastructure
     clusterWideOwnerUnverified: {}
     message: >-
-      {{ .dependency }} runs once per cluster, and this release may not be the one that installed it ({{ .reasons }}).
-      The tool cannot tell which release runs it. Keep mode bundled only if this release installed it: switching to
-      mode cluster uninstalls it from this release on the next upgrade, and for cert-manager also removes the
-      ClusterIssuers the other participants issue from.
+      {{ .dependency }} runs once per cluster, and the tool cannot tell whether this release installed it
+      ({{ .reasons }}). If this release installed it, keep it: nothing needs to change. Otherwise choose *Use the …
+      already in the cluster* on its card, or set its mode to cluster in the profile
+      (infrastructure.<dependency>.mode: cluster). On the release that did install it, that switch uninstalls the
+      operator on the next upgrade; for cert-manager it also removes the ClusterIssuers the other participants issue
+      from.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: release-collision
     severity: error
@@ -788,8 +792,7 @@ rules:
     releaseCollision: {}
     message: >-
       The release {{ .release }} ({{ .chart }}) in namespace {{ .namespace }} collides with this one:
-      {{ .collision }}. Use the suggested free namespace and release name, or, if it is this very release, confirm
-      reconfiguring it.
+      {{ .collision }}. Use the suggested free namespace and release name on Stage 1.
     doc: config-tool/README.md#cluster-wide-ownership
 resources:
   answer: resources.profile
@@ -1619,6 +1622,10 @@ infrastructure:
           - {path: opentelemetry-operator.enabled, fn: const, args: [true]}
       - id: cluster
         label: Use the OpenTelemetry operator already in the cluster
+        note: >-
+          Tracing through the collector keeps working. The connector's auto-instrumentation
+          (tracing.autoInstrumentation.enabled) does not: it works only with the operator installed in this release,
+          so keep it off.
         targets:
           - {path: opentelemetry-operator.enabled, fn: const, args: [false]}
   # identity.issuer owns the switch, so bundled writes nothing; external switches it off and excludes that feature.

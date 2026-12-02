@@ -63,6 +63,11 @@ func (v Values) Rendered(p roundtrip.Path) (any, bool) {
 	return l.Value, true
 }
 
+// LoadedOnly returns the values of the loaded file over the chart defaults, without the rendered tree.
+func (v Values) LoadedOnly() Values {
+	return NewValues(Tree{}, v.res)
+}
+
 // HasLoaded reports whether a values file is loaded.
 func (v Values) HasLoaded() bool {
 	return v.res != nil
