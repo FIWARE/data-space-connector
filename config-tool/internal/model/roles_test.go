@@ -125,7 +125,14 @@ func TestCatalogueValidation(t *testing.T) {
 		{"shared path value disagrees", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: false}]}",
 			"features[5] (obs.metrics): renders[0]: grafana.enabled writes value false, but obs.tracing writes true"},
 		{"shared path off disagrees", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: false}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: 'no'}]}",
-			"features[5] (obs.metrics): renders[0]: grafana.enabled writes off no, but another owner writes false"},
+			"features[5] (obs.metrics): renders[0]: grafana.enabled writes off no, but obs.tracing writes false"},
+		{"shared path off from a later owner disagrees", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: false}]}\n  - {id: obs.dashboards, title: Dashboards, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: 'no'}]}",
+			"features[6] (obs.dashboards): renders[0]: grafana.enabled writes off no, but obs.metrics writes false"},
+		{"render value not scalar", "keys: [did]", "keys: [did], renders: [{path: did.port, value: {a: 1}}]", "features[1] (identity.did): renders[0]: value map[a:1] is not a scalar"},
+		{"render off not scalar", "keys: [did]", "keys: [did], renders: [{path: did.enabled, value: true, whenDisabled: render, off: [false]}]", "features[1] (identity.did): renders[0]: off [false] is not a scalar"},
+		{"render nested in the feature", "keys: [did]", "keys: [did], renders: [{path: did.enabled, value: true}, {path: did, value: true}]", "features[1] (identity.did): renders[1]: did nests with did.enabled of identity.did"},
+		{"render nested across features", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana, value: true}]}",
+			"features[5] (obs.metrics): renders[0]: grafana nests with grafana.enabled of obs.tracing"},
 		// roles
 		{"roles out of order", "  - id: consumer\n", "  - id: provider\n", "roles are [provider provider consumer-provider operator custom], want [consumer provider consumer-provider operator custom]"},
 		{"role unknown", "  - id: custom\n", "  - id: everything\n", "roles are [consumer provider consumer-provider operator everything]"},
@@ -309,4 +316,23 @@ func TestRenderCollisions(t *testing.T) {
 		t.Errorf("tracing renders[0] = %+v, want value true, off false, whenDisabled render", got)
 	}
 	testOverrides(t, rendersFixture, rendersInvalid)
+}
+
+func TestOfferRecommends(t *testing.T) {
+	tests := []struct {
+		offer Offer
+		want  bool
+	}{
+		{OfferRequired, true},
+		{OfferRecommended, true},
+		{OfferAvailable, false},
+		{OfferNotOffered, false},
+	}
+	for _, tc := range tests {
+		t.Run(string(tc.offer), func(t *testing.T) {
+			if got := tc.offer.Recommends(); got != tc.want {
+				t.Errorf("%s.Recommends() = %v, want %v", tc.offer, got, tc.want)
+			}
+		})
+	}
 }

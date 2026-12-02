@@ -294,8 +294,8 @@ func checkLifetime(since, removedIn string) error {
 	return nil
 }
 
-// checkRenders refuses a render path that is malformed, a wildcard, repeated or outside the feature's keys, and a
-// render whose value is missing or whose off does not match its whenDisabled.
+// checkRenders refuses a render path that is malformed, a wildcard, repeated, nested or outside the feature's keys,
+// and a render whose value is missing or not scalar or whose off does not match its whenDisabled.
 func checkRenders(f Feature) error {
 	keys := make([]roundtrip.Path, len(f.Keys))
 	for i, k := range f.Keys {
@@ -316,12 +316,16 @@ func checkRenders(f Feature) error {
 			return fmt.Errorf("renders[%d]: %q is under none of the feature's keys", i, r.Path)
 		case r.Value == nil:
 			return fmt.Errorf("renders[%d]: value is missing", i)
+		case !isScalar(r.Value):
+			return fmt.Errorf("renders[%d]: value %v is not a scalar; a render writes one leaf", i, r.Value)
 		case r.WhenDisabled != "" && r.WhenDisabled != WhenDisabledOmit && !r.RendersOff():
 			return fmt.Errorf("renders[%d]: whenDisabled %q is unknown", i, r.WhenDisabled)
 		case r.RendersOff() && r.Off == nil:
 			return fmt.Errorf("renders[%d]: off is missing; whenDisabled %s needs it", i, WhenDisabledRender)
 		case !r.RendersOff() && r.Off != nil:
 			return fmt.Errorf("renders[%d]: off is set, but only whenDisabled %s writes it", i, WhenDisabledRender)
+		case r.Off != nil && !isScalar(r.Off):
+			return fmt.Errorf("renders[%d]: off %v is not a scalar; a render writes one leaf", i, r.Off)
 		}
 		if j, dup := seen[p.String()]; dup {
 			return fmt.Errorf("renders[%d]: %q is already listed at renders[%d]", i, r.Path, j)
@@ -340,15 +344,19 @@ func hasWildcard(p roundtrip.Path) bool {
 }
 
 // renderOwner is the first feature that renders a (chart, path) pair, with the values the others must agree on.
+// offID names the feature that supplied off, which may be a later owner than id.
 type renderOwner struct {
-	id         string
+	id, offID  string
+	path       roundtrip.Path
 	value, off any
 }
 
-// checkSharedRenders makes every owner of a render path agree on value, and every owner that writes off on off.
+// checkSharedRenders makes every owner of a render path agree on value, and every owner that writes off on off, and
+// refuses a render path of a chart that is nested in another one of the same chart, within a feature or across them.
 // Owners group by chart and path, since the same path of two charts names two unrelated keys (ADR 0032).
 func checkSharedRenders(features []Feature) error {
 	owners := map[string]*renderOwner{}
+	byChart := map[string][]*renderOwner{}
 	for i, f := range features {
 		for j, r := range f.Renders {
 			// checkRenders has parsed every path already.
@@ -356,7 +364,18 @@ func checkSharedRenders(features []Feature) error {
 			key := f.Chart + " " + p.String()
 			o, ok := owners[key]
 			if !ok {
-				owners[key] = &renderOwner{id: f.ID, value: r.Value, off: r.Off}
+				for _, other := range byChart[f.Chart] {
+					if isUnder(p, other.path) || isUnder(other.path, p) {
+						return fmt.Errorf("features[%d] (%s): renders[%d]: %s nests with %s of %s; a render writes one leaf",
+							i, f.ID, j, r.Path, other.path, other.id)
+					}
+				}
+				o = &renderOwner{id: f.ID, path: p, value: r.Value, off: r.Off}
+				if r.Off != nil {
+					o.offID = f.ID
+				}
+				owners[key] = o
+				byChart[f.Chart] = append(byChart[f.Chart], o)
 				continue
 			}
 			if !reflect.DeepEqual(o.value, r.Value) {
@@ -366,10 +385,10 @@ func checkSharedRenders(features []Feature) error {
 			switch {
 			case r.Off == nil:
 			case o.off == nil:
-				o.off = r.Off
+				o.off, o.offID = r.Off, f.ID
 			case !reflect.DeepEqual(o.off, r.Off):
-				return fmt.Errorf("features[%d] (%s): renders[%d]: %s writes off %v, but another owner writes %v",
-					i, f.ID, j, r.Path, r.Off, o.off)
+				return fmt.Errorf("features[%d] (%s): renders[%d]: %s writes off %v, but %s writes %v",
+					i, f.ID, j, r.Path, r.Off, o.offID, o.off)
 			}
 		}
 	}

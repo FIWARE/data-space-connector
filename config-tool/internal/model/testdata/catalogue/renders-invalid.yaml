@@ -15,4 +15,4 @@
     features:
       - {id: issuer, title: Issuer, summary: Issues., group: identity, keys: [keycloak]}
       - {id: tracing, title: Tracing, summary: Traces., group: observability, keys: [opentelemetry-collector]}
-      - {id: metrics, title: Metrics, summary: Dashboards., group: observability, keys: [grafana], renders: [{path: grafana.ingress, value: {enabled: true}}]}
+      - {id: metrics, title: Metrics, summary: Dashboards., group: observability, keys: [grafana], renders: [{path: grafana.ingress, value: false}]}

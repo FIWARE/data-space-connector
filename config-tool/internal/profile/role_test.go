@@ -633,3 +633,29 @@ func TestApplyPresetChartSwitchAnswers(t *testing.T) {
 		p = got
 	}
 }
+
+// TestRequiredOffer pins that a required offer behaves as recommended: the preset records it on, and an unrecorded
+// one shows on. The shipped bundle has no required cell yet, so the Consumer's issuer offer is raised in memory.
+func TestRequiredOffer(t *testing.T) {
+	shipped := shippedBundles(t)
+	i := slices.IndexFunc(shipped, func(b model.Bundle) bool { return b.Chart == dscChart && b.Version == latest })
+	r := findRole(shipped[i], model.RoleConsumer)
+	r.Features[featIssuer] = model.OfferRequired
+
+	p := preset(t, shipped, model.RoleConsumer, nil, nil)
+	want := FeatureState{Enabled: true, Source: SourcePreset}
+	if got := p.Features[featIssuer]; got != want {
+		t.Errorf("ApplyPreset recorded %s as %+v, want %+v", featIssuer, got, want)
+	}
+
+	delete(p.Features, featIssuer)
+	choices, err := p.FeatureChoices(shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := slices.IndexFunc(choices, func(c FeatureChoice) bool { return c.ID == featIssuer })
+	wantChoice := FeatureChoice{ID: featIssuer, Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourcePreset}
+	if j < 0 || choices[j] != wantChoice {
+		t.Errorf("unrecorded %s: choices = %+v, want %+v", featIssuer, choices, wantChoice)
+	}
+}
