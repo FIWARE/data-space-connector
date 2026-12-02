@@ -25,6 +25,25 @@ footer counter, and summaries that name no component. Dependency resolution on t
    target bundle, because `model/1.3.6/bundle.yaml` has no `features:`; the exclusion still comes from the target
    bundle's Stage 4 modes. (c) Shared-path owners and the `value`/`off` agreement group by `(chart, path)`:
    `consent-facade` is a path in both charts and the two are unrelated.
+   **Feature states.** "On" and "off" above are decided per feature from three states, never from
+   `p.FeatureEnabled` (which folds them together):
+   - *No role chosen* (`p.Role == ""`, so `p.Features` is empty): the pass renders nothing for any feature, neither
+     `value` nor `off`. An unanswered role is an unanswered question and emits no key, so a Stage 3 render before
+     Stage 2, or a load without a role, keeps every chart default.
+   - *Recorded* (`p.Features[id]` exists, any source): `Enabled: true` is on, `Enabled: false` is off.
+   - *Role chosen, not recorded*: `ApplyPreset` records only `required`/`recommended`/`available`, so this is a
+     `not-offered` feature (or one the role does not list) that no user toggle or load turned on. It counts as **off**
+     and writes `off` at its `render` paths. This is deliberate: it is what makes a Consumer actually drop Scorpio,
+     TMForum and contract management. A user or a loaded file that turns such a feature on records it (US-2.2), so it
+     is then *recorded*.
+   **Mode targets win.** Some infrastructure modes write the same switch as a feature, because the mode decides how the
+   dependency is provided while the feature decides whether it is wanted. Whenever a compiled mode target is active
+   (its `When` gate holds) at a render path, the feature render is dropped for that path and the mode target's value
+   stands; with no active target the feature render applies. Exclusion (above) is the case where the mode owns the
+   whole feature; precedence is the per-path case where the feature stays on. Example: `obs.tracing` on with
+   `otlp: external` writes `opentelemetry-collector.enabled: false` (the mode), with `otlp: bundled` it writes `true`
+   (the feature, since the bundled mode has no target there). The bundle check permits only these two overlaps
+   (Step 1).
 3. **Key existence (US-11.6 check).** A path resolves through `values.schema.json` `properties`. At an open subchart
    object (`additionalProperties: true`, `properties: {}`), the rest of the path is looked up in the chart's
    `values.yaml` and in the `condition:` entries of `Chart.yaml`. `charts/trust-anchor` ships no schema, so its paths
@@ -43,6 +62,14 @@ footer counter, and summaries that name no component. Dependency resolution on t
    *required for <Role>*, recommended → *recommended for <Role>*, available → *optional for <Role>*, not-offered →
    *not offered for <Role>*; with no role chosen, an empty preset → *optional*. The copy lives in the UI and the core
    returns the offer only (ADR 0018).
+5. **Deployment follows the switches.** `internal/check` decides whether a component is deployed from its
+   `enabledKeys`, read as "rendered, else loaded, else the chart default" (`check/memory.go` `deployed`,
+   `check/coverage.go`). Until now the tool rendered no switch, so a feature that was off still counted as deployed
+   (ADR 0024; bundle comment above `java-memory-limit`). Once Step 4 renders the switches, a feature that is off
+   writes `off` and its components drop out of the `java-memory-limit`, `ca-coverage` and `no-proxy-coverage`
+   findings. That is intended: a warning about a component that is not deployed is noise. With no role chosen nothing
+   renders, so the chart defaults still decide and the findings stay as today. `check` needs no code change for this;
+   the change is in what it reads. ADR 0032 records it, and ADR 0024 gets a one-line note pointing there.
 
 ## Steps
 
@@ -63,8 +90,13 @@ Extend `model.Feature` (`config-tool/internal/model/roles.go`):
   - Each render path parses as a roundtrip path, is not a wildcard, and sits under one of the feature's own `keys`.
   - `off` is present iff `whenDisabled: render`.
   - All owners of a shared render path agree on `value`/`off`; owners group by `(feature.chart, path)` (Decision 2c).
-  - A render path does not collide with a foundation target path (`CompiledFoundations()`). The only exception is a
-    target gated on an infrastructure mode that `excludes` one of the render's owners.
+  - A render path does not collide with a foundation target path (`CompiledFoundations()`). There are two exceptions,
+    both for targets gated on an infrastructure mode (Decision 2): the mode `excludes` one of the render's owners, or
+    the mode's dependency lists that owner in its `features:` (mode target wins). Any other collision is refused,
+    naming the feature, the path and the foundation. Today's overlaps, checked against the bundle's `.enabled`
+    targets: `keycloak.enabled` (`keycloak: external` excludes `identity.issuer`) and `opentelemetry-collector.enabled`
+    (`otlp: external`, whose dependency lists `obs.tracing`). `opentelemetry-operator.enabled` is not a render at all
+    (Step 3). A test row covers each exception and one refused collision.
 - Add `OfferRequired` to the offers, add `Offer.Recommends()`, and switch every `OfferRecommended` comparison to it.
   `checkRole` refuses `required` on *Custom*, like `recommended`.
 - Table-driven tests in `internal/model/roles_test.go`: one row per refusal, each asserting its error text.
@@ -85,7 +117,8 @@ Acceptance: `go test ./internal/model/...` is green, the shipped bundle still lo
     (values.schema.json/values.yaml)`.
   - A named `subchartOnlyKeys` table (path, subchart, checked version) holds the few keys that exist only in a
     subchart's values.
-- Add ADR 0032 (Decisions 1–4) with its row in `doc/adr/README.md`.
+- Add ADR 0032 (Decisions 1–5) with its row in `doc/adr/README.md`, and a one-line note in ADR 0024 that Decision 5
+  of ADR 0032 changes what "deployed" reads once features render.
 
 Acceptance: the corpus check passes on the current bundle, and a deliberately misspelled path in a test fixture fails
 with the feature-and-path message.
@@ -105,8 +138,19 @@ with the feature-and-path message.
     `true` in the subchart.
   - Default `false`, so `whenDisabled: omit`: `did`, `statusListServer`, `vc-operator`, `elsi`, `vcCredentials`,
     `marketplace`, `identityhub`, `registration`, `rainbow`, `dataSpaceConfig`, `consent-facade`,
-    `consent-owner-resolver`, `tracing`, `opentelemetry-collector`, `opentelemetry-operator`, `tempo`, `grafana`,
-    `prometheus`, `fdsc-dashboard`, and `keycloak.realm.wallets.enabled`. All of them carry an explicit `false`.
+    `consent-owner-resolver`, `tracing`, `opentelemetry-collector`, `tempo`, `grafana`, `prometheus`,
+    `fdsc-dashboard`, and `keycloak.realm.wallets.enabled`. All of them carry an explicit `false`.
+  - `opentelemetry-operator.enabled` is not rendered by `obs.tracing`: the `otelOperator` modes (`bundled` → `true`,
+    `cluster` → `false`) own it, and tracing works without the operator. `obs.tracing` keeps the subtree in `keys`
+    for the disclosure only. `opentelemetry-collector.enabled: true` stays an `obs.tracing` render; under
+    `otlp: external` the mode target wins (Decision 2). Rewrite the bundle comment above `otlp` ("The switch belongs
+    to obs.tracing (US-5.3), so bundled writes nothing") to say that `obs.tracing` renders the collector switch,
+    `bundled` writes nothing, and `external` overrides it with `false`.
+  - Rewrite the bundle comment above `java-memory-limit` ("the tool renders no enabled key until US-5.3, so a feature
+    that is off still deploys") to match Decision 5: features render their switches, and a feature that is off no
+    longer deploys once a role is chosen.
+  - Before committing the data, run the Step 1 collision check against every render path; it must report exactly
+    the two permitted overlaps.
   - Trust-anchor chart: `trusted-issuers-list.enabled` defaults to `true` (render/off), and `consentManagement`,
     `consent-manager` and `consent-facade` default to `false` (omit).
   - `decentralizedIam.enabled` stays unrendered, because the two access features render their own sub-switches.
@@ -134,9 +178,11 @@ render, load and provider tests are unchanged because nothing renders `renders` 
 ### Step 4: Render enabled features (`internal/render`)
 - Add a feature pass (`internal/render/features.go`) to `Render`. It implements Decision 2 including the chart scope:
   it takes the features of the catalogue bundle (`profile.CatalogueBundle`) whose `Chart` is the target chart, reads
-  their state via `p.Features[id].Enabled`, and the exclusion via `p.Exclusion(b).Features` of the target bundle `b`.
-  `p.FeatureEnabled`/`FeaturesOn` alone are not enough, because they treat a feature of another chart as off. It
-  groups owners by `(chart, path)`. It emits `Leaf`s with
+  their state per the three *feature states* of Decision 2 (no role → skip the pass; recorded → `Enabled`; role
+  chosen but unrecorded → off), and the exclusion via `p.Exclusion(b).Features` of the target bundle `b`.
+  `p.FeatureEnabled`/`FeaturesOn` alone are not enough, because they treat a feature of another chart, and every
+  feature of a role-less profile, as off. It groups owners by `(chart, path)`, and drops a render at any path where a
+  compiled mode target is active (mode targets win). It emits `Leaf`s with
   `Provenance{Foundation: "feature.<id>", Fn: "feature"}`; a shared path gets the sorted owner ids in `Answers`.
   Hand-edit pinning (`Options.Overrides`) applies as it does for foundation targets.
 - Make sure a generated file reloads to the same feature states. The existing `recognize:` toggle rules (bundle lines
@@ -154,6 +200,20 @@ render, load and provider tests are unchanged because nothing renders `renders` 
   - `market.central` on with `contract.management` off keeps `contract-management.enabled: true`.
   - `dsp.edc` off writes `fdsc-edc.enabled: false`.
   - A loaded hand edit at a render path is pinned.
+  - Feature states: a profile with no role renders no feature leaf at all (in particular no `keycloak.enabled`,
+    `scorpio.enabled`, `fdsc-edc.enabled`, `tm-forum-api.enabled`, `contract-management.enabled` or
+    `decentralizedIam.*.enabled`); a recorded `Enabled: false` writes `off`; under the Consumer preset the unrecorded
+    `not-offered` `data.scorpio` writes `scorpio.enabled: false`; the same feature turned on by `source: user`
+    writes `true`.
+  - Mode precedence: `obs.tracing` on with `otlp: bundled` writes `opentelemetry-collector.enabled: true`, and with
+    `otlp: external` writes `false` from the mode target (provenance names the mode foundation, not the feature).
+    No combination writes `opentelemetry-operator.enabled` from a feature.
+- Existing render tests whose profile has no role keep their trees unchanged (no-role rule). Tests that apply a
+  preset gain the preset's switch leaves; update those expectations in the same commit and name each changed test in
+  the commit message.
+- Extend `internal/check` tests (Decision 5), table-driven: with `identity.issuer` off under a chosen role
+  (`keycloak.enabled: false` rendered), Keycloak drops out of the `java-memory-limit`, `ca-coverage` and
+  `no-proxy-coverage` findings; with no role chosen the same profile's Keycloak is still counted (chart default).
 - Extend `internal/render/provider_test.go`: with the provider preset applied, every render leaf equals the value in
   `k3s/provider.yaml`, or appears in the exclusion table with the reason for it.
 - Check `internal/check` and the server's render response (`internal/server/render.go`) handle the new provenance
