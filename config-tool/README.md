@@ -57,7 +57,9 @@ printed URL yourself. `dsc-config --no-browser` only prints the URL.
 
 `dsc-config generate -p <name>.dscprofile.yaml [-o values.yaml]` renders a saved
 [profile](#profiles) without the GUI (stdout by default). It refuses a profile with an unanswered or malformed Target field, naming the file and the field,
-because rendering needs a complete target. It then renders the answers, so bundle and profile errors surface, and
+because rendering needs a complete target. A profile with a `source` loads that values file from its own directory and
+renders over it like the GUI. As on reopening the profile in the GUI, a changed file is still loaded with a warning,
+and a missing or broken one gives a warning and renders the answers alone. It then renders the answers, so bundle and profile errors surface, and
 prints every [finding](#rules-and-findings) to stderr (`warning: Stage 3 Foundations, answers.did.method: ...`), fails
 on an error finding only, and otherwise stops with "writing values.yaml lands with US-7.1". An existing output file is refused until the render
 epic decides how rendered keys merge with overrides (ADR 0015).
@@ -108,6 +110,7 @@ internal/atomicfile core: temp-file-and-rename writes that keep the file mode
 internal/cluster    core: kube context names from kubeconfig files, and the read-only cluster scan (ADR 0028)
 internal/detect     core: scan findings to Stage 4 mode suggestions, from the bundle's detect: (ADR 0028)
 internal/prerequisites core: missing cluster-wide prerequisites and their install commands, never run (ADR 0029)
+internal/ownership  core: who may bundle a cluster-wide operator, target collisions and free names (ADR 0031)
 internal/render     core: answers to a values tree with provenance, fan-out and diff (ADR 0020)
 internal/roundtrip  core: parse / classify / merge / write of a values.yaml, byte-preserving
 internal/load       core: owned / recognized / unknown classification and the load report
@@ -210,6 +213,7 @@ target:
   chart: data-space-connector
   chartVersion: 10.16.0
   environment: production
+  sharedCluster: true # another connector or Trust Anchor runs here (see Cluster-wide ownership); omitted when false
 role: provider      # see Roles
 features:           # excerpt: every offered or turned-on feature; source is preset, loaded or user
   data.scorpio:
@@ -222,6 +226,9 @@ infrastructure:     # Stage 4: the chosen mode and its answers per dependency (s
     mode: cluster
     answers:
       issuer: letsencrypt-prod
+  postgres:
+    mode: cluster
+    source: refused # chosen by the tool (detected or refused); any edit drops it
 open:               # fields left open on purpose
   - field: target.context
 source:             # the loaded values file: metadata only, never its content
@@ -487,7 +494,8 @@ is pinned.
 `defaultWhen`, prefix, `features` (empty when ungated), stage and their
 fan-out (`targets`, `count`, sorted `components`), transitive through derived hosts, and `resources` (the table's
 `answer`, `measuredOn`, `doc`, sized components and profiles, without `unsized`; `null` without a table). `POST /api/render` takes
-`{profile, sourceSha256}` (422 with field errors when the profile does not validate, or when the sha is not the
+`{profile, sourceSha256, scan, reconfigure}` (`scan` and `reconfigure` optional; see
+[Cluster-wide ownership](#cluster-wide-ownership); 422 with field errors when the profile does not validate, or when the sha is not the
 loaded file's), renders it with the load the sha names as the overrides layer (none when it is empty, as on save) and
 returns `{tree, diff, derived, handSet, findings, secrets}`. `tree.withheld` lists the mechanisms that did not
 render, and `secrets` (`{namespace, name, keys, purpose}`, from `requirements.Secrets`) the Secrets the values reference; rows that name the same Secret merge their keys into one entry, which keeps the first row's purpose. `derived` (`render.DerivedDiff`) lists the answers whose default
@@ -525,7 +533,8 @@ limit (none rendered, loaded or at a fallback path, and no `chartMemoryLimit`, w
 component from being named. `check.Evaluate` takes the loaded overrides as `render.Options`.
 
 `caCoverage`, `noProxyCoverage` and `valueSet` ([ADR 0025](../doc/adr/0025-config-tool-proxy-and-private-ca.md#10-l2-rules-and-the-no-insecure-guard))
-check the egress fan-out against the final values. The 10.16.0 bundle has eight rules:
+check the egress fan-out against the final values. The 10.16.0 bundle's rules include the following; the Stage 4 rules
+are listed under [Infrastructure](#infrastructure-stage-4) and [Cluster-wide ownership](#cluster-wide-ownership):
 
 - `did-key-in-production` warns when the environment is `production` and the DID method is `did:key`;
 - `tir-address-for-verification` is an error on `answers.dataspace.tirAddress` while the feature
@@ -543,6 +552,16 @@ check the egress fan-out against the final values. The 10.16.0 bundle has eight 
   the loaded file renames;
 - `keycloak-proxy-mappings` (`valueSet`) warns while the loaded file sets `keycloak.proxy.spiProxyMappings`, which makes
   Keycloak ignore the proxy settings.
+
+`valueSet: {path, unless}` fires while the final values hold a non-empty value other than `false` at `path` and, when
+`unless` is given, do not set `true` at `unless`.
+
+`clusterWideOwner: {}` and `clusterWideOwnerUnverified: {}`
+([ADR 0031](../doc/adr/0031-config-tool-cluster-wide-ownership.md)) take no `field` or `when`; stage `infrastructure`,
+severity fixed to `error` and `warning`; one finding per refused cluster-wide dependency whose effective mode is
+`bundled`, on `infrastructure.<dep>`; the message may use `{{ .dependency }}`, `{{ .reasons }}`, `{{ .releases }}`.
+`releaseCollision: {}` takes `field` `target.namespace` or `target.releaseName`, no `when`, stage `target`; the message
+may use `{{ .release }}`, `{{ .namespace }}`, `{{ .chart }}`, `{{ .collision }}`.
 
 ## Infrastructure (Stage 4)
 
@@ -683,7 +702,8 @@ A cluster scan (ADR 0028) can pre-select a mode. The bundle's `detect: {probe, m
 dependency maps a probe of `internal/cluster` to it: `ownRelease` while the target release runs the controller,
 `mode` while only other releases' controllers are seen, and an answer from a probe attribute found exactly once. Core
 `internal/detect.Suggest` turns a scan into `set`, `clear` or `keep` per dependency. A pre-selected choice is saved
-with `source: detected` (it requires a mode; any user edit drops it). Render ignores the source.
+with `source: detected`, or `source: refused` when the tool switched it because `bundled` is refused (see
+[Cluster-wide ownership](#cluster-wide-ownership)); either requires a mode, and any user edit drops it. Render ignores the source.
 
 Every place that names a field uses one scheme: `infrastructure.<dep>` is the mode, `infrastructure.<dep>.<question>`
 a question (`model.InfraFieldAnswer` / `InfraAnswerField`). Field errors, *Ask later*, findings and Review links use
@@ -702,8 +722,9 @@ wrong on any other controller). A rule's `field` and `when` may name infrastruct
 question fails the bundle.
 
 Loading a values file does not derive infrastructure answers: several modes write the same keys, so the mode is
-ambiguous. Owned infra leaves stay owned and are listed as underived; the mode comes from the saved profile. Detection
-is US-4.6.
+ambiguous. Owned infra leaves stay owned and are listed as underived; the mode comes from the saved profile. A loaded
+switch that turns a cluster-wide operator on still counts, as a loaded `bundled` (see
+[Cluster-wide ownership](#cluster-wide-ownership)).
 
 `GET /api/infrastructure?chart=&version=` lists the dependencies (`{id, title, help, doc, clusterWide, features,
 modes}`, empty for a bundle without any; 404 for an unknown bundle). A mode carries `{id, label, note, warning, doc,
@@ -729,8 +750,8 @@ dependency's mode and marks the card *pre-selected by detection in `<context>`*;
 | `mongoOperator` | API group `mongodbcommunity.mongodb.com`, the community operator Deployment | `mongo` mode |
 | `ingressClasses` | IngressClasses, the default one, the controller | summary only |
 | `storageClasses` | StorageClasses, the default one, the provisioner | summary only |
-| `otel` | the `opentelemetry.io` CRDs that are served | summary only |
-| `releases` | Helm release Secrets (`owner=helm`) of `data-space-connector` and `trust-anchor` | summary only |
+| `otel` | the `opentelemetry.io` CRDs that are served, the OpenTelemetry operator Deployment | `otelOperator` mode |
+| `releases` | Helm release Secrets (`owner=helm`) of `data-space-connector` and `trust-anchor` | [cluster-wide ownership](#cluster-wide-ownership), Stage 1 collisions |
 
 A served API group is `found`. The controller Deployment adds namespace, version and its
 `meta.helm.sh/release-{name,namespace}` annotations: a controller of the target release pre-selects `bundled`, one of
@@ -742,8 +763,8 @@ nothing. The issuer is filled only when exactly one ClusterIssuer is found; seve
 hold this: `TestProbesOnlyGetAndList` (every fake-clientset action is `get` or `list`),
 `TestScanThroughConnectIsReadOnlyAndPrivate` (a full scan against an `httptest` API server sees only `GET`) and
 `TestNoWriteCallsInPackage` (an AST check refuses `Create`/`Update`/`Patch`/`Delete`/`Apply`/`Watch` in the package).
-Release payloads are decoded in memory, page by page, into name, namespace, revision, status and chart name and
-version only; they are never kept, returned or logged. Errors are categories (`unreachable`, `unauthorized`,
+Release payloads are decoded in memory, page by page, into name, namespace, revision, status, chart name and
+version and the one `postgres` CR switch of [ADR 0031](../doc/adr/0031-config-tool-cluster-wide-ownership.md) only; they are never kept, returned or logged. Errors are categories (`unreachable`, `unauthorized`,
 `forbidden`, `timeout`, `failed`) with fixed texts, never client-go's error text.
 
 **Minimal `ClusterRole`.** Discovery and `/version` need no extra rights. This role lets every probe but `releases` run:
@@ -787,7 +808,7 @@ a detected choice is reset) or `keep` (denied, failed, no controller seen, unrea
 
 **`source: detected`.** A pre-selected choice is saved as `infrastructure.<dep>.source: detected` (still `format: 1`).
 Any edit of the dependency, mode or answer, drops it, and a re-scan only ever changes choices that have no mode or are
-still `detected`. A hidden dependency (its feature off) is never pre-selected. Changing the kubeconfig or context, or
+still `detected` or `refused`. A hidden dependency (its feature off) is never pre-selected. Changing the kubeconfig or context, or
 switching the target to File, resets every detected choice; a new release or namespace keeps them until the re-scan.
 
 **Degraded paths.** A File target, a cluster target without a context, an unusable kubeconfig, an unreachable context
@@ -867,6 +888,74 @@ not validate gives 422. The scan stays UI session state (ADR 0028). Stage 4 call
 choice, a feature, the namespace or the scan changes, and drops stale answers. A failed call shows no panel and does
 not block the stage.
 
+### Cluster-wide ownership
+
+Four dependencies are `clusterWide: true`: `certManager` (its `bundled` also renders the fixed-name ClusterIssuers of
+`templates/cert-manager-issuer.yaml`), `postgres`, `mongo` and `otelOperator` (the `opentelemetry-operator` subchart,
+modes `bundled` and `cluster`, shown while `obs.tracing` is on). Only one release may install each of them
+([ADR 0031](../doc/adr/0031-config-tool-cluster-wide-ownership.md)). Core `internal/ownership` refuses `bundled` for
+these reasons, unless the dependency's probe saw a controller of the target release itself:
+
+| Reason | When |
+|---|---|
+| `otherRelease` | the `releases` probe found another `data-space-connector` or `trust-anchor` release that is not `uninstalled` |
+| `foreignController` | the dependency's probe saw a controller of another release, or one without Helm annotations |
+| `declared` | the user ticked *Another connector or Trust Anchor already runs in this cluster* (`target.sharedCluster`) |
+
+A refusal is `verified` only when the scan rules out that the target runs the controller: every controller seen is
+annotated with a different release, or the CRD is not served. An unannotated controller (`helm template` plus
+`kubectl apply`, GitOps), even beside an annotated one, and a missing or failed scan never verify. A verified refusal disables the `bundled` card, and a user's or
+loaded `bundled` is the error `cluster-wide-owner`. An unverified one leaves the card selectable, and keeping `bundled`
+gives the warning `cluster-wide-owner-unverified`. The CLI never scans, so it only ever sees `declared` and warns.
+
+The rules judge the effective mode (`ownership.EffectiveMode`). A stored mode counts first. An unset `postgres` mode is
+`bundled`, because the chart installs the Zalando operator unless the loaded file sets
+`decentralizedIam.vcAuthentication.postgres-operator.enabled: false` (the bundle field `chartDefault`). A loaded owner
+switch set `true` (`cert-manager.enabled`, `certManagerResources.enabled`, `…postgres-operator.enabled`,
+`mongo-operator.enabled`, `opentelemetry-operator.enabled`; computed by `model.Dependency.OwnerSwitches`) is a loaded
+`bundled`. It outranks a stored `detected` or `refused` choice, which `ownership.Settle` drops before `generate`,
+`POST /api/render` and `POST /api/ownership` render or check. Values are read as the chart receives them
+(`render.Values`: the rendered leaf unless pinned, else the loaded file, else the chart default).
+
+`ownership.Suggest` merges US-4.3's detection with the refusals. A refused dependency whose choice is unset, `detected`
+or `refused` gets `{mode: cluster, source: refused}`; a `refused` choice whose refusal has gone is cleared. A choice
+with an empty `source` (the user's or loaded) and a loaded `bundled` are never switched. Under an unverified refusal, a
+dependency is also kept (warning only, a stored `refused` choice cleared) when the scan holds the target's own
+release, and an unset `postgres` whose chart default installs the operator is kept when a values file is loaded. So a
+newcomer who starts from a copied values file does not get `postgres` pre-selected, while one starting from scratch
+does. Stage 4 applies the
+suggestions only to a settled scan: a File target, a cluster target that cannot be scanned, or a scan of the current
+target that is `done`, `unreachable` or `failed`; an older response than the latest request is dropped.
+
+**Stage 1.** *Look for connectors in this cluster* calls `GET /api/cluster/scan` with `release` and `namespace` both
+empty (one empty without the other stays 400) and uses only its `releases` probe. It lists the releases already there
+and offers a free namespace and release name (*Use these*), seeded from the role id or the chart name when a field is
+empty, then `<value>-2`, `<value>-3`, …. A release name is free only when no connector or Trust Anchor uses it in any
+namespace, because the subcharts name cluster-scoped objects after the release. A namespace is taken by a release of
+the same chart, or of the other chart when both render the Zalando CR `postgres` (the probe reads that one switch
+from the release's values into `Finding.PostgresCluster`). The rule `release-collision` (error, Stage 1) reports each
+collision:
+
+| Kind | When |
+|---|---|
+| `otherNamespace` | a release of the target's name lives in another namespace |
+| `namespaceTaken` | the target namespace holds another release of the same chart, or of the other chart while both render `postgres` |
+| `otherChart` | a release of the target's namespace and name is of the other chart |
+| `sameRelease` | a release of the target's namespace, name and chart: reopened, or a second participant with the same names |
+| `uninstalled` | a release of the target's namespace and name was uninstalled with its history kept (`--keep-history`); Helm refuses that name there until the history is purged |
+
+Only `sameRelease` can be confirmed, with *Reconfigure the existing release `<name>`*. The confirmation is session
+state, dropped with the scan when the target changes, and reaches the rule as `reconfigure` on `POST /api/render`.
+The tool never rewrites the target by itself.
+
+**API.** `POST /api/ownership` takes `{profile, sourceSha256, scan}` (scan as for `POST /api/prerequisites`, or the
+names-free lookup). It returns `{otherReleases, refusals, suggestions, loadedBundled, collisions, freeTarget}`: lists
+and maps are never `null`, and `freeTarget` is `null` when the target is free or nothing can be suggested. A malformed
+body or scan gives 400, and a profile that does not validate gives 422. `POST /api/render` takes the same optional
+`scan` plus `reconfigure`; the UI sends the current target's scan, else Stage 1's lookup, so a collision shown on
+Stage 1 also blocks on Review. Nothing is stored: refusals and collisions are computed on each call, and the profile holds
+only `target.sharedCluster` and the `refused` source.
+
 ### Vault, tracing and Keycloak
 
 Vault (`vault`), the OTLP collector (`otlp`) and Keycloak (`keycloak`) follow
@@ -934,8 +1023,9 @@ Stage 6 (US-5.5) the existing Keycloak's URL, realm, issuer and endpoints, deriv
 | `keycloak-external-references` | warning | a final value still names `<release>-keycloak` or `host.keycloak`, unless that is the existing Keycloak's host |
 | `otlp-external-references` | warning | a final value still names `<release>-opentelemetry-collector` |
 | `vault-external-references` | warning | a final value still names `<release>-vault` |
+| `otel-auto-instrumentation-without-own-operator` | error | `otelOperator` is not `bundled` and the final values turn on `tracing.autoInstrumentation.enabled` but not `opentelemetry-operator.enabled`: the chart's restart hook waits for a webhook only the in-release operator creates. The fix is to turn auto-instrumentation off (`valueSet` with `unless`, which ignores `false`) |
 
-The last three use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
+The three `*-external-references` rules use the rule kind `inClusterReference` (`hosts`, `except`, `skip`): one finding per string leaf, map key
 or string inside a JSON leaf that names a resolved host as a hostname, outside the `skip` subtrees. The tool does not
 rewrite keys it does not own, so the user fixes each by hand: for Keycloak `vcCredentials.issuers[*].{issuerURL,tokenURL}`,
 the dashboard's issuer and `identityhub.bootstrap.kidCheck.keycloakUrl`; for tracing a pinned endpoint element, the
@@ -948,6 +1038,10 @@ on a mode (an unknown or repeated id fails the bundle, as does an `infra.*` id i
 TM Forum, charging backend and fdsc-edc env lists, and the rules above. `GET /api/infrastructure` adds per mode
 `excludes` (closed), `omits` and `elements` (the list elements it may write), and per question a `requirement`
 (`{keys: [{source, answer}], purpose}`, where `answer` is the answer id a templated key reads).
+Revision 26 adds the dependency `otelOperator` with its `install:` entry, the rule
+`otel-auto-instrumentation-without-own-operator`, `valueSet` ignoring a final `false` (and its `unless`),
+`chartDefault` on `postgres`, `switchNote` on `certManager` and the rules of
+[Cluster-wide ownership](#cluster-wide-ownership).
 
 ## Features (Stage 5)
 

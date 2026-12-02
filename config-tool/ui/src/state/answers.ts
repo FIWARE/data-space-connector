@@ -27,6 +27,8 @@ export interface Target {
   chart: string
   chartVersion: string
   environment: Environment | Unanswered
+  /** The user's answer that another connector or Trust Anchor already runs in the cluster; a scan never sets it. */
+  sharedCluster?: boolean
 }
 
 /** Who decided a feature's state; a re-applied preset only touches `preset` (ADR 0015 §7). */
@@ -53,14 +55,17 @@ export interface Answers {
  *  UNANSWERED while none is chosen. */
 export interface InfraChoice {
   mode: string
-  /** Set only while a cluster scan decided the mode; any user edit drops it. Never set without a mode. */
+  /** Set only while the tool decided the mode (a scan, or a refused `bundled`); any user edit drops it. Never set
+   *  without a mode. */
   source?: InfraSource
   answers: Record<string, AnswerValue>
 }
 
 /** `profile.SourceDetected`: a mode a cluster scan pre-selected (ADR 0028). */
 export const INFRA_SOURCE_DETECTED = 'detected'
-export type InfraSource = typeof INFRA_SOURCE_DETECTED
+/** `profile.SourceRefused`: mode cluster selected because `bundled` was refused for a cluster-wide dependency (ADR 0031). */
+export const INFRA_SOURCE_REFUSED = 'refused'
+export type InfraSource = typeof INFRA_SOURCE_DETECTED | typeof INFRA_SOURCE_REFUSED
 
 /** A foundation answer's value: a string, a `bool` answer or a `credentialTypes` list. */
 export type AnswerValue = string | boolean | CredentialType[]
@@ -90,6 +95,9 @@ export interface Session {
   chosenContext?: string
   /** The last cluster scan; cleared whenever its key (context, release, chart, ...) changes. */
   scan?: ScanState
+  /** Stage 1's names-free lookup of the releases in the cluster; cleared only when the cluster (kubeconfig, context,
+   *  target type) changes, so typing names keeps it. */
+  lookup?: ScanState
 }
 
 /** `Session.chosenContext` once the user picked the empty option; undefined means never picked. */

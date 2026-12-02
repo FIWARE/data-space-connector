@@ -35,6 +35,7 @@ type infrastructureJSON struct {
 		Features    []string `json:"features"`
 		// DetectAnswers is never null.
 		DetectAnswers []string `json:"detectAnswers"`
+		SwitchNote    string   `json:"switchNote"`
 		Modes         []struct {
 			ID      string `json:"id"`
 			Label   string `json:"label"`
@@ -104,7 +105,7 @@ func TestInfrastructureEndpointStatus(t *testing.T) {
 		want     int
 		wantDeps int
 	}{
-		{name: "connector", chart: load.DefaultChart, version: latestChart, want: http.StatusOK, wantDeps: 6},
+		{name: "connector", chart: load.DefaultChart, version: latestChart, want: http.StatusOK, wantDeps: 7},
 		{name: "trust anchor has none", chart: trustAnchorChart, version: taVersion, want: http.StatusOK},
 		{name: "unknown version", chart: load.DefaultChart, version: "0.0.1", want: http.StatusNotFound},
 		{name: "unknown chart", chart: "nope", want: http.StatusNotFound},
@@ -136,9 +137,15 @@ func TestInfrastructureEndpointShape(t *testing.T) {
 	if want := []string{"issuer"}; !slices.Equal(d.DetectAnswers, want) {
 		t.Errorf("detectAnswers = %v, want %v", d.DetectAnswers, want)
 	}
+	if !strings.Contains(d.SwitchNote, "ClusterIssuers") {
+		t.Errorf("switchNote = %q, want the ClusterIssuers named", d.SwitchNote)
+	}
 	for _, other := range got.Dependencies[1:] {
 		if other.DetectAnswers == nil || len(other.DetectAnswers) != 0 {
 			t.Errorf("%s: detectAnswers = %#v, want []", other.ID, other.DetectAnswers)
+		}
+		if other.SwitchNote != "" {
+			t.Errorf("%s: switchNote = %q, want empty", other.ID, other.SwitchNote)
 		}
 	}
 	modes := []string{}

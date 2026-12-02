@@ -218,10 +218,14 @@ func effectiveName(s model.CompiledNoProxyService, t profile.Target, v chartValu
 	return name, "", true, err
 }
 
-// valueSet reports whether the final values hold a non-empty value at r's path.
+// valueSet reports whether the final values hold a non-empty value other than false at r's path, as a chart's
+// if reads it.
 func valueSet(r model.CheckRule, v chartValues) bool {
 	// The bundle validated the path.
 	p, _ := roundtrip.ParsePath(r.ValueSet.Path)
+	if v.falseAt(p) || v.trueAt(r.ValueSet.Unless) {
+		return false
+	}
 	val, ok := v.final(p)
 	if !ok || val == nil {
 		return false
@@ -243,10 +247,10 @@ func warning(r model.CheckRule, message string) Finding {
 
 // final returns the value the chart receives at p from the values: the rendered leaf, else the loaded node.
 func (v chartValues) final(p roundtrip.Path) (any, bool) {
-	if val, ok := v.rendered(p); ok {
+	if val, ok := v.Rendered(p); ok {
 		return val, true
 	}
-	n, ok := v.loaded(p)
+	n, ok := v.Loaded(p)
 	if !ok {
 		return nil, false
 	}
@@ -257,41 +261,38 @@ func (v chartValues) final(p roundtrip.Path) (any, bool) {
 	return out, true
 }
 
-// yaml11False are the plain scalars that Helm's YAML 1.1 reader takes for false and yaml.v3 decodes as strings.
-var yaml11False = []string{"no", "off", "n"}
-
 // falseAt reports whether the chart receives false at p. A loaded untagged plain scalar is read as YAML 1.1 reads it.
 func (v chartValues) falseAt(p roundtrip.Path) bool {
-	if val, ok := v.rendered(p); ok {
+	if val, ok := v.Rendered(p); ok {
 		return val == false
 	}
-	n, ok := v.loaded(p)
-	switch {
-	case !ok || n.Kind != yaml.ScalarNode:
-		return false
-	case n.ShortTag() == tagBool:
-		var b bool
-		return n.Decode(&b) == nil && !b
-	case n.Style != 0:
-		// Quoted or tagged: a string for YAML 1.1 too.
+	b, ok := v.LoadedBool(p)
+	return ok && !b
+}
+
+// trueAt reports whether the chart values set true at the path p; false for an empty p.
+func (v chartValues) trueAt(p string) bool {
+	if p == "" {
 		return false
 	}
-	return slices.ContainsFunc(yaml11False, func(s string) bool { return strings.EqualFold(s, n.Value) })
+	// The bundle validated the path.
+	path, _ := roundtrip.ParsePath(p)
+	return v.Bool(path, false)
 }
 
 // indices lists, sorted, the indices of the list at p in the rendered tree and the loaded file.
 func (v chartValues) indices(p roundtrip.Path) []int {
 	seen := map[int]bool{}
-	for _, l := range v.leaves {
+	for _, l := range v.Leaves() {
 		if len(l.Path) > len(p) && slices.Equal(l.Path[:len(p)], p) {
 			if i, ok := l.Path[len(p)].Index(); ok {
 				seen[i] = true
 			}
 		}
 	}
-	if n, ok := v.loaded(p); ok && n.Kind == yaml.SequenceNode {
+	if n, ok := v.Loaded(p); ok && n.Kind == yaml.SequenceNode {
 		for i := range n.Content {
-			if !v.cut(appendSeg(p, roundtrip.Index(i))) {
+			if !v.Cut(appendSeg(p, roundtrip.Index(i))) {
 				seen[i] = true
 			}
 		}

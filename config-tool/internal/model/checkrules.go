@@ -24,6 +24,9 @@ const (
 const (
 	// FieldTargetEnvironment is the Target stage's environment.
 	FieldTargetEnvironment = "target.environment"
+	// FieldTargetNamespace and FieldTargetReleaseName are the Target stage's namespace and release name.
+	FieldTargetNamespace   = "target.namespace"
+	FieldTargetReleaseName = "target.releaseName"
 	// AnswerFieldPrefix starts the field id of a foundation answer: answers.<foundation id>.
 	AnswerFieldPrefix = "answers."
 	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; only a when addresses it.
@@ -59,6 +62,30 @@ const (
 // MessageComponents is the key a memoryLimit message template may use: the labels of the unlimited components.
 const MessageComponents = "components"
 
+// The keys a clusterWideOwner or clusterWideOwnerUnverified message template may use (ADR 0031).
+const (
+	// MessageDependency is the title of the refused dependency.
+	MessageDependency = "dependency"
+	// MessageReasons lists why bundled is refused.
+	MessageReasons = "reasons"
+	// MessageReleases lists the other releases, each as "name in namespace".
+	MessageReleases = "releases"
+	// MessageDependencyID is the refused dependency's id, as in infrastructure.<id>.mode.
+	MessageDependencyID = "dependencyId"
+	// MessageClusterLabel is the label of the dependency's cluster mode card.
+	MessageClusterLabel = "clusterLabel"
+)
+
+// The keys a releaseCollision message template may use (ADR 0031).
+const (
+	// MessageRelease, MessageNamespace and MessageChart describe the existing release.
+	MessageRelease   = "release"
+	MessageNamespace = "namespace"
+	MessageChart     = "chart"
+	// MessageCollision says how it collides with the target.
+	MessageCollision = "collision"
+)
+
 var (
 	// distinctKeys are the keys a distinct message may use.
 	distinctKeys = []string{MessageFirst, MessageSecond, MessageHost, MessageValue}
@@ -68,6 +95,12 @@ var (
 	memoryLimitKeys = []string{MessageComponents}
 	// componentUnsetKeys are the keys a componentUnset message may use.
 	componentUnsetKeys = []string{MessageComponent, MessageField}
+	// clusterWideOwnerKeys are the keys a clusterWideOwner or clusterWideOwnerUnverified message may use.
+	clusterWideOwnerKeys = []string{MessageDependency, MessageReasons, MessageReleases, MessageDependencyID, MessageClusterLabel}
+	// releaseCollisionKeys are the keys a releaseCollision message may use.
+	releaseCollisionKeys = []string{MessageRelease, MessageNamespace, MessageChart, MessageCollision}
+	// releaseCollisionFields are the fields a releaseCollision finding may point at.
+	releaseCollisionFields = []string{FieldTargetNamespace, FieldTargetReleaseName}
 )
 
 var (
@@ -79,6 +112,8 @@ var (
 		values []string
 	}{
 		FieldTargetEnvironment: {StageTarget, []string{"development", "production"}},
+		FieldTargetNamespace:   {StageTarget, nil},
+		FieldTargetReleaseName: {StageTarget, nil},
 	}
 )
 
@@ -93,9 +128,10 @@ func (s Stage) Rank() int {
 }
 
 // CheckRule is an L2 rule as written in a bundle's rules list. It has exactly one kind: When (a finding on
-// Field while every condition holds), Distinct, DIDWebHost, or one of the precondition kinds (MemoryLimit,
-// CACoverage, NoProxyCoverage, ValueSet, ComponentUnset, InClusterReference), which need When as their precondition and Field; Distinct
-// and DIDWebHost name their field in the finding, and Distinct may take When as its precondition.
+// Field while every condition holds), Distinct, DIDWebHost, one of the ownership kinds, or one of the precondition
+// kinds (MemoryLimit, CACoverage, NoProxyCoverage, ValueSet, ComponentUnset, InClusterReference), which need When as
+// their precondition and Field; Distinct, DIDWebHost and the clusterWideOwner kinds name their field in the finding,
+// ReleaseCollision takes Field without When, and Distinct may take When as its precondition.
 type CheckRule struct {
 	ID              string               `yaml:"id"`
 	Severity        Severity             `yaml:"severity"`
@@ -111,8 +147,14 @@ type CheckRule struct {
 	ComponentUnset  *RuleComponentUnset  `yaml:"componentUnset"`
 	// InClusterReference finds final values that still name a component a mode no longer deploys (ADR 0030).
 	InClusterReference *RuleInClusterReference `yaml:"inClusterReference"`
-	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset or
-	// inClusterReference rule, where it is a template over the keys its kind documents.
+	// ClusterWideOwner finds a bundled cluster-wide dependency whose refusal the scan verifies; an error (ADR 0031).
+	ClusterWideOwner *RuleClusterWideOwner `yaml:"clusterWideOwner"`
+	// ClusterWideOwnerUnverified finds a bundled cluster-wide dependency whose refusal is unverified; a warning.
+	ClusterWideOwnerUnverified *RuleClusterWideOwner `yaml:"clusterWideOwnerUnverified"`
+	// ReleaseCollision finds each scanned release that collides with the target.
+	ReleaseCollision *RuleReleaseCollision `yaml:"releaseCollision"`
+	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset,
+	// inClusterReference or ownership rule, where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc string `yaml:"doc"`
@@ -144,6 +186,12 @@ type RuleComponentUnset struct {
 	Dependency string `yaml:"dependency"`
 	Question   string `yaml:"question"`
 }
+
+// RuleClusterWideOwner has no settings: the refusals and the effective modes decide (ADR 0031).
+type RuleClusterWideOwner struct{}
+
+// RuleReleaseCollision has no settings: the scan's releases decide (ADR 0031).
+type RuleReleaseCollision struct{}
 
 // RuleWhen holds while the resolved Field equals Equals, with NotEquals while it is absent or another value, with
 // Unset while the answer Field is absent, or with Set while it resolves. It has exactly one of the four; an absent
@@ -178,7 +226,7 @@ func (b Bundle) DistinctIDs(r CheckRule) []string {
 // RenderMessage returns r's message, with data filled in for a rule whose kind makes it a template.
 func (r CheckRule) RenderMessage(data map[string]string) (string, error) {
 	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil && r.ComponentUnset == nil &&
-		r.InClusterReference == nil {
+		r.InClusterReference == nil && r.ownershipKind() == "" {
 		return r.Message, nil
 	}
 	return RenderTemplate(r.ID, r.Message, data)
@@ -292,6 +340,9 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	}
 	// A precondition kind's when is its precondition, not a kind of its own.
 	pre := r.preconditionKind()
+	if own := r.ownershipKind(); own != "" {
+		return checkOwnershipRule(r, own, pre)
+	}
 	kinds := 0
 	for _, has := range []bool{len(r.When) > 0 && pre == "" && r.Distinct == nil, r.Distinct != nil, r.DIDWebHost != nil} {
 		if has {
@@ -341,6 +392,60 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 		}
 	}
 	if err != nil {
+		return err
+	}
+	return checkDoc(r.Doc)
+}
+
+// ownershipKinds names each ownership kind r has, in declaration order; empty for one it lacks.
+func (r CheckRule) ownershipKinds() []string {
+	return []string{
+		kindIf(r.ClusterWideOwner != nil, "clusterWideOwner"),
+		kindIf(r.ClusterWideOwnerUnverified != nil, "clusterWideOwnerUnverified"),
+		kindIf(r.ReleaseCollision != nil, "releaseCollision"),
+	}
+}
+
+// ownershipKind is the first ownership kind of r; empty for none.
+func (r CheckRule) ownershipKind() string {
+	for _, k := range r.ownershipKinds() {
+		if k != "" {
+			return k
+		}
+	}
+	return ""
+}
+
+// checkOwnershipRule validates a rule of ownership kind own: it combines with no other kind and no when, has the
+// stage, severity and field its kind fixes, and a message over its kind's keys. pre is r's precondition kind, if any.
+func checkOwnershipRule(r CheckRule, own, pre string) error {
+	n := 0
+	for _, k := range r.ownershipKinds() {
+		if k != "" {
+			n++
+		}
+	}
+	stage, keys := StageInfrastructure, clusterWideOwnerKeys
+	severity := SeverityError
+	switch {
+	case r.ClusterWideOwnerUnverified != nil:
+		severity = SeverityWarning
+	case r.ReleaseCollision != nil:
+		stage, keys, severity = StageTarget, releaseCollisionKeys, r.Severity
+	}
+	switch {
+	case n > 1 || pre != "" || r.Distinct != nil || r.DIDWebHost != nil || len(r.When) > 0:
+		return fmt.Errorf("%s combines with no other kind and takes no when", own)
+	case r.Stage != stage:
+		return fmt.Errorf("%s: stage %s is not %s", own, r.Stage, stage)
+	case r.Severity != severity:
+		return fmt.Errorf("%s: severity %s is not %s", own, r.Severity, severity)
+	case r.ReleaseCollision != nil && !slices.Contains(releaseCollisionFields, r.Field):
+		return fmt.Errorf("%s: field %q is not one of %s", own, r.Field, strings.Join(releaseCollisionFields, ", "))
+	case r.ReleaseCollision == nil && r.Field != "":
+		return fmt.Errorf("%s: field is for releaseCollision only; the finding names the dependency's field", own)
+	}
+	if err := checkMessage(r, keys); err != nil {
 		return err
 	}
 	return checkDoc(r.Doc)

@@ -80,8 +80,8 @@
 #   noProxyCoverage {answer, unrenamed}, with field and when as its precondition: a warning per noProxyServices row
 #             whose effective name the resolved answer does not bypass for a Go client. The message, for a service
 #             a loaded value renamed, may use {{ .service }} and {{ .path }}; unrenamed {{ .service }} only
-#   valueSet  {path}, with field and when as its precondition: the message while the final values hold a non-empty
-#             value at path
+#   valueSet  {path, unless}, with field and when as its precondition: the message while the final values hold a
+#             non-empty value other than false at path and, when unless is given, not true at unless
 #   componentUnset {dependency, question}, with field and when as its precondition: an error per components row of
 #             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
 #             does not resolve while the question's own when holds. The message may use {{ .component }} (the
@@ -91,6 +91,16 @@
 #             (ADR 0030). hosts and except are templates over answers and the reserved refs; an unresolved one is
 #             dropped, and a host equal to an except entry's hostname, ignoring case, is not searched. skip lists
 #             chart paths whose subtrees are not searched. The message may use {{ .path }} and {{ .host }}
+#   clusterWideOwner {}, instead of field and when, stage infrastructure, severity error: a finding on
+#             infrastructure.<dependency> per cluster-wide dependency whose bundled mode the scan verifiably refuses
+#             while its effective mode (the stored one, a loaded owner switch, then chartDefault) is bundled
+#             (ADR 0031). clusterWideOwnerUnverified {} is the same for an unverified refusal, severity warning. The
+#             message may use {{ .dependency }} (title), {{ .reasons }} and {{ .releases }} ("name in namespace")
+#   releaseCollision {}, with field target.namespace or target.releaseName and no when, stage target: a finding per
+#             scanned connector or Trust Anchor release that collides with the target, except the same release once
+#             reconfiguring it is confirmed. A taken namespace always points at target.namespace, every other
+#             collision at the rule's field. The message may use {{ .release }}, {{ .namespace }}, {{ .chart }} and
+#             {{ .collision }}
 #
 # The infrastructure list (ADR 0026) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
 # infra.<dependency>.mode, a choice without a default, and infra.<dependency>.<question> per question, which
@@ -110,6 +120,12 @@
 #                only controllers of other releases, and ownRelease while the target release runs the controller.
 #                probe is one that feeds a mode; answers maps a question of mode to a probe attribute
 #                (clusterIssuer), filled only when the scan finds exactly one value
+#   chartDefault {mode, switch}: the mode the chart deploys while the mode is unset and switch, a const true target
+#                of mode and an owner switch, is not false in the values. It renders nothing; the ownership rules judge
+#                this effective mode (ADR 0031). A cluster-wide dependency's owner switches are the paths its bundled
+#                mode writes const true and its cluster mode const false; it needs at least one
+#   switchNote   what else a release loses with the operator when it switches bundled to cluster, as a clause the
+#                UI appends to its uninstall note (the ClusterIssuers of cert-manager); display only
 #   install      {repo, repoURL, chart, version, release, namespace, set, why, doc}: the upstream chart that installs
 #                a cluster-wide dependency with a cluster mode once, outside the connector (ADR 0029); every such
 #                dependency carries one. model.InstallSpec.Commands composes `helm repo add` and `helm install` from
@@ -144,7 +160,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 24
+revision: 26
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -730,6 +746,53 @@ rules:
       - {field: infrastructure.keycloak.realm, unset: true}
     message: The existing Keycloak has no realm, so its issuer and endpoints cannot be derived.
     doc: doc/deployment-integration/roles/KEYCLOAK.md
+  # templates/otel-restart-job.yaml waits for <release>-opentelemetry-operator-webhook in the release namespace,
+  # which only the in-release operator creates.
+  - id: otel-auto-instrumentation-without-own-operator
+    severity: error
+    stage: infrastructure
+    field: infrastructure.otelOperator
+    when:
+      - {field: infrastructure.otelOperator, notEquals: bundled}
+    valueSet: {path: tracing.autoInstrumentation.enabled, unless: opentelemetry-operator.enabled}
+    message: >-
+      The loaded file turns on tracing.autoInstrumentation, which needs the OpenTelemetry operator in this release:
+      its post-install hook waits for the operator's webhook in this release's namespace, which never appears, so
+      every install and upgrade fails at the Helm timeout. Set tracing.autoInstrumentation.enabled: false in the
+      values file, or, if this is the one release in the cluster that installs the operator, choose *Install the
+      OpenTelemetry operator with the connector*. Tracing works without auto-instrumentation.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  # Only a refusal the scan verifies blocks: the release that installed an operator must never be told to drop it.
+  - id: cluster-wide-owner
+    severity: error
+    stage: infrastructure
+    clusterWideOwner: {}
+    message: >-
+      {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
+      ({{ .releases }}). Choose *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode:
+      cluster in the profile. Installing a second copy with the connector fails on the
+      objects the other release already owns.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  - id: cluster-wide-owner-unverified
+    severity: warning
+    stage: infrastructure
+    clusterWideOwnerUnverified: {}
+    message: >-
+      {{ .dependency }} runs once per cluster, and the tool cannot tell whether this release installed it
+      ({{ .reasons }}). If this release installed it, keep it: nothing needs to change. Otherwise choose *{{ .clusterLabel }}* on its
+      card, or set infrastructure.{{ .dependencyId }}.mode: cluster in the profile. On the release that did install it, that switch uninstalls the
+      operator on the next upgrade; for cert-manager it also removes the ClusterIssuers the other participants issue
+      from.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  - id: release-collision
+    severity: error
+    stage: target
+    field: target.releaseName
+    releaseCollision: {}
+    message: >-
+      The release {{ .release }} ({{ .chart }}) in namespace {{ .namespace }} collides with this one:
+      {{ .collision }}. Use the suggested free namespace and release name on Stage 1.
+    doc: config-tool/README.md#cluster-wide-ownership
 resources:
   answer: resources.profile
   measuredOn: 10.13.2
@@ -957,6 +1020,7 @@ infrastructure:
     doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
     clusterWide: true
     detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: clusterIssuer}}
+    switchNote: together with the ClusterIssuers the other participants issue from
     install:
       repo: jetstack
       repoURL: https://charts.jetstack.io
@@ -1059,6 +1123,8 @@ infrastructure:
     doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
     clusterWide: true
     detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled}
+    # The decentralized-iam subchart installs the operator unless told not to (PREREQUISITES.md#databases).
+    chartDefault: {mode: bundled, switch: decentralizedIam.vcAuthentication.postgres-operator.enabled}
     install:
       repo: postgres-operator-charts
       repoURL: https://opensource.zalando.com/postgres-operator/charts/postgres-operator
@@ -1518,6 +1584,49 @@ infrastructure:
               QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS (the same value) is read by Scorpio.
               KC_TRACING_HEADER_AUTHORIZATION (Bearer <token>, without the header name) is read by Keycloak. An
               fdsc-edc deployment that sets its own additionalEnvVars replaces the common list, endpoint included.
+  # ADR 0031. The mutation webhook intercepts every pod creation in the cluster, so it is cluster-wide like the CRDs.
+  # The standalone install takes the umbrella's collector image and self-generated webhook certificates, so it needs
+  # no cert-manager.
+  - id: otelOperator
+    title: Auto-instrumentation (OpenTelemetry operator)
+    help: The operator that injects the OpenTelemetry agents into annotated pods.
+    doc: doc/deployment-integration/observability/README.md
+    clusterWide: true
+    features: [obs.tracing]
+    detect: {probe: otel, mode: cluster, ownRelease: bundled}
+    install:
+      repo: open-telemetry
+      repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-operator
+      version: 0.128.0
+      release: opentelemetry-operator
+      namespace: opentelemetry-operator
+      set:
+        - manager.collectorImage.repository=otel/opentelemetry-collector-contrib
+        - admissionWebhooks.certManager.enabled=false
+        - admissionWebhooks.autoGenerateCert.enabled=true
+      why: >-
+        The OpenTelemetry operator owns the cluster-wide opentelemetry.io CRDs and a pod webhook, so only one release
+        may install it. Tracing does not need it. Install it on its own only if you manage Instrumentation resources
+        yourself; the connector's auto-instrumentation works only with the operator installed in that same release.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    modes:
+      - id: bundled
+        label: Install the OpenTelemetry operator with the connector
+        warning: >-
+          A cluster can only have one OpenTelemetry operator. Install it with the connector only if no other release or
+          installation runs it. Its webhook certificates come from cert-manager, so the cluster needs cert-manager.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: opentelemetry-operator.enabled, fn: const, args: [true]}
+      - id: cluster
+        label: Use the OpenTelemetry operator already in the cluster
+        note: >-
+          Tracing through the collector keeps working. The connector's auto-instrumentation
+          (tracing.autoInstrumentation.enabled) does not: it works only with the operator installed in this release,
+          so keep it off.
+        targets:
+          - {path: opentelemetry-operator.enabled, fn: const, args: [false]}
   # identity.issuer owns the switch, so bundled writes nothing; external switches it off and excludes that feature.
   # The tool keeps the issuer's answers for Stage 6 (internal/issuer) and renders none of them (ADR 0030).
   - id: keycloak

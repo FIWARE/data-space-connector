@@ -10,8 +10,9 @@ import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, Ren
 import type { Feature, Offer, PresetResult, RoleCatalogue, RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
-import type { ProbeResult, ScanReason, ScanResult } from '../api/scan'
+import type { ClusterResult, ProbeResult, ScanReason, ScanResult } from '../api/scan'
 import { Reason, type InstallSpec, type Prerequisite } from '../api/prerequisites'
+import type { Ownership } from '../api/ownership'
 import type { ProgressEvent } from '../api/client'
 
 /** The model the real 10.16.0 bundle produces. */
@@ -491,6 +492,8 @@ export const EGRESS_FOUNDATIONS: FoundationList = { foundations: [...FOUNDATIONS
 export interface RenderBody {
   profile: Profile
   sourceSha256?: string
+  scan?: ClusterResult
+  reconfigure?: boolean
 }
 
 /** An answer of a foundations route, or a status code it fails with. */
@@ -744,6 +747,7 @@ export const CERT_MANAGER: Dependency = {
   clusterWide: true,
   features: [],
   detectAnswers: ['issuer'],
+  switchNote: 'together with the ClusterIssuers the other participants issue from',
   modes: [
     {
       id: 'bundled',
@@ -857,6 +861,7 @@ export const POSTGRES: Dependency = {
   clusterWide: true,
   features: [],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the PostgreSQL operator with the connector', keys: [], questions: [] },
     {
@@ -924,6 +929,7 @@ export const MONGO: Dependency = {
   clusterWide: true,
   features: ['market.local'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Install the MongoDB operator with the connector', keys: [], questions: [] },
     { ...NO_MODE_TEXT, id: 'cluster', label: 'Use the MongoDB operator already in the cluster', keys: [], questions: [] },
@@ -943,6 +949,7 @@ export const VAULT: Dependency = {
   clusterWide: false,
   features: ['dsp.edc'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy Vault with the connector', keys: [{ path: 'vault.enabled', component: 'vault' }], questions: [] },
     {
@@ -974,6 +981,7 @@ export const OTLP: Dependency = {
   clusterWide: false,
   features: ['obs.tracing'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy the OpenTelemetry Collector with the connector', keys: [], questions: [] },
     {
@@ -1022,6 +1030,7 @@ export const KEYCLOAK: Dependency = {
   clusterWide: false,
   features: ['identity.issuer'],
   detectAnswers: [],
+  switchNote: '',
   modes: [
     { ...NO_MODE_TEXT, id: 'bundled', label: 'Deploy Keycloak with the connector', keys: [], questions: [] },
     {
@@ -1053,6 +1062,16 @@ export const INFRASTRUCTURE: InfrastructureList = { dependencies: [CERT_MANAGER]
 export interface PrerequisitesBody {
   profile: Profile
   scan?: { reachable: boolean; reason?: ScanReason; probes: ProbeResult[] }
+}
+
+/** The body of POST /api/ownership; `scan` is the `cluster.Result` part of a scan or lookup only. */
+export interface OwnershipBody extends PrerequisitesBody {
+  sourceSha256?: string
+}
+
+/** An ownership answer for a cluster without other releases: nothing refused, nothing collides, the target is free. */
+export function emptyOwnership(): Ownership {
+  return { otherReleases: [], refusals: {}, suggestions: {}, loadedBundled: [], collisions: [], freeTarget: null }
 }
 
 const INSTALL_DOC = 'doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once'
@@ -1153,7 +1172,8 @@ export function pushProgress(event: ProgressEvent) {
 /** Answers GET /api/model with `model`, GET /api/cluster/contexts with `contexts(path)` and POST /api/load with
  *  `load(name, root)`; `root` is null when the upload lets the server detect it. The profile routes use `profiles`,
  *  the trial routes `trial`, the role routes `roles`, the foundation routes `foundations`, the dataspace routes `dataspace`,
- *  GET /api/infrastructure `infrastructure`, GET /api/cluster/scan `scan` (a number is an error status). */
+ *  GET /api/infrastructure `infrastructure`, GET /api/cluster/scan `scan`, POST /api/prerequisites `prerequisites` and
+ *  POST /api/ownership `ownership` (a number is an error status). */
 export function mockApi(
   contexts: (path: string) => ContextsAnswer = () => ({ paths: [], contexts: [], current: '' }),
   model: ModelInfo = MODEL,
@@ -1166,7 +1186,13 @@ export function mockApi(
   infrastructure: (chart: string, version: string) => FoundationAnswer<InfrastructureList> = () => INFRASTRUCTURE,
   scan: (params: URLSearchParams) => ScanResult | number | Promise<ScanResult | number> = (params) => emptyScan(params.get('context') ?? ''),
   prerequisites: (body: PrerequisitesBody) => Prerequisite[] | number = () => [],
+  ownership?: (body: OwnershipBody) => Ownership | number | Promise<Ownership | number>,
 ) {
+  // By default ownership passes on the suggestions of the scan whose probes it is sent, as the server's merge does
+  // when nothing is refused.
+  const scanned = new Map<string, ScanResult['suggestions']>()
+  const ownershipFake =
+    ownership ?? ((body: OwnershipBody) => ({ ...emptyOwnership(), suggestions: (body.scan && scanned.get(JSON.stringify(body.scan.probes))) ?? {} }))
   vi.stubGlobal('WebSocket', FakeProgressSocket)
   const fakes = { ...PROFILE_DEFAULTS, ...profiles }
   const trialFakes = { ...TRIAL_DEFAULTS, ...trial }
@@ -1233,11 +1259,16 @@ export function mockApi(
     }
     if (url.pathname === '/api/cluster/scan') {
       const answer = await scan(url.searchParams)
+      if (typeof answer !== 'number') scanned.set(JSON.stringify(answer.probes), answer.suggestions)
       return typeof answer === 'number' ? json({ error: `scan refused (${answer})` }, answer) : json(answer)
     }
     if (url.pathname === '/api/prerequisites' && init?.method === 'POST') {
       const answer = prerequisites(JSON.parse(String(init.body)) as PrerequisitesBody)
       return typeof answer === 'number' ? json({ error: `prerequisites refused (${answer})` }, answer) : json({ prerequisites: answer })
+    }
+    if (url.pathname === '/api/ownership' && init?.method === 'POST') {
+      const answer = await ownershipFake(JSON.parse(String(init.body)) as OwnershipBody)
+      return typeof answer === 'number' ? json({ error: `ownership refused (${answer})` }, answer) : json(answer)
     }
     return json({ error: 'not found' }, HTTP_NOT_FOUND)
   })

@@ -1,7 +1,7 @@
 /** POST /api/prerequisites: the cluster-wide prerequisites a profile needs but the last scan did not find (ADR 0029). */
 import { api } from './client'
 import type { Profile } from './profile'
-import type { ScanResult } from './scan'
+import { clusterResult, type ScanResult } from './scan'
 
 /** Why a prerequisite counts as missing, `prerequisites.Reason`; `unknown` also covers a probe that could not check. */
 export const Reason = {
@@ -39,8 +39,7 @@ export interface Prerequisite {
 
 /** POST /api/prerequisites. Without a scan every one in mode cluster is `notScanned`; 422 for an invalid profile. */
 export async function fetchPrerequisites(profile: Profile, scan?: ScanResult, signal?: AbortSignal): Promise<Prerequisite[]> {
-  // The server decodes the scan strictly as `cluster.Result`, so the UI-only fields stay behind.
-  const body = { profile, scan: scan && { reachable: scan.reachable, reason: scan.reason, probes: scan.probes } }
+  const body = { profile, scan: clusterResult(scan) }
   const res = await api<{ prerequisites: Prerequisite[] }>('/prerequisites', { method: 'POST', body: JSON.stringify(body), signal })
   return res.prerequisites
 }

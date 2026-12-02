@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
@@ -131,7 +132,7 @@ func TestCACoverage(t *testing.T) {
 			if !tc.noCA {
 				answers[caAnswer] = caSecret
 			}
-			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded))
+			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +200,7 @@ func TestNoProxyCoverage(t *testing.T) {
 			if tc.noRelease {
 				p.Target.ReleaseName = ""
 			}
-			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded))
+			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -230,7 +231,7 @@ func TestKeycloakProxyMappings(t *testing.T) {
 			if tc.https {
 				answers[httpsAnswer] = proxyURL
 			}
-			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded))
+			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

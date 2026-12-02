@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -15,7 +16,9 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
@@ -37,6 +40,9 @@ const (
 	// quickStartURL is the Quick Start guide that installs the trial releases.
 	quickStartURL = "https://github.com/FIWARE/data-space-connector/blob/main/doc/deployment-integration/local-deployment/LOCAL.MD"
 	warningPrefix = "warning: "
+	// sourceNotLoaded and sourceChanged word the GUI's notes on reopening a profile (README § Profiles).
+	sourceNotLoaded = "overrides not loaded: %s cannot be loaded (%v); rendering the answers alone"
+	sourceChanged   = "overrides loaded from %s, which has changed since the profile was saved"
 	// firstStageNumber is the number the wizard shows for the first stage of model's stage order.
 	firstStageNumber = 1
 )
@@ -176,10 +182,14 @@ func renderProfile(stderr io.Writer, path string, models fs.FS) error {
 	if err != nil {
 		return err
 	}
-	if _, err := render.Render(b, p, render.Options{}); err != nil {
+	res := loadSource(stderr, path, p, b)
+	opts := render.Options{Overrides: res}
+	p = ownership.Settle(b, p, res)
+	if _, err := render.Render(b, p, opts); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	findings, err := check.Evaluate(b, p, render.Options{})
+	// The CLI never scans, so only the declared shared cluster refuses, and only as a warning.
+	findings, err := check.Evaluate(b, p, opts, ownership.Env{})
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -191,6 +201,37 @@ func renderProfile(stderr io.Writer, path string, models fs.FS) error {
 		return fmt.Errorf("%s: %w", path, errBlockingFindings)
 	}
 	return nil
+}
+
+// loadSource loads the values file the profile at path references, resolved against its directory; nil without
+// one. Like reopening the profile in the GUI, a missing, broken or changed file is a warning on stderr, never a failure.
+func loadSource(stderr io.Writer, path string, p profile.Profile, b model.Bundle) *load.Result {
+	if p.Source == nil {
+		return nil
+	}
+	name := filepath.Join(filepath.Dir(path), p.Source.File)
+	res, err := readSource(name, p.Source.Root, b)
+	if err != nil {
+		fmt.Fprintf(stderr, warningPrefix+sourceNotLoaded+"\n", name, err)
+		return nil
+	}
+	if res.Report.SHA256 != p.Source.SHA256 {
+		fmt.Fprintf(stderr, warningPrefix+sourceChanged+"\n", name)
+	}
+	return res
+}
+
+// readSource loads the values file name under root against b.
+func readSource(name, root string, b model.Bundle) (*load.Result, error) {
+	src, err := os.ReadFile(name)
+	if err != nil {
+		return nil, err
+	}
+	r, err := roundtrip.ParsePath(root)
+	if err != nil {
+		return nil, err
+	}
+	return load.Load(src, name, []model.Bundle{b}, load.Options{Root: &r, Bundle: &b})
 }
 
 // stageLabel is the wizard's rail label of s, which is its id capitalized.

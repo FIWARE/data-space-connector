@@ -10,6 +10,7 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
@@ -83,7 +84,7 @@ func TestDIDKeyInProduction(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Evaluate(b, profileOf(tc.env, tc.answers), render.Options{})
+			got, err := Evaluate(b, profileOf(tc.env, tc.answers), render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +181,7 @@ func TestTIRAddressForVerification(t *testing.T) {
 					p.Answers = seeded
 				}
 			}
-			got, err := Evaluate(b, p, render.Options{})
+			got, err := Evaluate(b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -221,7 +222,7 @@ func TestEvaluateOrderAndBlocking(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Evaluate(b, tc.p, render.Options{})
+			got, err := Evaluate(b, tc.p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -236,7 +237,7 @@ func TestEvaluateOrderAndBlocking(t *testing.T) {
 }
 
 func TestEvaluateCopiesTheRule(t *testing.T) {
-	got, err := Evaluate(fixture(t), profileOf(profile.EnvProduction, map[string]any{didMethod: didKey}), render.Options{})
+	got, err := Evaluate(fixture(t), profileOf(profile.EnvProduction, map[string]any{didMethod: didKey}), render.Options{}, ownership.Env{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +249,7 @@ func TestEvaluateCopiesTheRule(t *testing.T) {
 }
 
 func TestEvaluateRefusesUnresolvedAnswers(t *testing.T) {
-	if _, err := Evaluate(fixture(t), profileOf(profile.EnvProduction, map[string]any{"undeclared": "x"}), render.Options{}); err == nil {
+	if _, err := Evaluate(fixture(t), profileOf(profile.EnvProduction, map[string]any{"undeclared": "x"}), render.Options{}, ownership.Env{}); err == nil {
 		t.Error("Evaluate with an undeclared answer = nil error, want one")
 	}
 }
@@ -256,10 +257,11 @@ func TestEvaluateRefusesUnresolvedAnswers(t *testing.T) {
 // TestTargetFields keeps model's addressable Target fields in step with profile.Target, which model cannot import.
 func TestTargetFields(t *testing.T) {
 	envField := profile.TargetFieldPrefix + profile.FieldEnvironment
-	if got, want := model.TargetFieldIDs(), []string{envField}; !reflect.DeepEqual(got, want) {
+	want := []string{envField, profile.TargetFieldPrefix + profile.FieldNamespace, profile.TargetFieldPrefix + profile.FieldReleaseName}
+	if got := model.TargetFieldIDs(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("TargetFieldIDs() = %v, want %v; teach value to read a new field", got, want)
 	}
-	want := make([]string, len(profile.Environments))
+	want = make([]string, len(profile.Environments))
 	for i, env := range profile.Environments {
 		want[i] = string(env)
 	}
@@ -275,7 +277,7 @@ func TestTargetFields(t *testing.T) {
 			if err != nil {
 				t.Fatalf("a rule on environment %s: %v", env, err)
 			}
-			got, err := Evaluate(all[0], profileOf(env, nil), render.Options{})
+			got, err := Evaluate(all[0], profileOf(env, nil), render.Options{}, ownership.Env{})
 			if err != nil || len(got) != 1 {
 				t.Errorf("Evaluate on environment %s = %+v, %v, want one finding", env, got, err)
 			}
@@ -351,7 +353,7 @@ func TestHostCollision(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profileOf(profile.EnvDevelopment, tc.answers)
 			p.Role, p.Features = tc.role, tc.features
-			findings, err := Evaluate(b, p, render.Options{})
+			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -398,7 +400,7 @@ func TestDIDWebHost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profileOf(profile.EnvDevelopment, tc.answers)
 			p.Features = tc.features
-			findings, err := Evaluate(b, p, render.Options{})
+			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

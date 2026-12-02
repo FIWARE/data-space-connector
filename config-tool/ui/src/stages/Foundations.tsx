@@ -9,6 +9,7 @@ import { useStore } from '../state/context'
 import { answerErrors, defaultApplies, defaultValue, featureOff, reservedRefs, textAnswer, validAnswers } from '../state/foundations'
 import { excludedFeatures, omittedFoundations } from '../state/infrastructure'
 import { answerFieldId, fieldElementId, fieldStage } from '../state/openQuestions'
+import { renderCluster } from '../state/scan'
 import { StageId } from '../state/stageIds'
 import type { AppState } from '../state/reducer'
 import { AnswerField, ChoiceField, FieldNotes } from './AnswerField'
@@ -18,9 +19,7 @@ import { EgressPanel, type EgressRender } from './EgressPanel'
 import { PlatformPanel } from './PlatformPanel'
 import { describedBy } from './foundationText'
 import { PINNED_LABEL, wouldDerive } from './handSetText'
-
-/** Pause after the last keystroke before the answers are rendered again. */
-export const RENDER_DEBOUNCE_MS = 300
+import { RENDER_DEBOUNCE_MS } from './debounce'
 
 export const FOUNDATIONS_HEADING = 'Foundations — asked once, used everywhere'
 export const ORGANIZATION_PANEL = 'Organization'
@@ -267,7 +266,7 @@ function useRenderDiff(): RenderState {
     const baseline = !started.current
     const timer = setTimeout(
       () =>
-        fetchRender(toProfile(latest.current), latest.current.loaded?.sha256, controller.signal).then(
+        fetchRender(toProfile(latest.current), latest.current.loaded?.sha256, controller.signal, renderCluster(latest.current.answers, latest.current.session, latest.current.reconfigure)).then(
           (r) => {
             started.current = true
             setResult((prev) => ({

@@ -253,11 +253,17 @@ pom.xml                       # drives local-deploy + integration tests
   once* is the reference and a test asserts the composed commands appear there verbatim. Core `internal/prerequisites`
   (`Missing`: mode `cluster` and probe not found, or no scan), `POST /api/prerequisites`. Nothing runs a command.
   Chart.yaml pins cert-manager `v1.21.3` (the doc said v1.21.2).
-- US-4.5 (#135, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0030): deps `vault`/`otlp`/`keycloak` (`bundled` +
+- US-4.5 (#135, shipped, ADR 0030): deps `vault`/`otlp`/`keycloak` (`bundled` +
   `external`). Vault is token-only; it writes `vault.hashicorp.*` and the `fdsc-edc.common.config.vault.hashicorp.*` mirror and
   never `token`. OTLP has no chart headers key, so its Secret is a requirement only (`OTEL_EXPORTER_OTLP_HEADERS`). An
   external Keycloak is answers only plus `keycloak.enabled: false`, and its mode `excludes: [identity.issuer]`
   (computed, never stored). Core `internal/issuer` serves Stage 6. Requirement keys may be templates.
+- US-4.6 (#136, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0031): core `internal/ownership` judges, from the scan
+  (`ReleaseCharts` = every bundled chart, so Trust Anchors count) and the new `target.sharedCluster` answer, whether a
+  `clusterWide` dependency's `bundled` mode is refused and why, and suggests a free namespace/release. The probe marks the
+  target's own release `OwnRelease`; an own controller always keeps `bundled`. Rule kind `clusterWideOwner` (error);
+  `check.Evaluate` and `POST /api/render` take the optional scan like `POST /api/prerequisites`. Fixed-name ClusterIssuers
+  (`templates/cert-manager-issuer.yaml`) make `certManagerResources` cluster-wide too.
 
 ## Documentation
 

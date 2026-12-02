@@ -33,6 +33,8 @@ type Suggestion struct {
 	// Options lists every value found for each detect answer, as suggestions for the user.
 	Options map[string][]string `json:"options,omitempty"`
 	Probe   string              `json:"probe"`
+	// Refused lists why bundled is refused (ownership.Reason values); only ownership fills it, never Suggest.
+	Refused []string `json:"refused,omitempty"`
 }
 
 // Suggest returns a suggestion for every dependency of b that has a detect: entry, keyed by dependency id.
@@ -59,17 +61,12 @@ func suggest(e *model.Detect, p cluster.ProbeResult) Suggestion {
 	case p.Status == cluster.StatusNotFound:
 		s.Action = ActionClear
 	case p.Status != cluster.StatusFound || !p.ControllerSeen():
-	case slices.ContainsFunc(p.Items, isOwnController):
+	case slices.ContainsFunc(p.Items, cluster.Finding.IsOwnController):
 		s.Action, s.Mode = ActionSet, e.OwnRelease
 	default:
 		s.Action, s.Mode, s.Answers = ActionSet, e.Mode, answers(s.Options)
 	}
 	return s
-}
-
-// isOwnController reports whether f is a controller of the scan's target release.
-func isOwnController(f cluster.Finding) bool {
-	return f.Kind == cluster.KindController && f.OwnRelease
 }
 
 // options lists the names found per detect answer, keyed by question id; nil when no detect answer has a value.

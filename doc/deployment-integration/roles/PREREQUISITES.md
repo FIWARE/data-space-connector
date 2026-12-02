@@ -120,9 +120,24 @@ postgres-operator:
   enabled: false
 ```
 
-The connector chart's own `mongo-operator.enabled` and `cert-manager.enabled` are already `false` by default; keep them off in every participant's release.
+The connector chart's own `mongo-operator.enabled`, `cert-manager.enabled` and `opentelemetry-operator.enabled` are already `false` by default; keep them off in every participant's release.
+
+The OpenTelemetry operator is not needed for tracing. Install it on its own only when you manage `Instrumentation` resources yourself. The connector chart's auto-instrumentation (`tracing.autoInstrumentation.enabled`, see [Observability](../observability/README.md)) works only with the operator installed in that same release (`opentelemetry-operator.enabled: true`), so at most one participant per cluster can use it. This install takes the collector image the connector chart sets and generates its own webhook certificates, so it does not need cert-manager:
+
+```shell
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+helm install opentelemetry-operator open-telemetry/opentelemetry-operator \
+  --version 0.128.0 --namespace opentelemetry-operator --create-namespace \
+  --set manager.collectorImage.repository=otel/opentelemetry-collector-contrib \
+  --set admissionWebhooks.certManager.enabled=false \
+  --set admissionWebhooks.autoGenerateCert.enabled=true
+```
+
+With the operator installed this way, keep `tracing.autoInstrumentation.enabled` off in every participant's release. The chart's post-install hook waits for the webhook Service `<release>-opentelemetry-operator-webhook` in the release's own namespace, which only an operator installed with that release creates, so the install or upgrade would fail at the Helm timeout. dsc-config reports this combination as the error `otel-auto-instrumentation-without-own-operator`.
 
 The local deployment follows the same pattern with the connector chart itself: [`k3s/operators.yaml`](../../../k3s/operators.yaml) installs the Postgres and MongoDB operators and cert-manager as a release of their own, with every other component disabled, and the participants' profiles turn them off. It is a test setup; in a production cluster, the upstream charts keep the operators' lifecycle independent of the connector's.
+
+Release names must differ across namespaces too: the subcharts name cluster-scoped objects (ClusterRoles, webhooks, PriorityClasses) after the release, so two releases called `provider` collide even in different namespaces. When another connector or Trust Anchor runs in the cluster, [dsc-config](../../../config-tool/README.md#cluster-wide-ownership) pre-selects the operator already in the cluster for each of these. It blocks installing one with the connector only when its scan shows that another release runs it; otherwise it warns. It never switches off an operator that the loaded values file turns on, so reopening the release that owns them is safe. When no operator runs yet, it shows the install command above, and it suggests a namespace and release name that are free.
 
 ## cert-manager
 

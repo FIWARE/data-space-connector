@@ -79,14 +79,42 @@ type Finding struct {
 	Version string `json:"version,omitempty"`
 	// Default marks the cluster's default IngressClass or StorageClass.
 	Default bool `json:"default,omitempty"`
-	// OwnRelease marks a controller installed by the scan's target release.
+	// OwnRelease marks a controller installed by, or the release of, the scan's target release.
 	OwnRelease bool `json:"ownRelease,omitempty"`
+	// ReleaseName and ReleaseNamespace are the Helm release annotations of a controller; empty when unannotated.
+	ReleaseName      string `json:"releaseName,omitempty"`
+	ReleaseNamespace string `json:"releaseNamespace,omitempty"`
+	// PostgresCluster marks a release whose values render the Zalando CR postgres (PostgresClusterKeys).
+	PostgresCluster bool `json:"postgresCluster,omitempty"`
 	// Detail is the IngressClass controller, the StorageClass provisioner or the release's chart.
 	Detail string `json:"detail,omitempty"`
 	// State is an issuer's readiness or a release's Helm status.
 	State string `json:"state,omitempty"`
 	// Revision is a release's Helm revision.
 	Revision int `json:"revision,omitempty"`
+}
+
+// IsOwnController reports whether f is a controller of the scan's target release.
+func (f Finding) IsOwnController() bool {
+	return f.Kind == KindController && f.OwnRelease
+}
+
+// IsForeignController reports whether f is a controller the scan's target release did not install, unannotated
+// ones included.
+func (f Finding) IsForeignController() bool {
+	return f.Kind == KindController && !f.OwnRelease
+}
+
+// IsControllerOf reports whether f is a controller whose Helm annotations name release in namespace; false for an
+// empty release, so a names-free lookup owns nothing.
+func (f Finding) IsControllerOf(namespace, release string) bool {
+	return f.Kind == KindController && release != "" && f.ReleaseName == release && f.ReleaseNamespace == namespace
+}
+
+// HasReleaseAnnotations reports whether f carries Helm release annotations. For a controller that is not the
+// target's own, that is the only evidence that the target does not run it.
+func (f Finding) HasReleaseAnnotations() bool {
+	return f.ReleaseName != ""
 }
 
 // ControllerSeen reports whether the probe saw the controller Deployment of its API group.

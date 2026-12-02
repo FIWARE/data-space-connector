@@ -93,11 +93,13 @@ func controllers(ctx context.Context, c Clients, opts ScanOptions, op operator) 
 			continue
 		}
 		items = append(items, Finding{
-			Kind:       KindController,
-			Name:       d.Name,
-			Namespace:  d.Namespace,
-			Version:    cmp.Or(d.Labels[versionLabel], imageTag(image)),
-			OwnRelease: ownedBy(d.ObjectMeta, opts),
+			Kind:             KindController,
+			Name:             d.Name,
+			Namespace:        d.Namespace,
+			Version:          cmp.Or(d.Labels[versionLabel], imageTag(image)),
+			OwnRelease:       ownedBy(d.ObjectMeta, opts),
+			ReleaseName:      d.Annotations[releaseNameAnnotation],
+			ReleaseNamespace: d.Annotations[releaseNamespaceAnnotation],
 		})
 	}
 	return items, nil

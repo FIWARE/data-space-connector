@@ -77,7 +77,7 @@ func status(scan *cluster.Result, probe string) (Reason, bool) {
 		return ReasonNotFound, false
 	case r.Status != cluster.StatusFound:
 		return ReasonUnknown, false
-	case slices.ContainsFunc(r.Items, isForeignController):
+	case slices.ContainsFunc(r.Items, cluster.Finding.IsForeignController):
 		return "", true
 	case r.ControllerSeen():
 		return ReasonOwnRelease, false
@@ -86,9 +86,4 @@ func status(scan *cluster.Result, probe string) (Reason, bool) {
 	default:
 		return ReasonNoController, false
 	}
-}
-
-// isForeignController reports whether f is a controller the scan's target release did not install.
-func isForeignController(f cluster.Finding) bool {
-	return f.Kind == cluster.KindController && !f.OwnRelease
 }

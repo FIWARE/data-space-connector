@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
@@ -11,10 +11,31 @@ import type { ChartSwitch } from '../api/roles'
 import { initialState, reducer, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { HTTP_NOT_FOUND, MODEL, mockApi, refusedKubeconfig, type ContextsAnswer } from '../test/api'
+import { Collision, type Ownership, type Release, type TargetCollision } from '../api/ownership'
+import { ProbeId, ProbeStatus, type ScanResult } from '../api/scan'
+import { emptyOwnership, emptyScan, HTTP_NOT_FOUND, MODEL, mockApi, refusedKubeconfig, type ContextsAnswer, type OwnershipBody } from '../test/api'
+import { RENDER_DEBOUNCE_MS } from './debounce'
+import {
+  ALREADY_DETECTED_HINT,
+  LOOKUP_BUTTON,
+  namespaceTakenText,
+  noneFoundText,
+  otherChartText,
+  otherNamespaceText,
+  ownershipFailedText,
+  reconfigureLabel,
+  reconfiguringText,
+  releasesUnreadText,
+  releaseText,
+  sameReleaseText,
+  SHARED_CLUSTER_LABEL,
+  uninstalledText,
+  USE_FREE,
+} from './targetText'
 
 // The footer counts every stage, and the mocked bundle's cert-manager mode stays unchosen in these tests.
 const INFRA_OPEN = 1
+const HTTP_UNPROCESSABLE = 422
 const KUBECONFIG = '/home/me/.kube/config'
 const ONE_FILE: ContextsAnswer = { paths: [KUBECONFIG], contexts: ['dev', 'prod'], current: 'dev' }
 const TWO_FILES: ContextsAnswer = { paths: ['/a/config', '/b/config'], contexts: ['dev', 'prod'], current: 'prod' }
@@ -318,5 +339,226 @@ describe('Target', () => {
     expect(probe.state.profileCatalogue).toBeUndefined()
     await waitFor(() => expect(screen.getByLabelText('Validation')).toHaveTextContent(`✖ 0 errors○ ${1 + INFRA_OPEN} open questions`))
     expect(within(railEntry(1)).getByLabelText('has open questions')).toHaveTextContent('○')
+  })
+})
+
+describe('Target: other participants', () => {
+  const PROVIDER: Release = { name: 'provider', namespace: 'provider', chart: DSC, version: '10.16.0', state: 'deployed' }
+  const ANCHOR: Release = { name: 'trust-anchor', namespace: 'provider', chart: TRUST_ANCHOR, version: '1.3.6', state: 'deployed' }
+  const FREE = { namespace: 'provider-2', releaseName: 'provider-2' }
+  const NAMED = { type: TargetType.Cluster, context: 'dev', namespace: 'provider', releaseName: 'provider' }
+  const UNNAMED = { ...NAMED, namespace: '', releaseName: '' }
+  const SESSION: Session = { kubeconfig: KUBECONFIG }
+  const found = (collisions: TargetCollision[] = [], releases: Release[] = [PROVIDER]): Ownership => ({
+    ...emptyOwnership(),
+    otherReleases: releases,
+    collisions,
+    freeTarget: FREE,
+  })
+
+  function mockCluster(ownership: (body: OwnershipBody) => Ownership | number | Promise<Ownership | number>, scan: (params: URLSearchParams) => ScanResult = () => emptyScan('dev')) {
+    return mockApi(() => ONE_FILE, MODEL, undefined, undefined, undefined, undefined, undefined, undefined, undefined, scan, undefined, ownership)
+  }
+
+  async function lookUp(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: LOOKUP_BUTTON }))
+  }
+
+  it('round-trips the checkbox, and offers neither a lookup nor a suggestion for File only', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockCluster(() => found())
+    renderTarget({ type: TargetType.File })
+    const box = await screen.findByRole('checkbox', { name: SHARED_CLUSTER_LABEL })
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(true)
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(false)
+    expect(screen.queryByRole('button', { name: LOOKUP_BUTTON })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: USE_FREE })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/ownership'))).toBe(false)
+  })
+
+  it('looks up without names, lists a release as detected and leaves the answer to the user', async () => {
+    const user = userEvent.setup()
+    const scans: URLSearchParams[] = []
+    const bodies: OwnershipBody[] = []
+    mockCluster(
+      (body) => {
+        bodies.push(body)
+        return found()
+      },
+      (params) => {
+        scans.push(params)
+        return emptyScan('dev')
+      },
+    )
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    const detected = await screen.findByRole('list', { name: 'Detected:' })
+    expect(within(detected).getByText(releaseText(PROVIDER))).toBeInTheDocument()
+    expect(scans.map((p) => [p.get('release'), p.get('namespace')])).toEqual([['', '']])
+    expect(bodies[0]?.scan).toEqual({ reachable: true, probes: [] })
+    expect(screen.getByText(ALREADY_DETECTED_HINT)).toBeInTheDocument()
+    const box = screen.getByRole('checkbox', { name: SHARED_CLUSTER_LABEL })
+    expect(box).not.toBeChecked()
+    expect(probe.state.answers.target.sharedCluster).toBeUndefined()
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(true)
+    await user.click(box)
+    expect(probe.state.answers.target.sharedCluster).toBe(false)
+  })
+
+  it('suggests free names before any name is typed, and Use these fills both fields', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => found([], []))
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    await user.click(await screen.findByRole('button', { name: USE_FREE }))
+    expect(probe.state.answers.target).toMatchObject(FREE)
+    expect(screen.getByLabelText('Namespace')).toHaveValue(FREE.namespace)
+    expect(screen.getByLabelText('Release name')).toHaveValue(FREE.releaseName)
+  })
+
+  it('offers no Reconfigure for edited names until they are judged', async () => {
+    const user = userEvent.setup()
+    const held = new Map<string, (o: Ownership) => void>()
+    mockCluster((body) =>
+      body.profile.target.releaseName === 'provider'
+        ? found([{ kind: Collision.SameRelease, release: PROVIDER }])
+        : new Promise<Ownership>((resolve) => held.set(body.profile.target.releaseName, resolve)),
+    )
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('button', { name: reconfigureLabel('provider') })
+    await user.type(screen.getByLabelText('Release name'), '-x')
+    expect(screen.queryByRole('button', { name: reconfigureLabel('provider') })).not.toBeInTheDocument()
+    expect(screen.queryByText(sameReleaseText(PROVIDER))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: USE_FREE })).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    const renamed = { ...PROVIDER, name: 'provider-x' }
+    await waitFor(() => expect(held.has(renamed.name)).toBe(true))
+    await act(async () => held.get(renamed.name)?.(found([{ kind: Collision.SameRelease, release: renamed }])))
+    expect(await screen.findByRole('button', { name: reconfigureLabel('provider-x') })).toBeInTheDocument()
+  })
+
+  it('takes the free names with Use these, dropping the scan but keeping the lookup', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => found([{ kind: Collision.SameRelease, release: PROVIDER }]))
+    const named = { ...NAMED, chart: DSC, chartVersion: '10.16.0' }
+    const key = { kubeconfig: KUBECONFIG, context: 'dev', release: 'provider', namespace: 'provider', chart: DSC, chartVersion: '10.16.0' }
+    renderTarget(named, { ...SESSION, scan: { key, id: 'stage-4', status: 'done', progress: [], result: emptyScan('dev') } })
+    await lookUp(user)
+    await waitFor(() => expect(probe.state.session.lookup?.status).toBe('done'))
+    expect(probe.state.session.scan?.status).toBe('done')
+    await user.click(await screen.findByRole('button', { name: USE_FREE }))
+    expect(probe.state.answers.target).toMatchObject(FREE)
+    expect(probe.state.session.scan).toBeUndefined()
+    expect(probe.state.session.lookup?.status).toBe('done')
+  })
+
+  it('keeps the list without asking again when the checkbox is ticked, and while names are typed', async () => {
+    const user = userEvent.setup()
+    const asked: OwnershipBody[] = []
+    mockCluster((body) => {
+      asked.push(body)
+      return found()
+    })
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('list', { name: 'Detected:' })
+    const before = asked.length
+    await user.click(screen.getByRole('checkbox', { name: SHARED_CLUSTER_LABEL }))
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    expect(screen.getByText(ALREADY_DETECTED_HINT)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Release name'), '-x')
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    await waitFor(() => expect(asked.at(-1)?.profile.target.releaseName).toBe('provider-x'))
+    expect(asked.slice(before).every((b) => b.profile.target.releaseName !== 'provider')).toBe(true)
+  })
+
+  it('asks nothing for a half-typed name and keeps the list when a request fails', async () => {
+    const user = userEvent.setup()
+    const asked: OwnershipBody[] = []
+    mockCluster((body) => {
+      asked.push(body)
+      return body.profile.target.releaseName === 'provider' ? found() : HTTP_UNPROCESSABLE
+    })
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('list', { name: 'Detected:' })
+    await user.type(screen.getByLabelText('Release name'), '-')
+    await new Promise((resolve) => setTimeout(resolve, RENDER_DEBOUNCE_MS * 2))
+    expect(asked.some((b) => b.profile.target.releaseName === 'provider-')).toBe(false)
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Release name'), 'x')
+    expect(await screen.findByText(ownershipFailedText(`ownership refused (${HTTP_UNPROCESSABLE})`))).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Detected:' })).toBeInTheDocument()
+  })
+
+  it('tells a failed ownership request from an empty cluster', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => HTTP_UNPROCESSABLE)
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    expect(await screen.findByText(ownershipFailedText(`ownership refused (${HTTP_UNPROCESSABLE})`))).toBeInTheDocument()
+    expect(screen.queryByText(noneFoundText('dev'))).not.toBeInTheDocument()
+  })
+
+  it('drops the lookup on a context change', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => found())
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    await screen.findByRole('list', { name: 'Detected:' })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Context' }), 'prod')
+    expect(probe.state.session.lookup).toBeUndefined()
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Detected:' })).not.toBeInTheDocument())
+  })
+
+  it.each<[Collision, Release, string]>([
+    [Collision.OtherNamespace, { ...PROVIDER, namespace: 'consumer' }, otherNamespaceText({ ...PROVIDER, namespace: 'consumer' })],
+    [Collision.NamespaceTaken, { ...PROVIDER, name: 'consumer' }, namespaceTakenText({ ...PROVIDER, name: 'consumer' })],
+    [Collision.OtherChart, { ...PROVIDER, chart: TRUST_ANCHOR }, otherChartText({ ...PROVIDER, chart: TRUST_ANCHOR })],
+    [Collision.SameRelease, PROVIDER, sameReleaseText(PROVIDER)],
+    [Collision.Uninstalled, { ...PROVIDER, state: 'uninstalled' }, uninstalledText({ ...PROVIDER, state: 'uninstalled' })],
+  ])('shows a %s collision as an error with the free names', async (kind, release, text) => {
+    const user = userEvent.setup()
+    mockCluster(() => found([{ kind, release }], [release]))
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    expect(await screen.findByText(text)).toHaveClass('field-error')
+    expect(screen.getByRole('button', { name: USE_FREE })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: reconfigureLabel(release.name) }) !== null).toBe(kind === Collision.SameRelease)
+  })
+
+  it('clears only the same-release collision on Reconfigure, and drops the confirmation on a target change', async () => {
+    const user = userEvent.setup()
+    mockCluster(() =>
+      found(
+        [
+          { kind: Collision.SameRelease, release: PROVIDER },
+          { kind: Collision.NamespaceTaken, release: ANCHOR },
+        ],
+        [ANCHOR],
+      ),
+    )
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    await user.click(await screen.findByRole('button', { name: reconfigureLabel('provider') }))
+    expect(probe.state.reconfigure).toEqual({ namespace: 'provider', releaseName: 'provider' })
+    expect(screen.getByText(reconfiguringText('provider'))).toBeInTheDocument()
+    expect(screen.queryByText(sameReleaseText(PROVIDER))).not.toBeInTheDocument()
+    expect(screen.getByText(namespaceTakenText(ANCHOR))).toHaveClass('field-error')
+    await user.type(screen.getByLabelText('Release name'), 'x')
+    expect(probe.state.reconfigure).toBeUndefined()
+  })
+
+  it('shows the fixed reason when the releases probe is denied', async () => {
+    const user = userEvent.setup()
+    const denied: ScanResult = { ...emptyScan('dev'), probes: [{ id: ProbeId.Releases, status: ProbeStatus.Denied, reason: 'forbidden' }] }
+    mockCluster(() => emptyOwnership(), () => denied)
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    expect(await screen.findByText(releasesUnreadText('forbidden'))).toBeInTheDocument()
   })
 })

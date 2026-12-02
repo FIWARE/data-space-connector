@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -8,16 +9,20 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/requirements"
 )
 
 // renderRequest is the body of POST /api/render; SourceSHA256 names the loaded slot as on save, and
-// empty renders without overrides whatever the server holds.
+// empty renders without overrides whatever the server holds. Scan is the UI's last cluster.Result, absent or null
+// when there was none (ADR 0028); Reconfigure confirms the target's same-named release is the one reopened (ADR 0031).
 type renderRequest struct {
 	Profile      profile.Profile `json:"profile"`
 	SourceSHA256 string          `json:"sourceSha256"`
+	Scan         json.RawMessage `json:"scan,omitempty"`
+	Reconfigure  bool            `json:"reconfigure,omitempty"`
 }
 
 // renderResponse is the tree of POST /api/render, its change against the previous render, the
@@ -102,6 +107,11 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, bodyErrorStatus(err), "invalid render request: "+err.Error(), "")
 		return
 	}
+	scan, err := decodeScan(req.Scan)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid scan: "+err.Error(), "")
+		return
+	}
 	bundles, err := model.Versions(s.models)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
@@ -122,6 +132,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts := render.Options{Overrides: overridesFor(res, b.Chart)}
+	p = ownership.Settle(*b, p, opts.Overrides)
 	tree, err := render.Render(*b, p, opts)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
@@ -132,7 +143,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	findings, err := check.Evaluate(*b, p, opts)
+	findings, err := check.Evaluate(*b, p, opts, ownership.Env{Scan: scan, Reconfigure: req.Reconfigure})
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
