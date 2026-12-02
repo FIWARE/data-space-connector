@@ -111,9 +111,10 @@ public class StandardStepDefinitions extends StepDefintions {
     /**
      * Wipes and re-seeds the provider (policies, entities, TM Forum, TIL). Consent and eidas rely on state this
      * removes (the facade's PAP policy and trusted issuers); eventing tests the registration Job's grants and the
-     * {@code allowDataSpaceEvents} policy. Those scenarios clean up their own fixtures.
+     * {@code allowDataSpaceEvents} policy. The reference scenario's provider publishes none of the internal
+     * endpoints this cleans up through. Those scenarios clean up their own fixtures.
      */
-    @Before("not @consent and not @eidas and not @eventing")
+    @Before("not @consent and not @eidas and not @eventing and not @reference")
     public void setup() throws Exception {
         clean();
         prepareTil();
