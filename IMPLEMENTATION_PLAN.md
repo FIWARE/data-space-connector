@@ -14,10 +14,17 @@ footer counter, and summaries that name no component. Dependency resolution on t
    disabled and `whenDisabled: render`. It is required exactly then.
 2. **Render rule.** An enabled, non-excluded feature writes `value` at each render path. A disabled feature writes
    nothing, except at a `whenDisabled: render` path, where it writes `off`. Several features may share a path (for
-   example `grafana.enabled` and `contract-management.enabled`). The path takes `value` when any owner is on. It takes
-   `off` only when every owner is off and every owner says `render`. Otherwise it is omitted. If a Stage 4 mode excludes
-   any owner (ADR 0030, e.g. an external Keycloak excludes `identity.issuer`), the path renders nothing, because the
-   mode's own targets own that key. All owners of a path must agree on `value`/`off`; the bundle check enforces this.
+   example `grafana.enabled`, owned by `obs.traceStore` and `obs.metrics`, and `contract-management.enabled`, owned by
+   `contract.management` and `market.central`). The path takes `value` when any owner is on. It takes `off` only when
+   every owner is off and every owner says `render`. Otherwise it is omitted. If a Stage 4 mode excludes any owner
+   (ADR 0030, e.g. an external Keycloak excludes `identity.issuer`), the path renders nothing, because the mode's own
+   targets own that key. All owners of a path must agree on `value`/`off`; the bundle check enforces this.
+   **Chart scope.** (a) Only features whose `chart` equals the target chart render; a feature of another chart is
+   neither on nor off for this render, so a data-space-connector target never emits a trust-anchor key such as
+   `trusted-issuers-list.enabled`. (b) Features are read from the role catalogue (`profile.CatalogueBundle`), not the
+   target bundle, because `model/1.3.6/bundle.yaml` has no `features:`; the exclusion still comes from the target
+   bundle's Stage 4 modes. (c) Shared-path owners and the `value`/`off` agreement group by `(chart, path)`:
+   `consent-facade` is a path in both charts and the two are unrelated.
 3. **Key existence (US-11.6 check).** A path resolves through `values.schema.json` `properties`. At an open subchart
    object (`additionalProperties: true`, `properties: {}`), the rest of the path is looked up in the chart's
    `values.yaml` and in the `condition:` entries of `Chart.yaml`. `charts/trust-anchor` ships no schema, so its paths
@@ -28,7 +35,8 @@ footer counter, and summaries that name no component. Dependency resolution on t
    names the feature and the path.
 4. **Badges.** Add the offer `required` to the presets. It behaves like `recommended` everywhere: the preset enables it,
    *Custom* may not use it, and the consequence dialog applies. A new `Offer.Recommends()` replaces every direct
-   `== OfferRecommended` comparison (7 Go sites, plus the UI in `api/roles.ts`, `Features.tsx` and `Role.tsx`). A
+   `== OfferRecommended` comparison (7 Go sites, plus the UI in `api/roles.ts`, `Features.tsx`, `Role.tsx` and
+  `state/deliberate.ts`, whose `PRESET_WORDS: Record<Offer, string>` stops compiling without a `required` entry). A
    feature is `required` for a role exactly when the authoritative HTML matrix in
    `doc/deployment-integration/roles/README.md` marks a component mapped to it (`roleMatrix.components`) *Required* for
    that role. The existing matrix test in `internal/model` is extended to assert this. Badge copy: required →
@@ -54,7 +62,7 @@ Extend `model.Feature` (`config-tool/internal/model/roles.go`):
   - `docs` points to an existing file. Check this in a test that reads the repo, not at load time.
   - Each render path parses as a roundtrip path, is not a wildcard, and sits under one of the feature's own `keys`.
   - `off` is present iff `whenDisabled: render`.
-  - All owners of a shared render path agree on `value`/`off`.
+  - All owners of a shared render path agree on `value`/`off`; owners group by `(feature.chart, path)` (Decision 2c).
   - A render path does not collide with a foundation target path (`CompiledFoundations()`). The only exception is a
     target gated on an infrastructure mode that `excludes` one of the render's owners.
 - Add `OfferRequired` to the offers, add `Offer.Recommends()`, and switch every `OfferRecommended` comparison to it.
@@ -87,19 +95,28 @@ with the feature-and-path message.
   `doc/deployment-integration/roles/**`), `since` (`10.16.0` unless the release notes say earlier), and `renders`.
   Take the relations from `doc/config-tool/FEATURE_MODEL.md#the-feature-catalogue`, and take `needs` from the existing
   `infrastructure:` ids (e.g. `identity.statuslist` → postgres, `market.local` → mongo, `dsp.edc` → vault).
-- Choose renders from the chart defaults; these were checked against `values.yaml`:
-  - Chart default `true`, so `whenDisabled: render, off: false`: `keycloak.enabled`, `scorpio.enabled`,
-    `tm-forum-api.enabled`, `contract-management.enabled`. Also `decentralizedIam.vcAuthentication.enabled` and
-    `decentralizedIam.odrlAuthorization.enabled`, which default to `true` in the subchart.
-  - Chart default `false` or unset, so `whenDisabled: omit`: `did`, `statusListServer`, `vc-operator`, `elsi`,
-    `vcCredentials`, `marketplace`, `fdsc-edc`, `identityhub`, `registration`, `rainbow`, `dataSpaceConfig`,
-    `consent-facade`, `consent-owner-resolver`, `tracing`, `opentelemetry-collector`, `opentelemetry-operator`, `tempo`,
-    `grafana`, `prometheus`, `fdsc-dashboard`, and `keycloak.realm.wallets.enabled`.
+- Choose renders from the chart defaults. An *unset* `enabled` key is not `false`: Helm includes a dependency whose
+  `condition:` path has no value, so an unset subchart condition means **on**. Every `Chart.yaml` condition was
+  re-checked against `values.yaml` under that rule; `fdsc-edc.enabled` is the only unset one.
+  - Default on (`true`, or an unset condition), so `whenDisabled: render, off: false`: `keycloak.enabled`,
+    `scorpio.enabled`, `tm-forum-api.enabled`, `contract-management.enabled`, and `fdsc-edc.enabled` (unset; the
+    bundle already records it as on, `components` row `edc`: `enabledKeys: {fdsc-edc.enabled: true}`). Also
+    `decentralizedIam.vcAuthentication.enabled` and `decentralizedIam.odrlAuthorization.enabled`, which default to
+    `true` in the subchart.
+  - Default `false`, so `whenDisabled: omit`: `did`, `statusListServer`, `vc-operator`, `elsi`, `vcCredentials`,
+    `marketplace`, `identityhub`, `registration`, `rainbow`, `dataSpaceConfig`, `consent-facade`,
+    `consent-owner-resolver`, `tracing`, `opentelemetry-collector`, `opentelemetry-operator`, `tempo`, `grafana`,
+    `prometheus`, `fdsc-dashboard`, and `keycloak.realm.wallets.enabled`. All of them carry an explicit `false`.
   - Trust-anchor chart: `trusted-issuers-list.enabled` defaults to `true` (render/off), and `consentManagement`,
     `consent-manager` and `consent-facade` default to `false` (omit).
   - `decentralizedIam.enabled` stays unrendered, because the two access features render their own sub-switches.
-  - `data.external`, `market.central` and `ta.onboarding` own keys but render none: they are configured by questions
-    (US-5.3). Say so in a YAML comment.
+  - `market.central` renders `contract-management.enabled: true` (`render, off: false`), shared with
+    `contract.management`, because it owns `contract-management` and US-5.3 configures it there; with `market.central`
+    on and `contract.management` off the subchart therefore stays on. Its other settings come from questions.
+  - `data.external` and `ta.onboarding` own keys but render none: they are configured by questions (US-5.3). Say so
+    in a YAML comment.
+  - A data test asserts that no `omit` render path is a `Chart.yaml` condition that `values.yaml` leaves unset, so an
+    `omit` feature can never leave a default-on subchart running.
 - Rewrite every summary in the user's language with no component name. Wording comes from the S5 mockup and
   `USER_JOURNEY.md`. The current offenders are `identity.issuer` (Keycloak, OID4VCI), `access.verification`
   (VCVerifier), `access.policies` (APISIX + OPA), `market.local` (BAE), `dsp.edc` (EDC/IdentityHub), `dsp.rainbow`,
@@ -115,8 +132,11 @@ Acceptance: model tests, the matrix test and the key-existence test are all gree
 render, load and provider tests are unchanged because nothing renders `renders` yet.
 
 ### Step 4: Render enabled features (`internal/render`)
-- Add a feature pass (`internal/render/features.go`) to `Render`. It implements Decision 2 over
-  `p.FeatureEnabled(b, id)` and `p.Exclusion(b).Features`. It emits `Leaf`s with
+- Add a feature pass (`internal/render/features.go`) to `Render`. It implements Decision 2 including the chart scope:
+  it takes the features of the catalogue bundle (`profile.CatalogueBundle`) whose `Chart` is the target chart, reads
+  their state via `p.Features[id].Enabled`, and the exclusion via `p.Exclusion(b).Features` of the target bundle `b`.
+  `p.FeatureEnabled`/`FeaturesOn` alone are not enough, because they treat a feature of another chart as off. It
+  groups owners by `(chart, path)`. It emits `Leaf`s with
   `Provenance{Foundation: "feature.<id>", Fn: "feature"}`; a shared path gets the sorted owner ids in `Answers`.
   Hand-edit pinning (`Options.Overrides`) applies as it does for foundation targets.
 - Make sure a generated file reloads to the same feature states. The existing `recognize:` toggle rules (bundle lines
@@ -128,6 +148,11 @@ render, load and provider tests are unchanged because nothing renders `renders` 
   - Disabling a `render` feature writes `off`.
   - A shared path stays on while one owner is on.
   - An excluded feature (external Keycloak) leaves `keycloak.enabled` to the mode target alone.
+  - A data-space-connector render with every feature off emits no trust-anchor key (no `trusted-issuers-list.*`,
+    `consent-manager.*`, `consentManagement.*`).
+  - A trust-anchor render of `ta.registry` on writes `trusted-issuers-list.enabled: true`, and off writes `false`.
+  - `market.central` on with `contract.management` off keeps `contract-management.enabled: true`.
+  - `dsp.edc` off writes `fdsc-edc.enabled: false`.
   - A loaded hand edit at a render path is pinned.
 - Extend `internal/render/provider_test.go`: with the provider preset applied, every render leaf equals the value in
   `k3s/provider.yaml`, or appears in the exclusion table with the reason for it.
@@ -147,7 +172,10 @@ named test.
   constants (`roles.go`), which already run in catalogue order; reuse or add one ordered slice there. Group titles are
   UI copy, the same as the badge text (ADR 0018). The UI keeps them in one map, and a Vitest asserts that every group id
   the API returns has a title.
-- Update `ui/src/test/api.ts` fixtures and the `ui/src/api/roles.ts` types to match.
+- Update `ui/src/test/api.ts` fixtures and the `ui/src/api/roles.ts` types to match, including `required` in `Offer`.
+- `ui/src/state/deliberate.ts`: add `required: 'required for'` to `PRESET_WORDS` (shared by S5 and S7 Review). The
+  existing words stay; they read alongside the Decision 4 badge copy (*required for <Role>* / *recommended on for
+  <Role>*). Extend its Vitest with a row per offer.
 
 Acceptance: `go test ./internal/server/...` and `npm test` are green.
 
