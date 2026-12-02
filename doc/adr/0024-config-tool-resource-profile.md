@@ -153,6 +153,8 @@ no `enabled` key yet, so a feature that is off does not stop the chart from depl
 from the features, the rule follows through the rendered leaf without a change. A YAML comment above the rule records
 this.
 
+[ADR 0032](0032-config-tool-feature-catalogue.md) § 5 changes what "deploys" reads once features render their switches.
+
 ### 7. Table paths are checked against the values schema
 
 A Go test walks every table path (`components`, `unsized` and `fallbackPaths`) through
