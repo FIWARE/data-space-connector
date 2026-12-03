@@ -27,6 +27,10 @@ Facts the steps rely on (verified on `config-tool` @ b5cdd7bf):
   owner switch, or `chartDefault` (only `postgres` has one). The existing rule `mongo-for-local-marketplace`
   (bundle `rules:`) already fires for `market.local` with `infrastructure.mongo` unset, and deliberately does not count a
   loaded owner switch. `internal/check` imports `ownership`; `internal/profile` must not (ownership imports profile).
+  A feature can deploy its own dependency: `obs.tracing` renders `opentelemetry-collector.enabled: true`, and the
+  `otlp` mode `bundled` writes nothing, so an unset otlp mode runs as `bundled`. `chartDefault` cannot express this,
+  because the chart's own default is `false` and `checkOwnership` requires an owner switch. `vault` is different: the
+  chart default is `vault.enabled: false` and only its `bundled` mode writes `true`, so an unset vault mode is really off.
 - `POST /api/features` and `POST /api/preset` are stateless (profile in, profile out), so a cancelled preview can only be a
   no-op. The UI is `ui/src/stages/Features.tsx` (an existing `ConfirmDialog` for turning off a recommended feature),
   copy in `featuresText.ts`, API client `ui/src/api/features.ts`, `FeatureSource` type in `ui/src/state/answers.ts`.
@@ -64,12 +68,21 @@ profiles or sources, so `internal/profile` can call it without an import cycle.
   - Never mutates `state`. Cycle-safe through visited sets. Deterministic: BFS in catalogue order, and `Changes`
     sorted by catalogue position.
 - `(Graph) Settle(state map[string]bool, fixed map[string]bool, excluded map[string]string) Resolution` makes any state
-  satisfy `requires`/`conflicts`. Presets use it in Step 2, and it doubles as the consistency check. Precedence:
-  1. A fixed-off feature (a user or loaded choice) turns off every non-fixed feature that requires it.
-  2. Every on feature pulls in its `requires` closure. When that hits a fixed-off feature that a fixed-on feature needs,
-     the requirement is turned on anyway, because a configuration that cannot start is worse.
-  3. A fixed-on feature beats a non-fixed conflicting one. Two fixed-on conflicting features stay on and are returned
-     in `Resolution.Unresolved` (pairs), which Step 3 turns into an error finding.
+  satisfy `requires`/`conflicts` wherever that does not change a fixed entry. Presets use it in Step 2, and it doubles
+  as the consistency check. Fixed entries (user or loaded choices) never change: Settle only moves non-fixed ones.
+  One pass in this order:
+  1. A fixed-off feature turns off every non-fixed feature that transitively requires it (`requiredBy`).
+  2. Every on feature pulls in its `requires` closure (`requires`). The closure stops at a fixed-off feature. It may pull
+     a feature that step 1 turned off back on when a fixed-on feature needs it.
+  3. A feature that is fixed on, or that a fixed-on feature requires, beats a conflicting feature that is neither. The
+     loser goes off together with its non-fixed dependants (`conflicts`/`requiredBy`).
+  4. Whatever the fixed entries contradict among themselves stays as recorded, and is returned in
+     `Resolution.Unresolved []Unresolved{Feature, Other string; Relation Relation}`:
+     - an on feature that requires a fixed-off one (`requires`), e.g. `contract.management` set on next to a loaded
+       `contract.tmforum` off;
+     - two conflicting features that both stay on under step 3 (`conflicts`).
+     Requires and conflicts are treated alike. Step 3's `feature-unsatisfied` error reports both, and the user settles
+     them in Stage 5. The tool never overrides a key the user's file set.
 - Add `(Graph) Dependants(id)`, the transitive reverse closure in catalogue order, and `(Graph) RequiredBy(state, id)`,
   the on features that directly require `id`. Steps 2 and 4 use them for the explanation line.
 - Model checks in `internal/model/roles.go` (`checkFeatures`/`checkRole`), each with a test row:
@@ -89,6 +102,13 @@ profiles or sources, so `internal/profile` can call it without an import cycle.
     whose loser has dependants, idempotence (toggling to the current state yields no changes), a determinism check
     (same result over repeated calls with maps in random order) and `Settle` precedence rows. These use a fixture
     bundle in `testdata/` loaded through the normal model loader.
+  - `Settle` rows, one per step above, each asserting that no fixed entry changed:
+    - A fixed-off requirement with a non-fixed requirer turns the requirer off.
+    - A fixed-on feature whose requirement is fixed off leaves both as recorded and yields an `Unresolved` `requires`
+      pair. A real-bundle row covers `contract.management` user-on with `contract.tmforum` loaded-off.
+    - A fixed-on A requires a non-fixed B, which requires a fixed-off C: B stays on, and `Unresolved` holds (B, C).
+    - A fixed-on feature against a non-fixed conflicting one turns the latter and its dependants off.
+    - Two fixed-on conflicting features yield an `Unresolved` `conflicts` pair.
 - Acceptance: `go test ./internal/resolve/... ./internal/model/...` green; `make lint` green; the layering test passes.
 
 ### Step 2: Profile integration — `dependency` source, preview/confirm toggle, preset settling, kept answers
@@ -112,7 +132,8 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
   a `dependency` state that differs from the preset is deliberate.
 - `ApplyPreset` (role.go): after it builds `features` (preset, then loaded, then kept user toggles), it runs
   `Graph.Settle` with `fixed` = user and loaded entries and the exclusion of the target bundle. Settled changes are
-  recorded as `source: dependency`. Entries with `source: dependency` are not carried across a re-apply; the settle
+  recorded as `source: dependency`. They only ever touch preset or dependency entries, because Settle leaves fixed
+  entries alone, so a `user`/`loaded` entry keeps its source and state across every re-apply. Entries with `source: dependency` are not carried across a re-apply; the settle
   re-derives them. Return the settle changes so `RoleChange` can carry them: add
   `RoleChange.Resolved []resolve.Change` in `rolechange.go`, and list a `dependency` feature that keeps its state under
   `Kept` like a user one.
@@ -124,8 +145,12 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
     `infrastructure` choice and an open question. Disable `market.local`, confirm, re-enable: `Answers`, `Open` and
     `Infrastructure` are deep-equal to the start, and the render (`internal/render` features test) of the round trip
     equals the original.
-  - A property-style table over every role × a set of user toggles: after `ApplyPreset` the effective state satisfies
-    every `requires` and has no conflicting pair outside `Unresolved`.
+  - A property-style table over every role × a set of user toggles: after `ApplyPreset` every `user`/`loaded` entry is
+    unchanged (state and source), and the effective state satisfies every `requires` and `conflicts` except the pairs
+    in `Unresolved`.
+  - Role `provider` with a loaded `contract.tmforum` off (`tm-forum-api.enabled: false`) and a user
+    `contract.management` on: both entries keep their source and state, also after a second re-apply, and
+    `Unresolved` holds (`contract.management`, `contract.tmforum`, `requires`). Neither becomes `dependency`.
   - Open/save validation accepts `source: dependency` and refuses an unknown source as before.
 - Acceptance: `go test ./internal/profile/... ./internal/render/... ./internal/server/...` green; `make lint` green.
 
@@ -135,23 +160,43 @@ Report what the resolver cannot fix by itself, in `internal/check`, as data-driv
 - Core helper in `internal/check` (it may import `ownership`, which `profile` cannot):
   `Unmet(b, cat model.Bundle, p profile.Profile, v render.Values) []Need`, where
   `Need{Feature, Dependency string; Reason NeedReason}`. Reason `off` means the feature is on (`p.FeatureOn`) and the
-  dependency has neither a chosen mode nor a `chartDefault` in force. As in `mongo-for-local-marketplace`, a loaded
-  owner switch does not count; reuse the `chartDefault` half of `ownership.EffectiveMode` (extract a small exported
-  helper there instead of duplicating it). Reason `excluded` means the feature's **recorded** state is on, but a chosen
-  mode's `Excluded` turns it off. That is "set to a mode it cannot use", e.g. `identity.wallets` recorded on with
-  `keycloak: external`. Results come in catalogue order, then by dependency id.
+  dependency has no chosen mode, no `chartDefault` in force and no `impliedBy` in force (below). As in
+  `mongo-for-local-marketplace`, a loaded owner switch does not count; reuse the `chartDefault` half of
+  `ownership.EffectiveMode` (extract a small exported helper there, e.g. `ownership.DefaultMode`, instead of
+  duplicating it). Reason `excluded` means the feature's **recorded** state is on, but a chosen mode's `Excluded`
+  turns it off. That is "set to a mode it cannot use", e.g. `identity.wallets` recorded on with `keycloak: external`.
+  Results come in catalogue order, then by dependency id.
+- A dependency a feature deploys itself, as data: `model.Dependency` gains `impliedBy {mode, features}`. While the
+  dependency's mode is unset and one of `features` is on, the dependency runs in `mode`, because the feature's own
+  `renders` deploy it. In the bundle, `otlp` gets `impliedBy: {mode: bundled, features: [obs.tracing]}`, and its comment
+  is updated to match. Feature state is enough here and the rendered tree is not needed: `obs.tracing` owns
+  `opentelemetry-collector`, so its render always writes the switch. `ownership.DefaultMode` returns the
+  `chartDefault` mode and then the `impliedBy` mode. Two rules about who uses it:
+  - `EffectiveMode` uses it too, so Stage 4 shows the mode the chart really runs.
+  - The ownership rules are unaffected: they only judge `clusterWide` dependencies, and the model check refuses
+    `impliedBy` on a cluster-wide dependency.
+  The model check (`checkOwnership` or a sibling) also refuses `impliedBy` when:
+  - its mode is not a mode of the dependency;
+  - a feature is unknown, or does not list the dependency in `needs`;
+  - the mode writes a const `false` to a path one of the features `renders` true.
+  `vault` and `mongo` declare nothing, so `dsp.edc`/`market.local` with the mode unset stay errors.
 - New rule kinds in `internal/model/checkrules.go`. As with `distinct`/`memoryLimit`, each is a new `CheckRule` field
   counted by its kind validation, and messages are templates rendered by `RenderMessage`. Bundle data goes in
   `model/10.16.0/bundle.yaml` `rules:` (bump `revision`):
-  - `needs`: one rule (`feature-needs-dependency`, severity `error`, stage `infrastructure`). Its message templates
-    name the feature and dependency titles, with a separate message for the `excluded` reason (severity `warning`; the
-    rule declares both). Each finding's `field` is `infrastructure.<dep>`, so Review's existing stage link lands on
-    Stage 4 at that dependency, and its `doc` is the dependency's `doc`. It replaces `mongo-for-local-marketplace`:
+  - `needs: {reason: off|excluded}`: two rules of this kind, each with the single `severity` `CheckRule` already has.
+    No second severity field is added. `feature-needs-dependency` (`needs: {reason: off}`, severity `error`) and
+    `feature-dependency-excluded` (`needs: {reason: excluded}`, severity `warning`) both use stage `infrastructure`.
+    This mirrors the `clusterWideOwner`/`clusterWideOwnerUnverified` pair, which also splits one check by severity.
+    Each message template names the feature and dependency titles (`{{ .feature }}`, `{{ .dependency }}`). The model
+    check refuses a reason other than `off`/`excluded`. Each finding's `field` is `infrastructure.<dep>`, so Review's
+    existing stage link lands on Stage 4 at that dependency, and its `doc` is the dependency's `doc`. It replaces
+    `mongo-for-local-marketplace`:
     delete that rule and move its tests (`internal/check/mongo_test.go`) to the new rule. Step 6 updates its mentions in
     `config-tool/README.md` and `FEATURE_MODEL.md`; ADR 0027 stays as history.
-  - `featureConsistency`: one rule (`feature-unsatisfied`, error, stage `features`). It reports a `requires` that is
-    not met, or a conflicting pair both on, in the effective state. Only a hand-edited profile or contradictory loaded
-    toggles (`Resolution.Unresolved`) can produce one.
+  - `featureConsistency: {}`: one rule (`feature-unsatisfied`, error, stage `features`). It reports a `requires` that
+    is not met, or a conflicting pair both on, in the effective state. That is exactly `Settle`'s `Unresolved`, so the
+    rule runs `Graph.Settle` with every recorded entry fixed and reports one finding per pair. Contradictory fixed
+    entries produce one: user or loaded choices `Settle` refuses to override, or a hand-edited profile.
   - The model check refuses an unknown kind, a kind without its message, or `needs` ids that are not dependencies of
     the bundle (already checked for features; keep it).
 - `check.Evaluate` dispatches both kinds, so `POST /api/render`, `generate` and Review see them with no extra wiring.
@@ -160,8 +205,14 @@ Report what the resolver cannot fix by itself, in `internal/check`, as data-driv
   field `infrastructure.mongo`, stage `infrastructure`. Same with mongo `bundled`/`cluster`/`external` → no finding.
   `identity.issuer` on with postgres unset and the chart default in force → none. Postgres off because the loaded file
   sets `decentralizedIam.vcAuthentication.postgres-operator.enabled: false` with no mode → error. `market.local` off
-  → none. `identity.wallets` recorded on and `keycloak: external` → the `excluded` warning. A fixture profile with a
-  broken `requires` → `feature-unsatisfied`.
+  → none. `obs.tracing` on with otlp unset → none (`impliedBy`). `obs.tracing` on with otlp `external` → none.
+  `dsp.edc` on with vault unset → error naming the secret store, field `infrastructure.vault`. `identity.wallets`
+  recorded on and `keycloak: external` → the `feature-dependency-excluded` warning. Further rows:
+  - A fixture profile with a broken `requires` → `feature-unsatisfied`.
+  - A user `contract.management` on with a loaded `contract.tmforum` off → `feature-unsatisfied`.
+  - Model-check rows: `impliedBy` with an unknown mode, with a feature that does not need the dependency, and on a
+    cluster-wide dependency are each refused. A `needs` rule with an unknown reason is refused.
+  - `ownership.EffectiveMode` for otlp unset with `obs.tracing` on yields `bundled`.
 - Acceptance: `go test ./...` green (including `internal/model` bundle and doc-link tests); `make lint` green.
 
 ### Step 4: Server API — preview/confirm on `POST /api/features`, needs status, preset resolution
@@ -225,18 +276,25 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
   - The resolver is pure core, sitting between model and profile.
   - The `dependency` source, and why pulled-in features are not dropped automatically.
   - Preview without side effects plus `confirm`, so cancel is a no-op by construction.
-  - The `Settle` precedence (user/loaded > preset; a requirement of a fixed-on feature wins over a fixed off).
+  - The `Settle` precedence: user/loaded entries are never changed, and they beat preset entries. Contradictions
+    between fixed entries, on `requires` and `conflicts` alike, stay as recorded and are reported as
+    `feature-unsatisfied`. The alternative of forcing a requirement on was rejected: it loses the user's or the loaded
+    file's choice.
   - Preset satisfiability enforced by the bundle check.
-  - The `needs` definition of "off" (no mode and no chart default in force; a loaded owner switch does not count) and
-    of "a mode it cannot use" (a recorded-on feature the mode excludes). The tool never switches a mode.
-  - The `needs` rule kind replaces `mongo-for-local-marketplace`. Answers are untouched by toggles.
+  - The `needs` definition of "off": no mode, no chart default in force and no `impliedBy` in force; a loaded owner
+    switch does not count. `impliedBy` covers a feature that deploys its own dependency (`obs.tracing`/`otlp`).
+  - The definition of "a mode it cannot use": a recorded-on feature that the mode excludes. The tool never switches a
+    mode.
+  - The `needs` rule kind, as two rules split by reason and severity, replaces `mongo-for-local-marketplace`. Answers
+    are untouched by toggles.
   - Alternatives considered.
   Add it to `doc/adr/README.md` (range "ADRs 0009 to 0033").
 - `doc/config-tool/FEATURE_MODEL.md`: a "Resolving toggles" subsection under the feature catalogue (relations table,
   consent rule, example chains). `doc/config-tool/USER_JOURNEY.md` Stage 5: link the ADR.
 - `config-tool/README.md`: Stage 5 behaviour, the new API fields of `POST /api/features`, the `dependency` source in the
   profile format section, the new rule kinds.
-- `AGENTS.md`: change the US-5.2 line from *planned* to *shipped*, and correct it if the implementation deviated.
+- `AGENTS.md`: change the US-5.2 line from *planned* to *shipped*. Correct it where the implementation deviated; at
+  least add `impliedBy` to "no mode, no chart default", and state that Settle never overrides user/loaded entries.
 - Run `.github/scripts/check-links.sh` (or at least confirm that every new relative link resolves), then
   `go test ./...` (the doc-link tests in `internal/model`), `npm test` and `make lint`.
 - Acceptance: every acceptance criterion of the ticket is traceable to a test named in Steps 1–5; docs and links green.
