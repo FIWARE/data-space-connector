@@ -174,11 +174,11 @@ func (s *Server) handlePreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, sw, err := p.ApplyPreset(bundles, req.Role, loadedToggles(res))
+	out, sw, settled, err := p.ApplyPreset(bundles, req.Role, loadedToggles(res))
 	var change *profile.RoleChange
 	if err == nil && p.Role != "" {
 		var rc profile.RoleChange
-		rc, err = p.RoleChangeTo(bundles, out)
+		rc, err = p.RoleChangeTo(bundles, out, settled)
 		change = &rc
 	}
 	switch {
@@ -209,7 +209,8 @@ func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Toggle != nil {
-		p, err = p.SetFeature(bundles, req.Toggle.Feature, req.Toggle.Enabled)
+		// The API offers no preview yet, so every toggle is confirmed and the loaded toggles do not matter.
+		p, _, err = p.ToggleFeature(bundles, req.Toggle.Feature, req.Toggle.Enabled, true, nil)
 	}
 	var choices []profile.FeatureChoice
 	if err == nil {

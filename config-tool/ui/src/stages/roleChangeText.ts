@@ -15,6 +15,7 @@ export const KEPT_REASON: Readonly<Record<FeatureSource, string>> = {
   user: 'you set it',
   loaded: 'from your values.yaml',
   preset: 'from the role',
+  dependency: 'follows from another feature',
 }
 /** Target fields and marks a chart switch keeps. */
 export const CARRIED_FIELDS: readonly string[] = ['Namespace', 'Release name', 'Target type', 'Kube context', 'Environment', 'Open-question marks']

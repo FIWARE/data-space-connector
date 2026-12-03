@@ -11,6 +11,8 @@ describe('deliberateLabel', () => {
     [{ offer: 'available', enabled: true, source: 'loaded' }, 'off by default for Provider — your values file turns it on'],
     [{ offer: 'not-offered', enabled: true, source: 'user' }, 'not recommended for Provider — you turned it on'],
     [{ offer: 'not-offered', enabled: true, source: 'loaded' }, 'not recommended for Provider — your values file turns it on'],
+    [{ offer: 'not-offered', enabled: true, source: 'dependency' }, 'not recommended for Provider — turned on to satisfy another feature'],
+    [{ offer: 'recommended', enabled: false, source: 'dependency' }, 'recommended on for Provider — turned off to satisfy another feature'],
   ])('words %o', (choice, label) => {
     expect(deliberateLabel(choice, 'Provider')).toBe(label)
   })

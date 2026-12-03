@@ -20,6 +20,10 @@ const (
 	postgresDep  = "postgres"
 	modeBundled  = "bundled"
 	modeExternal = "external"
+	mongoDep     = "mongo"
+	marketLocal  = "market.local"
+	marketHostID = "host.marketplace"
+	marketHost   = "market.example.org"
 
 	keycloakEnabled   = "keycloak.enabled"
 	scorpioEnabled    = "scorpio.enabled"
@@ -62,7 +66,7 @@ func presetProfile(t *testing.T, bs []model.Bundle, role string) profile.Profile
 		Model:  profile.ModelRef{Chart: providerChart, Version: providerVersion},
 		Target: profile.Target{Chart: providerChart, ReleaseName: release, Namespace: namespace},
 	}
-	out, _, err := p.ApplyPreset(bs, role, nil)
+	out, _, _, err := p.ApplyPreset(bs, role, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +78,8 @@ func toggled(t *testing.T, bs []model.Bundle, p profile.Profile, set map[string]
 	t.Helper()
 	for id, on := range set {
 		var err error
-		if p, err = p.SetFeature(bs, id, on); err != nil {
-			t.Fatalf("SetFeature(%s, %t): %v", id, on, err)
+		if p, _, err = p.ToggleFeature(bs, id, on, true, nil); err != nil {
+			t.Fatalf("ToggleFeature(%s, %t): %v", id, on, err)
 		}
 	}
 	return p
@@ -353,4 +357,20 @@ func sharedRenderPaths(cat model.Bundle, chart string) map[string]bool {
 		out[p] = c > 1
 	}
 	return out
+}
+
+// TestFeatureToggleRoundTripRenders: toggles never touch answers or Stage 4 choices, so switching a feature off and on
+// again renders the original values.
+func TestFeatureToggleRoundTripRenders(t *testing.T) {
+	bs := shippedBundles(t)
+	start := toggled(t, bs, presetProfile(t, bs, roleProvider), map[string]bool{marketLocal: true}).SetInfraMode(mongoDep, modeBundled)
+	start.Answers = map[string]any{marketHostID: marketHost}
+	want := renderRole(t, bs, start, "")
+	off := toggled(t, bs, start, map[string]bool{marketLocal: false})
+	if reflect.DeepEqual(renderRole(t, bs, off, ""), want) {
+		t.Fatalf("turning %s off changed no value", marketLocal)
+	}
+	if got := renderRole(t, bs, toggled(t, bs, off, map[string]bool{marketLocal: true}), ""); !reflect.DeepEqual(got, want) {
+		t.Errorf("render after the round trip = %+v, want %+v", got, want)
+	}
 }

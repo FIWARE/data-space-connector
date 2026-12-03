@@ -12,6 +12,8 @@ const PRESET_WORDS: Record<Offer, string> = {
 /** Why a feature differs from the preset: what the role wants, then who decided otherwise. */
 export function deliberateLabel(choice: Pick<FeatureChoice, 'offer' | 'enabled' | 'source'>, roleTitle: string): string {
   const state = choice.enabled ? 'on' : 'off'
-  const who = choice.source === 'loaded' ? `your values file turns it ${state}` : `you turned it ${state}`
+  let who = `you turned it ${state}`
+  if (choice.source === 'loaded') who = `your values file turns it ${state}`
+  else if (choice.source === 'dependency') who = `turned ${state} to satisfy another feature`
   return `${PRESET_WORDS[choice.offer]} ${roleTitle} — ${who}`
 }

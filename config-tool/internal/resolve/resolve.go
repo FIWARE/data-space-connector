@@ -23,17 +23,18 @@ const (
 
 // Change is one consequence of a toggle. Because is the direct parent in the chain, not the toggled feature.
 type Change struct {
-	Feature  string
-	On       bool
-	Because  string
-	Relation Relation
+	Feature  string   `json:"feature"`
+	On       bool     `json:"on"`
+	Because  string   `json:"because"`
+	Relation Relation `json:"relation"`
 }
 
 // Unresolved is a contradiction Settle may not resolve: one between fixed entries, or one the input already held where
 // no fixed-on feature picks a side. Feature is on and requires the off Other, or Feature and Other conflict and both stay on.
 type Unresolved struct {
-	Feature, Other string
-	Relation       Relation
+	Feature  string   `json:"feature"`
+	Other    string   `json:"other"`
+	Relation Relation `json:"relation"`
 }
 
 // Resolution is the state after a toggle or settle, the changes that led there in catalogue order, and what stayed
