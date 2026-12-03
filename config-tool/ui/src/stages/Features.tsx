@@ -175,7 +175,8 @@ function FeatureRow({
   onStage4: () => void
 }) {
   const id = `feature-${feature.id}`
-  const unmet = choice.needs.filter((need) => !need.met)
+  // The excluded hint already names a mode that excludes the feature, so its `excluded` need would repeat it.
+  const unmet = choice.needs.filter((need) => !need.met && !(need.reason === 'excluded' && need.dependency === choice.excludedBy))
   const dependency = choice.source === 'dependency' && choice.enabled
   const described = [
     `${id}-badge`,
@@ -334,6 +335,8 @@ function FeatureList({ roleId }: { roleId: string }) {
   const features = useRef(state.answers.features)
   const queue = useRef(Promise.resolve())
   const depth = useRef(0)
+  // Bumped when a dialog opens, so toggles queued behind its preview cannot change the state the dialog asks about.
+  const generation = useRef(0)
   const mounted = useRef(true)
 
   useEffect(() => {
@@ -362,14 +365,17 @@ function FeatureList({ roleId }: { roleId: string }) {
     setQueued((n) => n + 1)
     setExplained(undefined)
     setRefused((errors) => withoutKey(errors, toggle.feature))
+    const sentIn = generation.current
     queue.current = queue.current.then(async () => {
       // A response after the stage was left must not change a configuration started since; the rest of the queue ends.
       if (!mounted.current) return
       try {
+        if (sentIn !== generation.current) return
         const result = await fetchFeatures(profileOf(latest.current, features.current), latest.current.loaded?.sha256, toggle)
         if (!mounted.current) return
         const resolution = result.resolution
         if (!toggle.confirm && (ask || resolution?.needsConsent)) {
+          generation.current += 1
           setAsking({ feature, toggle, consent: resolution?.consent ?? [], recommended: ask })
           return
         }

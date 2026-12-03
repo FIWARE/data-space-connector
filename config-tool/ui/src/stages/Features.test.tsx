@@ -135,8 +135,10 @@ function excludingIssuer(body: FeaturesBody): FeaturesResult {
   const result = recordToggle(body)
   const wallets: FeatureChoice = { id: WALLETS.id, offer: 'available', preset: false, enabled: true, source: 'user', deliberate: true, needs: [] }
   const excluded = new Set([ISSUER.id, WALLETS.id])
+  // check.Unmet reports the same cause as an `excluded` need, which the row must not repeat.
+  const need: FeatureNeed = { dependency: KEYCLOAK, mode: 'external', met: false, reason: 'excluded' }
   const choices = [...result.choices, wallets].map((c) =>
-    excluded.has(c.id) ? { ...c, offer: 'not-offered' as const, enabled: false, deliberate: false, excludedBy: KEYCLOAK } : c,
+    excluded.has(c.id) ? { ...c, offer: 'not-offered' as const, enabled: false, deliberate: false, excludedBy: KEYCLOAK, needs: [need] } : c,
   )
   return { ...result, choices }
 }
@@ -434,6 +436,35 @@ describe('Features', () => {
     expect(probe.state.answers.features[ISSUER.id]).toEqual({ enabled: false, source: 'user' })
   })
 
+  it('drops a toggle queued behind a preview that opens a dialog', async () => {
+    const dependant: FeatureChange = { feature: MANAGEMENT.id, on: false, because: TMFORUM.id, relation: 'requiredBy' }
+    const inner = resolving(TMFORUM.id, [dependant], [dependant])
+    const held: (() => void)[] = []
+    const features = (body: FeaturesBody) =>
+      body.toggle ? new Promise<FeaturesResult>((resolve) => held.push(() => resolve(inner.features(body)))) : inner.features(body)
+    renderFeatures(onFeatures('provider', { [TMFORUM.id]: USER_ON, [MANAGEMENT.id]: USER_ON }), { roles: withResolved, features })
+    await userEvent.click(await findBox(TMFORUM.title))
+    await userEvent.click(box(CENTRAL.title))
+    const before = probe.state.answers.features
+    held.shift()?.()
+    await screen.findByRole('dialog', { name: turnOffTitle(TMFORUM.title) })
+    await new Promise((done) => setTimeout(done))
+    expect(inner.toggles()).toEqual([{ feature: TMFORUM.id, enabled: false }])
+    expect(held).toHaveLength(0)
+    expect(probe.state.answers.features).toBe(before)
+    expect(box(CENTRAL.title)).not.toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: turnOffAllLabel(2) }))
+    await waitFor(() => expect(held).toHaveLength(1))
+    held.shift()?.()
+    await waitFor(() => expect(box(TMFORUM.title)).not.toBeChecked())
+    expect(inner.toggles()).toEqual([
+      { feature: TMFORUM.id, enabled: false },
+      { feature: TMFORUM.id, enabled: false, confirm: true },
+    ])
+    expect(probe.state.answers.features[CENTRAL.id]).toBeUndefined()
+  })
+
   it.each([ISSUER, WALLETS])('shows $id as not offered with its toggle disabled while the existing Keycloak excludes it', async (feature) => {
     renderFeatures(onFeatures('consumer'), { roles: () => ({ ...ROLES, features: [...ROLES.features, WALLETS] }), features: excludingIssuer })
     const toggle = await findBox(feature.title)
@@ -442,6 +473,7 @@ describe('Features', () => {
     expect(toggle).toBeDisabled()
     expect(toggle).not.toBeChecked()
     expect(within(rowOf(feature.title)).getByText(excludedText(KEYCLOAK), { exact: false })).toBeInTheDocument()
+    expect(document.getElementById(`feature-${feature.id}-needs-${KEYCLOAK}`)).toBeNull()
     expect(box(TRACING.title)).toBeEnabled()
     await userEvent.click(within(rowOf(feature.title)).getByRole('button', { name: EXCLUDED_LINK }))
     expect(probe.state.stage).toBe(StageId.Infrastructure)
