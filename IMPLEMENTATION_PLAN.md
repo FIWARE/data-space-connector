@@ -4,7 +4,8 @@
 Toggling a feature in Stage 5 today records one `source: user` state and nothing else, so a user can
 turn on `contract.management` without `contract.tmforum`, or turn `access.policies` off under `data.external`. This
 ticket adds a pure core resolver over the catalogue's `requires`/`conflicts` and records pulled-in features as
-`source: dependency`. A toggle that turns other features off is only previewed until the user confirms it. Role presets
+`source: dependency`. A toggle that turns other features off, or that changes a toggle the loaded values file set, is
+only previewed until the user confirms it. Role presets
 settle through the same resolver. A `needs` finding sends the user to Stage 4 when a feature's infrastructure
 dependency is off. Toggles never touch answers, so re-enabling a feature finds its configuration again.
 
@@ -53,9 +54,12 @@ profiles or sources, so `internal/profile` can call it without an import cycle.
   - `Relation` string constants: `requires` (pulled in because a feature needs it), `requiredBy` (pushed out because
     a feature it needs went off), `conflicts` (pushed out because a conflicting feature went on).
   - `Change{Feature string; On bool; Because string; Relation Relation}`. `Because` is the feature whose change caused
-    this one, which for a transitive change is the direct parent in the chain, not the root.
-  - `Resolution{State map[string]bool; Changes []Change}` plus `Consent() []Change`, the changes that turn an on
-    feature off (`requiredBy`/`conflicts`). They need the user's confirmation; pulling a requirement in does not.
+    this one, which for a transitive change is the direct parent in the chain, not the root. `Changes` lists only the
+    consequences, never the toggled feature itself: the user's click on it needs no further consent.
+  - `Resolution{State map[string]bool; Changes []Change}` plus `Consent(kept map[string]bool) []Change`, the changes
+    that need the user's confirmation: every change that turns an on feature off (`requiredBy`/`conflicts`), and every
+    change that moves a feature in `kept` away from its value there. Step 2 passes the loaded toggles as `kept`, so
+    pulling in a requirement needs no consent unless it overrides a toggle the user's file set.
 - `Graph` built once from `[]model.Feature` (`NewGraph`): the forward `requires` edges, the reverse edges and the
   symmetric `conflicts` (a conflict declared on one side holds both ways).
 - `(Graph) Toggle(state map[string]bool, excluded map[string]string, id string, on bool) Resolution`:
@@ -117,12 +121,16 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
 - `role.go`: add `SourceDependency FeatureSource = "dependency"` to the constants and `knownSources`, so the profile
   stays `format: 1`. `validateRole` allows `dependency` (like `user`/`loaded`) to enable a not-offered feature.
 - `choices.go`: replace `SetFeature` with
-  `ToggleFeature(bundles, id string, on, confirm bool) (Profile, resolve.Resolution, error)`:
+  `ToggleFeature(bundles, id string, on, confirm bool, loaded map[string]bool) (Profile, resolve.Resolution, error)`:
   - It keeps today's errors (`ErrUnknownFeature`, `ErrFeatureOfOtherChart`, `ErrFeatureExcluded`), and pulling in a
     feature of another chart is refused the same way.
   - It builds the effective state with `effectiveState` and calls `Graph.Toggle`. `id` gets `source: user`, and every
     other change gets `source: dependency` with its new `Enabled`.
-  - When `len(res.Consent()) > 0 && !confirm`, it returns **p itself, unchanged** with the resolution: that is the
+  - `loaded` is the same map `ApplyPreset` gets (the server's `loadedToggles`, nil without a loaded file). The kept
+    values passed to `Consent` are `loaded`, plus each recorded `source: loaded` entry whose id `loaded` lacks (a
+    profile opened without its values file). So a pulled-in requirement that flips a file-set toggle, recorded or
+    an unrecorded not-offered `false`, needs consent like a turn-off does.
+  - When `len(res.Consent(kept)) > 0 && !confirm`, it returns **p itself, unchanged** with the resolution: that is the
     preview. Cancelling therefore changes nothing.
   - It never touches `Answers`, `Open`, `Infrastructure` or any other field. Update the caller in
     `internal/server/role.go` (Step 4 adds the API fields; until then pass `confirm: true` there to keep today's
@@ -140,10 +148,11 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
   entries alone, so a `user`/`loaded` entry keeps its source and state across every re-apply.
   - A confirmed toggle may override a loaded value, and that override must survive a re-apply. Examples: turning
     `contract.management` on over a loaded `contract.tmforum` off pulls it on, and turning a loaded-on
-    `contract.tmforum` off pushes a loaded-on `market.local` off. Both become `dependency` entries. Rule: a
-    `dependency` entry whose id is in `loaded` with a different value is the user's consent to override the file. It
-    is carried across the re-apply and is fixed with its own state, which beats `loaded[id]`. This also covers an
-    unrecorded not-offered `false`, because only `ApplyPreset` holds the `loaded` map; `ToggleFeature` cannot see it.
+    `contract.tmforum` off pushes a loaded-on `market.local` off. Both become `dependency` entries, and both needed
+    consent in `ToggleFeature` (the first because it overrides a file-set toggle, the second because it turns a
+    feature off). Rule: a `dependency` entry whose id is in `loaded` with a different value is that confirmed
+    override. It is carried across the re-apply and is fixed with its own state, which beats `loaded[id]`. This also
+    covers an unrecorded not-offered `false` such as consumer `access.policies`.
   - Every other `dependency` entry (not in `loaded`, or equal to it) is dropped, and the settle re-derives it from
     the user and loaded entries it followed from.
   - Build order: preset, then loaded, then kept dependency overrides, then kept user toggles. `fixed` takes each id's
@@ -155,6 +164,12 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
   - For each Step 1 chain, `ToggleFeature` with `confirm` true records the right sources and states.
   - Disabling a required feature without `confirm`: `profile.Encode` bytes of the result equal those of the input, and
     the returned resolution lists the dependants.
+  - Overriding a file-set toggle without `confirm` is a preview too, one row each: `provider` with a loaded
+    `contract.tmforum` off (recorded `source: loaded`), user turns `contract.management` on; the same with `loaded`
+    nil, so only the recorded entry tells; `consumer` with a synthetic loaded `access.policies` off (unrecorded), user
+    turns `data.external` on. Each returns the input's `profile.Encode` bytes and a `Consent` holding the pulled-in
+    requirement. Control rows needing no consent: `contract.management` on with `contract.tmforum` loaded on, and with
+    no loaded file.
   - Re-enabling keeps the answers. Take a profile with answers (e.g. `host.marketplace`), a mongo
     `infrastructure` choice and an open question. Disable `market.local`, confirm, re-enable: `Answers`, `Open` and
     `Infrastructure` are deep-equal to the start, and the render (`internal/render` features test) of the round trip
@@ -251,6 +266,7 @@ Report what the resolver cannot fix by itself, in `internal/check`, as data-driv
 ### Step 4: Server API — preview/confirm on `POST /api/features`, needs status, preset resolution
 Expose Steps 2 and 3 through the loopback API in `internal/server/role.go`, with no server state.
 
+- `handleFeatures` passes `loadedToggles(res)` to `ToggleFeature`, as `handlePreset` already does for `ApplyPreset`.
 - `featureToggle` gains `Confirm bool` (`json:"confirm"`). `featuresResponse` gains `Resolution *resolutionBody`
   (null without a toggle) with `changes: [{feature, on, because, relation}]` and `needsConsent bool`. When consent is
   needed and not given, the response's `profile` is the request profile as prepared (`prepareProfile`), and the server
@@ -265,6 +281,9 @@ Expose Steps 2 and 3 through the loopback API in `internal/server/role.go`, with
 - Tests (`internal/server/role_test.go`, table-driven over `httptest`):
   - Disabling `access.policies` without `confirm` returns `needsConsent: true`, the dependants, and a `profile` whose
     JSON bytes equal those of the request profile after preparation (assert on the bytes).
+  - With a loaded values file that sets `tm-forum-api.enabled: false`, enabling `contract.management` without
+    `confirm` returns `needsConsent: true` with `contract.tmforum` as a `requires` change and the prepared profile
+    bytes unchanged; with `confirm` it records `contract.tmforum` on as `source: dependency`.
   - With `confirm` the dependants are off with `source: dependency`.
   - Enabling `market.local` returns `contract.tmforum` as a `requires` change, and the `needs` entry for `mongo` has
     `met: false` while mongo is unset.
@@ -286,6 +305,10 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
     `Turn it off` without dependants), cancel `Cancel`/`Keep it on`.
 - Conflict dialog: turning on a feature that conflicts with an on one asks "<X> cannot run together with <Y>. Turning
   <X> on turns <Y> off." Confirm `Turn on <X>`, cancel leaves both as they were.
+- Override dialog: when a consent change moves a feature away from its loaded value, the dialog says so, e.g.
+  "Your values file turns <Y> off. <X> needs it, so turning <X> on turns <Y> on and changes that setting." Confirm
+  `Turn on <X>`, cancel leaves everything as it was. The UI tells it from the other cases by the change's relation
+  (`requires`) and on-state; one dialog lists all consent changes of a toggle.
 - Explanation line: after a confirmed or automatic toggle, a `role="status"` line under the toggled row says what
   changed and why, e.g. "Contract management needs TMForum contract APIs and Policy enforcement — both turned on."
   Each row with `source: dependency` and on shows a persistent hint "On because <requiredBy titles> need(s) it". Every
@@ -300,6 +323,8 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
   - Disabling `contract.tmforum` opens the dialog listing both dependants. Cancel → no `featuresChanged` dispatch and the
     request count is 1. Confirm → second request with `confirm: true`.
   - The conflict dialog, from a mocked conflicting catalogue.
+  - The override dialog: a mocked `needsConsent` response for `contract.management` with a `requires` change of
+    `contract.tmforum` names the values file. Cancel → no dispatch; Confirm → second request with `confirm: true`.
   - The unmet needs line, whose Stage 4 link dispatches `goTo`.
   - The dialog traps focus (reuse `ConfirmDialog`).
 - Acceptance: `make ui`, `npm test`, `make lint`, `go test ./...` green.
@@ -308,16 +333,18 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
 - `doc/adr/0033-config-tool-feature-resolution.md` (ADR format of 0032). Decisions:
   - The resolver is pure core, sitting between model and profile.
   - The `dependency` source, and why pulled-in features are not dropped automatically.
-  - Preview without side effects plus `confirm`, so cancel is a no-op by construction.
+  - Preview without side effects plus `confirm`, so cancel is a no-op by construction. Consent is asked for every
+    change that turns a feature off and for every change that overrides a toggle the loaded file set; the toggled
+    feature itself never needs it.
   - The `Settle` precedence: user/loaded entries are never changed, and they beat preset entries. Contradictions
     between fixed entries, on `requires` and `conflicts` alike, stay as recorded and are reported as
     `feature-unsatisfied`. Every loaded toggle is fixed, also a not-offered `false` that is not recorded, and the
     consistency check fixes every catalogue feature of the effective state. The alternative of forcing a requirement on was rejected: it loses the user's or the loaded
     file's choice.
-  - A confirmed toggle may override a loaded value. The resulting `dependency` entry is kept across a re-apply and fixed
+  - A toggle overrides a loaded value only after consent, and `ToggleFeature` gets the loaded toggles for that, so it
+    sees an unrecorded not-offered `false` too. The resulting `dependency` entry is kept across a re-apply and fixed
     only when it differs from the loaded value, so `ToggleFeature` and `ApplyPreset` agree. Writing such overrides as
-    `user` was rejected: `ToggleFeature` cannot see an unrecorded not-offered loaded `false`, and the row would lose its
-    "on because" explanation.
+    `user` was rejected: the user clicked another feature, and the row would lose its "on because" explanation.
   - Preset satisfiability enforced by the bundle check.
   - The `needs` definition of "off": no mode, no chart default in force and no `impliedBy` in force; a loaded owner
     switch does not count. `impliedBy` covers a feature that deploys its own dependency (`obs.tracing`/`otlp`).
@@ -334,7 +361,8 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
   profile format section, the new rule kinds.
 - `AGENTS.md`: change the US-5.2 line from *planned* to *shipped*. Correct it where the implementation deviated; at
   least add `impliedBy` to "no mode, no chart default", and state that Settle never overrides user/loaded entries
-  and that a `dependency` entry overriding a loaded value survives a re-apply.
+  and that a `dependency` entry overriding a loaded value survives a re-apply. Its "until a change that turns features
+  off is confirmed" becomes "until a change that turns features off or overrides a loaded toggle is confirmed".
 - Run `.github/scripts/check-links.sh` (or at least confirm that every new relative link resolves), then
   `go test ./...` (the doc-link tests in `internal/model`), `npm test` and `make lint`.
 - Acceptance: every acceptance criterion of the ticket is traceable to a test named in Steps 1–5; docs and links green.
