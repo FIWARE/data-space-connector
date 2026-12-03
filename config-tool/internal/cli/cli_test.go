@@ -285,6 +285,41 @@ func TestGenerateJavaMemoryLimit(t *testing.T) {
 	}
 }
 
+// TestGenerateFeatureSwitches pins that generate renders the role's feature switches before it evaluates the
+// findings (ADR 0032, Decision 5): Scorpio counts as deployed by the chart default, by the preset, and not once off.
+func TestGenerateFeatureSwitches(t *testing.T) {
+	const (
+		profilePath = "testdata/java-memory-limit.dscprofile.yaml"
+		roleLines   = "role: provider\n"
+		scorpioOff  = "features:\n  data.scorpio: {enabled: false, source: user}\n"
+		scorpio     = "Scorpio"
+	)
+	base, err := os.ReadFile(profilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name        string
+		extra       string
+		wantScorpio bool
+	}{
+		{name: "no role", wantScorpio: true},
+		{name: "provider preset", extra: roleLines, wantScorpio: true},
+		{name: "provider with Scorpio off", extra: roleLines + scorpioOff},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stderr, err := executeSplit(t, "generate", "-p", writeProfile(t, string(base)+tc.extra))
+			if !errors.Is(err, errGeneratePending) {
+				t.Fatalf("error = %v, want %v", err, errGeneratePending)
+			}
+			if got := strings.Contains(stderr, scorpio); got != tc.wantScorpio {
+				t.Errorf("stderr names %s = %t, want %t: %q", scorpio, got, tc.wantScorpio, stderr)
+			}
+		})
+	}
+}
+
 // TestGenerateHostCollision pins that host-collision blocks generate whatever the profile's role and features.
 func TestGenerateHostCollision(t *testing.T) {
 	const want = "error: Stage 3 Foundations, answers.host.marketplace: Keycloak host and Marketplace host both resolve to keycloak.example.org."
