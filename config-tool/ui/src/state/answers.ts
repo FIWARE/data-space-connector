@@ -31,8 +31,8 @@ export interface Target {
   sharedCluster?: boolean
 }
 
-/** Who decided a feature's state; a re-applied preset only touches `preset` (ADR 0015 §7). */
-export type FeatureSource = 'preset' | 'loaded' | 'user'
+/** Who decided a feature's state; `dependency` is set by resolving another toggle (ADR 0015 §7, ADR 0033). */
+export type FeatureSource = 'preset' | 'loaded' | 'user' | 'dependency'
 
 /** The recorded state of one catalogue feature, mirroring `profile.FeatureState`. */
 export interface FeatureState {

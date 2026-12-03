@@ -23,29 +23,37 @@ type FeatureChoice struct {
 	RequiredBy []string `json:"requiredBy,omitempty"`
 }
 
+// Toggle is ToggleFeature's resolution plus the changes that need the user's consent (ADR 0033).
+type Toggle struct {
+	resolve.Resolution
+	Consent []resolve.Change
+	// Pending is set when Consent was not given, so the returned profile is p unchanged: a preview.
+	Pending bool
+}
+
 // ToggleFeature records the user's toggle of feature id as source user and closes it over requires and conflicts
 // (ADR 0033): every other change is recorded as source dependency. loaded holds the values file's toggles (nil
 // without one). When a change turns a feature off or moves a toggle the file set and confirm is false, it returns p
-// itself with the resolution: the preview. It never modifies p's maps and touches no field but Features.
-func (p Profile) ToggleFeature(bundles []model.Bundle, id string, on, confirm bool, loaded map[string]bool) (Profile, resolve.Resolution, error) {
+// itself with Pending set: the preview. It never modifies p's maps and touches no field but Features.
+func (p Profile) ToggleFeature(bundles []model.Bundle, id string, on, confirm bool, loaded map[string]bool) (Profile, Toggle, error) {
 	cat, r, err := p.roleCatalogue(bundles)
 	if err != nil {
-		return p, resolve.Resolution{}, err
+		return p, Toggle{}, err
 	}
 	if _, ok := r.Features[id]; !ok {
-		return p, resolve.Resolution{}, fmt.Errorf("%w %q", ErrUnknownFeature, id)
+		return p, Toggle{}, fmt.Errorf("%w %q", ErrUnknownFeature, id)
 	}
 	if !inScope(cat, r, id) {
-		return p, resolve.Resolution{}, fmt.Errorf("%w: %s sets values of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, id, featureChart(cat, id), r.ID, r.Chart)
+		return p, Toggle{}, fmt.Errorf("%w: %s sets values of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, id, featureChart(cat, id), r.ID, r.Chart)
 	}
 	excluded := p.excludedFeatures(bundles)
 	if by, ok := excluded[id]; ok && on {
-		return p, resolve.Resolution{}, fmt.Errorf("%w: %s by dependency %s", ErrFeatureExcluded, id, by)
+		return p, Toggle{}, fmt.Errorf("%w: %s by dependency %s", ErrFeatureExcluded, id, by)
 	}
 	res := resolve.NewGraph(cat.Features).Toggle(onStates(cat, r, p.Features, excluded), excluded, id, on)
 	for _, c := range res.Changes {
 		if c.On && !inScope(cat, r, c.Feature) {
-			return p, res, fmt.Errorf("%w: %s requires %s of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, c.Because, c.Feature, featureChart(cat, c.Feature), r.ID, r.Chart)
+			return p, Toggle{Resolution: res}, fmt.Errorf("%w: %s requires %s of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, c.Because, c.Feature, featureChart(cat, c.Feature), r.ID, r.Chart)
 		}
 	}
 	kept := maps.Clone(loaded)
@@ -58,8 +66,10 @@ func (p Profile) ToggleFeature(bundles []model.Bundle, id string, on, confirm bo
 			kept[fid] = f.Enabled
 		}
 	}
-	if len(res.Consent(kept)) > 0 && !confirm {
-		return p, res, nil
+	t := Toggle{Resolution: res, Consent: res.Consent(kept)}
+	if len(t.Consent) > 0 && !confirm {
+		t.Pending = true
+		return p, t, nil
 	}
 	out := p
 	out.Features = maps.Clone(p.Features)
@@ -70,7 +80,7 @@ func (p Profile) ToggleFeature(bundles []model.Bundle, id string, on, confirm bo
 	for _, c := range res.Changes {
 		out.Features[c.Feature] = FeatureState{Enabled: c.On, Source: SourceDependency}
 	}
-	return out, res, nil
+	return out, t, nil
 }
 
 // FeatureChoices lists every feature of the role's chart in catalogue order; an unrecorded feature

@@ -196,28 +196,50 @@ func TestRoleChangeToWithoutRole(t *testing.T) {
 	}
 }
 
-// TestRoleChangeToResolved: the summary carries the settle's changes and lists a dependency toggle that keeps its
-// state as kept.
+// TestRoleChangeToResolved: the summary carries only the settle changes that differ from the profile before, and lists
+// a dependency toggle that keeps its state as kept.
 func TestRoleChangeToResolved(t *testing.T) {
 	shipped := shippedBundles(t)
-	p := preset(t, shipped, model.RoleCustom, nil, map[string]bool{featExternal: true})
-	after, _, settled, err := p.ApplyPreset(shipped, model.RoleCustom, nil)
-	if err != nil {
-		t.Fatal(err)
+	policiesOn := resolve.Change{Feature: featPolicies, On: true, Because: featExternal, Relation: resolve.Requires}
+	tests := []struct {
+		name         string
+		base         Profile
+		wantResolved []resolve.Change
+		wantEnabled  []string
+		wantKept     []KeptFeature
+	}{
+		{name: "re-apply restores what the toggle recorded", base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featExternal: true}),
+			wantResolved: []resolve.Change{}, wantEnabled: []string{},
+			wantKept: []KeptFeature{{ID: featPolicies, Enabled: true, Source: SourceDependency}, {ID: featExternal, Enabled: true, Source: SourceUser}}},
+		{name: "re-apply settles a hand-edited requirement", base: func() Profile {
+			p := preset(t, shipped, model.RoleCustom, nil, nil)
+			p.Features = map[string]FeatureState{featExternal: userState(true)}
+			return p
+		}(), wantResolved: []resolve.Change{policiesOn}, wantEnabled: []string{featPolicies},
+			wantKept: []KeptFeature{{ID: featExternal, Enabled: true, Source: SourceUser}}},
 	}
-	wantChange := resolve.Change{Feature: featPolicies, On: true, Because: featExternal, Relation: resolve.Requires}
-	if !slices.Contains(settled.Changes, wantChange) {
-		t.Fatalf("settled = %+v, want %+v among them", settled.Changes, wantChange)
-	}
-	rc, err := p.RoleChangeTo(shipped, after, settled)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(rc.Resolved, settled.Changes) {
-		t.Errorf("resolved = %+v, want %+v", rc.Resolved, settled.Changes)
-	}
-	wantKept := KeptFeature{ID: featPolicies, Enabled: true, Source: SourceDependency}
-	if !slices.Contains(rc.Kept, wantKept) {
-		t.Errorf("kept = %+v, want %+v among them", rc.Kept, wantKept)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			after, _, settled, err := tc.base.ApplyPreset(shipped, model.RoleCustom, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(settled.Changes, policiesOn) {
+				t.Fatalf("settled = %+v, want %+v among them", settled.Changes, policiesOn)
+			}
+			rc, err := tc.base.RoleChangeTo(shipped, after, settled)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(rc.Resolved, tc.wantResolved) {
+				t.Errorf("resolved = %+v, want %+v", rc.Resolved, tc.wantResolved)
+			}
+			if !slices.Equal(rc.Enabled, tc.wantEnabled) {
+				t.Errorf("enabled = %v, want %v", rc.Enabled, tc.wantEnabled)
+			}
+			if !reflect.DeepEqual(rc.Kept, tc.wantKept) {
+				t.Errorf("kept = %+v, want %+v", rc.Kept, tc.wantKept)
+			}
+		})
 	}
 }

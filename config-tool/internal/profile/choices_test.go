@@ -86,6 +86,15 @@ func TestToggleFeature(t *testing.T) {
 			id: featExternal, enabled: true},
 		{name: "turning a requirement off pushes its dependant out", base: management,
 			id: featTMForum, wantDeps: map[string]FeatureState{featManagement: depState(false)}},
+		{name: "turning policies off pushes out all three dependants",
+			base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featManagement: true, featExternal: true, featConsent: true}),
+			id:   featPolicies, wantDeps: map[string]FeatureState{featManagement: depState(false), featExternal: depState(false), featConsent: depState(false)}},
+		{name: "turning the issuer off pushes out wallets and eIDAS",
+			base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featWallets: true, featEIDAS: true}),
+			id:   featIssuer, wantDeps: map[string]FeatureState{featWallets: depState(false), featEIDAS: depState(false)}},
+		{name: "turning TM Forum off pushes out both marketplaces",
+			base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featMarketLocal: true, featMarketCentral: true}),
+			id:   featTMForum, wantDeps: map[string]FeatureState{featMarketLocal: depState(false), featMarketCentral: depState(false)}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -148,17 +157,15 @@ func TestToggleFeaturePreview(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			kept := maps.Clone(tc.loaded)
-			if kept == nil {
-				kept = map[string]bool{}
-			}
-			maps.Copy(kept, tmforumLoaded(tc.base))
 			var consent []string
-			for _, c := range res.Consent(kept) {
+			for _, c := range res.Consent {
 				consent = append(consent, c.Feature)
 			}
 			if !slices.Equal(consent, tc.wantConsent) {
 				t.Errorf("consent = %v, want %v", consent, tc.wantConsent)
+			}
+			if res.Pending != (tc.wantConsent != nil) {
+				t.Errorf("pending = %t, want %t", res.Pending, tc.wantConsent != nil)
 			}
 			out, err := Marshal(got)
 			if err != nil {
@@ -170,9 +177,12 @@ func TestToggleFeaturePreview(t *testing.T) {
 			if tc.wantConsent == nil {
 				return
 			}
-			confirmed, _, err := tc.base.ToggleFeature(shipped, tc.id, tc.on, true, tc.loaded)
+			confirmed, done, err := tc.base.ToggleFeature(shipped, tc.id, tc.on, true, tc.loaded)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if done.Pending {
+				t.Error("confirmed toggle is still pending")
 			}
 			for _, id := range tc.wantConsent {
 				if f := confirmed.Features[id]; f.Source != SourceDependency {
@@ -181,17 +191,6 @@ func TestToggleFeaturePreview(t *testing.T) {
 			}
 		})
 	}
-}
-
-// tmforumLoaded returns the recorded loaded entries of p, which ToggleFeature keeps when the loaded map lacks them.
-func tmforumLoaded(p Profile) map[string]bool {
-	out := map[string]bool{}
-	for id, f := range p.Features {
-		if f.Source == SourceLoaded {
-			out[id] = f.Enabled
-		}
-	}
-	return out
 }
 
 // TestToggleFeatureKeepsAnswers: toggles never touch answers, open questions or Stage 4 choices, so re-enabling a

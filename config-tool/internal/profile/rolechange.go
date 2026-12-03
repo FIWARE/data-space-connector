@@ -18,7 +18,8 @@ type RoleChange struct {
 	// Kept are the user, loaded and dependency toggles of the new profile that keep their state. A feature excluded on
 	// both sides is in no list: it is off throughout and its recorded toggle stays stored.
 	Kept []KeptFeature `json:"kept"`
-	// Resolved are the changes ApplyPreset's settling made over requires and conflicts (ADR 0033); never nil.
+	// Resolved explains entries of Enabled and Disabled: the settle changes over requires and conflicts (ADR 0033)
+	// whose state differs from the profile before the change. Never nil.
 	Resolved []resolve.Change `json:"resolved"`
 }
 
@@ -54,7 +55,13 @@ func (p Profile) RoleChangeTo(bundles []model.Bundle, after Profile, settled res
 
 	wasOut, nowOut := p.excludedFeatures(bundles), after.excludedFeatures(bundles)
 	rc := RoleChange{FromRole: p.Role, ToRole: after.Role, Enabled: []string{}, Disabled: []string{}, Kept: []KeptFeature{},
-		Resolved: append([]resolve.Change{}, settled.Changes...)}
+		Resolved: []resolve.Change{}}
+	// Settle works on the bare preset, so a change it reports may only restore the state p already had.
+	for _, c := range settled.Changes {
+		if effectiveState(from, c.Feature, p.Features, wasOut).Enabled != c.On {
+			rc.Resolved = append(rc.Resolved, c)
+		}
+	}
 	for _, id := range catalogueOrder(cat, ids) {
 		_, wasEx := wasOut[id]
 		if _, nowEx := nowOut[id]; wasEx && nowEx {
