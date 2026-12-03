@@ -213,7 +213,9 @@ func (r *run) pullIn(id string, seen map[string]bool) {
 }
 
 // pushOut turns off the on, non-fixed features that transitively require id; keep holds features never moved.
-func (r *run) pushOut(id string, keep map[string]bool) {
+// With onlyMoved the walk continues only through features it turned off, so every change's Because changed too;
+// without it, Settle also reaches dependants behind an off or fixed-on intermediate.
+func (r *run) pushOut(id string, keep map[string]bool, onlyMoved bool) {
 	seen := map[string]bool{id: true}
 	queue := []string{id}
 	for len(queue) > 0 {
@@ -224,10 +226,13 @@ func (r *run) pushOut(id string, keep map[string]bool) {
 				continue
 			}
 			seen[d] = true
-			if r.state[d] && !r.fixed[d] && !keep[d] {
+			moved := r.state[d] && !r.fixed[d] && !keep[d]
+			if moved {
 				r.set(d, false, n, RequiredBy)
 			}
-			queue = append(queue, d)
+			if moved || !onlyMoved {
+				queue = append(queue, d)
+			}
 		}
 	}
 }
@@ -245,12 +250,15 @@ func (r *run) resolution() Resolution {
 
 // Toggle sets id on or off and closes the change over requires and conflicts. On pulls in the transitive
 // requirements and pushes out whatever conflicts with them, with its dependants; off pushes out every on feature
-// that transitively requires id. Excluded features are never turned on; refusing to toggle one is the caller's job.
+// that requires id through a chain of features it turns off. Excluded features are never turned on; refusing to toggle one is the caller's job.
 func (g *Graph) Toggle(state map[string]bool, excluded map[string]string, id string, on bool) Resolution {
 	r := g.newRun(state, nil, excluded)
 	r.state[id] = on
 	if !on {
-		r.pushOut(id, nil)
+		// An id already off moved nothing, so it has no consequences even when its dependants are unsatisfied.
+		if r.before[id] {
+			r.pushOut(id, nil, true)
+		}
 		return r.resolution()
 	}
 	members := map[string]bool{}
@@ -259,7 +267,7 @@ func (g *Graph) Toggle(state map[string]bool, excluded map[string]string, id str
 		for _, c := range g.conflicts[m] {
 			if r.state[c] && !members[c] {
 				r.set(c, false, m, Conflicts)
-				r.pushOut(c, members)
+				r.pushOut(c, members, true)
 			}
 		}
 	}
@@ -296,7 +304,7 @@ func (g *Graph) Settle(state, fixed map[string]bool, excluded map[string]string)
 	r := g.newRun(state, fixed, excluded)
 	for _, id := range g.ids {
 		if r.fixed[id] && !r.state[id] {
-			r.pushOut(id, nil)
+			r.pushOut(id, nil, false)
 		}
 	}
 	seen := map[string]bool{}
@@ -316,7 +324,7 @@ func (g *Graph) Settle(state, fixed map[string]bool, excluded map[string]string)
 				winner, loser = b, a
 			}
 			r.set(loser, false, winner, Conflicts)
-			r.pushOut(loser, strong)
+			r.pushOut(loser, strong, false)
 		}
 	}
 	res := r.resolution()

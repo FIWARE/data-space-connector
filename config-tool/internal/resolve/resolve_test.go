@@ -18,7 +18,7 @@ const (
 	determinismRuns = 50
 )
 
-// graphOf builds the graph of the only or the named bundle in fsys.
+// graphOf returns the graph of chart's bundle (10.16.0 for the shipped chart), failing on a load error.
 func graphOf(t *testing.T, bs []model.Bundle, err error, chart string) *Graph {
 	t.Helper()
 	if err != nil {
@@ -34,11 +34,13 @@ func graphOf(t *testing.T, bs []model.Bundle, err error, chart string) *Graph {
 }
 
 func fixtureGraph(t *testing.T) *Graph {
+	t.Helper()
 	bs, err := model.Versions(os.DirFS("testdata"))
 	return graphOf(t, bs, err, "resolve-fixture")
 }
 
 func shippedGraph(t *testing.T) *Graph {
+	t.Helper()
 	bs, err := model.Versions(bundles.FS)
 	return graphOf(t, bs, err, shippedChart)
 }
@@ -109,6 +111,10 @@ func TestToggle(t *testing.T) {
 		{"excluded requirement stays off", false, nil, map[string]string{"base": "excluded"}, "top", true, []Change{pull("mid", "top")}},
 		{"on again is idempotent", false, on("top", "mid", "base"), nil, "top", true, nil},
 		{"off again is idempotent", false, on("base"), nil, "top", false, nil},
+		{"off stops at an intermediate that was already off", false, on("top", "base"), nil, "base", false, nil},
+		{"off of an already-off feature leaves its unsatisfied dependants", false, on("top"), nil, "mid", false, nil},
+		{"conflict loser's dependants behind an off intermediate stay", false, on("rival", "fan2"), nil, "top", true,
+			[]Change{pull("mid", "top"), pull("base", "mid"), beaten("rival", "mid")}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
