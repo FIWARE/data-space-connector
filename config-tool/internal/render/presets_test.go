@@ -33,17 +33,28 @@ type presetReference struct {
 	exclusions map[string]string
 }
 
-// TestPresetsMatchReferences renders each preset and compares every feature leaf with the reference file at that
-// path, an absent path reading as the chart default. The consumer row catches a switch that takes away a component a
-// recommended feature needs.
+// TestPresetsMatchReferences renders each preset and compares every render path of the chart's features with the
+// reference file, an absent path on either side reading as the chart default. The consumer row catches a switch that
+// takes away a component a recommended feature needs.
 func TestPresetsMatchReferences(t *testing.T) {
 	bs := shippedBundles(t)
 	rows := []presetReference{
 		{role: roleProvider, values: providerValues, chart: providerChart, exclusions: map[string]string{
-			"tm-forum-api.enabled":        "contract.tmforum is available, not recommended, for Provider; the k3s demo turns it on",
-			"contract-management.enabled": "contract.management is available, not recommended, for Provider; the k3s demo turns it on",
+			"statusListServer.enabled":    demoOn("identity.statuslist", roleProvider),
+			"vc-operator.enabled":         demoOn("identity.vcoperator", roleProvider),
+			"vcCredentials.enabled":       demoOn("identity.vcoperator", roleProvider),
+			"tm-forum-api.enabled":        demoOn("contract.tmforum", roleProvider),
+			"contract-management.enabled": demoOn("contract.management", roleProvider),
+			"marketplace.enabled":         demoOn("market.local", roleProvider),
+			"registration.enabled": "dsp.edc is optional, so off in the preset, for " + roleProvider +
+				"; the k3s demo runs the registration Job while fdsc-edc and identityhub stay off",
+			"dataSpaceConfig.enabled": demoOn("dsp.config", roleProvider),
+			"fdsc-dashboard.enabled":  demoOn("obs.metrics", roleProvider),
 		}},
-		{role: roleConsumer, values: consumerValues, chart: providerChart},
+		{role: roleConsumer, values: consumerValues, chart: providerChart, exclusions: map[string]string{
+			"statusListServer.enabled": demoOn("identity.statuslist", roleConsumer),
+			"fdsc-dashboard.enabled":   demoOn("obs.metrics", roleConsumer),
+		}},
 		{role: roleOperator, values: trustAnchorValues, chart: trustAnchor},
 	}
 	for _, row := range rows {
@@ -51,27 +62,41 @@ func TestPresetsMatchReferences(t *testing.T) {
 			ref := readValues(t, row.values)
 			defaults := readValues(t, chartsDir+row.chart+"/values.yaml")
 			conditions := chartConditions(t, row.chart)
-			tree := renderRole(t, bs, presetProfile(t, bs, row.role), "")
-			for _, l := range tree.Leaves {
-				if !featureWritten(l) {
-					continue
+			p := presetProfile(t, bs, row.role)
+			tree := renderRole(t, bs, p, "")
+			cat, err := p.FeatureCatalogue(bs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, fp := range featurePaths(cat, row.chart) {
+				path := fp.path.String()
+				// A path the preset leaves unwritten deploys the chart default, so it is compared as well.
+				got, from := umbrellaDefault(defaults, conditions, path), "the chart default"
+				if l, ok := leafAt(tree, path); ok {
+					got, from = l.Value, l.Provenance.Foundation
 				}
-				path := l.Path.String()
 				want, ok := lookup(ref, path)
 				if !ok {
 					want = umbrellaDefault(defaults, conditions, path)
 				}
-				if reflect.DeepEqual(l.Value, want) {
-					continue
+				reason, excluded := row.exclusions[path]
+				switch {
+				case reflect.DeepEqual(got, want) && excluded:
+					t.Errorf("%s matches %s now; drop its exclusion (%s)", path, row.values, reason)
+				case reflect.DeepEqual(got, want):
+				case excluded:
+					t.Logf("%s = %v from %s, reference %v: %s", path, got, from, want, reason)
+				default:
+					t.Errorf("%s from %s = %v, %s has %v", path, from, got, row.values, want)
 				}
-				if reason, ok := row.exclusions[path]; ok {
-					t.Logf("%s = %v, reference %v: %s", path, l.Value, want, reason)
-					continue
-				}
-				t.Errorf("%s from %s = %v, %s has %v", path, l.Provenance.Foundation, l.Value, row.values, want)
 			}
 		})
 	}
+}
+
+// demoOn is the exclusion reason for a path of feature, which role offers as optional and the k3s demo turns on.
+func demoOn(feature, role string) string {
+	return feature + " is optional, so off in the preset, for " + role + "; the k3s demo turns it on"
 }
 
 // umbrellaDefault is what Helm reads at path when the values file leaves it unset: the chart's values.yaml, else a
