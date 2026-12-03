@@ -53,15 +53,15 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 		return nil, err
 	}
 	values := newChartValues(tree, opts.Overrides)
-	ex := p.Exclusion(b)
 	cat := opts.Catalogue
+	dropped := droppedFoundations(b, cat, p)
 	findings := []Finding{}
 	for _, r := range b.CheckRules() {
 		var fs []Finding
 		switch {
 		case r.Distinct != nil:
 			if allHold(b, cat, r.When, p, answers) {
-				fs, err = distinct(b, r, p, answers)
+				fs, err = distinct(b, r, p, answers, dropped)
 			}
 		case r.DIDWebHost != nil:
 			fs = didWebHost(r, answers)
@@ -104,7 +104,7 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 		if err != nil {
 			return nil, err
 		}
-		findings = append(findings, slices.DeleteFunc(fs, func(f Finding) bool { return droppedField(b, ex, f.Field) })...)
+		findings = append(findings, slices.DeleteFunc(fs, func(f Finding) bool { return dropped(answerID(b, f.Field)) })...)
 	}
 	slices.SortStableFunc(findings, func(a, b Finding) int {
 		return cmp.Or(
@@ -116,19 +116,18 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 	return findings, nil
 }
 
-// droppedFoundation reports whether foundation id configures a component a chosen mode removes (ADR 0030). A
-// dependency's mode question is never dropped, so the user can switch the excluding mode back.
-func droppedFoundation(b model.Bundle, ex profile.Exclusion, id string) bool {
-	f, ok := b.Foundation(id)
-	if !ok || slices.ContainsFunc(b.Infrastructure, func(d model.Dependency) bool { return model.InfraModeID(d.ID) == id }) {
-		return false
+// droppedFoundations reports per foundation id whether the rules ignore it: it configures a component a chosen mode
+// removes (ADR 0030) or, with p's role in cat, is gated on a feature that is off (ADR 0034). A dependency's mode
+// question is never dropped, so the user can switch the excluding mode back.
+func droppedFoundations(b, cat model.Bundle, p profile.Profile) func(id string) bool {
+	ex, gated := p.Exclusion(b), p.FeatureGated(cat, b)
+	return func(id string) bool {
+		f, ok := b.Foundation(id)
+		if !ok || slices.ContainsFunc(b.Infrastructure, func(d model.Dependency) bool { return model.InfraModeID(d.ID) == id }) {
+			return false
+		}
+		return ex.Drops(f.Features, id) || gated(f.Features)
 	}
-	return ex.Drops(f.Features, id)
-}
-
-// droppedField reports whether the open field a finding points at is an answer of a dropped foundation.
-func droppedField(b model.Bundle, ex profile.Exclusion, field string) bool {
-	return droppedFoundation(b, ex, answerID(b, field))
 }
 
 // Blocking reports whether any finding is an error, which stops generate.
@@ -144,10 +143,9 @@ func finding(r model.CheckRule, field, related, message string) Finding {
 
 // distinct returns one finding per pair of r's foundations resolving to the same value: hosts compare normalized,
 // dbName values exactly, since quoted PostgreSQL identifiers are case-sensitive. It points at the pinned one of the
-// pair when exactly one is given, else at the later one.
-func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any) ([]Finding, error) {
-	ex := p.Exclusion(b)
-	ids := slices.DeleteFunc(b.DistinctIDs(r), func(id string) bool { return droppedFoundation(b, ex, id) })
+// pair when exactly one is given, else at the later one. A dropped foundation takes no part.
+func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any, dropped func(string) bool) ([]Finding, error) {
+	ids := slices.DeleteFunc(b.DistinctIDs(r), dropped)
 	if len(ids) == 0 {
 		return nil, nil
 	}

@@ -68,6 +68,18 @@ func (p Profile) FeatureOn(cat, b model.Bundle) func(id string) bool {
 	}
 }
 
+// FeatureGated reports per item gated on features whether one of them is off as FeatureOn says, which drops the item
+// from render and rules (ADR 0034). Without a role or a catalogue nothing is gated.
+func (p Profile) FeatureGated(cat, b model.Bundle) func(features []string) bool {
+	if p.Role == "" || cat.Chart == "" {
+		return func([]string) bool { return false }
+	}
+	on := p.FeatureOn(cat, b)
+	return func(features []string) bool {
+		return slices.ContainsFunc(features, func(id string) bool { return !on(id) })
+	}
+}
+
 // DependencyGated reports whether dependency dep of b is hidden, with features on as FeatureOn says; see
 // model.Bundle.DependencyGated.
 func (p Profile) DependencyGated(cat, b model.Bundle, dep string) bool {

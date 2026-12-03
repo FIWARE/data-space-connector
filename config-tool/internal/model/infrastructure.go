@@ -38,7 +38,7 @@ type Dependency struct {
 	Doc   string `yaml:"doc"`
 	// ClusterWide marks a dependency a cluster runs once; its bundled mode must then carry Warning and Doc.
 	ClusterWide bool `yaml:"clusterWide"`
-	// Features gate the dependency's display only; its questions inherit them.
+	// Features gate the dependency's display and, with a role, its render; its questions inherit them.
 	Features []string `yaml:"features"`
 	// Components are the rows the perComponent questions of a mode are asked for.
 	Components []Component `yaml:"components"`
@@ -110,7 +110,7 @@ type Question struct {
 	Default string `yaml:"default"`
 	// Defaults, on a perComponent question only, are tried in order before the row's default and Default.
 	Defaults []GatedDefault `yaml:"defaults"`
-	// Features gate the question's display only; it also inherits its dependency's and its row's.
+	// Features gate the question's display and, with a role, its render; it also inherits its dependency's and its row's.
 	Features []string `yaml:"features"`
 	// Requirement, on a perComponent secretName question only, is listed per row with the row's secretKeys and
 	// purpose while the mode is chosen and the answer resolves; the answer is its name.

@@ -153,7 +153,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	secrets, err := requirements.Secrets(*b, p)
+	secrets, err := requirements.Secrets(*b, cat, p)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return

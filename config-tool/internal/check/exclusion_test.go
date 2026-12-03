@@ -77,3 +77,43 @@ func TestExcludedFeatureField(t *testing.T) {
 		})
 	}
 }
+
+// TestFeatureGateDropsFindings pins that, with a role, a foundation gated on a feature that is off takes no part in
+// the rules, the host collision included; without a role nothing is gated (ADR 0034).
+func TestFeatureGateDropsFindings(t *testing.T) {
+	const (
+		scorpio = "data.scorpio"
+		market  = "market.local"
+	)
+	b := shipped(t)
+	marketOn := profile.FeatureState{Enabled: true, Source: profile.SourceUser}
+	off := map[string]profile.FeatureState{scorpio: {Enabled: false, Source: profile.SourceUser}, market: marketOn}
+	on := map[string]profile.FeatureState{scorpio: {Enabled: true, Source: profile.SourceUser}, market: marketOn}
+	tests := []struct {
+		name     string
+		role     string
+		features map[string]profile.FeatureState
+		want     bool
+	}{
+		{"provider, scorpio on: host collides", model.RoleProvider, on, true},
+		{"provider, scorpio off: host dropped", model.RoleProvider, off, false},
+		{"no role, scorpio off: nothing gated", "", off, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := targetProfile(map[string]any{hostScorpio: sharedHost, hostMarket: sharedHost})
+			p.Role, p.Features = tc.role, tc.features
+			got, err := Evaluate(b, p, render.Options{Catalogue: b}, ownership.Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fired := false
+			for _, f := range only(got, hostCollision) {
+				fired = fired || f.Field == field(hostScorpio) || f.Related == field(hostScorpio)
+			}
+			if fired != tc.want {
+				t.Errorf("%s on %s fired = %t, want %t; findings %+v", hostCollision, hostScorpio, fired, tc.want, only(got, hostCollision))
+			}
+		})
+	}
+}

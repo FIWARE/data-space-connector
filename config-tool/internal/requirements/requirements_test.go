@@ -48,7 +48,7 @@ func TestSecrets(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Secrets(b, profile.Profile{Answers: tc.answers, Target: tc.target})
+			got, err := Secrets(b, model.Bundle{}, profile.Profile{Answers: tc.answers, Target: tc.target})
 			if err != nil {
 				t.Fatal(err)
 			}

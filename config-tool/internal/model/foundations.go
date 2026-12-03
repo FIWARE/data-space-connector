@@ -207,8 +207,8 @@ type Foundation struct {
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc     string   `yaml:"doc"`
 	Targets []Target `yaml:"targets"`
-	// Features are feature ids; Stage 3 hides the foundation while any is off. Display only until US-5.3 gates the
-	// render and the rules on them (ADR 0034).
+	// Features are feature ids; while any is off, Stage 3 hides the foundation and, with a role, render and rules
+	// drop it (ADR 0034).
 	Features []string `yaml:"features"`
 }
 
@@ -290,8 +290,8 @@ type CompiledFoundation struct {
 	AskedWhen []TargetCondition
 	Options   []Option
 	Targets   []CompiledTarget
-	// Features gate the foundation's display only, until US-5.3 gates the render on them; nil when it is always
-	// shown. A feature question's is its own feature.
+	// Features gate the foundation's display and, with a role, its render and rules (ADR 0034); nil when it is
+	// always shown. A feature question's is its own feature.
 	Features []string
 	// defaults are tried in order: the first whose When holds and whose refs resolve gives the default.
 	defaults []CompiledDefault

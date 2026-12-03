@@ -27,8 +27,8 @@
 #              conflict from the mechanisms table
 #            each, within: a key path written into every loaded element of the list at path that holds the
 #              mapping within (default: each's parent); it never creates an element
-#   features feature ids; display only: Stage 3 hides the foundation while any of them is off. It gates
-#            neither the render nor the rules (US-5.3). A host lists the feature whose keys cover its ingress,
+#   features feature ids: Stage 3 hides the foundation while any of them is off and, with a role, render and
+#            rules drop its targets (ADR 0034). A host lists the feature whose keys cover its ingress,
 #            plus, behind APISIX, the feature that deploys the route's upstream
 # Templates are Go text/template holding only text and {{ .id }} actions, plus {{ fullname .ref "chart" }}:
 # Helm's standard fullname of a release's chart. The target fns:
@@ -108,8 +108,8 @@
 #   id           one id segment (certManager): the key in the profile's infrastructure map
 #   title, help, doc
 #   clusterWide  a cluster runs the dependency once; its bundled mode must then carry warning and doc
-#   features     feature ids, display only as on a foundation: Stage 4 hides the dependency, a row or a question
-#                while any of them is off, and a hidden question is not open. Render and rules ignore them (US-5.3)
+#   features     feature ids, as on a foundation: Stage 4 hides the dependency, a row or a question while any of
+#                them is off, a hidden question is not open, and with a role its targets are not rendered
 #   components   [{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose, targets}]:
 #                the rows a mode's perComponent questions expand over (ADR 0027). questions is the subset of
 #                perComponent ids the row asks; defaults maps a question id to the row's default, which applies
@@ -176,7 +176,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 29
+revision: 30
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,

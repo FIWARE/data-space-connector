@@ -47,7 +47,7 @@ func TestComponentSecrets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Target: profile.Target{Namespace: namespace, ReleaseName: tc.release},
 				Infrastructure: map[string]profile.InfraChoice{"db": tc.choice}}
-			got, err := Secrets(bs[0], p)
+			got, err := Secrets(bs[0], model.Bundle{}, p)
 			if err != nil {
 				t.Fatal(err)
 			}

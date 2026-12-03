@@ -64,7 +64,7 @@ func TestInfrastructureSecrets(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Target: profile.Target{Namespace: namespace}, Answers: tc.answers, Infrastructure: tc.infra}
-			got, err := Secrets(bs[0], p)
+			got, err := Secrets(bs[0], model.Bundle{}, p)
 			if err != nil {
 				t.Fatal(err)
 			}
