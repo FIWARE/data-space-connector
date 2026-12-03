@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { CredentialType, Foundation, FoundationOption, FoundationType } from '../api/foundations'
-import { emptyAnswers, UNANSWERED, type Answers, type AnswerValue, type Environment } from './answers'
+import { emptyAnswers, UNANSWERED, type AnswerValue, type Environment } from './answers'
 import { DID_FOUNDATIONS, DID_METHOD, FOUNDATIONS, RESOURCE_PROFILE } from '../test/api'
 import {
   answerErrors,
   checkAnswer,
   derivedDefault,
   dropMismatched,
+  featureAnswers,
   featureOff,
+  type FeatureAnswers,
   fullname,
   MAX_CREDENTIAL_TYPES,
   MAX_HOSTNAME_LENGTH,
@@ -317,13 +319,25 @@ describe('featureOff', () => {
   const GATED = { features: ['identity.issuer'] }
   const ON = { 'identity.issuer': { enabled: true, source: 'preset' as const } }
   const OFF = { 'identity.issuer': { enabled: false, source: 'user' as const } }
-  it.each<[string, Pick<Foundation, 'features'>, Pick<Answers, 'role' | 'features'>, boolean]>([
+  it.each<[string, Pick<Foundation, 'features'>, FeatureAnswers, boolean]>([
     ['nothing is off before a role is picked', GATED, { role: undefined, features: {} }, false],
     ['an ungated foundation is never off', { features: [] }, { role: 'provider', features: {} }, false],
     ['an enabled feature is on', GATED, { role: 'provider', features: ON }, false],
     ['a disabled feature is off', GATED, { role: 'provider', features: OFF }, true],
     ['a feature the role does not offer is off', GATED, { role: 'provider', features: {} }, true],
+    ['an unrecorded recommended feature is on', GATED, { role: 'provider', features: {}, preset: { 'identity.issuer': 'recommended' } }, false],
+    ['an unrecorded required feature is on', GATED, { role: 'provider', features: {}, preset: { 'identity.issuer': 'required' } }, false],
+    ['an unrecorded available feature is off', GATED, { role: 'provider', features: {}, preset: { 'identity.issuer': 'available' } }, true],
+    ['a recorded toggle outweighs the preset', GATED, { role: 'provider', features: OFF, preset: { 'identity.issuer': 'required' } }, true],
   ])('%s', (_name, f, answers, off) => {
     expect(featureOff(f, answers)).toBe(off)
+  })
+
+  it.each<[string, string | undefined, FeatureAnswers['preset']]>([
+    ['the chosen role', 'provider', { 'identity.issuer': 'recommended' }],
+    ['no role', undefined, undefined],
+  ])('featureAnswers takes the preset of %s', (_name, role, preset) => {
+    const rolePresets = { provider: { 'identity.issuer': 'recommended' as const }, consumer: { 'identity.issuer': 'available' as const } }
+    expect(featureAnswers({ answers: { ...emptyAnswers(), role }, rolePresets }).preset).toEqual(preset)
   })
 })

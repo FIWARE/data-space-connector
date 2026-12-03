@@ -109,8 +109,10 @@ function Probe() {
 }
 
 /** The features `ids` switched on by the user; every other feature is off. */
+// An applied preset records every catalogue feature, so the ones not listed are recorded off rather than left to it.
 function enabled(...ids: string[]): Record<string, FeatureState> {
-  return Object.fromEntries(ids.map((id) => [id, { enabled: true, source: 'user' }]))
+  const off = ROLES.features.map((f): [string, FeatureState] => [f.id, { enabled: false, source: 'preset' }])
+  return Object.fromEntries([...off, ...ids.map((id): [string, FeatureState] => [id, { enabled: true, source: 'user' }])])
 }
 
 function renderStage({
@@ -118,7 +120,7 @@ function renderStage({
   findings = [],
   values = { 'domain.base': DOMAIN },
   namespace = NAMESPACE,
-  features = {},
+  features = enabled(),
   infrastructure = {},
   withheld = [],
   prerequisites,
@@ -331,6 +333,13 @@ describe('Infrastructure', () => {
       expect(within(card).getByRole('group', { name: 'Keycloak' })).toBeInTheDocument()
     })
 
+    it('shows the Scorpio row while data.scorpio is unrecorded and the role recommends it', async () => {
+      // A profile of an older bundle revision leaves the feature unrecorded; the server then counts it on (effectiveState).
+      renderPostgres(Object.fromEntries(Object.entries(enabled('identity.issuer')).filter(([id]) => id !== 'data.scorpio')))
+      await pgChoose(PG_EXTERNAL)
+      expect(within(await pgCard()).getByRole('group', { name: 'Scorpio' })).toBeInTheDocument()
+    })
+
     it.each(PG_MODES)('"%s" asks %i PostGIS question while data.scorpio is on', async (mode, shown) => {
       renderPostgres(enabled('data.scorpio'))
       await pgChoose(mode)
@@ -338,7 +347,7 @@ describe('Infrastructure', () => {
     })
 
     it('does not count the hidden PostGIS question as open', async () => {
-      renderPostgres({})
+      renderPostgres(enabled())
       await pgCard()
       const unchosen = openCount()
       await pgChoose('Use the PostgreSQL operator already in the cluster')

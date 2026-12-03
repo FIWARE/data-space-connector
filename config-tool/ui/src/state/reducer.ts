@@ -7,7 +7,7 @@ import type { ChartSwitch, RoleChange } from '../api/roles'
 import type { ProbeStatus, ScanResult, Suggestion } from '../api/scan'
 import type { Trial } from '../api/trial'
 import { TIR_ADDRESS_ID, type TirCheck } from './dataspace'
-import { dropMismatched, reservedRefs } from './foundations'
+import { dropMismatched, featureAnswers, reservedRefs, type RolePreset } from './foundations'
 import { declaredInfrastructure, setInfraAnswer, setInfraMode } from './infrastructure'
 import { emptyAnswers, Environment, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type Session, type Target } from './answers'
 import { answerFieldId, answerId, fieldStage, infraField, isAnswerFieldId, isInfraFieldId, type FieldId, type QuestionId } from './openQuestions'
@@ -55,6 +55,8 @@ export interface AppState {
   foundations?: readonly Foundation[]
   /** Stage 4's dependencies of the target chart once fetched; the rail counts their open questions. */
   dependencies?: readonly Dependency[]
+  /** The target chart's role presets by role id once fetched; they decide the features a profile has not recorded. */
+  rolePresets?: Readonly<Record<string, RolePreset>>
   /** The last TIR check of this session; read it through `tirCheckOf`, which tells a stale one apart. */
   tirCheck?: TirCheck
   /** The user confirmed that the scanned release of this namespace and name is the one being reconfigured; session
@@ -107,6 +109,7 @@ export type Action =
   | { type: 'foundationsLoaded'; foundations: readonly Foundation[] }
   | { type: 'infrastructureLoaded'; dependencies: readonly Dependency[] }
   | { type: 'infrastructureFailed' }
+  | { type: 'rolesLoaded'; presets: Readonly<Record<string, RolePreset>> }
   | { type: 'setInfraMode'; dependency: string; mode: string }
   | { type: 'setInfraAnswer'; dependency: string; question: string; value: AnswerValue }
   // The scan actions fill `slot`, Stage 4's scan when absent.
@@ -289,7 +292,7 @@ function setSession(state: AppState, change: Partial<Session>): AppState {
 
 // Render is not feature-gated yet, so a detected choice on a dependency Stage 4 hides would render unseen.
 function withoutHiddenDetected(state: AppState): AppState {
-  const hidden = new Set(hiddenDependencies(state.dependencies, state.answers))
+  const hidden = new Set(hiddenDependencies(state.dependencies, featureAnswers(state)))
   return withInfrastructure(state, resetDetected(state.answers.infrastructure, state.dependencies, (id) => hidden.has(id)))
 }
 
@@ -421,6 +424,8 @@ export function reducer(state: AppState, action: Action): AppState {
     // Another version's list would count the wrong questions; the answers stay until a list is loaded.
     case 'infrastructureFailed':
       return state.dependencies === undefined ? state : { ...state, dependencies: undefined }
+    case 'rolesLoaded':
+      return { ...state, rolePresets: action.presets }
     case 'setInfraMode': {
       const infrastructure = setInfraMode(state.answers.infrastructure, action.dependency, action.mode)
       return { ...state, answers: { ...state.answers, infrastructure } }

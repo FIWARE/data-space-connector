@@ -47,7 +47,7 @@ A feature declares:
 | `id`, `title`, `summary` | `dsp.edc`, "Dataspace Protocol (DSP)", one line of what it gives you |
 | `group` | Identity · Access · Data · Contracts · Marketplace · Interoperability (`interop`) · Consent · Trust anchor (`operator`, the trust-anchor features `ta.*`) · Observability — shown in this order |
 | `requires` / `suggests` / `conflicts` | Other features, resolved when toggling |
-| `needs` | Infrastructure dependencies (`postgres`, `mongo`, `certs`, `vault`) |
+| `needs` | Ids of the chart's Stage 4 infrastructure dependencies (`postgres`, `mongo`, `vault`, `otlp`, `certManager`, …); the bundle refuses any other id |
 | `keys` | The chart subtrees it owns |
 | `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0032](../adr/0032-config-tool-feature-catalogue.md)) |
 | `secrets` | The Secrets it needs: name, keys, class (bootstrap / external / identity) and the chart switch that owns them, see [Secret handling](SECRETS.md#what-a-connector-needs) |
@@ -69,55 +69,56 @@ render path against the chart's `values.schema.json` and `values.yaml`.
 The bundle writes `x.*` as `x`, because a key names its whole subtree, and lists concrete paths instead of
 qualifiers such as "+ ingress". Features may share keys (`grafana`, `contract-management`).
 A shared key is needed while any feature that lists it is enabled ([ADR 0017](../adr/0017-config-tool-role-presets.md)).
+*Needs* lists Stage 4 dependencies (`needs:` in the bundle), *Requires* lists other features (`requires:`).
 
 ### Identity
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `identity.issuer` | Issue Verifiable Credentials to your users so they can prove who they are | `keycloak.*` | postgres, certs |
-| `identity.did` | Publish your organization's DID document so others can verify what you sign | `did.*` | certs |
-| `identity.statuslist` | Revoke credentials you issued, through a token status list | `statusListServer.*` | postgres |
-| `identity.vcoperator` | Manage credential definitions as Kubernetes resources | `vc-operator.*`, `vcCredentials.*` | — |
-| `identity.wallets` | Preset clients for the Lissi and EUDI wallets | `keycloak.realm.wallets.*` | `identity.issuer` |
-| `identity.eidas` | Sign and check identities with eIDAS qualified certificates | `elsi.*`, `decentralizedIam.vcAuthentication.vcverifier.deployment.eidas` | `identity.issuer` |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `identity.issuer` | Issue Verifiable Credentials to your users so they can prove who they are | `keycloak.*` | postgres | — |
+| `identity.did` | Publish your organization's DID document so others can verify what you sign | `did.*` | — | — |
+| `identity.statuslist` | Revoke credentials you issued, through a token status list | `statusListServer.*` | postgres | — |
+| `identity.vcoperator` | Manage credential definitions as Kubernetes resources | `vc-operator.*`, `vcCredentials.*` | — | — |
+| `identity.wallets` | Preset clients for the Lissi and EUDI wallets | `keycloak.realm.wallets.*` | — | `identity.issuer` |
+| `identity.eidas` | Sign and check identities with eIDAS qualified certificates | `elsi.*`, `decentralizedIam.vcAuthentication.vcverifier.deployment.eidas` | — | `identity.issuer` |
 
 ### Access
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `access.verification` | Check incoming credentials against the issuers the data space trusts, and hand out access tokens | `decentralizedIam.vcAuthentication.*`, `registration.*` | postgres, certs |
-| `access.policies` | Enforce the access policies you define on every request to your services | `decentralizedIam.odrlAuthorization.*` | postgres, certs |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `access.verification` | Check incoming credentials against the issuers the data space trusts, and hand out access tokens | `decentralizedIam.vcAuthentication.*`, `registration.*` | postgres | — |
+| `access.policies` | Enforce the access policies you define on every request to your services | `decentralizedIam.odrlAuthorization.*` | postgres | — |
 
 ### Data
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `data.scorpio` | An NGSI-LD context broker as the data service | `scorpio.*` | postgres (PostGIS) |
-| `data.external` | Protect data services you run yourself | `decentralizedIam.odrlAuthorization.apisix.routes` | `access.policies` |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `data.scorpio` | An NGSI-LD context broker as the data service | `scorpio.*` | postgres (PostGIS) | — |
+| `data.external` | Protect data services you run yourself | `decentralizedIam.odrlAuthorization.apisix.routes` | — | `access.policies` |
 
 ### Contracts and marketplace
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `contract.tmforum` | Standard TMForum APIs for product offerings, orders and contracts | `tm-forum-api.*` | postgres |
-| `contract.management` | Turn orders into access policies automatically | `contract-management.*` | `contract.tmforum`, `access.policies` |
-| `market.local` | A marketplace of your own, where customers browse and order your offerings | `marketplace.*` | mongo, `contract.tmforum` |
-| `market.central` | Publish into the data space's central marketplace | `contract-management.*` (central endpoints) | `contract.tmforum` |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `contract.tmforum` | Standard TMForum APIs for product offerings, orders and contracts | `tm-forum-api.*` | postgres | — |
+| `contract.management` | Turn orders into access policies automatically | `contract-management.*` | — | `contract.tmforum`, `access.policies` |
+| `market.local` | A marketplace of your own, where customers browse and order your offerings | `marketplace.*` | mongo | `contract.tmforum` |
+| `market.central` | Publish into the data space's central marketplace | `contract-management.*` (central endpoints) | — | `contract.tmforum` |
 
 ### Interoperability
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `dsp.edc` | Negotiate contracts and transfer data over the Dataspace Protocol, with decentralized identity (DCP) | `fdsc-edc.*`, `identityhub.*` | postgres, vault, certs |
-| `dsp.rainbow` | The Dataspace Protocol through a lightweight implementation written in Rust | `rainbow.*` | postgres |
-| `dsp.config` | Serve `/.well-known/data-space-configuration` | `dataSpaceConfig.*` | certs |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `dsp.edc` | Negotiate contracts and transfer data over the Dataspace Protocol, with decentralized identity (DCP) | `fdsc-edc.*`, `identityhub.*` | postgres, vault | — |
+| `dsp.rainbow` | The Dataspace Protocol through a lightweight implementation written in Rust | `rainbow.*` | postgres | — |
+| `dsp.config` | Serve `/.well-known/data-space-configuration` | `dataSpaceConfig.*` | — | — |
 
 ### Consent
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `consent.provider` | Enforce data-subject consent on provider APIs | `consent-facade.*`, `consent-owner-resolver.*` | `access.policies` |
-| `consent.authority` *(Operator)* | Run the data space's consent manager | trust-anchor `consentManagement.*`, `consent-manager.*`, `consent-facade.*` | postgres |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `consent.provider` | Enforce data-subject consent on provider APIs | `consent-facade.*`, `consent-owner-resolver.*` | — | `access.policies` |
+| `consent.authority` *(Operator)* | Run the data space's consent manager | trust-anchor `consentManagement.*`, `consent-manager.*`, `consent-facade.*` | — | — |
 
 ### Trust anchor (trust-anchor chart, Operator role)
 

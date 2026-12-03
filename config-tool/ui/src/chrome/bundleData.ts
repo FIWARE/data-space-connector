@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { fetchFoundations } from '../api/foundations'
 import { fetchInfrastructure } from '../api/infrastructure'
+import { fetchRoles } from '../api/roles'
 import { useStore } from '../state/context'
 import type { Action } from '../state/reducer'
 
@@ -21,6 +22,9 @@ const loadInfrastructure: Load = (chart, version, signal) =>
 
 const loadFoundations: Load = (chart, version, signal) =>
   fetchFoundations(chart, version, signal).then((list) => ({ type: 'foundationsLoaded', foundations: list.foundations }))
+
+const loadRoles: Load = (chart, version, signal) =>
+  fetchRoles(chart, version, signal).then((c) => ({ type: 'rolesLoaded', presets: Object.fromEntries(c.roles.map((r) => [r.id, r.features])) }))
 
 const INFRASTRUCTURE_FAILED: Action = { type: 'infrastructureFailed' }
 
@@ -59,12 +63,14 @@ function useKeyedLoad(chart: string, chartVersion: string, known: boolean, load:
   return error?.key === key ? error.message : undefined
 }
 
-/** Loads the dependencies and the foundations (the per-host defaults derive from Stage 3's hosts, even if Stage 3
- *  was skipped) for the current chart@version; returns the first fetch error. */
+/** Loads the dependencies, the foundations (the per-host defaults derive from Stage 3's hosts, even if Stage 3 was
+ *  skipped) and the role presets for the current chart@version; returns the first fetch error. Without the presets an
+ *  unrecorded feature counts as off, so their error is not shown: the stages that need the catalogue report it. */
 export function useBundleData(): string | undefined {
   const { state } = useStore()
   const { chart, chartVersion } = state.answers.target
   const infraError = useKeyedLoad(chart, chartVersion, state.dependencies !== undefined, loadInfrastructure, INFRASTRUCTURE_FAILED)
   const foundationsError = useKeyedLoad(chart, chartVersion, state.foundations !== undefined, loadFoundations)
+  useKeyedLoad(chart, chartVersion, state.rolePresets !== undefined, loadRoles)
   return infraError ?? foundationsError
 }

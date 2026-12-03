@@ -12,7 +12,7 @@ import (
 
 const (
 	chartsDir       = repoRoot + "/charts/"
-	missingKeyError = "feature %s: chart key %s not in charts/%s (values.schema.json/values.yaml)"
+	missingKeyError = "feature %s: chart key %s not in charts/%s; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go"
 )
 
 func chartKeys(t *testing.T, chart string) *ChartKeys {
@@ -175,8 +175,8 @@ func TestFeatureChartKeysMisspelled(t *testing.T) {
 	}
 	got := missingFeatureKeys(t, features, map[string]*ChartKeys{})
 	want := []string{
-		"feature data.scorpio: chart key scorpoi not in charts/data-space-connector (values.schema.json/values.yaml)",
-		"feature ta.registry: chart key trusted-issuers-list.enabeld not in charts/trust-anchor (values.schema.json/values.yaml)",
+		"feature data.scorpio: chart key scorpoi not in charts/data-space-connector; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
+		"feature ta.registry: chart key trusted-issuers-list.enabeld not in charts/trust-anchor; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("missing = %q, want %q", got, want)

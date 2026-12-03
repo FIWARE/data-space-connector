@@ -57,7 +57,7 @@ and the two are unrelated.
 against `values.yaml` and the conditions only. Generating one for it would change behaviour for its users.
 
 A Go test checks every `keys` entry and `renders[].path` of each chart's latest bundle against `charts/<chart>/`, and
-fails with `feature <id>: chart key <path> not in charts/<chart> (values.schema.json/values.yaml)`. Older bundles are
+fails with `feature <id>: chart key <path> not in charts/<chart>; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go`. Older bundles are
 skipped, because the repository only holds the current charts. A key set only in a subchart's own values goes in the
 `model.SubchartOnlyKeys` table, which names the subchart, the version the key was checked against and its default. A second test
 fails a row that `ChartKeys` resolves by now. US-11.6 will reuse `ChartKeys` from CI.

@@ -1123,14 +1123,18 @@ render none; questions configure them.
 
 Feature leaves carry provenance `feature.<id>` (a shared path lists every owner), and a loaded hand edit at a render
 path is pinned like any foundation target. A feature with a single switch no other writer shares has a `recognize:`
-toggle rule at it, so a generated file reloads to the same feature states. `internal/render/presets_test.go` renders
+toggle rule at it, so a generated file reloads to the same feature states. A feature with several switches
+(`dsp.edc`, `access.*`, `obs.*`, `consent.provider`, `identity.vcoperator`), or one sharing a switch
+(`contract.management`/`market.central`, `identity.issuer` with the Keycloak mode), has no single state to read back:
+its switches load as pinned hand edits, and Stage 5 shows the preset. Open the `.dscprofile.yaml` instead to restore
+every toggle. `internal/render/presets_test.go` renders
 each preset and compares every feature leaf with `k3s/provider.yaml`, `k3s/consumer.yaml` and `k3s/trust-anchor.yaml`.
 The profile never stores a rendered key, only `features: {<id>: {enabled, source}}`.
 
 **Chart keys exist.** `model.ChartKeys` resolves a path through the chart's `values.schema.json` and, below an open
 subchart object or for `charts/trust-anchor` (no schema), through its `values.yaml` and `Chart.yaml` conditions.
 `internal/model/chartkeys_test.go` checks every `keys` entry and render path of each chart's latest bundle and fails
-with `feature <id>: chart key <path> not in charts/<chart> (values.schema.json/values.yaml)`. A key set only in a
+with `feature <id>: chart key <path> not in charts/<chart>; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go`. A key set only in a
 subchart's own values goes in `model.SubchartOnlyKeys`, one row with the subchart, the version the key was checked
 against and its default, which the preset reference test reads; re-check the rows on a dependency bump. A row the resolver finds by now fails, so drop it then.
 

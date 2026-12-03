@@ -2,7 +2,7 @@
 import type { Condition, Foundation } from '../api/foundations'
 import type { Dependency, InfraQuestion, Mode } from '../api/infrastructure'
 import type { Answers, AnswerValue, InfraChoice } from './answers'
-import { checkAnswer, featureOff, fill, resolvedAnswer, textAnswer, validAnswers, type ReservedRefs } from './foundations'
+import { checkAnswer, featureOff, fill, resolvedAnswer, textAnswer, validAnswers, type FeatureAnswers, type ReservedRefs } from './foundations'
 import { infraModeFieldId, infraQuestionFieldId, type InfraFieldId } from './openQuestions'
 
 /** The prefix of an infrastructure answer's id in templates and conditions, `model.InfraIDPrefix` in Go. */
@@ -15,13 +15,19 @@ export interface InfraContext {
   foundations: readonly Foundation[]
   reserved: ReservedRefs
   infra: Readonly<Record<string, string>>
-  features: Pick<Answers, 'role' | 'features' | 'infrastructure'>
+  features: FeatureAnswers & Pick<Answers, 'infrastructure'>
   /** The features the chosen modes exclude (`excludedFeatures`). */
   excluded: ReadonlySet<string>
 }
 
-/** The context the defaults resolve in; only well-formed answers count, as only those are rendered. */
-export function infraContext(answers: Answers, foundations: readonly Foundation[] = [], reserved: ReservedRefs, dependencies: readonly Dependency[] = []): InfraContext {
+/** The context the defaults resolve in; only well-formed answers count, as only those are rendered. A `preset`
+ *  (`featureAnswers`) decides the features the profile has not recorded. */
+export function infraContext(
+  answers: Answers & Pick<FeatureAnswers, 'preset'>,
+  foundations: readonly Foundation[] = [],
+  reserved: ReservedRefs,
+  dependencies: readonly Dependency[] = [],
+): InfraContext {
   const base = {
     values: validAnswers(answers.values, foundations, reserved),
     foundations,
@@ -118,7 +124,7 @@ function chosenModes(dependencies: readonly Dependency[], infrastructure: Record
 export function dependencyHidden(
   dep: Dependency,
   dependencies: readonly Dependency[],
-  answers: Pick<Answers, 'role' | 'features' | 'infrastructure'>,
+  answers: FeatureAnswers & Pick<Answers, 'infrastructure'>,
 ): boolean {
   const own = activeMode(dep, choiceOf(answers.infrastructure, dep.id))?.excludes ?? []
   const excluded = excludedFeatures(dependencies, answers.infrastructure)
