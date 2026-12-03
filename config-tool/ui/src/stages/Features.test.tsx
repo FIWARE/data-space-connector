@@ -105,7 +105,7 @@ function serverFeatures({ deferred = false, refuse = false } = {}) {
  *  closes the mode's `excludes` over `requires` (ADR 0030). */
 function excludingIssuer(body: FeaturesBody): FeaturesResult {
   const result = recordToggle(body)
-  const wallets: FeatureChoice = { id: WALLETS.id, offer: 'available', preset: false, enabled: true, source: 'user', deliberate: true }
+  const wallets: FeatureChoice = { id: WALLETS.id, offer: 'available', preset: false, enabled: true, source: 'user', deliberate: true, needs: [] }
   const excluded = new Set([ISSUER.id, WALLETS.id])
   const choices = [...result.choices, wallets].map((c) =>
     excluded.has(c.id) ? { ...c, offer: 'not-offered' as const, enabled: false, deliberate: false, excludedBy: KEYCLOAK } : c,
