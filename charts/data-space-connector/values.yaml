@@ -3897,8 +3897,12 @@ tracing:
     # -- Node.js auto-instrumentation agent settings.
     nodejs:
       # -- container image for the Node.js auto-instrumentation agent init
-      # container injected by the Operator.
-      image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-nodejs:0.75.0"
+      # container injected by the Operator. The agent runs in the application's own Node.js, so it has
+      # to work with its version: the marketplace logic proxy runs Node 18. 0.81.2 is the newest agent
+      # image that still supports Node 18.19+; 0.82.0 and up require Node 22 (OpenTelemetry JS SDK 3.0).
+      # It also carries the updated semantic conventions (the Operator published no 0.79/0.80 image).
+      # Revisit when the proxy moves to Node >= 20.
+      image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-nodejs:0.81.2"
   # -- priority class to be assigned to the pods
   # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
   priorityClassName: ""
