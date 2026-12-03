@@ -56,7 +56,10 @@ Decisions (the ADR in Step 8 records them; steps follow them):
 2. **Question types** map onto the existing `FoundationType`s: `string`→`string`, `bool`→`bool`,
    `enum`→`choice` (with `options`), `secretRef`→`secretName`, plus two new types: `number` (a YAML int or float) and
    `stringList` (a list of strings, kept in order). Each `renders:` path compiles to a `copy` target of the answer, so
-   the value keeps its type. These are the render functions the foundations use.
+   the value keeps its type. These are the render functions the foundations use. Neither new type is a string:
+   `FoundationType.IsString()` is a blocklist today, so it must list both, or every check that asks "is this a
+   string answer" (template refs, `when` conditions, defaults and prefixes, requirement keys, recognize rules) would
+   wrongly accept a number or a list.
 3. **`default` is display-only**: it is the chart default the field shows. It is never a derived answer, so an
    unanswered question renders no key, and an answer equal to the default does render.
 4. **Feature gating**: when the profile has a role in the catalogue, any target whose `Features` contains a feature
@@ -88,10 +91,18 @@ Decisions (the ADR in Step 8 records them; steps follow them):
      instead of being pinned, and a generated file reloads to its answers. A loader check refuses a scalar question
      without that rule.
    - `stringList` questions are not back-derived. `roundtrip` walks a sequence into index leaves
-     (`supportedModels[0]`, …), no marker can sit on a sequence item, and `readValue` refuses non-scalars. A loaded
-     list stays pinned whole (`render.pin` already pins an owned list that a hand edit touches) and renders exactly as
-     written. The page reports that question as *kept from the loaded file*: for status it counts as answered, and an
-     answer given in Stage 6 does not replace it while the pin holds. The field says so and shows the loaded value.
+     (`supportedModels[0]`, …), no marker can sit on a sequence item, and `readValue` refuses non-scalars. What happens
+     to a loaded list depends on where it came from, because `render.pin` pins only from `Report.Unknown`/`Skipped`:
+     - **Hand-written list** (no owned marker over it): its leaves are unknown, so `render.pin` pins the list whole
+       and it renders exactly as written. The page reports the question as *kept from the loaded file*: for status
+       it counts as answered, and an answer given in Stage 6 does not replace it while the pin holds. The field says
+       so and shows the loaded value.
+     - **Generated list reloaded without its profile**: its leaves are owned, so nothing pins them, and the marker
+       lists the question's answer id as `Underived`. This is the same situation as an underived infra answer today:
+       the profile has to supply the value. The question counts as unanswered, so the next generate drops the list.
+       That must not be silent: the page reports the question as *underived*, the field says the loaded file had a
+       value that could not be read back and must be answered again, and Review names it on the page (Step 7).
+       With the profile reopened alongside, the answer is in `profile.Answers` and nothing is lost.
 
 Rules for every step: the core stays free of `net/http` (`internal/layering_test.go`). The model is data in
 `model/10.16.0/bundle.yaml`, and every change to it bumps `revision` (check the current value first). No magic
@@ -110,6 +121,11 @@ Leave `Secrets` as is.
   `TypeNumber` and `TypeStringList` to `FoundationType.Check` (number: int or float, no string; stringList: a list of
   non-empty strings, capped by a named constant). Neither type may be used by a declared foundation unless the
   existing checks already allow it; keep the change minimal.
+- `FoundationType.IsString()` (`foundations.go`) is a blocklist (`t != TypeBool && t != TypeCredentialTypes`). Add
+  `TypeNumber` and `TypeStringList` to it, so neither counts as a string (Decision 2). Its callers then refuse both
+  without further change: the template ref check and the `when` condition check in `foundations.go`, the
+  default/prefix checks, `requirements.go` and `infrastructure.go`. Grep for `IsString` and confirm no other caller
+  needs a case.
 - New file `internal/model/questions.go`: `compileQuestions(b *Bundle)` runs after `compileInfrastructure`. For every
   catalogue feature of `b.Chart` with questions, it appends one `CompiledFoundation` per question: id
   `QuestionID(feature, q)`, `Stage: StageConfiguration`, `Features: [feature]`, one `copy` target per `renders`
@@ -123,10 +139,15 @@ Leave `Secrets` as is.
   - every scalar question has exactly one `recognize:` rule at its first `renders` path with its answer id and
     `stage: configuration`, and a `stringList` question has none (Decision 7). `compileQuestions` therefore runs before
     `checkRecognizedFoundations`, which then sees the question's compiled foundation and checks its stage and kind.
-    Extend that check so that `TypeNumber` is read by a `value` rule (`scalarValue` already yields int64/float64,
-    which `Check` accepts), and keep refusing a rule on `TypeStringList`;
+    Its `switch` (`model.go` ~L390) falls through to `!f.Type.IsString()`, so after the `IsString` change it refuses
+    both new types. Add an explicit `case f.Type == TypeNumber: want = KindValue` before that, so a `value` rule reads
+    a number (`scalarValue` already yields int64/float64, which `Check` accepts). `TypeStringList` stays refused by
+    the `IsString` fallthrough, which enforces "a `stringList` question has no rule" for any rule that names it;
   - the type is known; `enum` has at least one option and only `enum` has options; `Default` passes the type's
     `Check` (and is one of the options for an enum);
+  - type cases that pin the `IsString` change: a `value` rule on a `stringList` question fails; a `value` rule on a
+    `number` question loads; a `tpl` target or default that references a `number` or a `stringList` answer fails; a
+    `when` condition on either fails;
   - `renders` is not empty, and every path parses, has no wildcard and lies under one of the feature's `keys`;
   - no path is written by a foundation/infra target, a feature `renders` entry or another question
     (reuse `renderOwners`/`checkRenderCollisions`);
@@ -197,7 +218,7 @@ Fill `questions:` in `model/10.16.0/bundle.yaml` for `identity.did`, `identity.s
   - `internal/load`, table-driven over two fixtures in `internal/load/testdata/`:
     - a generated, marker-carrying file (written by `render` + `roundtrip` from a profile that answers a scalar and a
       `stringList` question): the scalar leaf is owned and its answer is derived; the list leaves are owned, with the
-      list question listed as underived on its marker;
+      list question listed as underived on its marker, and nothing is pinned;
     - a hand-written file that sets `tracing.sampler` and `dataSpaceConfig.supportedModels`: the sampler is
       recognized and answers `obs.tracing.sampler`, and the list index leaves are unknown.
   - `internal/render`, on the hand-written fixture: the recognized scalar re-renders (not pinned), the list is pinned
@@ -209,10 +230,13 @@ Add a pure core package `config-tool/internal/configuration`, importing `model`,
 - `resolve`: add `(g *Graph) Order(ids []string) []string`, a topological sort over `requires` restricted to `ids`,
   with catalogue order as the tie-break. It must be cycle-safe: it terminates, and catalogue order wins on a cycle.
   Add table-driven tests for chains, diamonds and an unrelated feature.
-- `configuration.Pages(cat, b model.Bundle, p profile.Profile, pinned []string) ([]Page, error)` returns
-  `Page{Feature string; Questions []string /* answer ids */; Answered []string; Kept []string /* pinned by the loaded file */; Missing []string /* required, neither answered nor kept */; Status Status}`.
-  `pinned` holds the chart paths of the render leaves with `Provenance.Pinned`; nil when nothing is loaded. A question
-  is kept when one of its `renders` paths, or a path under it, is pinned (Decision 7). The pages follow Decision 5:
+- `configuration.Pages(cat, b model.Bundle, p profile.Profile, loaded Loaded) ([]Page, error)` returns
+  `Page{Feature string; Questions []string /* answer ids */; Answered []string; Kept []string /* pinned by the loaded file */; Underived []string /* in a loaded marker, not read back */; Missing []string /* required, neither answered nor kept */; Status Status}`.
+  `Loaded{Pinned []string; Underived []string}` is the zero value when nothing is loaded. `Pinned` holds the chart
+  paths of the render leaves with `Provenance.Pinned`, and `Underived` the union of the load report markers'
+  `Underived` answer ids. A question is kept when one of its `renders` paths, or a path under it, is pinned. A
+  question is underived when its answer id is in `Underived` and it is neither answered nor kept; it counts as
+  unanswered for the status (Decision 7). The pages follow Decision 5:
   the features of `p.Target.Chart` that `p.FeatureOn(cat, b)` holds, and without a role also the features with an
   answered question. They come in `Order`. The `Status` constants are `defaults`/`incomplete`/`configured`; kept
   counts as answered.
@@ -225,7 +249,9 @@ Add a pure core package `config-tool/internal/configuration`, importing `model`,
     question gives `incomplete`;
   - without a role, no recorded state and no question answer there are no pages; without a role, a recorded-on
     feature gets its page, and so does a feature with an answered question (Decision 5);
-  - a question whose path is in `pinned` is listed in `Kept` and turns an untouched page into `configured`;
+  - a question whose path is in `Loaded.Pinned` is listed in `Kept` and turns an untouched page into `configured`;
+  - a list question in `Loaded.Underived` is listed in `Underived`, the page stays `defaults`, and answering it moves
+    it to `Answered`;
   - a profile on the trust-anchor chart gets only trust-anchor features.
   The required case needs a fixture bundle, because the shipped data may declare no required question.
 - Add the Stage 6 open questions to the core's open-question/unanswered computation used by `generate` if one exists.
@@ -239,7 +265,8 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
   required, docs, renders: [{path, component}]}]}`. Use `render.Targets` for `component`, as `handleFoundations` does.
 - `POST /api/configuration` takes `{profile, sourceSHA256?}`, prepares the profile like `handleFeatures`
   (`prepareProfile`), and returns `{pages: [...], needConfiguration: n}`. When a loaded file is in play, it renders
-  with the same overrides as `POST /api/render` and passes the pinned leaf paths to `Pages`. It has no side effects.
+  with the same overrides as `POST /api/render` and passes the pinned leaf paths and the
+  markers' underived answer ids to `Pages` as `configuration.Loaded`. It has no side effects.
 - Every route stays token-checked. Add both routes to the route table test in `server_test.go`, plus handler tests:
   unknown chart/version gives 404; three enabled features give three pages; answering a question changes that page's
   status and makes `POST /api/render` emit the key; an untouched page makes no key appear. Check that a profile save
@@ -255,7 +282,9 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
   or select (enum), an ordered add/remove list (stringList) and a Secret-name input (secretRef, with the existing
   Secret-name validation and the "name only, never the value" hint). It shows the chart default as placeholder text
   ("chart default: …") and never pre-fills it into the answer. Clearing a field removes the answer, which gives back
-  *unanswered*. A kept question (Decision 7) shows the loaded value and says that the loaded file's value stays.
+  *unanswered*. A kept question (Decision 7) shows the loaded value and says that the loaded file's value stays. An
+  underived question says that the loaded file had a value the tool could not read back, and that it is dropped
+  unless answered here.
   Every field carries `<AskLater field=…>`.
 - `ui/src/stages/Configuration.tsx`: renders the current page with title, summary, guide link and "Chart keys: …"
   (component list) as in MOCKUPS S6a, then its questions in declared order. A page without questions says that the
@@ -276,16 +305,18 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
   refreshes when a toggle or an answer changes. Zero hides it.
 - `stages/Review.tsx`: add a *Feature configuration* section that lists each page with its status. `defaults` reads
   *using defaults*, `incomplete` names the missing questions and links the page, and `configured` names the answered
-  questions and, separately, the ones kept from the loaded file. Without a role the section lists the pages of
-  Decision 5, so an answer recognized from a loaded file is never left out.
+  questions and, separately, the ones kept from the loaded file. On any status, a page with underived questions
+  names them as *in the loaded file, not read back: answer or it is dropped* and links the page (Decision 7). Without
+  a role the section lists the pages of Decision 5, so an answer recognized from a loaded file is never left out.
 - Vitest: the counter matches the fixture; answering the last question of a page decrements it; an untouched page
-  appears on Review as *using defaults*; and an answered page appears as configured.
+  appears on Review as *using defaults*; an answered page appears as configured; and a page with an underived list
+  question names it on Review.
 
 ### Step 8: ADR, docs and context file
 - `doc/adr/0034-config-tool-feature-configuration.md` (format of 0033) records Decisions 1–7, including the answer id
   scheme, the type mapping, display-only `default`, the render and rule gate with its no-role exception and the off
   switch exception, page order and status (with the no-role page rule), the trust-anchor limitation and the loaded
-  value handling (recognize rules for scalars, pinned lists). Add it to `doc/adr/README.md`. Update the
+  value handling (recognize rules for scalars, pinned hand-written lists, underived generated lists). Add it to `doc/adr/README.md`. Update the
   ADRs that defer to US-5.3 (0020, 0021, 0023, 0024, 0027, 0028, 0030) only where a short "resolved by ADR 0034" note
   is the convention.
 - `doc/config-tool/FEATURE_MODEL.md` (the `questions` row and catalogue section), `USER_JOURNEY.md` (Stage 5 counter,
