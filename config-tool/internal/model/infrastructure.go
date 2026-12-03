@@ -436,7 +436,7 @@ func compileInfrastructure(b *Bundle) error {
 		if j := slices.IndexFunc(b.Infrastructure[:i], func(o Dependency) bool { return o.ID == d.ID }); j >= 0 {
 			return fmt.Errorf("infrastructure[%d]: id %q is already declared by infrastructure[%d]", i, d.ID, j)
 		}
-		if err := compileModeScopes(b.Infrastructure[i].Modes, b.Features, b.foundations); err != nil {
+		if err := compileModeScopes(b.Infrastructure[i].Modes, b.Features, b.Chart, b.foundations); err != nil {
 			return fmt.Errorf("infrastructure[%d] (%s): %w", i, d.ID, err)
 		}
 		if err := checkImpliedBy(d, b.Features); err != nil {
@@ -596,9 +596,6 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 		for j, t := range m.Targets {
 			ct, err := compileInfraTarget(modeID, t.Target, when, topLevelKeys)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s: targets[%d]: %w", where, j, err)
-			}
-			if err := checkModeTargetFeatures(m, t.Features); err != nil {
 				return nil, nil, fmt.Errorf("%s: targets[%d]: %w", where, j, err)
 			}
 			ct.Features = mergeFeatures(own, t.Features)
@@ -911,12 +908,15 @@ func withoutExcluded(m Mode, features []string) []string {
 	return out
 }
 
-// checkModeTargetFeatures refuses a repeated feature and one m excludes, which would never let the target render;
-// checkFoundationFeatures checks the ids against the catalogue.
-func checkModeTargetFeatures(m Mode, features []string) error {
-	for i, id := range features {
+// checkModeTargetFeatures refuses a feature that is no catalogue feature of chart, a repeated one and one m excludes,
+// which would never let the target render. It runs before compiling, where the error can name the declared target.
+func checkModeTargetFeatures(m Mode, features []Feature, chart string, ids []string) error {
+	for i, id := range ids {
+		if err := checkFeatureID(features, chart, id); err != nil {
+			return fmt.Errorf("features[%d]: %w", i, err)
+		}
 		switch {
-		case slices.Index(features, id) < i:
+		case slices.Index(ids, id) < i:
 			return fmt.Errorf("features[%d]: %s is already listed", i, id)
 		case slices.Contains(m.Excluded, id):
 			return fmt.Errorf("features[%d]: %s is excluded by the mode", i, id)
@@ -925,9 +925,9 @@ func checkModeTargetFeatures(m Mode, features []string) error {
 	return nil
 }
 
-// compileModeScopes validates each mode's excludes against the catalogue and its omits against the declared
-// foundations fs, and sets Excluded to the excludes closed over requires.
-func compileModeScopes(modes []Mode, catalogue []Feature, fs []CompiledFoundation) error {
+// compileModeScopes validates each mode's excludes against the catalogue, its omits against the declared
+// foundations fs and its targets' features, and sets Excluded to the excludes closed over requires.
+func compileModeScopes(modes []Mode, catalogue []Feature, chart string, fs []CompiledFoundation) error {
 	for i := range modes {
 		m := &modes[i]
 		for j, id := range m.Excludes {
@@ -949,6 +949,11 @@ func compileModeScopes(modes []Mode, catalogue []Feature, fs []CompiledFoundatio
 			}
 		}
 		m.Excluded = closeExcludes(m.Excludes, catalogue)
+		for j, t := range m.Targets {
+			if err := checkModeTargetFeatures(*m, catalogue, chart, t.Features); err != nil {
+				return fmt.Errorf("modes[%d] (%s): targets[%d]: %w", i, m.ID, j, err)
+			}
+		}
 	}
 	return nil
 }

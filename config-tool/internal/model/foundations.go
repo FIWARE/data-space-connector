@@ -886,16 +886,7 @@ func setOwners(b *Bundle) {
 // checkFoundationFeatures refuses a foundation feature id that is repeated, and any foundation or target feature id
 // that names no catalogue feature of chart.
 func checkFoundationFeatures(fs []CompiledFoundation, features []Feature, chart string) error {
-	known := func(id string) error {
-		k := slices.IndexFunc(features, func(c Feature) bool { return c.ID == id })
-		switch {
-		case k < 0:
-			return fmt.Errorf("%q names no feature of the catalogue", id)
-		case features[k].Chart != chart:
-			return fmt.Errorf("%s is a feature of chart %s, not %s", id, features[k].Chart, chart)
-		}
-		return nil
-	}
+	known := func(id string) error { return checkFeatureID(features, chart, id) }
 	for i, f := range fs {
 		for j, id := range f.Features {
 			if err := known(id); err != nil {
@@ -912,6 +903,18 @@ func checkFoundationFeatures(fs []CompiledFoundation, features []Feature, chart 
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// checkFeatureID refuses an id that names no catalogue feature of chart.
+func checkFeatureID(catalogue []Feature, chart, id string) error {
+	k := slices.IndexFunc(catalogue, func(c Feature) bool { return c.ID == id })
+	switch {
+	case k < 0:
+		return fmt.Errorf("%q names no feature of the catalogue", id)
+	case catalogue[k].Chart != chart:
+		return fmt.Errorf("%s is a feature of chart %s, not %s", id, catalogue[k].Chart, chart)
 	}
 	return nil
 }

@@ -26,10 +26,19 @@
     infrastructure:
       - {id: db, title: DB, modes: [{id: bundled, label: Bundled}, {id: external, label: External, omits: [infra.db.mode]}]}
 - name: mode target names an unknown feature
-  err: '(infra.db.mode): targets[0]: features[0]: "ledger" names no feature of the catalogue'
+  err: 'infrastructure[0] (db): modes[0] (bundled): targets[0]: features[0]: "ledger" names no feature of the catalogue'
   override:
     infrastructure:
       - {id: db, title: DB, modes: [{id: bundled, label: Bundled, targets: [{path: vault.enabled, fn: const, args: [true], features: [ledger]}]}]}
+- name: unknown feature on a later mode's target names the declared target
+  err: 'infrastructure[0] (db): modes[1] (external): targets[0]: features[0]: "ledger" names no feature of the catalogue'
+  override:
+    infrastructure:
+      - id: db
+        title: DB
+        modes:
+          - {id: bundled, label: Bundled, targets: [{path: vault.enabled, fn: const, args: [true]}, {path: keycloak.enabled, fn: const, args: [true]}]}
+          - {id: external, label: External, targets: [{path: vault.enabled, fn: const, args: [false], features: [ledger]}]}
 - name: mode target repeats a feature
   err: 'modes[0] (bundled): targets[0]: features[1]: tracing is already listed'
   override:
