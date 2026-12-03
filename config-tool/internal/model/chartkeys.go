@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -83,6 +84,34 @@ func NewChartKeys(schema, values, chartYAML []byte) (*ChartKeys, error) {
 		}
 	}
 	return k, nil
+}
+
+// SubchartOnlyKey is a feature path that only a subchart's own values or conditions declare, so ChartKeys cannot see it.
+type SubchartOnlyKey struct {
+	Chart, Path string
+	// Subchart and Version name the dependency the key and Default were checked against.
+	Subchart, Version string
+	// Default is the subchart's value at Path; nil for a subtree.
+	Default any
+}
+
+// SubchartOnlyKeys are the feature paths of the shipped bundles that ChartKeys cannot resolve. Each was checked by hand
+// against the subchart release it names; re-check on a dependency bump. Tests in model and render read them.
+var SubchartOnlyKeys = []SubchartOnlyKey{
+	{Chart: "data-space-connector", Path: "decentralizedIam.odrlAuthorization.apisix.routes",
+		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4"},
+	{Chart: "data-space-connector", Path: "decentralizedIam.odrlAuthorization.apisix.enabled",
+		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4", Default: true},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.til", Subchart: "trusted-issuers-list", Version: "0.19.2"},
+}
+
+// IsCondition reports whether path is one of the chart's dependency conditions, which Helm reads as on while unset.
+func (k *ChartKeys) IsCondition(path string) bool {
+	p, err := roundtrip.ParsePath(path)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(k.conditions, func(c roundtrip.Path) bool { return c.String() == p.String() })
 }
 
 // Has reports whether the chart declares path. The schema decides down to the first node that takes arbitrary keys;

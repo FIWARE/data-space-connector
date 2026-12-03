@@ -185,10 +185,10 @@ describe('Features', () => {
   })
 
   it.each([
-    [ISSUER, ['keycloak', 'keycloak.enabled: true', 'keycloak.enabled: false'], true],
-    [BROKER, ['scorpio', 'scorpio.enabled: true', 'scorpio.enabled: false'], true],
-    [TRACING, ['tracing', 'tracing.enabled: true'], false],
-  ])('keeps the values keys of $id closed until asked', async (feature, items, writesOff) => {
+    { id: ISSUER.id, feature: ISSUER, items: ['keycloak', 'keycloak.enabled: true', 'keycloak.enabled: false'], writesOff: true },
+    { id: BROKER.id, feature: BROKER, items: ['scorpio', 'scorpio.enabled: true', 'scorpio.enabled: false'], writesOff: true },
+    { id: TRACING.id, feature: TRACING, items: ['tracing', 'tracing.enabled: true'], writesOff: false },
+  ])('keeps the values keys of $id closed until asked', async ({ feature, items, writesOff }) => {
     renderFeatures(onFeatures('consumer'))
     await findBox(feature.title)
     const button = within(rowOf(feature.title)).getByRole('button', { name: `${KEYS_TOGGLE} of ${feature.title}` })

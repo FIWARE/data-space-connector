@@ -1056,7 +1056,8 @@ their keys do not exist in the target chart. The features are grouped by capabil
 Contracts, Marketplace, Interoperability, Consent, Trust anchor, Observability) in the order of `groups`
 ([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md)). Each row has a checkbox, the title, the one-line
 `summary` (which names no component) and a badge: *required*, *recommended*, *optional* or *not offered for <Role>*,
-followed by *needs <dependency>* for each `needs` id, titled as in Stage 4. `⚙ n` appears only for a feature with open
+followed by one *needs …* hint naming the `needs` dependencies by their Stage 4 titles (their ids until Stage 4 has
+loaded), e.g. *needs PostgreSQL and Vault*. `⚙ n` appears only for a feature with open
 questions on step 6. A *Values keys* disclosure, closed by default, lists the owned `keys` under *Owns*, the
 `renders` as `path: value` under *Writes while on* and, for `whenDisabled: render`, `path: off` under *Writes while
 off*. The footer counts *n of m features on* for the target chart.
@@ -1093,7 +1094,7 @@ and every sentence shown is UI copy or bundle data. A catalogue feature may set 
 | `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them |
 | `renders` | The leaves the feature writes: `{path, value, whenDisabled, off}` |
 | `consequence` | What turning it off costs, shown in the confirmation dialog |
-| `docs` | A repository path with an optional `#anchor` into the role guides; a test checks the file exists |
+| `docs` | A repository path, with an optional `#anchor`, to the guide that explains the feature; a test checks the file exists |
 | `since`, `removedIn` | Chart versions (semver), `since` before `removedIn` |
 | `questions`, `secrets` | Reserved for US-5.3/5.5/5.6 and Epic 8: decoded, not yet used |
 
@@ -1130,8 +1131,8 @@ The profile never stores a rendered key, only `features: {<id>: {enabled, source
 subchart object or for `charts/trust-anchor` (no schema), through its `values.yaml` and `Chart.yaml` conditions.
 `internal/model/chartkeys_test.go` checks every `keys` entry and render path of each chart's latest bundle and fails
 with `feature <id>: chart key <path> not in charts/<chart> (values.schema.json/values.yaml)`. A key set only in a
-subchart's own values goes in its `subchartOnlyKeys` table, one row with the subchart and the version the key was
-checked against; re-check the rows on a dependency bump. A row the resolver finds by now fails, so drop it then.
+subchart's own values goes in `model.SubchartOnlyKeys`, one row with the subchart, the version the key was checked
+against and its default, which the preset reference test reads; re-check the rows on a dependency bump. A row the resolver finds by now fails, so drop it then.
 
 **Bundle.** Revision 27 fills every feature's new fields and `renders`, rewrites the summaries without component
 names and moves the matrix's *Required* cells to `required`.

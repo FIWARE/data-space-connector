@@ -153,7 +153,10 @@ no `enabled` key yet, so a feature that is off does not stop the chart from depl
 from the features, the rule follows through the rendered leaf without a change. A YAML comment above the rule records
 this.
 
-[ADR 0032](0032-config-tool-feature-catalogue.md) § 5 changes what "deploys" reads once features render their switches.
+**Update ([ADR 0032](0032-config-tool-feature-catalogue.md) § 5).** Since bundle revision 27 the tool renders each
+feature's switches once a role is chosen, so a production `custom` profile with `data.scorpio` off writes
+`scorpio.enabled: false` and the warning no longer names Scorpio. The limitation above now holds only for a profile
+without a role, where the chart defaults still decide.
 
 ### 7. Table paths are checked against the values schema
 

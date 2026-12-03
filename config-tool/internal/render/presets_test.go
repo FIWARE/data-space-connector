@@ -3,26 +3,20 @@ package render
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 )
 
 const (
 	chartsDir         = "../../../charts/"
 	consumerValues    = "../../../k3s/consumer.yaml"
 	trustAnchorValues = "../../../k3s/trust-anchor.yaml"
-	// conditionSeparator splits a Chart.yaml condition into the paths Helm tries in turn.
-	conditionSeparator = ","
 )
-
-// subchartOnlyDefaults are the defaults of feature paths the umbrella's values.yaml leaves unset and a subchart sets; the
-// same rows as subchartOnlyKeys in internal/model, re-check on a dependency bump.
-var subchartOnlyDefaults = map[string]any{
-	// odrl-authorization 2.4.4 (in decentralized-iam 2.1.30).
-	apisixEnabled: true,
-}
 
 // presetReference is one preset whose feature leaves must reproduce a reference values file.
 type presetReference struct {
@@ -46,10 +40,8 @@ func TestPresetsMatchReferences(t *testing.T) {
 			"tm-forum-api.enabled":        demoOn("contract.tmforum", roleProvider),
 			"contract-management.enabled": demoOn("contract.management", roleProvider),
 			"marketplace.enabled":         demoOn("market.local", roleProvider),
-			"registration.enabled": "dsp.edc is optional, so off in the preset, for " + roleProvider +
-				"; the k3s demo runs the registration Job while fdsc-edc and identityhub stay off",
-			"dataSpaceConfig.enabled": demoOn("dsp.config", roleProvider),
-			"fdsc-dashboard.enabled":  demoOn("obs.metrics", roleProvider),
+			"dataSpaceConfig.enabled":     demoOn("dsp.config", roleProvider),
+			"fdsc-dashboard.enabled":      demoOn("obs.metrics", roleProvider),
 		}},
 		{role: roleConsumer, values: consumerValues, chart: providerChart, exclusions: map[string]string{
 			"statusListServer.enabled": demoOn("identity.statuslist", roleConsumer),
@@ -61,7 +53,7 @@ func TestPresetsMatchReferences(t *testing.T) {
 		t.Run(row.role, func(t *testing.T) {
 			ref := readValues(t, row.values)
 			defaults := readValues(t, chartsDir+row.chart+"/values.yaml")
-			conditions := chartConditions(t, row.chart)
+			keys := chartKeys(t, row.chart)
 			p := presetProfile(t, bs, row.role)
 			tree := renderRole(t, bs, p, "")
 			cat, err := p.FeatureCatalogue(bs)
@@ -71,13 +63,13 @@ func TestPresetsMatchReferences(t *testing.T) {
 			for _, fp := range featurePaths(cat, row.chart) {
 				path := fp.path.String()
 				// A path the preset leaves unwritten deploys the chart default, so it is compared as well.
-				got, from := umbrellaDefault(defaults, conditions, path), "the chart default"
+				got, from := umbrellaDefault(defaults, keys, row.chart, path), "the chart default"
 				if l, ok := leafAt(tree, path); ok {
 					got, from = l.Value, l.Provenance.Foundation
 				}
 				want, ok := lookup(ref, path)
 				if !ok {
-					want = umbrellaDefault(defaults, conditions, path)
+					want = umbrellaDefault(defaults, keys, row.chart, path)
 				}
 				reason, excluded := row.exclusions[path]
 				switch {
@@ -101,14 +93,16 @@ func demoOn(feature, role string) string {
 
 // umbrellaDefault is what Helm reads at path when the values file leaves it unset: the chart's values.yaml, else a
 // subchart default, else on for a dependency condition (Helm installs a dependency whose condition has no value).
-func umbrellaDefault(defaults map[string]any, conditions map[string]bool, path string) any {
+func umbrellaDefault(defaults map[string]any, keys *model.ChartKeys, chart, path string) any {
 	if v, ok := lookup(defaults, path); ok {
 		return v
 	}
-	if v, ok := subchartOnlyDefaults[path]; ok {
-		return v
+	if i := slices.IndexFunc(model.SubchartOnlyKeys, func(s model.SubchartOnlyKey) bool {
+		return s.Chart == chart && s.Path == path
+	}); i >= 0 {
+		return model.SubchartOnlyKeys[i].Default
 	}
-	if conditions[path] {
+	if keys.IsCondition(path) {
 		return true
 	}
 	return nil
@@ -171,30 +165,14 @@ func lastWins(n *yaml.Node) (any, error) {
 	}
 }
 
-// chartConditions returns every condition path of the chart's dependencies.
-func chartConditions(t *testing.T, chart string) map[string]bool {
+// chartKeys reads the keys and dependency conditions of charts/<chart>.
+func chartKeys(t *testing.T, chart string) *model.ChartKeys {
 	t.Helper()
-	src, err := os.ReadFile(chartsDir + chart + "/Chart.yaml")
+	k, err := model.ReadChartKeys(os.DirFS(chartsDir + chart))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var c struct {
-		Dependencies []struct {
-			Condition string `yaml:"condition"`
-		} `yaml:"dependencies"`
-	}
-	if err := yaml.Unmarshal(src, &c); err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]bool{}
-	for _, d := range c.Dependencies {
-		for _, p := range strings.Split(d.Condition, conditionSeparator) {
-			if p = strings.TrimSpace(p); p != "" {
-				out[p] = true
-			}
-		}
-	}
-	return out
+	return k
 }
 
 // lookup walks the dotted feature path through nested maps; render paths hold no index or escaped dot.

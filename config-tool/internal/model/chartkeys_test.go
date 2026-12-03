@@ -15,21 +15,6 @@ const (
 	missingKeyError = "feature %s: chart key %s not in charts/%s (values.schema.json/values.yaml)"
 )
 
-// subchartOnlyKey is a feature path that only a subchart's own values or conditions declare.
-type subchartOnlyKey struct {
-	chart, path string
-	// subchart and version name the dependency the key was checked against.
-	subchart, version string
-}
-
-// subchartOnlyKeys are the feature paths ChartKeys cannot see: neither the umbrella's values.yaml nor its Chart.yaml
-// sets them. Each was checked by hand against the subchart release named here; re-check on a dependency bump.
-var subchartOnlyKeys = []subchartOnlyKey{
-	{chart, "decentralizedIam.odrlAuthorization.apisix.routes", "odrl-authorization (in decentralized-iam 2.1.30)", "2.4.4"},
-	{chart, "decentralizedIam.odrlAuthorization.apisix.enabled", "odrl-authorization (in decentralized-iam 2.1.30)", "2.4.4"},
-	{trustAnchor, "trusted-issuers-list.ingress.til", "trusted-issuers-list", "0.19.2"},
-}
-
 func chartKeys(t *testing.T, chart string) *ChartKeys {
 	t.Helper()
 	k, err := ReadChartKeys(os.DirFS(chartsDir + chart))
@@ -100,6 +85,11 @@ func TestChartKeysFixture(t *testing.T) {
 			t.Errorf("Has(%s) = %t, want %t", tc.path, got, tc.want)
 		}
 	}
+	for path, want := range map[string]bool{"a.enabled": true, "open.sub.enabled": true, "open.sub": false, "open.listed": false} {
+		if got := k.IsCondition(path); got != want {
+			t.Errorf("IsCondition(%s) = %t, want %t", path, got, want)
+		}
+	}
 }
 
 func TestReadChartKeysErrors(t *testing.T) {
@@ -138,8 +128,8 @@ func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*Cha
 			paths = append(paths, r.Path)
 		}
 		for _, p := range paths {
-			if keys.Has(p) || slices.ContainsFunc(subchartOnlyKeys, func(s subchartOnlyKey) bool {
-				return s.chart == f.Chart && s.path == p
+			if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool {
+				return s.Chart == f.Chart && s.Path == p
 			}) {
 				continue
 			}
@@ -169,9 +159,9 @@ func TestEmbeddedFeatureChartKeys(t *testing.T) {
 
 // TestSubchartOnlyKeysNeeded keeps the table minimal: a row ChartKeys already resolves is stale.
 func TestSubchartOnlyKeysNeeded(t *testing.T) {
-	for _, s := range subchartOnlyKeys {
-		if chartKeys(t, s.chart).Has(s.path) {
-			t.Errorf("subchartOnlyKeys: %s (%s %s) is in charts/%s now; drop the row", s.path, s.subchart, s.version, s.chart)
+	for _, s := range SubchartOnlyKeys {
+		if chartKeys(t, s.Chart).Has(s.Path) {
+			t.Errorf("SubchartOnlyKeys: %s (%s %s) is in charts/%s now; drop the row", s.Path, s.Subchart, s.Version, s.Chart)
 		}
 	}
 }

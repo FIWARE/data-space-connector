@@ -59,7 +59,7 @@ against `values.yaml` and the conditions only. Generating one for it would chang
 A Go test checks every `keys` entry and `renders[].path` of each chart's latest bundle against `charts/<chart>/`, and
 fails with `feature <id>: chart key <path> not in charts/<chart> (values.schema.json/values.yaml)`. Older bundles are
 skipped, because the repository only holds the current charts. A key set only in a subchart's own values goes in the
-test's `subchartOnlyKeys` table, which names the subchart and the version the key was checked against. A second test
+`model.SubchartOnlyKeys` table, which names the subchart, the version the key was checked against and its default. A second test
 fails a row that `ChartKeys` resolves by now. US-11.6 will reuse `ChartKeys` from CI.
 
 ### 4. Offer `required`
@@ -86,7 +86,7 @@ role chosen nothing renders, and the findings stay as before.
   and write `off`.
 - What Stage 5 shows, what the role-change summary lists and what the render writes cannot drift apart.
 - A misspelt or removed chart key fails the model tests, not a user's `helm install`.
-- A subchart bump can invalidate a `subchartOnlyKeys` row without a failing test; the row names the version to re-check.
+- A subchart bump can invalidate a `SubchartOnlyKeys` row without a failing test; the row names the version to re-check.
 - A bundle author has to declare each written leaf twice, once as an owned subtree in `keys` and once as a
   `renders` path. The check ties the two together.
 

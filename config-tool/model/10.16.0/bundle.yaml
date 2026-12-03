@@ -249,7 +249,9 @@ features:
   - id: access.verification
     title: Credential verification
     group: access
-    keys: [decentralizedIam.vcAuthentication]
+    # registration fills this connector's own trusted-issuers list. Its Job needs `til` and `issuer`, which questions
+    # set (US-5.3), so the feature renders no registration switch.
+    keys: [decentralizedIam.vcAuthentication, registration]
     summary: Check incoming credentials against the issuers the data space trusts, and hand out access tokens
     consequence: "Without credential verification this connector cannot accept a participant's access token."
     suggests: [access.policies]
@@ -334,7 +336,7 @@ features:
   - id: dsp.edc
     title: Dataspace Protocol (DSP)
     group: interop
-    keys: [fdsc-edc, identityhub, registration]
+    keys: [fdsc-edc, identityhub]
     summary: Negotiate contracts and transfer data over the Dataspace Protocol, with decentralized identity (DCP)
     suggests: [identity.did, dsp.config]
     needs: [postgres, vault]
@@ -342,7 +344,6 @@ features:
     renders:
       - {path: fdsc-edc.enabled, value: true, whenDisabled: render, off: false}
       - {path: identityhub.enabled, value: true}
-      - {path: registration.enabled, value: true}
   - id: dsp.rainbow
     title: Rainbow DSP
     group: interop
