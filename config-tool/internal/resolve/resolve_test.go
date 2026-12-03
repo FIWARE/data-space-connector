@@ -224,6 +224,12 @@ func TestSettle(t *testing.T) {
 			[]Change{beaten("mid", "rival")}, nil},
 		{"undecided conflict keeps the pull out", false, on("fan", "mid"), nil,
 			[]Change{pull("base", "mid")}, []Unresolved{{Feature: "fan", Other: "rival", Relation: Requires}}},
+		{"undecided conflict keeps the pulls above it out", false, on("fan2", "mid"), nil,
+			[]Change{pull("base", "mid")}, []Unresolved{{Feature: "fan2", Other: "fan", Relation: Requires}}},
+		{"undecided conflict between two pulled chains keeps both out", false, on("fan2", "top"), nil,
+			nil, []Unresolved{{Feature: "top", Other: "mid", Relation: Requires}, {Feature: "fan2", Other: "fan", Relation: Requires}}},
+		{"pulled conflict loser names its winner", false, on("fan2"), map[string]bool{"mid": true},
+			[]Change{pull("base", "mid"), beaten("fan2", "mid")}, nil},
 		{"user-on management next to a loaded-off tmforum", true, nil, map[string]bool{"contract.management": true, "contract.tmforum": false},
 			[]Change{pull("access.policies", "contract.management")},
 			[]Unresolved{{Feature: "contract.management", Other: "contract.tmforum", Relation: Requires}}},
@@ -247,6 +253,16 @@ func TestSettle(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSettleExcludedRequirement(t *testing.T) {
+	got := fixtureGraph(t).Settle(on("fan2"), nil, map[string]string{"rival": "excluded by a mode"})
+	if got.Changes != nil || got.State["fan"] {
+		t.Errorf("changes = %+v, fan on = %v; want no pull of fan, whose requirement is excluded", got.Changes, got.State["fan"])
+	}
+	if want := []Unresolved{{Feature: "fan2", Other: "fan", Relation: Requires}}; !reflect.DeepEqual(got.Unresolved, want) {
+		t.Errorf("unresolved = %+v, want %+v", got.Unresolved, want)
 	}
 }
 

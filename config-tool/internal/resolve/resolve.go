@@ -257,6 +257,10 @@ func (r *run) resolution() Resolution {
 		// Settle may pull an intermediate back on after the walk; then the walk's root is the cause that changed.
 		if c.Relation == RequiredBy && r.before[c.Because] == r.state[c.Because] {
 			c.Because = r.root[id]
+			// A conflict loser Settle had only pulled in never changed either; the winner it lost to decided.
+			if w := r.why[c.Because]; w.Relation == Conflicts && r.before[c.Because] == r.state[c.Because] {
+				c.Because, c.Relation = w.Because, Conflicts
+			}
 		}
 		res.Changes = append(res.Changes, c)
 	}
@@ -314,8 +318,8 @@ func (r *run) strong() map[string]bool {
 }
 
 // dropPulls undoes the requirements this run pulled in that no longer serve: those no remaining on feature needs
-// (a conflict loser's), and those caught in a conflict no fixed-on feature stands behind, which Settle cannot decide
-// and leaves as the input's own unmet requirement. strong features are never dropped.
+// (a conflict loser's), those caught in a conflict no fixed-on feature stands behind, and those that need a blocked
+// or off feature. The input's own unmet requirement is what stays Unresolved. strong features are never dropped.
 func (r *run) dropPulls(strong map[string]bool) {
 	pulled := func(id string) bool { return r.state[id] && !r.before[id] && r.why[id].Relation == Requires }
 	blocked := map[string]bool{}
@@ -345,12 +349,17 @@ func (r *run) dropPulls(strong map[string]bool) {
 			}
 		}
 		grew := false
-		for _, id := range r.g.ids {
-			if !pulled(id) || strong[id] || blocked[id] {
-				continue
-			}
-			if slices.ContainsFunc(r.g.conflicts[id], func(c string) bool { return r.state[c] && !strong[c] }) {
-				blocked[id], grew = true, true
+		for changed := true; changed; {
+			changed = false
+			for _, id := range r.g.ids {
+				if !pulled(id) || strong[id] || blocked[id] {
+					continue
+				}
+				undecided := slices.ContainsFunc(r.g.conflicts[id], func(c string) bool { return r.state[c] && !strong[c] })
+				unmet := slices.ContainsFunc(r.g.requires[id], func(req string) bool { return blocked[req] || !r.state[req] })
+				if undecided || unmet {
+					blocked[id], changed, grew = true, true, true
+				}
 			}
 		}
 		if !grew {
