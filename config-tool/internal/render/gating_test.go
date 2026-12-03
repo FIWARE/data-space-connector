@@ -7,6 +7,7 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
 const (
@@ -94,6 +95,88 @@ func TestFeatureGate(t *testing.T) {
 			noRole := func(p profile.Profile) profile.Profile { p.Role = ""; return p }
 			if a, b := renderRole(t, bs, noRole(off), ""), renderRole(t, bs, noRole(on), ""); !reflect.DeepEqual(a, b) {
 				t.Errorf("without a role %s off renders differently from on", tc.feature)
+			}
+		})
+	}
+}
+
+// ownedBy reports whether path p is one of feature's keys or lies below one.
+func ownedBy(t *testing.T, feature model.Feature, p string) bool {
+	t.Helper()
+	return slices.ContainsFunc(feature.Keys, func(k string) bool {
+		kp, err := roundtrip.ParsePath(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p == kp.String() || isUnder(p, kp.String())
+	})
+}
+
+// TestDisabledFeatureWritesNoKey turns each feature of the provider preset off in turn: no leaf a target writes lies
+// under the keys of a feature that is off, unless a feature that is on owns it too. Only a feature's own switch and a
+// base element of a chart list are exempt (ADR 0034, Decision 4).
+func TestDisabledFeatureWritesNoKey(t *testing.T) {
+	bs := shippedBundles(t)
+	b := providerBundle(t)
+	base := presetProfile(t, bs, roleProvider)
+	base.Answers = map[string]any{domainBase: gateDomain}
+	cat, err := base.FeatureCatalogue(bs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, feature := range cat.Features {
+		if feature.Chart != b.Chart {
+			continue
+		}
+		t.Run(feature.ID, func(t *testing.T) {
+			p := toggled(t, bs, base, map[string]bool{feature.ID: false})
+			on := p.FeatureOn(cat, b)
+			tree := renderRole(t, bs, p, "")
+			for _, l := range tree.Leaves {
+				if l.Provenance.Fn == FnFeature || l.Provenance.Origin != "" {
+					continue
+				}
+				path := l.Path.String()
+				var offOwners []string
+				ownedByOn := false
+				for _, f := range cat.Features {
+					if f.Chart != b.Chart || !ownedBy(t, f, path) {
+						continue
+					}
+					if on(f.ID) {
+						ownedByOn = true
+					} else {
+						offOwners = append(offOwners, f.ID)
+					}
+				}
+				if len(offOwners) > 0 && !ownedByOn {
+					t.Errorf("%s off: %s (from %s) lies under %v, which are off", feature.ID, path, l.Provenance.Foundation, offOwners)
+				}
+			}
+		})
+	}
+}
+
+// TestSharedOwner pins that a foundation target under the keys of two features renders while either is on.
+func TestSharedOwner(t *testing.T) {
+	const path = "contract-management.did"
+	bs := shippedBundles(t)
+	base := presetProfile(t, bs, roleProvider)
+	base.Answers = map[string]any{domainBase: gateDomain}
+	cases := []struct {
+		name string
+		set  map[string]bool
+		want bool
+	}{
+		{name: "contract.management on", set: map[string]bool{"market.central": false, "contract.management": true}, want: true},
+		{name: "market.central on", set: map[string]bool{"contract.management": false, "market.central": true}, want: true},
+		{name: "both off", set: map[string]bool{"contract.management": false, "market.central": false}, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tree := renderRole(t, bs, toggled(t, bs, base, tc.set), "")
+			if got := slices.ContainsFunc(tree.Leaves, func(l Leaf) bool { return l.Path.String() == path }); got != tc.want {
+				t.Errorf("%s rendered: %t, want %t", path, got, tc.want)
 			}
 		})
 	}

@@ -1,5 +1,5 @@
 // Package render turns profile answers into a values tree whose leaves carry provenance (ADR 0020); with a role, a
-// target gated on a feature that is off writes nothing (ADR 0034).
+// target gated on a feature that is off, or whose owning features are all off, writes nothing (ADR 0034).
 package render
 
 import (
@@ -32,15 +32,15 @@ type Options struct {
 }
 
 // Render evaluates b's foundation targets, synthetic ones included, over p's answers, then the switches of the
-// features opts.Catalogue holds. With p's role a target gated on a feature that is off writes nothing. It errors on
-// an answer b does not declare, on a derived answer its type refuses and on a role the catalogue lacks; an
-// unanswered target, one whose requires are, or one whose When does not hold writes nothing.
+// features opts.Catalogue holds. With p's role a target gated on a feature that is off, or whose owners are all off,
+// writes nothing. It errors on an answer b does not declare, on a derived answer its type refuses and on a role the
+// catalogue lacks; an unanswered target, one whose requires are, or one whose When does not hold writes nothing.
 func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	r, err := resolve(b, p)
 	if err != nil {
 		return Tree{}, err
 	}
-	r.gated = p.FeatureGated(opts.Catalogue, b)
+	r.gated, r.ownersOff = p.FeatureGated(opts.Catalogue, b), p.OwnersOff(opts.Catalogue, b)
 	leaves := []Leaf{}
 	incomplete := map[string]bool{}
 	// replaced holds the paths a rendered replacing target writes; the replaced foundation leaf there is dropped.
@@ -146,6 +146,8 @@ type resolution struct {
 	exclusion profile.Exclusion
 	// gated reports whether an item gated on features has one off (profile.Profile.FeatureGated); nil gates nothing.
 	gated func(features []string) bool
+	// ownersOff reports whether a target's owners are all off (profile.Profile.OwnersOff); nil drops nothing.
+	ownersOff func(owners []string) bool
 }
 
 // dropped reports whether target t of foundation f configures a component a chosen mode removes (ADR 0030) or is
@@ -154,9 +156,9 @@ func (r resolution) dropped(f model.CompiledFoundation, t model.CompiledTarget) 
 	return r.exclusion.Drops(t.Features, f.ID) || r.gatedOff(t)
 }
 
-// gatedOff reports whether one of t's features is off while the profile's role gates the render.
+// gatedOff reports whether, while the profile's role gates the render, one of t's features is off or all its owners are.
 func (r resolution) gatedOff(t model.CompiledTarget) bool {
-	return r.gated != nil && r.gated(t.Features)
+	return r.gated != nil && r.gated(t.Features) || r.ownersOff != nil && r.ownersOff(t.Owners)
 }
 
 // liveArg reports whether a target arg referencing refs is rendered: some ref is not an omitted foundation.

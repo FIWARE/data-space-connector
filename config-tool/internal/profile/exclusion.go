@@ -80,6 +80,18 @@ func (p Profile) FeatureGated(cat, b model.Bundle) func(features []string) bool 
 	}
 }
 
+// OwnersOff reports per target whether it has owners and every one is off as FeatureOn says, which drops it from the
+// render (model.CompiledTarget.Owners, ADR 0034). Without a role or a catalogue nothing is dropped.
+func (p Profile) OwnersOff(cat, b model.Bundle) func(owners []string) bool {
+	if p.Role == "" || cat.Chart == "" {
+		return func([]string) bool { return false }
+	}
+	on := p.FeatureOn(cat, b)
+	return func(owners []string) bool {
+		return len(owners) > 0 && !slices.ContainsFunc(owners, on)
+	}
+}
+
 // DependencyGated reports whether dependency dep of b is hidden, with features on as FeatureOn says; see
 // model.Bundle.DependencyGated.
 func (p Profile) DependencyGated(cat, b model.Bundle, dep string) bool {

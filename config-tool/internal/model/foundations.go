@@ -415,8 +415,11 @@ type CompiledTarget struct {
 	Replaces bool
 	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
 	Features []string
-	tpls     []*template.Template
-	argRefs  [][]string
+	// Owners are the chart's features whose keys hold a declared foundation's target; with a role the target renders
+	// only while one is on (ADR 0034). Nil when no feature owns the path, and for infrastructure and question targets.
+	Owners  []string
+	tpls    []*template.Template
+	argRefs [][]string
 }
 
 // Templates are the parsed args of a tpl, join or copy target, in order; nil for const.
@@ -836,6 +839,39 @@ func (f *CompiledFoundation) updateRefs() {
 		refs[r] = true
 	}
 	f.Refs = sortedSet(refs)
+}
+
+// setOwners records on each target of the declared foundations the features of b's chart whose keys hold its path,
+// so a foundation writing into a feature's subtree stops when that feature is off.
+func setOwners(b *Bundle) {
+	type owned struct {
+		id   string
+		keys []roundtrip.Path
+	}
+	var features []owned
+	for _, f := range b.Features {
+		if f.Chart != b.Chart {
+			continue
+		}
+		o := owned{id: f.ID}
+		for _, k := range f.Keys {
+			// checkKeys has parsed every key already.
+			p, _ := roundtrip.ParsePath(k)
+			o.keys = append(o.keys, p)
+		}
+		features = append(features, o)
+	}
+	for _, d := range b.Foundations {
+		i := slices.IndexFunc(b.foundations, func(c CompiledFoundation) bool { return c.ID == d.ID })
+		for j := range b.foundations[i].Targets {
+			t := &b.foundations[i].Targets[j]
+			for _, f := range features {
+				if slices.ContainsFunc(f.keys, func(k roundtrip.Path) bool { return slices.Equal(t.Path, k) || isUnder(t.Path, k) }) {
+					t.Owners = append(t.Owners, f.id)
+				}
+			}
+		}
+	}
 }
 
 // checkFoundationFeatures refuses a feature id that is repeated or names no catalogue feature of chart.
