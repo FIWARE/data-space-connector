@@ -118,13 +118,15 @@ func checkFeatureBody(t *testing.T, fb featureBody, f model.Feature, groups []mo
 		t.Fatalf("feature %s renders = %+v, want %d", f.ID, fb.Renders, len(f.Renders))
 	}
 	for j, r := range f.Renders {
-		want := model.WhenDisabledOmit
+		want, wantOff := model.WhenDisabledOmit, any(nil)
 		if r.RendersOff() {
-			want = model.WhenDisabledRender
+			want, wantOff = model.WhenDisabledRender, r.Off
 		}
 		got := fb.Renders[j]
-		if got.Path != r.Path || fmt.Sprint(got.Value) != fmt.Sprint(r.Value) || got.WhenDisabled != want {
-			t.Errorf("feature %s render %d = %+v, want path %s, value %v, whenDisabled %s", f.ID, j, got, r.Path, r.Value, want)
+		if got.Path != r.Path || fmt.Sprint(got.Value) != fmt.Sprint(r.Value) || got.WhenDisabled != want ||
+			fmt.Sprint(got.Off) != fmt.Sprint(wantOff) {
+			t.Errorf("feature %s render %d = %+v, want path %s, value %v, whenDisabled %s, off %v",
+				f.ID, j, got, r.Path, r.Value, want, wantOff)
 		}
 	}
 }

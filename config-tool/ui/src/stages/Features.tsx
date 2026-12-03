@@ -30,6 +30,8 @@ export const KEYS_TOGGLE = 'Values keys'
 export const OWNS_HEADING = 'Owns'
 /** Heading of the leaves a feature writes in its disclosure. */
 export const WRITES_HEADING = 'Writes while on'
+/** Heading of the leaves a feature writes while it is off, which overrides the chart default. */
+export const WRITES_OFF_HEADING = 'Writes while off'
 /** The confirm dialog's default answer. */
 export const KEEP_ON = 'Keep it on'
 /** The confirm dialog's answer that turns the feature off. */
@@ -48,6 +50,7 @@ function shownValue(value: unknown): string {
 /** The values keys a feature owns and the leaves it writes, behind a button that starts closed. */
 function KeysDisclosure({ feature }: { feature: Feature }) {
   const [expanded, setExpanded] = useState(false)
+  const offRenders = feature.renders.filter((r) => r.whenDisabled === 'render')
   if (feature.keys.length + feature.renders.length === 0) return null
   const id = `feature-${feature.id}-keys`
   return (
@@ -77,6 +80,20 @@ function KeysDisclosure({ feature }: { feature: Feature }) {
                   <li key={r.path}>
                     <code>
                       {r.path}: {shownValue(r.value)}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {offRenders.length > 0 && (
+            <>
+              <p className="hint">{WRITES_OFF_HEADING}</p>
+              <ul>
+                {offRenders.map((r) => (
+                  <li key={r.path}>
+                    <code>
+                      {r.path}: {shownValue(r.off)}
                     </code>
                   </li>
                 ))}

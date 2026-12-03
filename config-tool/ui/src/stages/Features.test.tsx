@@ -15,7 +15,7 @@ import { toProfile } from '../api/profile'
 import type { FeatureGroup } from '../api/roles'
 import { catalogueFeature, FEATURE_DEFAULTS, MODEL, mockApi, POSTGRES, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
 import { READ_ONLY_HINT } from './DerivedAnswers'
-import { EXCLUDED_LINK, Features, KEEP_ON, KEYS_TOGGLE, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, TURN_OFF } from './Features'
+import { EXCLUDED_LINK, Features, KEEP_ON, KEYS_TOGGLE, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, TURN_OFF, WRITES_OFF_HEADING } from './Features'
 import { counterText, excludedText, groupTitle, QUESTIONS_LEGEND, questionsMarker } from './featuresText'
 
 const HTTP_UNPROCESSABLE = 422
@@ -185,10 +185,10 @@ describe('Features', () => {
   })
 
   it.each([
-    [ISSUER, ['keycloak', 'keycloak.enabled: true']],
-    [BROKER, ['scorpio', 'scorpio.enabled: true']],
-    [TRACING, ['tracing', 'tracing.enabled: true']],
-  ])('keeps the values keys of $id closed until asked', async (feature, items) => {
+    [ISSUER, ['keycloak', 'keycloak.enabled: true', 'keycloak.enabled: false'], true],
+    [BROKER, ['scorpio', 'scorpio.enabled: true', 'scorpio.enabled: false'], true],
+    [TRACING, ['tracing', 'tracing.enabled: true'], false],
+  ])('keeps the values keys of $id closed until asked', async (feature, items, writesOff) => {
     renderFeatures(onFeatures('consumer'))
     await findBox(feature.title)
     const button = within(rowOf(feature.title)).getByRole('button', { name: `${KEYS_TOGGLE} of ${feature.title}` })
@@ -198,6 +198,7 @@ describe('Features', () => {
     expect(button).toHaveAttribute('aria-expanded', 'true')
     const listed = within(rowOf(feature.title)).getAllByRole('listitem').map((li) => li.textContent)
     expect(listed).toEqual(items)
+    expect(within(rowOf(feature.title)).queryByText(WRITES_OFF_HEADING) !== null).toBe(writesOff)
   })
 
   it('shows no values keys for a feature that owns and writes none', async () => {

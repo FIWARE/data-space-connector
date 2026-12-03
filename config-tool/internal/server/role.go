@@ -59,11 +59,12 @@ type featureBody struct {
 	Questions int `json:"questions"`
 }
 
-// featureRenderBody is one leaf a feature writes; WhenDisabled is never empty.
+// featureRenderBody is one leaf a feature writes; WhenDisabled is never empty, and Off is null unless it is render.
 type featureRenderBody struct {
 	Path         string             `json:"path"`
 	Value        any                `json:"value"`
 	WhenDisabled model.WhenDisabled `json:"whenDisabled"`
+	Off          any                `json:"off"`
 }
 
 // presetRequest is the body of POST /api/preset; SourceSHA256 names the loaded slot as on save.
@@ -143,11 +144,11 @@ func catalogueBody(b model.Bundle) rolesResponse {
 func featureBodyOf(f model.Feature) featureBody {
 	renders := make([]featureRenderBody, 0, len(f.Renders))
 	for _, r := range f.Renders {
-		when := r.WhenDisabled
-		if !r.RendersOff() {
-			when = model.WhenDisabledOmit
+		body := featureRenderBody{Path: r.Path, Value: r.Value, WhenDisabled: model.WhenDisabledOmit}
+		if r.RendersOff() {
+			body.WhenDisabled, body.Off = model.WhenDisabledRender, r.Off
 		}
-		renders = append(renders, featureRenderBody{Path: r.Path, Value: r.Value, WhenDisabled: when})
+		renders = append(renders, body)
 	}
 	return featureBody{
 		ID: f.ID, Title: f.Title, Summary: f.Summary, Group: f.Group, Consequence: f.Consequence, Chart: f.Chart,
