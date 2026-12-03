@@ -123,7 +123,8 @@ type featureChoiceBody struct {
 
 // needBody is one dependency a feature needs. Mode is check.NeedMode, which ignores a loaded owner switch (Stage 4 may
 // still show that as bundled), so an empty Mode on an on feature always comes with Reason off. Reason is empty while
-// Met; an off feature needs nothing, so its needs are met.
+// Met. An off feature's needs are met, except for a deliberately-on feature a chosen mode excludes: that one reports
+// Reason excluded.
 type needBody struct {
 	Dependency string           `json:"dependency"`
 	Mode       string           `json:"mode"`

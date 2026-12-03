@@ -30,7 +30,10 @@ export interface FeatureChoice {
   excludedBy?: string
   /** The on features that directly require this one; absent when none does. */
   requiredBy?: string[]
-  /** How the feature's infrastructure needs stand; an off feature's needs are met. */
+  /**
+   * How the feature's infrastructure needs stand. An off feature's needs are met, except for a deliberately-on
+   * feature a chosen mode excludes, which reports reason `excluded`.
+   */
   needs: FeatureNeed[]
 }
 
