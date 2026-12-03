@@ -30,7 +30,7 @@ func Unmet(b, cat model.Bundle, p profile.Profile, v render.Values) []Need {
 		if on(f.ID) {
 			for _, id := range f.Needs {
 				d, ok := b.Dependency(id)
-				if ok && p.Infrastructure[id].Mode == "" && ownership.DefaultMode(d, on, v) == "" {
+				if ok && NeedMode(d, p, on, v) == "" {
 					needs = append(needs, Need{Feature: f.ID, Dependency: id, Reason: model.NeedOff})
 				}
 			}
@@ -46,6 +46,12 @@ func Unmet(b, cat model.Bundle, p profile.Profile, v render.Values) []Need {
 		out = append(out, needs...)
 	}
 	return out
+}
+
+// NeedMode is the mode Unmet counts for d: p's chosen mode, else ownership.DefaultMode. Unlike
+// ownership.EffectiveMode it ignores a loaded owner switch, so an empty result is exactly a NeedOff.
+func NeedMode(d model.Dependency, p profile.Profile, on func(string) bool, v render.Values) string {
+	return cmp.Or(p.Infrastructure[d.ID].Mode, ownership.DefaultMode(d, on, v))
 }
 
 // needs returns one finding per unmet need of r's reason, pointing at the dependency's Stage 4 field and doc. Related

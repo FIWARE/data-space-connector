@@ -9,7 +9,7 @@ export type { FeatureChange, Relation } from './roles'
 /** Why a feature's infrastructure need is unmet, mirroring `model.NeedReason`; empty while met. */
 export type NeedReason = '' | 'off' | 'excluded'
 
-/** One Stage 4 dependency a feature needs; `mode` is the effective mode, empty when none is in force. */
+/** One Stage 4 dependency a feature needs; `mode` ignores a loaded owner switch, so empty on an on feature means `reason: off`. */
 export interface FeatureNeed {
   dependency: string
   mode: string

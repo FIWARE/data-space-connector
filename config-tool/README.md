@@ -1075,7 +1075,8 @@ off*. The footer counts *n of m features on* for the target chart.
 `POST /api/features` takes `profile`, `sourceSha256` and an optional `toggle: {feature, enabled, confirm}`, and returns
 the profile, `choices` and `resolution`. A choice has `offer`, `preset`, `enabled`, `source`, `deliberate`, while
 excluded `excludedBy`, the on features that require it as `requiredBy`, and `needs: [{dependency, mode, met, reason}]`,
-judged as the `needs` findings are. `resolution` is null without `toggle`, otherwise `changes` (`{feature, on, because,
+judged as the `needs` findings are: `mode` is the chosen mode or default in force, and a loaded owner switch counts for
+neither. Answers the render refuses do not fail the call; needs are then judged on the loaded values alone. `resolution` is null without `toggle`, otherwise `changes` (`{feature, on, because,
 relation}`), the subset needing `consent`, and `needsConsent`. A toggle that turns other features off, or moves one away
 from the loaded values file, needs `confirm: true`; until then the answer carries the request profile unchanged, so
 cancelling is a no-op. Without `toggle` it only reads the choices. No role, an unknown feature or a feature of another chart is

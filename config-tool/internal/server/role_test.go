@@ -648,6 +648,10 @@ const (
 	featureConsent     = "consent.provider"
 	featureManagement  = "contract.management"
 	tmforumOff         = "tm-forum-api:\n  enabled: false\n"
+	mongoOwnerOn       = "mongo-operator:\n  enabled: true\nmanagedMongo:\n  enabled: true\n"
+	answerDIDMethod    = "did.method"
+	answerDIDValue     = "did.value"
+	methodDIDKey       = "did:key"
 	dependencyMongo    = "mongo"
 	dependencyPostgres = "postgres"
 	dependencyKeycloak = "keycloak"
@@ -752,8 +756,12 @@ func TestFeatureNeeds(t *testing.T) {
 	provider := profile.Profile{Target: completeTarget(), Role: model.RoleProvider}
 	walletsExternal := provider.SetInfraMode(dependencyKeycloak, modeExternal)
 	walletsExternal.Features = map[string]profile.FeatureState{featureWallets: {Enabled: true, Source: profile.SourceUser}}
+	// The DID was edited, then the method switched: the render refuses it, Stage 5 must still open.
+	refusedDID := provider
+	refusedDID.Answers = map[string]any{answerDIDMethod: methodDIDKey, answerDIDValue: "did:web:example.org"}
 	tests := []struct {
 		name    string
+		load    string
 		profile profile.Profile
 		toggle  *featureToggle
 		feature string
@@ -772,11 +780,24 @@ func TestFeatureNeeds(t *testing.T) {
 		{name: "postgres met by the chart default", profile: provider, feature: featureVerification,
 			want: []needBody{{Dependency: dependencyPostgres, Mode: model.ModeBundled, Met: true}}},
 		{name: "a feature without needs", profile: provider, feature: featureManagement, want: []needBody{}},
+		// A loaded owner switch shows as bundled in Stage 4, but meets no need, so mode and reason agree on off.
+		{name: "a loaded mongo owner switch meets no need", load: mongoOwnerOn, profile: provider,
+			toggle: &featureToggle{Feature: featureMarket, Enabled: true}, feature: featureMarket,
+			want: []needBody{{Dependency: dependencyMongo, Met: false, Reason: model.NeedOff}}},
+		{name: "answers the render refuses", profile: refusedDID,
+			toggle: &featureToggle{Feature: featureMarket, Enabled: true}, feature: featureMarket,
+			want: []needBody{{Dependency: dependencyMongo, Met: false, Reason: model.NeedOff}}},
+		{name: "the chart default without a render", profile: refusedDID, feature: featureVerification,
+			want: []needBody{{Dependency: dependencyPostgres, Mode: model.ModeBundled, Met: true}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ps := newProfileSession(t)
-			status, raw, got := ps.features(featuresRequest{Profile: tc.profile, Toggle: tc.toggle}, false)
+			var sha string
+			if tc.load != "" {
+				sha = ps.load(valuesName, tc.load).SHA256
+			}
+			status, raw, got := ps.features(featuresRequest{Profile: tc.profile, SourceSHA256: sha, Toggle: tc.toggle}, false)
 			if status != http.StatusOK {
 				t.Fatalf("status = %d: %s", status, raw)
 			}

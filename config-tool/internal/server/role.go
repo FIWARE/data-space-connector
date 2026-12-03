@@ -121,8 +121,9 @@ type featureChoiceBody struct {
 	Needs []needBody `json:"needs"`
 }
 
-// needBody is one dependency a feature needs. Mode is the effective mode, empty when none is in force; Reason is
-// empty while Met. An off feature needs nothing, so its needs are met.
+// needBody is one dependency a feature needs. Mode is check.NeedMode, which ignores a loaded owner switch (Stage 4 may
+// still show that as bundled), so an empty Mode on an on feature always comes with Reason off. Reason is empty while
+// Met; an off feature needs nothing, so its needs are met.
 type needBody struct {
 	Dependency string           `json:"dependency"`
 	Mode       string           `json:"mode"`
@@ -264,7 +265,8 @@ func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
 }
 
 // featureChoices lists p's feature choices with their needs, judged as check.Unmet does over the tree rendered with
-// the loaded overrides, so Stage 5 and the needs findings agree.
+// the loaded overrides, so Stage 5 and the needs findings agree. Answers the render refuses (reported by POST
+// /api/render) fall back to the overrides alone, so they never keep Stage 5 from opening.
 func featureChoices(bundles []model.Bundle, p profile.Profile, overrides *load.Result) ([]featureChoiceBody, error) {
 	choices, err := p.FeatureChoices(bundles)
 	if err != nil {
@@ -280,7 +282,7 @@ func featureChoices(bundles []model.Bundle, p profile.Profile, overrides *load.R
 	settled := ownership.Settle(*b, p, opts.Overrides)
 	tree, err := render.Render(*b, settled, opts)
 	if err != nil {
-		return nil, err
+		tree = render.Tree{}
 	}
 	v := render.NewValues(tree, opts.Overrides)
 	unmet := map[[2]string]model.NeedReason{}
@@ -306,7 +308,7 @@ func featureChoices(bundles []model.Bundle, p profile.Profile, overrides *load.R
 		for _, id := range deps {
 			n := needBody{Dependency: id, Met: true}
 			if d, ok := b.Dependency(id); ok {
-				n.Mode, _ = ownership.EffectiveMode(d, settled, on, v)
+				n.Mode = check.NeedMode(d, settled, on, v)
 			}
 			if r, ok := unmet[[2]string{c.ID, id}]; ok {
 				n.Met, n.Reason = false, r
