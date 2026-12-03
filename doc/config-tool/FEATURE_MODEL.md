@@ -48,7 +48,8 @@ A feature declares:
 | `group` | Identity · Access · Data · Contracts · Marketplace · Interop · Consent · Observability · Operator (the trust-anchor features `ta.*`) |
 | `requires` / `suggests` / `conflicts` | Other features, resolved when toggling |
 | `needs` | Infrastructure dependencies (`postgres`, `mongo`, `certs`, `vault`) |
-| `keys` | The chart keys it owns, with the render function per key |
+| `keys` | The chart subtrees it owns |
+| `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0032](../adr/0032-config-tool-feature-catalogue.md)) |
 | `secrets` | The Secrets it needs: name, keys, class (bootstrap / external / identity) and the chart switch that owns them, see [Secret handling](SECRETS.md#what-a-connector-needs) |
 | `questions` | The ordered question list of its configuration page |
 | `docs` | Deep link into the role guides |
@@ -59,15 +60,21 @@ A feature declares:
 Toggle defaults differ from the **chart** defaults on purpose: the chart turns several
 components on by default for the local demo, the tool starts from the role.
 
+The tables below are the design view. The shipped catalogue is `features:` in
+[`model/10.16.0/bundle.yaml`](../../config-tool/model/10.16.0/bundle.yaml), with the exact `keys`, `renders` and
+`needs` per feature; [ADR 0032](../adr/0032-config-tool-feature-catalogue.md) fixes the render rule and the
+[tool README](../../config-tool/README.md#the-catalogue-in-the-bundle) lists every field. A test checks every key and
+render path against the chart's `values.schema.json` and `values.yaml`.
+
 The bundle writes `x.*` as `x`, because a key names its whole subtree, and lists concrete paths instead of
-qualifiers such as "+ ingress". Features may share keys (`vcCredentials`, `grafana`, `contract-management`).
+qualifiers such as "+ ingress". Features may share keys (`grafana`, `contract-management`).
 A shared key is needed while any feature that lists it is enabled ([ADR 0017](../adr/0017-config-tool-role-presets.md)).
 
 ### Identity
 
 | Feature | Gives you | Chart keys | Needs |
 |---|---|---|---|
-| `identity.issuer` | Issue Verifiable Credentials to your users (Keycloak, OID4VCI) | `keycloak.*`, `vcCredentials` | postgres, certs |
+| `identity.issuer` | Issue Verifiable Credentials to your users (Keycloak, OID4VCI) | `keycloak.*` | postgres, certs |
 | `identity.did` | Publish the organization's DID document (`did:web`/`did:key`) | `did.*` | certs |
 | `identity.statuslist` | Revoke issued credentials (token status list) | `statusListServer.*` | postgres |
 | `identity.vcoperator` | Manage credential definitions as Kubernetes resources | `vc-operator.*`, `vcCredentials.*` | — |
@@ -129,19 +136,19 @@ A shared key is needed while any feature that lists it is enabled ([ADR 0017](..
 
 ## Role presets
 
-`R` recommended on, `o` available off, `–` not offered (off, but the user may turn it on when the feature belongs to
-the role's chart, [ADR 0018](../adr/0018-config-tool-deliberate-choices.md)).
+`Req` required on, `R` recommended on, `o` available off, `–` not offered (off, but the user may turn it on when the
+feature belongs to the role's chart, [ADR 0018](../adr/0018-config-tool-deliberate-choices.md)).
 
 | Feature | Consumer | Provider | Consumer + Provider | Operator | Custom |
 |---|---|---|---|---|---|
-| `identity.issuer` | **R** | **R** | **R** | – | o |
-| `identity.did` | **R** | **R** | **R** | – | o |
+| `identity.issuer` | **Req** | **Req** | **Req** | – | o |
+| `identity.did` | **Req** | **Req** | **Req** | – | o |
 | `identity.statuslist` | o | o | o | – | o |
 | `identity.vcoperator` | o | o | o | – | o |
 | `identity.wallets` | o | o | o | – | o |
 | `identity.eidas` | o | o | o | – | o |
-| `access.verification` | – | **R** | **R** | – | o |
-| `access.policies` | – | **R** | **R** | – | o |
+| `access.verification` | – | **Req** | **Req** | – | o |
+| `access.policies` | – | **Req** | **Req** | – | o |
 | `data.scorpio` | – | **R** | **R** | – | o |
 | `data.external` | – | o | o | – | o |
 | `contract.tmforum` | – | o | o | – | o |
@@ -153,14 +160,15 @@ the role's chart, [ADR 0018](../adr/0018-config-tool-deliberate-choices.md)).
 | `dsp.config` | o | o | o | – | o |
 | `consent.provider` | – | o | o | – | o |
 | `consent.authority` | – | – | – | o | – |
-| `ta.registry` | – | – | – | **R** | – |
+| `ta.registry` | – | – | – | **Req** | – |
 | `ta.onboarding` | – | – | – | o | – |
 | `obs.tracing` | o | o | o | – | o |
 | `obs.traceStore` | o | o | o | – | o |
 | `obs.metrics` | o | o | o | – | o |
 
 The component matrix in [roles/README.md](../deployment-integration/roles/README.md#component-matrix) is
-authoritative: `Required` is **R**, `Optional` is o, `-` is –, and `Built into X` takes row X's value.
+authoritative: `Required` is **Req** (offer `required`, which behaves like `recommended` and only badges
+differently), `Optional` is o, `-` is –, and `Built into X` takes row X's value.
 `internal/model/rolematrix_test.go` fails when the bundle disagrees with it. Rows that no matrix component
 maps to (`data.scorpio`, `market.*`, `obs.*`, ...) follow this document.
 

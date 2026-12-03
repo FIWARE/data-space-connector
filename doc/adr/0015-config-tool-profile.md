@@ -74,7 +74,7 @@ secrets: {}
 | `catalogue` | The bundle the role presets came from, same shape as `model`. Omitted when that is `model` itself (see 7). |
 | `target` | `profile.Target` unchanged: `type` (`file`, `cluster`), `context` (the kube context *name* only), `namespace`, `createNamespace`, `releaseName`, `chart`, `chartVersion`, `environment` (`development`, `production`). |
 | `role` | Role preset id (`consumer`, `provider`, `consumer-provider`, `operator`, `custom`); omitted until Stage 2 is answered (see 7). |
-| `features` | Feature id → `{enabled, source}`, `source` one of `preset`, `loaded`, `user`. A feature the role does not offer is never enabled; `ApplyPreset` omits it (see 7). |
+| `features` | Feature id → `{enabled, source}`, `source` one of `preset`, `loaded`, `user`. A feature the role does not offer is never enabled by the preset; `ApplyPreset` omits it (see 7). The keys a feature renders are not stored. |
 | `answers` | Answer id → scalar. A slot only: CT-4 has no answer ids, so it is always `{}`. |
 | `open` | Fields deliberately left open, one mapping `{field}` per entry so a note can be added later. Field ids are `<section>.<key>`, e.g. `target.namespace`; the section names the stage. |
 | `source` | The values file the overrides layer lives in: base name, root mapping (ADR 0014; always written, `""` is the whole file), SHA-256 of its bytes. Metadata only; omitted when nothing was loaded. |
@@ -220,8 +220,15 @@ is written. `ApplyPreset` and `Validate` use the same rule (`profile.CatalogueBu
 preset is always validated against the bundle it was built from. On open, a `catalogue` the rule
 would not keep (one next to a `model` that declares roles, or of another chart) is a 422.
 
-`profile.ApplyPreset` is pure. It writes `{enabled: true, source: preset}` for a recommended
-feature and `{enabled: false, source: preset}` for an available one, and omits the rest. Toggles
+`features` maps a feature id to `{enabled, source}` and nothing else; strict decoding refuses any
+other field. `source` is `preset` (written by `ApplyPreset`), `user` (a Stage 5 toggle, sticky, ADR
+0018) or `loaded` (back-derived from the values file). Save writes the map as the UI holds it and
+open restores it unchanged. The chart keys a feature writes are never stored: the render derives
+them from this map on every run ([ADR 0032](0032-config-tool-feature-catalogue.md)), so a bundle
+revision that changes a feature's `renders` needs no profile migration.
+
+`profile.ApplyPreset` is pure. It writes `{enabled: true, source: preset}` for a required or
+recommended feature (`Offer.Recommends()`, ADR 0032) and `{enabled: false, source: preset}` for an available one, and omits the rest. Toggles
 back-derived from the loaded values file (ADR 0014, `<featureId>.enabled` at stage `features`) win
 over the preset, as `source: loaded`, so the profile never contradicts the `source` it references.
 A loaded `false` on a not-offered feature is omitted. A loaded `true` on a not-offered feature
