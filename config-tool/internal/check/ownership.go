@@ -76,7 +76,7 @@ func clusterWideOwner(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		if !ok || ref.Verified != verified {
 			continue
 		}
-		if mode, _ := ownership.EffectiveMode(d, p, v); mode != model.ModeBundled {
+		if mode, _ := ownership.EffectiveMode(d, p, nil, v); mode != model.ModeBundled {
 			continue
 		}
 		reasons := make([]string, len(ref.Reasons))

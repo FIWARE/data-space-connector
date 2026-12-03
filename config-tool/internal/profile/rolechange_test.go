@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
 const (
@@ -74,7 +76,7 @@ func TestRoleChangeTo(t *testing.T) {
 		{name: "consumer to operator", from: model.RoleConsumer, to: model.RoleOperator},
 		{name: "operator to consumer", from: model.RoleOperator, to: model.RoleConsumer},
 		{name: "switch keeps an off in-scope user toggle", from: model.RoleConsumer, to: model.RoleOperator,
-			// SetFeature refuses a feature of the other chart, but an off record of one is valid.
+			// ToggleFeature refuses a feature of the other chart, but an off record of one is valid.
 			edit:     func(p *Profile) { p.Features[featAuthority] = userState(false) },
 			wantKept: []KeptFeature{{featAuthority, false, SourceUser}}},
 		{name: "switch drops toggles of the old chart", from: model.RoleConsumer, to: model.RoleOperator,
@@ -97,11 +99,11 @@ func TestRoleChangeTo(t *testing.T) {
 			if tc.reload != nil {
 				loaded = tc.reload
 			}
-			after, sw, err := p.ApplyPreset(shipped, tc.to, loaded)
+			after, sw, settled, err := p.ApplyPreset(shipped, tc.to, loaded)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := p.RoleChangeTo(shipped, after)
+			got, err := p.RoleChangeTo(shipped, after, settled)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -189,7 +191,55 @@ func checkRoleChange(t *testing.T, shipped []model.Bundle, before Profile, recFr
 func TestRoleChangeToWithoutRole(t *testing.T) {
 	shipped := shippedBundles(t)
 	after := preset(t, shipped, model.RoleConsumer, nil, nil)
-	if _, err := dscProfile().RoleChangeTo(shipped, after); !errors.Is(err, ErrNoRole) {
+	if _, err := dscProfile().RoleChangeTo(shipped, after, resolve.Resolution{}); !errors.Is(err, ErrNoRole) {
 		t.Errorf("err = %v, want %v", err, ErrNoRole)
+	}
+}
+
+// TestRoleChangeToResolved: the summary carries only the settle changes that differ from the profile before, and lists
+// a dependency toggle that keeps its state as kept.
+func TestRoleChangeToResolved(t *testing.T) {
+	shipped := shippedBundles(t)
+	policiesOn := resolve.Change{Feature: featPolicies, On: true, Because: featExternal, Relation: resolve.Requires}
+	tests := []struct {
+		name         string
+		base         Profile
+		wantResolved []resolve.Change
+		wantEnabled  []string
+		wantKept     []KeptFeature
+	}{
+		{name: "re-apply restores what the toggle recorded", base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featExternal: true}),
+			wantResolved: []resolve.Change{}, wantEnabled: []string{},
+			wantKept: []KeptFeature{{ID: featPolicies, Enabled: true, Source: SourceDependency}, {ID: featExternal, Enabled: true, Source: SourceUser}}},
+		{name: "re-apply settles a hand-edited requirement", base: func() Profile {
+			p := preset(t, shipped, model.RoleCustom, nil, nil)
+			p.Features = map[string]FeatureState{featExternal: userState(true)}
+			return p
+		}(), wantResolved: []resolve.Change{policiesOn}, wantEnabled: []string{featPolicies},
+			wantKept: []KeptFeature{{ID: featExternal, Enabled: true, Source: SourceUser}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			after, _, settled, err := tc.base.ApplyPreset(shipped, model.RoleCustom, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(settled.Changes, policiesOn) {
+				t.Fatalf("settled = %+v, want %+v among them", settled.Changes, policiesOn)
+			}
+			rc, err := tc.base.RoleChangeTo(shipped, after, settled)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(rc.Resolved, tc.wantResolved) {
+				t.Errorf("resolved = %+v, want %+v", rc.Resolved, tc.wantResolved)
+			}
+			if !slices.Equal(rc.Enabled, tc.wantEnabled) {
+				t.Errorf("enabled = %v, want %v", rc.Enabled, tc.wantEnabled)
+			}
+			if !reflect.DeepEqual(rc.Kept, tc.wantKept) {
+				t.Errorf("kept = %+v, want %+v", rc.Kept, tc.wantKept)
+			}
+		})
 	}
 }

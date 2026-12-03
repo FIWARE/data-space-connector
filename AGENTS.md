@@ -264,11 +264,16 @@ pom.xml                       # drives local-deploy + integration tests
   target's own release `OwnRelease`; an own controller always keeps `bundled`. Rule kind `clusterWideOwner` (error);
   `check.Evaluate` and `POST /api/render` take the optional scan like `POST /api/prerequisites`. Fixed-name ClusterIssuers
   (`templates/cert-manager-issuer.yaml`) make `certManagerResources` cluster-wide too.
-- US-5.1 (#137, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0032): `model.Feature` gains `suggests`/`conflicts`/`needs`/
+- US-5.1 (#137, shipped, ADR 0032): `model.Feature` gains `suggests`/`conflicts`/`needs`/
   `docs`/`since`/`removedIn`, placeholders `questions`/`secrets`, and `renders: [{path, value, whenDisabled, off}]`. `keys` stays the
   owned subtrees, and `renders` are the leaves written. A disabled feature writes nothing unless `whenDisabled: render`, and an excluded
   one never writes. New offer `required` (= matrix *Required*), always checked via `Offer.Recommends()`. `model.ChartKeys` checks every
   key against the schema, falling back to `values.yaml`/Chart.yaml conditions below open subcharts and for trust-anchor.
+- US-5.2 (#138, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0033): pure core package `internal/resolve` (imports only
+  `model`) closes a toggle over `requires` (transitive, cycle-safe) and `conflicts` and explains each change. Profile source
+  `dependency`; `ToggleFeature` returns p unchanged plus the resolution until a change that turns features off is
+  confirmed; `ApplyPreset` settles through the same resolver. Toggles never touch `answers`/`infrastructure`. A `needs`
+  rule kind in `internal/check` reports an unmet dependency (no mode, no chart default) and links Stage 4; never switches a mode.
 
 ## Documentation
 

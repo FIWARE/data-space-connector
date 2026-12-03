@@ -215,7 +215,7 @@ target:
   environment: production
   sharedCluster: true # another connector or Trust Anchor runs here (see Cluster-wide ownership); omitted when false
 role: provider      # see Roles
-features:           # excerpt: every offered or turned-on feature; source is preset, loaded or user
+features:           # excerpt: every offered or turned-on feature; source is preset, loaded, user or dependency
   data.scorpio:
     enabled: true
     source: preset
@@ -318,14 +318,20 @@ group ids in display order, for a target. `POST /api/preset` takes `profile`,
   request.
 - **User toggles win over both** and survive a role switch within the chart. A chart switch drops them, and the
   notice names them (`chartSwitch.droppedChoices`).
+- **The preset settles over `requires` and `conflicts`** ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)).
+  User entries and every loaded toggle, also an unrecorded not-offered `false`, are fixed and never moved; what the
+  settle moves is recorded as `source: dependency`. A `dependency` entry that differs from the loaded file's value is
+  a confirmed override from Stage 5 and is kept and fixed across the re-apply; every other one is re-derived. A
+  contradiction between fixed entries stays as recorded and is the error `feature-unsatisfied`.
 - **Answers survive a role change within the chart**, also those of a feature that goes off. A chart switch keeps
   the target fields except chart and version, every open-question mark, and the answers a `recognize:` rule of the
   old bundle places in Target or Foundations (by a `recognize:` rule or its `foundations:`) that the new bundle also
   declares in `foundations:` (ADR 0020 §9); a dropped answer loses its open-question mark too. `chartSwitch.carriedAnswers` and `chartSwitch.droppedAnswers` list the
   answer ids it kept and dropped, sorted.
 - **`change` summarises a role change** when the request profile already has a role (null on the first pick):
-  `enabled` and `disabled` list the features whose effective state flips, and `kept` lists the user and loaded
-  toggles that keep it, each with its `source`. It holds ids only, in catalogue order. The effective state is the
+  `enabled` and `disabled` list the features whose effective state flips, and `kept` lists the user, loaded and
+  dependency toggles that keep it, each with its `source`. `resolved` lists the settle's changes
+  (`{feature, on, because, relation}`), which the summary words as *X turned on because Y needs it*. It holds ids only, in catalogue order. The effective state is the
   one Stage 5 shows: the recorded state, else the role's preset value. The call writes no server state, so the UI
   sends it again as the preview of a change ([ADR 0019](../doc/adr/0019-config-tool-role-change.md)).
 
@@ -568,6 +574,18 @@ severity fixed to `error` and `warning`; one finding per refused cluster-wide de
 `releaseCollision: {}` takes `field` `target.namespace` or `target.releaseName`, no `when`, stage `target`; the message
 may use `{{ .release }}`, `{{ .namespace }}`, `{{ .chart }}`, `{{ .collision }}`.
 
+`needs: {reason}` and `featureConsistency: {conflictMessage}` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md#7-rule-kinds-needs-and-featureconsistency))
+take no `field` or `when`. `needs` yields one finding per feature and dependency from `check.Unmet`, on
+`infrastructure.<dep>` with the dependency's `doc`, so the link lands on Stage 4; its message may use
+`{{ .feature }}` and `{{ .dependency }}` (titles). Reason `off`: the feature is on and the dependency has no chosen
+mode, no `chartDefault` and no `impliedBy` in force; a loaded owner switch does not count. Reason `excluded`: a
+recorded `user`, `loaded` or `dependency` entry turned the feature on and a chosen mode excludes it; a `preset` entry
+does not count. `featureConsistency` settles the full effective state with every catalogue feature fixed and yields
+one finding per pair left unresolved: `message` for a `requires` (`{{ .feature }}`, `{{ .other }}`),
+`conflictMessage` for a conflict. The 10.16.0 bundle has `feature-needs-dependency` (`off`, error),
+`feature-dependency-excluded` (`excluded`, warning) and `feature-unsatisfied` (error, stage `features`). The first
+replaces `mongo-for-local-marketplace`.
+
 ## Infrastructure (Stage 4)
 
 Stage 4 asks how each dependency the chart shares with the cluster is met
@@ -629,7 +647,7 @@ Rules, all errors in stage `infrastructure`:
 | `postgres-host-unresolved` | `external`, once per shown row whose host resolves neither from the row nor from `server` |
 | `postgres-shared-database-unset` | `external`, `shared`, no `sharedDatabase` |
 | `distinct-db-users` | `external`, `shared`, two rows resolve to the same user |
-| `mongo-for-local-marketplace` | `market.local` is on and no MongoDB mode is chosen (load does not derive it) |
+| `feature-needs-dependency` | `market.local` is on and no MongoDB mode is chosen (load does not derive it); see [Rules and findings](#rules-and-findings) |
 | `mongo-server-unset` | `market.local` is on, `external`, no `server` |
 
 `internal/render/credentials_test.go` checks the no-password rule: every question is a host name, port, database or
@@ -975,7 +993,9 @@ is on, tracing while `obs.tracing` is on, and Keycloak while `identity.issuer` i
 | `keycloak` | nothing | `url`, `realm` (`realm`), `issuer`, `credentialEndpoint`, `tokenEndpoint` (`url`, derived from `url` and `realm`) | `keycloak.enabled: false` |
 
 `bundled` of `otlp` and `keycloak` writes nothing, because the subchart switch belongs to `obs.tracing` and
-`identity.issuer` ([Features](#the-catalogue-in-the-bundle)), and `external` writes `false` only where the feature cannot switch it on again. Vault
+`identity.issuer` ([Features](#the-catalogue-in-the-bundle)), and `external` writes `false` only where the feature cannot switch it on again.
+So `otlp` declares `impliedBy: {mode: bundled, features: [obs.tracing]}`: while its mode is unset and `obs.tracing` is
+on, it runs `bundled`, and Stage 4 and the `needs` findings say so ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)). Vault
 `external` uses token auth only; the chart has no keys for AppRole or Kubernetes auth. `token` is never written, and
 the chart's `"root"` default stays inert, because every template prefers `existingSecret`. The unsealer
 (`vault.unattended.*`) is untouched. Vault `external` also `omits` the Stage 3 foundation `host.vault`: its APISIX
@@ -1062,20 +1082,39 @@ questions on step 6. A *Values keys* disclosure, closed by default, lists the ow
 `renders` as `path: value` under *Writes while on* and, for `whenDisabled: render`, `path: off` under *Writes while
 off*. The footer counts *n of m features on* for the target chart.
 
-- A toggle is recorded as `source: user` and stays so, also on a role switch within the chart.
+- A toggle is recorded as `source: user` and stays so, also on a role switch within the chart. It is closed over
+  `requires` and `conflicts` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md),
+  [Resolving toggles](../doc/config-tool/FEATURE_MODEL.md#resolving-toggles)): every other feature it moves is
+  recorded as `source: dependency`, and a `role="status"` line under the row says what changed and why, e.g.
+  *Contract management needs TMForum contract APIs and Policy enforcement — both turned on.* An on `dependency` row
+  keeps the hint *On because <requirers> need(s) it*. Nothing turns it off when its requirer goes off.
 - A feature whose state differs from the preset and did not come from it is a *deliberate choice*. It carries a
   marker such as *recommended on for Provider — you turned it off*, and Review lists it under *Deliberate choices*.
 - Turning off a required or recommended feature asks first. The dialog names the feature's `consequence` (or its `summary`) and
   links the role guide. Focus starts on *Keep it on*, Tab stays inside the dialog, and Escape keeps the feature on.
-  Every other toggle, including turning on a not-offered feature, applies at once.
-- Toggles are sent one at a time, each on top of the previous answer, so a quick second click is never lost.
+- A toggle that turns other features off, or that changes a toggle the loaded values file set, asks too, in the same
+  single dialog: *Turn off TMForum contract APIs?* lists the dependants (*Turn off all three*), a conflict reads
+  *X cannot run together with Y*, and an override names the values file. Cancel leaves the store untouched; confirm
+  sends the toggle again with `confirm: true`. Every other toggle, including turning on a not-offered feature, applies
+  at once.
+- Toggles are sent one at a time, each on top of the previous answer, so a quick second click is never lost, unless
+  it was clicked while a toggle that needs confirmation was in flight: that click is dropped, since the dialog opens.
 - A feature a chosen Stage 4 mode excludes is off and its checkbox disabled, with a note and a link to Stage 4
   ([Vault, tracing and Keycloak](#vault-tracing-and-keycloak)).
+- An unmet need shows *needs <dependency> — no mode chosen yet* (or *— its chosen mode cannot run this feature*) next
+  to the badge, with a *Stage 4* link. The tool never switches a mode.
 
-`POST /api/features` takes `profile`, `sourceSha256` and an optional `toggle: {feature, enabled}`, and returns the
-profile and `choices`: per feature `offer`, `preset`, `enabled`, `source`, `deliberate` and, while excluded,
-`excludedBy`. Without `toggle` it only reads the choices. No role, an unknown feature or a feature of another chart is
-422; turning on an excluded feature is 409. The core returns values only,
+`POST /api/features` takes `profile`, `sourceSha256` and an optional `toggle: {feature, enabled, confirm}`, and returns
+the profile, `choices` and `resolution`. A choice has `offer`, `preset`, `enabled`, `source`, `deliberate`, while
+excluded `excludedBy`, the on features that require it as `requiredBy`, and `needs: [{dependency, mode, met, reason}]`,
+judged as the `needs` findings are: `mode` is the chosen mode or default in force, and a loaded owner switch counts for
+neither. An off feature's needs are met, except for a deliberately-on feature a chosen mode excludes, which reports
+`reason: excluded`. Answers the render refuses do not fail the call; needs are then judged on the loaded values alone.
+`resolution` is null without `toggle`, otherwise `changes` (`{feature, on, because, relation}`), the subset needing
+`consent`, and `needsConsent`. A toggle that turns other features off, or moves one away from the loaded values file,
+needs `confirm: true`; until then the answer carries the request profile unchanged, so cancelling is a no-op. Without
+`toggle` it only reads the choices. No role, an unknown feature or a feature of another chart is 422; turning on an
+excluded feature is 409. The core returns values only,
 and every sentence shown is UI copy or bundle data. A catalogue feature may set `consequence:` in the bundle, and
 `go test` requires it on every feature a shipped role recommends.
 
@@ -1089,7 +1128,7 @@ and every sentence shown is UI copy or bundle data. A catalogue feature may set 
 | `id`, `title`, `summary` | `summary` is one line in the user's words; a test refuses any component name in it (matrix components, chart top-level keys, dependency names and aliases) |
 | `group` | `identity`, `access`, `data`, `contracts`, `marketplace`, `interop`, `consent`, `operator` or `observability` |
 | `chart` | The chart the feature belongs to; only that chart's roles offer it and only its render writes it |
-| `requires`, `suggests`, `conflicts` | Other feature ids, never the feature itself, and never one id in both `requires` and `conflicts`. Resolution on toggle is US-5.2 |
+| `requires`, `suggests`, `conflicts` | Other feature ids, never the feature itself, and never one id in both `requires` and `conflicts`. A toggle resolves `requires` and `conflicts` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)); a closure holding a conflict, or a role preset not closed under `requires` or not free of conflicts, fails the bundle |
 | `needs` | `infrastructure:` dependency ids of the feature's chart, shown as *needs …* |
 | `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them |
 | `renders` | The leaves the feature writes: `{path, value, whenDisabled, off}` |

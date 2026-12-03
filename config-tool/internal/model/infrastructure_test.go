@@ -513,3 +513,36 @@ func TestShippedOwnerSwitches(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckImpliedBy(t *testing.T) {
+	const dep, tracer, other, collector = "otlp", "tracing", "logging", "collector.enabled"
+	catalogue := []Feature{
+		{ID: tracer, Needs: []string{dep}, Renders: []Render{{Path: collector, Value: true}}},
+		{ID: other},
+	}
+	modes := []Mode{{ID: ModeBundled}, {ID: ModeExternal, Targets: []Target{{Path: collector, Fn: FnConst, Args: []any{false}}}}}
+	tests := []struct {
+		name        string
+		clusterWide bool
+		implied     *ImpliedBy
+		err         string
+	}{
+		{"none", false, nil, ""},
+		{"valid", false, &ImpliedBy{Mode: ModeBundled, Features: []string{tracer}}, ""},
+		{"cluster-wide", true, &ImpliedBy{Mode: ModeBundled, Features: []string{tracer}}, "cluster-wide"},
+		{"unknown mode", false, &ImpliedBy{Mode: ModeCluster, Features: []string{tracer}}, `mode "cluster" is not a mode`},
+		{"no features", false, &ImpliedBy{Mode: ModeBundled}, "features is missing"},
+		{"unknown feature", false, &ImpliedBy{Mode: ModeBundled, Features: []string{"ledger"}}, `feature "ledger" is unknown`},
+		{"feature does not need it", false, &ImpliedBy{Mode: ModeBundled, Features: []string{other}}, `feature "logging" is unknown or does not need`},
+		{"mode turns the feature's switch off", false, &ImpliedBy{Mode: ModeExternal, Features: []string{tracer}}, "writes collector.enabled false"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := Dependency{ID: dep, ClusterWide: tc.clusterWide, Modes: modes, ImpliedBy: tc.implied}
+			err := checkImpliedBy(d, catalogue)
+			if tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)) {
+				t.Errorf("checkImpliedBy = %v, want %q", err, tc.err)
+			}
+		})
+	}
+}

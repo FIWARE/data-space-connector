@@ -12,13 +12,19 @@ import (
 )
 
 const (
-	featIssuer       = "identity.issuer"
-	featDID          = "identity.did"
-	featVerification = "access.verification"
-	featScorpio      = "data.scorpio"
-	featRainbow      = "dsp.rainbow"
-	featMarketLocal  = "market.local"
-	featRegistry     = "ta.registry"
+	featIssuer        = "identity.issuer"
+	featDID           = "identity.did"
+	featVerification  = "access.verification"
+	featScorpio       = "data.scorpio"
+	featRainbow       = "dsp.rainbow"
+	featMarketLocal   = "market.local"
+	featRegistry      = "ta.registry"
+	featTMForum       = "contract.tmforum"
+	featManagement    = "contract.management"
+	featPolicies      = "access.policies"
+	featExternal      = "data.external"
+	featMarketCentral = "market.central"
+	featConsent       = "consent.provider"
 )
 
 // taFeatures are the catalogue features of chart trust-anchor, sorted.
@@ -27,12 +33,12 @@ var taFeatures = []string{"consent.authority", "ta.onboarding", featRegistry}
 // preset applies role to a fresh DSC profile, then the user toggles in sorted order.
 func preset(t *testing.T, shipped []model.Bundle, role string, loaded, toggles map[string]bool) Profile {
 	t.Helper()
-	p, _, err := dscProfile().ApplyPreset(shipped, role, loaded)
+	p, _, _, err := dscProfile().ApplyPreset(shipped, role, loaded)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range sortedKeys(toggles) {
-		if p, err = p.SetFeature(shipped, id, toggles[id]); err != nil {
+		if p, _, err = p.ToggleFeature(shipped, id, toggles[id], true, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -41,29 +47,65 @@ func preset(t *testing.T, shipped []model.Bundle, role string, loaded, toggles m
 
 func userState(enabled bool) FeatureState { return FeatureState{Enabled: enabled, Source: SourceUser} }
 
-func TestSetFeature(t *testing.T) {
+func depState(enabled bool) FeatureState {
+	return FeatureState{Enabled: enabled, Source: SourceDependency}
+}
+
+func TestToggleFeature(t *testing.T) {
 	shipped := shippedBundles(t)
+	management := preset(t, shipped, model.RoleProvider, nil, map[string]bool{featManagement: true})
 	tests := []struct {
 		name    string
 		base    Profile
 		id      string
 		enabled bool
+		// wantDeps are the entries the resolution records besides the toggle itself.
+		wantDeps map[string]FeatureState
 	}{
-		{"preset on to user off", preset(t, shipped, model.RoleProvider, nil, nil), featVerification, false},
-		{"preset off to user on", preset(t, shipped, model.RoleProvider, nil, nil), featRainbow, true},
-		{"loaded to user", preset(t, shipped, model.RoleProvider, map[string]bool{featScorpio: false}, nil), featScorpio, true},
-		{"user back to the preset value stays user", preset(t, shipped, model.RoleProvider, nil, map[string]bool{featVerification: false}), featVerification, true},
-		{"absent not-offered feature is added", preset(t, shipped, model.RoleConsumer, nil, nil), featMarketLocal, true},
+		{name: "preset on to user off", base: preset(t, shipped, model.RoleProvider, nil, nil), id: featVerification},
+		{name: "preset off to user on", base: preset(t, shipped, model.RoleProvider, nil, nil), id: featRainbow, enabled: true},
+		{name: "loaded to user", base: preset(t, shipped, model.RoleProvider, map[string]bool{featScorpio: false}, nil), id: featScorpio, enabled: true},
+		{name: "user back to the preset value stays user", base: preset(t, shipped, model.RoleProvider, nil, map[string]bool{featVerification: false}), id: featVerification, enabled: true},
+		{name: "absent not-offered feature is added with its requirement", base: preset(t, shipped, model.RoleConsumer, nil, nil),
+			id: featMarketLocal, enabled: true, wantDeps: map[string]FeatureState{featTMForum: depState(true)}},
+		{name: "wallets pull in the issuer", base: preset(t, shipped, model.RoleCustom, nil, nil),
+			id: featWallets, enabled: true, wantDeps: map[string]FeatureState{featIssuer: depState(true)}},
+		{name: "eIDAS pulls in the issuer", base: preset(t, shipped, model.RoleCustom, nil, nil),
+			id: featEIDAS, enabled: true, wantDeps: map[string]FeatureState{featIssuer: depState(true)}},
+		{name: "external data pulls in policies", base: preset(t, shipped, model.RoleCustom, nil, nil),
+			id: featExternal, enabled: true, wantDeps: map[string]FeatureState{featPolicies: depState(true)}},
+		{name: "contract management pulls in both requirements", base: preset(t, shipped, model.RoleCustom, nil, nil),
+			id: featManagement, enabled: true, wantDeps: map[string]FeatureState{featTMForum: depState(true), featPolicies: depState(true)}},
+		{name: "local marketplace pulls in TM Forum", base: preset(t, shipped, model.RoleCustom, nil, nil),
+			id: featMarketLocal, enabled: true, wantDeps: map[string]FeatureState{featTMForum: depState(true)}},
+		{name: "central marketplace pulls in TM Forum", base: preset(t, shipped, model.RoleCustom, nil, nil),
+			id: featMarketCentral, enabled: true, wantDeps: map[string]FeatureState{featTMForum: depState(true)}},
+		{name: "consent provider pulls in policies", base: preset(t, shipped, model.RoleCustom, nil, nil),
+			id: featConsent, enabled: true, wantDeps: map[string]FeatureState{featPolicies: depState(true)}},
+		{name: "a requirement already on stays as recorded", base: preset(t, shipped, model.RoleProvider, nil, nil),
+			id: featExternal, enabled: true},
+		{name: "turning a requirement off pushes its dependant out", base: management,
+			id: featTMForum, wantDeps: map[string]FeatureState{featManagement: depState(false)}},
+		{name: "turning policies off pushes out all three dependants",
+			base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featManagement: true, featExternal: true, featConsent: true}),
+			id:   featPolicies, wantDeps: map[string]FeatureState{featManagement: depState(false), featExternal: depState(false), featConsent: depState(false)}},
+		{name: "turning the issuer off pushes out wallets and eIDAS",
+			base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featWallets: true, featEIDAS: true}),
+			id:   featIssuer, wantDeps: map[string]FeatureState{featWallets: depState(false), featEIDAS: depState(false)}},
+		{name: "turning TM Forum off pushes out both marketplaces",
+			base: preset(t, shipped, model.RoleCustom, nil, map[string]bool{featMarketLocal: true, featMarketCentral: true}),
+			id:   featTMForum, wantDeps: map[string]FeatureState{featMarketLocal: depState(false), featMarketCentral: depState(false)}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			before := maps.Clone(tc.base.Features)
-			got, err := tc.base.SetFeature(shipped, tc.id, tc.enabled)
+			got, _, err := tc.base.ToggleFeature(shipped, tc.id, tc.enabled, true, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := maps.Clone(before)
 			want[tc.id] = userState(tc.enabled)
+			maps.Copy(want, tc.wantDeps)
 			if !maps.Equal(got.Features, want) {
 				t.Errorf("features = %v, want %v", got.Features, want)
 			}
@@ -77,7 +119,106 @@ func TestSetFeature(t *testing.T) {
 	}
 }
 
-func TestSetFeatureRefuses(t *testing.T) {
+// TestToggleFeaturePreview: a change that turns a feature off or moves a toggle the values file set is only previewed
+// without confirm; the result is the input itself.
+func TestToggleFeaturePreview(t *testing.T) {
+	shipped := shippedBundles(t)
+	tmforumOff := map[string]bool{featTMForum: false}
+	policiesOff := map[string]bool{featPolicies: false}
+	tests := []struct {
+		name   string
+		base   Profile
+		loaded map[string]bool
+		id     string
+		on     bool
+		// wantConsent is nil when the toggle needs no consent and is applied.
+		wantConsent []string
+	}{
+		{name: "turning off a requirement", base: preset(t, shipped, model.RoleProvider, nil, map[string]bool{featManagement: true, featMarketLocal: true}),
+			id: featTMForum, wantConsent: []string{featManagement, featMarketLocal}},
+		{name: "pulling in a loaded-off requirement", base: preset(t, shipped, model.RoleProvider, tmforumOff, nil), loaded: tmforumOff,
+			id: featManagement, on: true, wantConsent: []string{featTMForum}},
+		{name: "pulling in a recorded loaded-off requirement without the file", base: preset(t, shipped, model.RoleProvider, tmforumOff, nil),
+			id: featManagement, on: true, wantConsent: []string{featTMForum}},
+		// The loaded off of a not-offered feature is never recorded; only the loaded map tells.
+		{name: "pulling in an unrecorded loaded-off requirement", base: preset(t, shipped, model.RoleConsumer, policiesOff, nil), loaded: policiesOff,
+			id: featExternal, on: true, wantConsent: []string{featPolicies}},
+		{name: "requirement loaded on", base: preset(t, shipped, model.RoleProvider, map[string]bool{featTMForum: true}, nil),
+			loaded: map[string]bool{featTMForum: true}, id: featManagement, on: true},
+		{name: "no loaded file", base: preset(t, shipped, model.RoleProvider, nil, nil), id: featManagement, on: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in, err := Marshal(tc.base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, res, err := tc.base.ToggleFeature(shipped, tc.id, tc.on, false, tc.loaded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var consent []string
+			for _, c := range res.Consent {
+				consent = append(consent, c.Feature)
+			}
+			if !slices.Equal(consent, tc.wantConsent) {
+				t.Errorf("consent = %v, want %v", consent, tc.wantConsent)
+			}
+			if res.Pending != (tc.wantConsent != nil) {
+				t.Errorf("pending = %t, want %t", res.Pending, tc.wantConsent != nil)
+			}
+			out, err := Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if applied := string(out) != string(in); applied != (tc.wantConsent == nil) {
+				t.Errorf("applied = %t, want %t", applied, tc.wantConsent == nil)
+			}
+			if tc.wantConsent == nil {
+				return
+			}
+			confirmed, done, err := tc.base.ToggleFeature(shipped, tc.id, tc.on, true, tc.loaded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if done.Pending {
+				t.Error("confirmed toggle is still pending")
+			}
+			for _, id := range tc.wantConsent {
+				if f := confirmed.Features[id]; f.Source != SourceDependency {
+					t.Errorf("confirmed %s = %+v, want source %s", id, f, SourceDependency)
+				}
+			}
+		})
+	}
+}
+
+// TestToggleFeatureKeepsAnswers: toggles never touch answers, open questions or Stage 4 choices, so re-enabling a
+// feature finds its configuration again.
+func TestToggleFeatureKeepsAnswers(t *testing.T) {
+	shipped := shippedBundles(t)
+	start := preset(t, shipped, model.RoleProvider, nil, map[string]bool{featMarketLocal: true}).SetInfraMode(depMongo, model.ModeBundled)
+	start.Answers = map[string]any{answerMarketHost: "market.example.org"}
+	start.Open = []OpenQuestion{{answersFieldPrefix + answerDomain}}
+	off, _, err := start.ToggleFeature(shipped, featMarketLocal, false, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, _, err := off.ToggleFeature(shipped, featMarketLocal, true, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []Profile{off, on} {
+		if !reflect.DeepEqual(p.Answers, start.Answers) || !reflect.DeepEqual(p.Open, start.Open) || !reflect.DeepEqual(p.Infrastructure, start.Infrastructure) {
+			t.Errorf("answers %v, open %v, infrastructure %v; want them unchanged", p.Answers, p.Open, p.Infrastructure)
+		}
+	}
+	if !maps.Equal(on.Features, start.Features) {
+		t.Errorf("features after the round trip = %v, want %v", on.Features, start.Features)
+	}
+}
+
+func TestToggleFeatureRefuses(t *testing.T) {
 	shipped := shippedBundles(t)
 	provider := preset(t, shipped, model.RoleProvider, nil, nil)
 	tests := []struct {
@@ -93,7 +234,7 @@ func TestSetFeatureRefuses(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.base.SetFeature(shipped, tc.id, true)
+			got, _, err := tc.base.ToggleFeature(shipped, tc.id, true, true, nil)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
 			}
@@ -138,7 +279,7 @@ func TestFeatureChoices(t *testing.T) {
 			if i < 0 {
 				t.Fatalf("no choice for %s in %v", tc.want.ID, choices)
 			}
-			if choices[i] != tc.want {
+			if !reflect.DeepEqual(choices[i], tc.want) {
 				t.Errorf("choice = %+v, want %+v", choices[i], tc.want)
 			}
 		})
@@ -200,6 +341,8 @@ func TestValidateFeatureScopeAndSource(t *testing.T) {
 	}{
 		{model.RoleConsumer, featScorpio, SourceUser, ""},
 		{model.RoleConsumer, featScorpio, SourceLoaded, ""},
+		{model.RoleConsumer, featScorpio, SourceDependency, ""},
+		{model.RoleConsumer, featScorpio, "magic", `source "magic" is unknown`},
 		{model.RoleConsumer, featScorpio, SourcePreset, "cannot come from the preset"},
 		{model.RoleProvider, featRegistry, SourcePreset, "sets values of chart trust-anchor"},
 		{model.RoleProvider, featRegistry, SourceLoaded, "sets values of chart trust-anchor"},
@@ -257,7 +400,7 @@ func TestApplyPresetCarriesUserToggles(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := preset(t, shipped, tc.from, nil, tc.toggles)
-			got, sw, err := p.ApplyPreset(shipped, tc.to, tc.loaded)
+			got, sw, _, err := p.ApplyPreset(shipped, tc.to, tc.loaded)
 			if err != nil {
 				t.Fatal(err)
 			}

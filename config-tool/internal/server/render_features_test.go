@@ -26,12 +26,12 @@ func presetRenderProfile(t *testing.T, role string, toggles map[string]bool) pro
 	}
 	p := domainProfile(renderDomain)
 	p.Model = profile.ModelRef{Chart: load.DefaultChart, Version: latestChart}
-	if p, _, err = p.ApplyPreset(bs, role, nil); err != nil {
+	if p, _, _, err = p.ApplyPreset(bs, role, nil); err != nil {
 		t.Fatal(err)
 	}
 	for id, on := range toggles {
-		if p, err = p.SetFeature(bs, id, on); err != nil {
-			t.Fatalf("SetFeature(%s, %t): %v", id, on, err)
+		if p, _, err = p.ToggleFeature(bs, id, on, true, nil); err != nil {
+			t.Fatalf("ToggleFeature(%s, %t): %v", id, on, err)
 		}
 	}
 	return p

@@ -1,6 +1,6 @@
 /** UI copy of the role-change summary and its dialog (ADR 0019); the core returns ids and booleans only. */
 import type { FeatureSource } from '../api/profile'
-import type { ChartSwitch } from '../api/roles'
+import type { ChartSwitch, FeatureChange } from '../api/roles'
 
 /** Section headings of the summary, in display order. */
 export const TURNS_ON = 'Turns on'
@@ -15,9 +15,19 @@ export const KEPT_REASON: Readonly<Record<FeatureSource, string>> = {
   user: 'you set it',
   loaded: 'from your values.yaml',
   preset: 'from the role',
+  dependency: 'follows from another feature',
 }
 /** Target fields and marks a chart switch keeps. */
 export const CARRIED_FIELDS: readonly string[] = ['Namespace', 'Release name', 'Target type', 'Kube context', 'Environment', 'Open-question marks']
+
+/** A Turns on/off row whose change follows from requires or conflicts, naming the direct cause (ADR 0033). */
+export function resolvedText(change: FeatureChange, title: (id: string) => string): string {
+  const feature = title(change.feature)
+  const because = title(change.because)
+  if (change.relation === 'requires') return `${feature} turned on because ${because} needs it`
+  if (change.relation === 'requiredBy') return `${feature} turned off because it needs ${because}`
+  return `${feature} turned off because it cannot run together with ${because}`
+}
 
 /** The leading sentence of a chart switch. */
 export function chartMoveSentence(sw: ChartSwitch): string {

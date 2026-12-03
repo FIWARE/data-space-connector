@@ -160,7 +160,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 27
+revision: 29
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -815,18 +815,33 @@ rules:
     message: >-
       The shared layout needs the shared database. Without it, every component keeps a database of its own.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
-  # The chart's default deploys no MongoDB, so the marketplace would have no store.
-  - id: mongo-for-local-marketplace
+  # A feature that is on and needs a dependency with no mode, no chart default and no impliedBy in force (ADR 0033).
+  # A loaded owner switch does not count: the tool does not take the choice from it. Each finding links the dependency.
+  - id: feature-needs-dependency
     severity: error
     stage: infrastructure
-    field: infrastructure.mongo
-    when:
-      - {field: features.market.local, equals: "on"}
-      - {field: infrastructure.mongo, unset: true}
+    needs: {reason: "off"}
     message: >-
-      The local marketplace needs MongoDB. Choose how it runs, even when the loaded file already deploys one: the
-      tool does not take the choice from it.
-    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb
+      {{ .feature }} needs {{ .dependency }}, and no way to run it is chosen. Choose one in Stage 4; the tool does
+      not take the choice from the loaded file.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md
+  # A feature turned on deliberately that a chosen mode turns off again; a preset entry does not count (ADR 0033).
+  - id: feature-dependency-excluded
+    severity: warning
+    stage: infrastructure
+    needs: {reason: excluded}
+    message: >-
+      {{ .feature }} was turned on, but the chosen mode of {{ .dependency }} does not support it, so it stays off.
+      Choose another mode, or leave the feature off.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md
+  # The effective feature state breaks a requires or a conflict, e.g. a loaded or hand-edited choice (ADR 0033).
+  - id: feature-unsatisfied
+    severity: error
+    stage: features
+    featureConsistency:
+      conflictMessage: "{{ .feature }} and {{ .other }} cannot be on together. Turn one of them off."
+    message: "{{ .feature }} requires {{ .other }}, which is off. Turn {{ .other }} on, or {{ .feature }} off."
+    doc: doc/config-tool/FEATURE_MODEL.md#the-feature-catalogue
   - id: mongo-server-unset
     severity: error
     stage: infrastructure
@@ -1704,6 +1719,7 @@ infrastructure:
               (vault.hashicorp.paths.secret). The engine has to exist already: the bundled Vault's setup does not
               run against an existing one.
   # obs.tracing renders the collector switch: bundled writes nothing, external overrides it with false (ADR 0032).
+  # So an unset mode runs bundled while obs.tracing is on, which impliedBy says (ADR 0033).
   # The subchart workloads carry static env elements, which external writes as well; the elements that turn tracing
   # on stay with the feature.
   - id: otlp
@@ -1711,6 +1727,7 @@ infrastructure:
     help: Where the components send their traces.
     doc: doc/deployment-integration/observability/README.md
     features: [obs.tracing]
+    impliedBy: {mode: bundled, features: [obs.tracing]}
     modes:
       - id: bundled
         label: Deploy the OpenTelemetry Collector with the connector

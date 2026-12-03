@@ -256,7 +256,69 @@ func checkFeatures(features []Feature, chart, version string) error {
 			}
 		}
 	}
+	if err := checkSatisfiable(features); err != nil {
+		return err
+	}
 	return checkSharedRenders(features)
+}
+
+// checkSatisfiable refuses a feature that could never be enabled: its transitive requirements conflict with it or
+// with each other (US-5.2).
+func checkSatisfiable(features []Feature) error {
+	conflict := conflicting(features)
+	for i, f := range features {
+		closure := requiresClosure(features, f.ID)
+		for j, a := range closure {
+			if conflict(f.ID, a) {
+				return fmt.Errorf("features[%d] (%s): requires %s, which conflicts with it", i, f.ID, a)
+			}
+			for _, b := range closure[j+1:] {
+				if conflict(a, b) {
+					return fmt.Errorf("features[%d] (%s): requires both %s and %s, which conflict", i, f.ID, a, b)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// conflicting reports whether two features conflict; a conflict declared on either side holds both ways.
+func conflicting(features []Feature) func(a, b string) bool {
+	pairs := map[[2]string]bool{}
+	for _, f := range features {
+		for _, c := range f.Conflicts {
+			pairs[[2]string{f.ID, c}] = true
+			pairs[[2]string{c, f.ID}] = true
+		}
+	}
+	return func(a, b string) bool { return pairs[[2]string{a, b}] }
+}
+
+// requiresClosure returns the features id transitively requires, without id itself, in catalogue order.
+func requiresClosure(features []Feature, id string) []string {
+	requires := map[string][]string{}
+	for _, f := range features {
+		requires[f.ID] = f.Requires
+	}
+	seen := map[string]bool{id: true}
+	queue := []string{id}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		for _, r := range requires[n] {
+			if !seen[r] {
+				seen[r] = true
+				queue = append(queue, r)
+			}
+		}
+	}
+	var closure []string
+	for _, f := range features {
+		if f.ID != id && seen[f.ID] {
+			closure = append(closure, f.ID)
+		}
+	}
+	return closure
 }
 
 func checkFeature(f Feature) error {
@@ -496,10 +558,17 @@ func checkRole(r Role, features []Feature) error {
 			return fmt.Errorf("feature %s: offer %q is unknown", id, o)
 		}
 	}
-	for _, f := range features {
+	conflict := conflicting(features)
+	for i, f := range features {
 		o, ok := r.Features[f.ID]
 		if !ok {
 			return fmt.Errorf("feature %s is missing", f.ID)
+		}
+		// The requirement check below makes the recommended set closed under requires; it must be free of conflicts too.
+		for _, g := range features[i+1:] {
+			if o.Recommends() && r.Features[g.ID].Recommends() && conflict(f.ID, g.ID) {
+				return fmt.Errorf("recommends %s and %s, which conflict", f.ID, g.ID)
+			}
 		}
 		if o == OfferNotOffered {
 			continue

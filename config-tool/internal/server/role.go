@@ -7,9 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
 const (
@@ -92,12 +96,40 @@ type featuresRequest struct {
 type featureToggle struct {
 	Feature string `json:"feature"`
 	Enabled bool   `json:"enabled"`
+	// Confirm consents to the changes a previous call listed under the resolution's consent (ADR 0033).
+	Confirm bool `json:"confirm"`
 }
 
-// featuresResponse carries the profile after the toggle and every feature of the role's chart.
+// featuresResponse carries the profile after the toggle and every feature of the role's chart. Resolution is null
+// without a toggle; with needsConsent set the profile is the request's as prepared, so a cancel changes nothing.
 type featuresResponse struct {
-	Profile profile.Profile         `json:"profile"`
-	Choices []profile.FeatureChoice `json:"choices"`
+	Profile    profile.Profile     `json:"profile"`
+	Choices    []featureChoiceBody `json:"choices"`
+	Resolution *resolutionBody     `json:"resolution"`
+}
+
+// resolutionBody is what a toggle changes beyond the toggled feature, and which of those changes need consent.
+type resolutionBody struct {
+	Changes      []resolve.Change `json:"changes"`
+	Consent      []resolve.Change `json:"consent"`
+	NeedsConsent bool             `json:"needsConsent"`
+}
+
+// featureChoiceBody is a choice plus how its infrastructure needs stand (ADR 0033).
+type featureChoiceBody struct {
+	profile.FeatureChoice
+	Needs []needBody `json:"needs"`
+}
+
+// needBody is one dependency a feature needs. Mode is check.NeedMode, which ignores a loaded owner switch (Stage 4 may
+// still show that as bundled), so an empty Mode on an on feature always comes with Reason off. Reason is empty while
+// Met. An off feature's needs are met, except for a deliberately-on feature a chosen mode excludes: that one reports
+// Reason excluded.
+type needBody struct {
+	Dependency string           `json:"dependency"`
+	Mode       string           `json:"mode"`
+	Met        bool             `json:"met"`
+	Reason     model.NeedReason `json:"reason"`
 }
 
 // handleRoles lists the roles and features offered for chart@version; an empty version means the latest.
@@ -174,11 +206,11 @@ func (s *Server) handlePreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, sw, err := p.ApplyPreset(bundles, req.Role, loadedToggles(res))
+	out, sw, settled, err := p.ApplyPreset(bundles, req.Role, loadedToggles(res))
 	var change *profile.RoleChange
 	if err == nil && p.Role != "" {
 		var rc profile.RoleChange
-		rc, err = p.RoleChangeTo(bundles, out)
+		rc, err = p.RoleChangeTo(bundles, out, settled)
 		change = &rc
 	}
 	switch {
@@ -205,15 +237,19 @@ func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := req.Profile
-	if _, ok := s.prepareProfile(w, bundles, &p, req.SourceSHA256); !ok {
+	res, ok := s.prepareProfile(w, bundles, &p, req.SourceSHA256)
+	if !ok {
 		return
 	}
+	var resolution *resolutionBody
 	if req.Toggle != nil {
-		p, err = p.SetFeature(bundles, req.Toggle.Feature, req.Toggle.Enabled)
+		var t profile.Toggle
+		p, t, err = p.ToggleFeature(bundles, req.Toggle.Feature, req.Toggle.Enabled, req.Toggle.Confirm, loadedToggles(res))
+		resolution = &resolutionBody{Changes: nonNil(t.Changes), Consent: nonNil(t.Consent), NeedsConsent: t.Pending}
 	}
-	var choices []profile.FeatureChoice
+	var choices []featureChoiceBody
 	if err == nil {
-		choices, err = p.FeatureChoices(bundles)
+		choices, err = featureChoices(bundles, p, overridesFor(res, p.Model.Chart))
 	}
 	switch {
 	case errors.Is(err, profile.ErrNoRole), errors.Is(err, profile.ErrUnknownFeature),
@@ -225,8 +261,64 @@ func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 	default:
-		writeJSON(w, featuresResponse{Profile: p, Choices: choices})
+		writeJSON(w, featuresResponse{Profile: p, Choices: choices, Resolution: resolution})
 	}
+}
+
+// featureChoices lists p's feature choices with their needs, judged as check.Unmet does over the tree rendered with
+// the loaded overrides, so Stage 5 and the needs findings agree. Answers the render refuses (reported by POST
+// /api/render) fall back to the overrides alone, so they never keep Stage 5 from opening.
+func featureChoices(bundles []model.Bundle, p profile.Profile, overrides *load.Result) ([]featureChoiceBody, error) {
+	choices, err := p.FeatureChoices(bundles)
+	if err != nil {
+		return nil, err
+	}
+	// prepareProfile validated p, so its bundle is shipped.
+	b := findBundle(bundles, p.Model.Chart, p.Model.Version)
+	cat, err := p.FeatureCatalogue(bundles)
+	if err != nil {
+		return nil, err
+	}
+	opts := render.Options{Overrides: overrides, Catalogue: cat}
+	settled := ownership.Settle(*b, p, opts.Overrides)
+	tree, err := render.Render(*b, settled, opts)
+	if err != nil {
+		tree = render.Tree{}
+	}
+	v := render.NewValues(tree, opts.Overrides)
+	unmet := map[[2]string]model.NeedReason{}
+	for _, n := range check.Unmet(*b, cat, settled, v) {
+		unmet[[2]string{n.Feature, n.Dependency}] = n.Reason
+	}
+	on := settled.FeatureOn(cat, *b)
+	needed := map[string][]string{}
+	for _, f := range cat.Features {
+		needed[f.ID] = f.Needs
+	}
+	out := make([]featureChoiceBody, 0, len(choices))
+	for _, c := range choices {
+		body := featureChoiceBody{FeatureChoice: c, Needs: []needBody{}}
+		deps := slices.Clone(needed[c.ID])
+		// An excluded need names a dependency whose mode turns the feature off, which it need not list in needs.
+		for k := range unmet {
+			if k[0] == c.ID && !slices.Contains(deps, k[1]) {
+				deps = append(deps, k[1])
+			}
+		}
+		slices.Sort(deps)
+		for _, id := range deps {
+			n := needBody{Dependency: id, Met: true}
+			if d, ok := b.Dependency(id); ok {
+				n.Mode = check.NeedMode(d, settled, on, v)
+			}
+			if r, ok := unmet[[2]string{c.ID, id}]; ok {
+				n.Met, n.Reason = false, r
+			}
+			body.Needs = append(body.Needs, n)
+		}
+		out = append(out, body)
+	}
+	return out, nil
 }
 
 // loadedToggles maps feature id to the toggle the loaded values file back-derived; nil without a slot.

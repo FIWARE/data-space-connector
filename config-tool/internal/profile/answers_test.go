@@ -16,6 +16,7 @@ const (
 	answerDisplayName = "org.displayName"
 	answerDomain      = "domain.base"
 	answerHost        = "host.wallet"
+	answerMarketHost  = "host.marketplace"
 )
 
 func TestValidateAnswers(t *testing.T) {
@@ -108,7 +109,7 @@ func TestApplyPresetChartSwitchCarriesFoundations(t *testing.T) {
 	if errs := p.Validate(shipped); len(errs) > 0 {
 		t.Fatalf("the provider profile does not validate: %v", errs)
 	}
-	got, sw, err := p.ApplyPreset(shipped, model.RoleOperator, nil)
+	got, sw, _, err := p.ApplyPreset(shipped, model.RoleOperator, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package profile
 import (
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -52,7 +53,8 @@ func TestFeatureChoicesExcluded(t *testing.T) {
 			base := preset(t, shipped, model.RoleProvider, nil, toggles)
 			recorded := maps.Clone(base.Features)
 			want := map[string]FeatureChoice{
-				featIssuer:  {Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourcePreset},
+				featIssuer: {Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourcePreset,
+					RequiredBy: []string{featWallets, featEIDAS}},
 				featWallets: {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
 				featEIDAS:   {Offer: model.OfferAvailable, Enabled: true, Source: SourceUser, Deliberate: true},
 			}
@@ -71,9 +73,9 @@ func TestFeatureChoicesExcluded(t *testing.T) {
 				w.ID = id
 				if tc.excluded {
 					w.Offer, w.Enabled, w.ExcludedBy = model.OfferNotOffered, false, depKeycloak
-					w.Deliberate = false
+					w.Deliberate, w.RequiredBy = false, nil
 				}
-				if got := choiceOf(t, choices, id); got != w {
+				if got := choiceOf(t, choices, id); !reflect.DeepEqual(got, w) {
 					t.Errorf("%s = %+v, want %+v", id, got, w)
 				}
 			}
@@ -88,17 +90,17 @@ func TestFeatureChoicesExcluded(t *testing.T) {
 	}
 }
 
-// TestSetFeatureExcluded: an excluded feature cannot be turned on, but can be turned off.
-func TestSetFeatureExcluded(t *testing.T) {
+// TestToggleFeatureExcluded: an excluded feature cannot be turned on, but can be turned off.
+func TestToggleFeatureExcluded(t *testing.T) {
 	shipped := shippedBundles(t)
 	p := preset(t, shipped, model.RoleProvider, nil, nil).SetInfraMode(depKeycloak, modeExternal)
 	for _, id := range issuerFamily {
-		if _, err := p.SetFeature(shipped, id, true); !errors.Is(err, ErrFeatureExcluded) {
-			t.Errorf("SetFeature(%s, on) error = %v, want %v", id, err, ErrFeatureExcluded)
+		if _, _, err := p.ToggleFeature(shipped, id, true, true, nil); !errors.Is(err, ErrFeatureExcluded) {
+			t.Errorf("ToggleFeature(%s, on) error = %v, want %v", id, err, ErrFeatureExcluded)
 		}
-		got, err := p.SetFeature(shipped, id, false)
+		got, _, err := p.ToggleFeature(shipped, id, false, true, nil)
 		if err != nil {
-			t.Fatalf("SetFeature(%s, off): %v", id, err)
+			t.Fatalf("ToggleFeature(%s, off): %v", id, err)
 		}
 		if got.Features[id] != userState(false) {
 			t.Errorf("%s = %+v, want %+v", id, got.Features[id], userState(false))
@@ -126,11 +128,11 @@ func TestRoleChangeExcluded(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			before := preset(t, shipped, model.RoleProvider, nil, tc.toggles).SetInfraMode(depKeycloak, tc.mode)
-			after, _, err := before.ApplyPreset(shipped, tc.to, nil)
+			after, _, settled, err := before.ApplyPreset(shipped, tc.to, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			rc, err := before.RoleChangeTo(shipped, after)
+			rc, err := before.RoleChangeTo(shipped, after, settled)
 			if err != nil {
 				t.Fatal(err)
 			}

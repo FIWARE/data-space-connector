@@ -281,8 +281,10 @@ you" and a "required for Provider / recommended / optional" badge. Not component
 one or several chart keys.
 
 Turning a feature on resolves its dependencies and says so in a line under the toggle:
-*"Marketplace needs MongoDB and the TMForum API — both enabled."* Turning one off that
-another needs asks, and offers to turn both off.
+*"Contract management needs TMForum contract APIs and Policy enforcement — both turned on."* Turning one off that
+another needs asks, and offers to turn both off; so does a change that overrides a setting of the loaded
+values file. A feature whose Stage 4 dependency has no mode says so and links Stage 4
+([ADR 0033](../adr/0033-config-tool-feature-resolution.md), [Resolving toggles](FEATURE_MODEL.md#resolving-toggles)).
 
 Features that are enabled but not yet configured carry a dot; the counter in the footer reads
 `3 features need configuration`.

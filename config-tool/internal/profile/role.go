@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
 // Field ids reported by Profile.Validate for the Role stage.
@@ -21,13 +22,15 @@ const (
 type FeatureSource string
 
 // Feature sources; a role change re-applies the preset only to features of SourcePreset (US-2.3).
+// SourceDependency marks a feature the resolver moved because another one requires or conflicts with it (ADR 0033).
 const (
-	SourcePreset FeatureSource = "preset"
-	SourceLoaded FeatureSource = "loaded"
-	SourceUser   FeatureSource = "user"
+	SourcePreset     FeatureSource = "preset"
+	SourceLoaded     FeatureSource = "loaded"
+	SourceUser       FeatureSource = "user"
+	SourceDependency FeatureSource = "dependency"
 )
 
-var knownSources = []FeatureSource{SourcePreset, SourceLoaded, SourceUser}
+var knownSources = []FeatureSource{SourcePreset, SourceLoaded, SourceUser, SourceDependency}
 
 // FeatureState is the recorded state of one catalogue feature.
 type FeatureState struct {
@@ -54,7 +57,7 @@ type ChartSwitch struct {
 // carriedStages are the stages whose answers survive a chart switch: they hold no chart-specific values.
 var carriedStages = []model.Stage{model.StageTarget, model.StageFoundations}
 
-// Errors of ApplyPreset and SetFeature; the API maps them to 422.
+// Errors of ApplyPreset and ToggleFeature; the API maps them to 422.
 var (
 	ErrUnknownRole       = errors.New("unknown role")
 	ErrChartSwitchLoaded = errors.New("the role deploys another chart than the loaded values file; start a new configuration to switch charts")
@@ -74,15 +77,16 @@ const msgOlderRevision = "the profile was saved with revision %d of bundle %s@%s
 // ApplyPreset sets role and its preset features; toggles from the loaded values file win over the preset,
 // and user toggles win over both (ADR 0018). It expects a normalised Model, never modifies p's maps and returns p unchanged with any error.
 // Answers are kept within a chart; a chart switch keeps only those of carriedStages the new bundle declares (ADR 0019, 0020)
-// and drops every infrastructure choice (ADR 0026).
-func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[string]bool) (Profile, *ChartSwitch, error) {
+// and drops every infrastructure choice (ADR 0026). The preset then settles over requires and conflicts without moving a
+// user, loaded or confirmed dependency toggle; the resolution's changes are recorded as source dependency (ADR 0033).
+func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[string]bool) (Profile, *ChartSwitch, resolve.Resolution, error) {
 	cat, err := CatalogueBundle(bundles, p.Model, p.Catalogue)
 	if err != nil {
-		return p, nil, err
+		return p, nil, resolve.Resolution{}, err
 	}
 	r := findRole(cat, role)
 	if r == nil {
-		return p, nil, fmt.Errorf("%w %q", ErrUnknownRole, role)
+		return p, nil, resolve.Resolution{}, fmt.Errorf("%w %q", ErrUnknownRole, role)
 	}
 
 	out := p
@@ -91,11 +95,11 @@ func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[str
 	var sw *ChartSwitch
 	if r.Chart != p.Target.Chart {
 		if p.Source != nil {
-			return p, nil, ErrChartSwitchLoaded
+			return p, nil, resolve.Resolution{}, ErrChartSwitchLoaded
 		}
 		i := slices.IndexFunc(bundles, func(b model.Bundle) bool { return b.Chart == r.Chart && b.Latest })
 		if i < 0 {
-			return p, nil, fmt.Errorf("chart %q of role %s is not shipped", r.Chart, role)
+			return p, nil, resolve.Resolution{}, fmt.Errorf("chart %q of role %s is not shipped", r.Chart, role)
 		}
 		sw = &ChartSwitch{FromChart: p.Target.Chart, FromVersion: p.Target.ChartVersion, ToChart: r.Chart, DroppedChoices: []string{}}
 		out.Model = ModelRef{Chart: r.Chart, Version: bundles[i].Version, Revision: bundles[i].Revision}
@@ -114,10 +118,10 @@ func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[str
 		})
 		out.Target.Chart, out.Target.ChartVersion = r.Chart, ""
 		if cat, err = CatalogueBundle(bundles, out.Model, p.Catalogue); err != nil {
-			return p, nil, err
+			return p, nil, resolve.Resolution{}, err
 		}
 		if r = findRole(cat, role); r == nil {
-			return p, nil, fmt.Errorf("%w %q in bundle %s@%s", ErrUnknownRole, role, cat.Chart, cat.Version)
+			return p, nil, resolve.Resolution{}, fmt.Errorf("%w %q in bundle %s@%s", ErrUnknownRole, role, cat.Chart, cat.Version)
 		}
 	}
 
@@ -135,7 +139,7 @@ func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[str
 		o, ok := r.Features[id]
 		switch {
 		case !ok:
-			return p, nil, fmt.Errorf("loaded toggle %q is not a feature of bundle %s@%s", id, cat.Chart, cat.Version)
+			return p, nil, resolve.Resolution{}, fmt.Errorf("loaded toggle %q is not a feature of bundle %s@%s", id, cat.Chart, cat.Version)
 		case loaded[id] && !inScope(cat, r, id):
 			foreign = append(foreign, id)
 		case o != model.OfferNotOffered || loaded[id]:
@@ -143,7 +147,14 @@ func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[str
 		}
 	}
 	if len(foreign) > 0 {
-		return p, nil, fmt.Errorf("%w: %s", ErrFeatureOfOtherChart, strings.Join(foreign, ", "))
+		return p, nil, resolve.Resolution{}, fmt.Errorf("%w: %s", ErrFeatureOfOtherChart, strings.Join(foreign, ", "))
+	}
+	// A dependency entry that differs from the file is a confirmed override of it; any other one is re-derived below.
+	for _, id := range sortedKeys(p.Features) {
+		f := p.Features[id]
+		if v, ok := loaded[id]; ok && f.Source == SourceDependency && f.Enabled != v && inScope(cat, r, id) {
+			features[id] = f
+		}
 	}
 	for _, id := range sortedKeys(p.Features) {
 		f := p.Features[id]
@@ -156,11 +167,41 @@ func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[str
 		}
 	}
 
-	out.Role, out.Features, out.Catalogue = role, features, nil
+	out.Role, out.Catalogue = role, nil
 	if cat.Chart != out.Model.Chart || cat.Version != out.Model.Version {
 		out.Catalogue = &ModelRef{Chart: cat.Chart, Version: cat.Version, Revision: cat.Revision}
 	}
-	return out, sw, nil
+	res := settle(cat, r, features, loaded, out.excludedFeatures(bundles))
+	out.Features = features
+	return out, sw, res, nil
+}
+
+// settle closes features over requires and conflicts in place, recording each change as source dependency. Every
+// entry not from the preset and every id of loaded is fixed, even an unrecorded not-offered false: that is still the
+// file speaking. Features of another chart than r deploys are never pulled in.
+func settle(cat model.Bundle, r *model.Role, features map[string]FeatureState, loaded map[string]bool, excluded map[string]string) resolve.Resolution {
+	state := onStates(cat, r, features, excluded)
+	fixed := map[string]bool{}
+	for id := range loaded {
+		fixed[id] = state[id]
+	}
+	for id, f := range features {
+		if f.Source != SourcePreset {
+			fixed[id] = state[id]
+		}
+	}
+	never := map[string]string{}
+	maps.Copy(never, excluded)
+	for _, f := range cat.Features {
+		if _, out := never[f.ID]; !out && !inScope(cat, r, f.ID) {
+			never[f.ID] = f.Chart
+		}
+	}
+	res := resolve.NewGraph(cat.Features).Settle(state, fixed, never)
+	for _, c := range res.Changes {
+		features[c.Feature] = FeatureState{Enabled: c.On, Source: SourceDependency}
+	}
+	return res
 }
 
 // splitAnswers carries the answer ids whose stage in model from (by its recognize: rules or foundations:)

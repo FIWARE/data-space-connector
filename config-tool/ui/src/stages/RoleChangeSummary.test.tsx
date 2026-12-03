@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Dependency } from '../api/infrastructure'
-import type { ChartSwitch, RoleCatalogue, RoleChange } from '../api/roles'
+import type { ChartSwitch, FeatureChange, RoleCatalogue, RoleChange } from '../api/roles'
 import { CERT_MANAGER, ROLES } from '../test/api'
 import { RoleChangeSummary } from './RoleChangeSummary'
 import { DROPPED, KEPT, KEPT_REASON, TURNS_OFF, TURNS_ON } from './roleChangeText'
@@ -15,6 +15,7 @@ const CHANGE: RoleChange = {
     { id: 'obs.tracing', enabled: true, source: 'user' },
     { id: 'ta.registry', enabled: false, source: 'loaded' },
   ],
+  resolved: [],
 }
 
 const items = (heading: string) => within(screen.getByRole('list', { name: heading })).getAllByRole('listitem').map((li) => li.textContent)
@@ -42,6 +43,15 @@ describe('RoleChangeSummary', () => {
   ])('%s', (_name, catalogue, sections) => {
     render(<RoleChangeSummary change={CHANGE} chartSwitch={null} catalogue={catalogue} />)
     for (const [heading, rows] of Object.entries(sections)) expect(items(heading)).toEqual(rows)
+  })
+
+  it.each<[string, FeatureChange, string, string]>([
+    ['pulled in', { feature: 'data.scorpio', on: true, because: 'identity.issuer', relation: 'requires' }, TURNS_ON, 'Context broker turned on because Credential issuer needs it'],
+    ['pushed out by a requirement', { feature: 'identity.issuer', on: false, because: 'obs.tracing', relation: 'requiredBy' }, TURNS_OFF, 'Credential issuer turned off because it needs Tracing'],
+    ['pushed out by a conflict', { feature: 'identity.issuer', on: false, because: 'data.scorpio', relation: 'conflicts' }, TURNS_OFF, 'Credential issuer turned off because it cannot run together with Context broker'],
+  ])('names the cause of a feature %s', (_name, resolved, heading, row) => {
+    render(<RoleChangeSummary change={{ ...CHANGE, resolved: [resolved] }} chartSwitch={null} catalogue={ROLES} />)
+    expect(items(heading)).toContain(row)
   })
 
   const SWITCH: ChartSwitch = {

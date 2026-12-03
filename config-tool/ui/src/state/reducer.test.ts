@@ -292,7 +292,7 @@ describe('reducer: roles', () => {
     expect(reducer(operator, action).versionOpen).toBe(true)
   })
 
-  const CHANGE: RoleChange = { fromRole: 'provider', toRole: 'operator', enabled: ['ta.registry'], disabled: [], kept: [] }
+  const CHANGE: RoleChange = { fromRole: 'provider', toRole: 'operator', enabled: ['ta.registry'], disabled: [], kept: [], resolved: [] }
   const changed = reducer(provider, { type: 'roleApplied', profile: OPERATOR, chartSwitch: SWITCH, change: CHANGE })
 
   it('records a role change with its chart switch, and nothing for the first pick', () => {
