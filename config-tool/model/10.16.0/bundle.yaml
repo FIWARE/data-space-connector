@@ -177,7 +177,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 31
+revision: 32
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -261,14 +261,17 @@ features:
     renders:
       - {path: elsi.enabled, value: true}
   # The access features switch the components, never decentralizedIam.vcAuthentication or .odrlAuthorization:
-  # vc-authentication also carries the bundled Postgres other features use (k3s/consumer.yaml does the same).
+  # vc-authentication also carries the bundled Postgres other features use (k3s/consumer.yaml does the same), so
+  # access.verification owns its components only and its keys leave managedPostgres and postgres-operator unowned.
   # The standalone credentials-config-service stays off: the verifier serves its API itself (role guide matrix).
   - id: access.verification
     title: Credential verification
     group: access
     # registration fills this connector's own trusted-issuers list. Its Job needs `til` and `issuer`, which questions
     # set (US-5.3), so the feature renders no registration switch.
-    keys: [decentralizedIam.vcAuthentication, registration]
+    keys: [decentralizedIam.vcAuthentication.vcverifier, decentralizedIam.vcAuthentication.trusted-issuers-list,
+           decentralizedIam.vcAuthentication.credentials-config-service, decentralizedIam.vcAuthentication.dss,
+           registration]
     summary: Check incoming credentials against the issuers the data space trusts, and hand out access tokens
     consequence: "Without credential verification this connector cannot accept a participant's access token."
     suggests: [access.policies]

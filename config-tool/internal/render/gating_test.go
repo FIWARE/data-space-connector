@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	gateDomain   = "example.org"
-	gateDBServer = "db.example.org"
+	gateDomain      = "example.org"
+	gateDBServer    = "db.example.org"
+	gateIssuer      = "letsencrypt-prod"
+	gateKeycloakURL = "https://keycloak.example.org"
 )
 
 // gatedLeaves are the leaves of tree written by a target of b gated on feature; a feature's own switch and a base or
@@ -112,14 +114,41 @@ func ownedBy(t *testing.T, feature model.Feature, p string) bool {
 	})
 }
 
-// TestDisabledFeatureWritesNoKey turns each feature of the provider preset off in turn: no leaf a target writes lies
-// under the keys of a feature that is off, unless a feature that is on owns it too. Only a feature's own switch and a
-// base element of a chart list are exempt (ADR 0034, Decision 4).
+// TestDisabledFeatureWritesNoKey turns each feature of the provider preset off in turn, over several Stage 4 settings:
+// no leaf a target writes lies under the keys of a feature that is off, unless a feature that is on owns it too. Only a
+// feature's own switch and a base element of a chart list are exempt (ADR 0034, Decision 4).
 func TestDisabledFeatureWritesNoKey(t *testing.T) {
 	bs := shippedBundles(t)
 	b := providerBundle(t)
-	base := presetProfile(t, bs, roleProvider)
-	base.Answers = map[string]any{domainBase: gateDomain}
+	settings := []struct {
+		name  string
+		infra map[string]profile.InfraChoice
+	}{
+		{name: "chart defaults"},
+		{name: "postgres cluster", infra: map[string]profile.InfraChoice{postgres: {Mode: model.ModeCluster}}},
+		{name: "postgres external", infra: map[string]profile.InfraChoice{
+			postgres: {Mode: model.ModeExternal, Answers: map[string]any{"server": gateDBServer}}}},
+		{name: "otlp external", infra: map[string]profile.InfraChoice{
+			"otlp": {Mode: model.ModeExternal, Answers: map[string]any{"endpoint": otlpEndpoint}}}},
+		{name: "certManager cluster", infra: map[string]profile.InfraChoice{
+			"certManager": {Mode: model.ModeCluster, Answers: map[string]any{"issuer": gateIssuer}}}},
+		{name: "keycloak external", infra: map[string]profile.InfraChoice{
+			"keycloak": {Mode: model.ModeExternal, Answers: map[string]any{"url": gateKeycloakURL}}}},
+	}
+	for _, s := range settings {
+		t.Run(s.name, func(t *testing.T) {
+			base := presetProfile(t, bs, roleProvider)
+			base.Answers = map[string]any{domainBase: gateDomain}
+			base.Infrastructure = s.infra
+			disableEachFeature(t, bs, b, base)
+		})
+	}
+}
+
+// disableEachFeature turns each feature of b's chart off in base in turn and checks that no leaf lies only under the
+// keys of features that are off and not excluded by a chosen mode.
+func disableEachFeature(t *testing.T, bs []model.Bundle, b model.Bundle, base profile.Profile) {
+	t.Helper()
 	cat, err := base.FeatureCatalogue(bs)
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +160,7 @@ func TestDisabledFeatureWritesNoKey(t *testing.T) {
 		t.Run(feature.ID, func(t *testing.T) {
 			p := toggled(t, bs, base, map[string]bool{feature.ID: false})
 			on := p.FeatureOn(cat, b)
+			excluded := p.Exclusion(b).Features
 			tree := renderRole(t, bs, p, "")
 			for _, l := range tree.Leaves {
 				if l.Provenance.Fn == FnFeature || l.Provenance.Origin != "" {
@@ -145,7 +175,8 @@ func TestDisabledFeatureWritesNoKey(t *testing.T) {
 					}
 					if on(f.ID) {
 						ownedByOn = true
-					} else {
+					} else if _, ok := excluded[f.ID]; !ok {
+						// A mode that excludes a feature takes its paths over (ADR 0030).
 						offOwners = append(offOwners, f.ID)
 					}
 				}

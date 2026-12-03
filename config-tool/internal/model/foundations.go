@@ -415,8 +415,8 @@ type CompiledTarget struct {
 	Replaces bool
 	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
 	Features []string
-	// Owners are the chart's features whose keys hold a declared foundation's target; with a role the target renders
-	// only while one is on (ADR 0034). Nil when no feature owns the path, and for infrastructure and question targets.
+	// Owners are the chart's features whose keys hold the target's path; with a role the target renders only while one
+	// is on (ADR 0034). Nil when no feature owns the path.
 	Owners  []string
 	tpls    []*template.Template
 	argRefs [][]string
@@ -841,9 +841,16 @@ func (f *CompiledFoundation) updateRefs() {
 	f.Refs = sortedSet(refs)
 }
 
-// setOwners records on each target of the declared foundations the features of b's chart whose keys hold its path,
-// so a foundation writing into a feature's subtree stops when that feature is off.
+// setOwners records on each compiled target (declared, infrastructure and question) the features of b's chart whose
+// keys hold its path, so a target writing into a feature's subtree stops when that feature is off. A feature the
+// target's mode excludes is no owner: that mode takes the feature's paths over (ADR 0030).
 func setOwners(b *Bundle) {
+	excluded := map[TargetCondition][]string{}
+	for _, d := range b.Infrastructure {
+		for _, m := range d.Modes {
+			excluded[TargetCondition{ID: InfraModeID(d.ID), Equals: m.ID}] = m.Excluded
+		}
+	}
 	type owned struct {
 		id   string
 		keys []roundtrip.Path
@@ -861,11 +868,13 @@ func setOwners(b *Bundle) {
 		}
 		features = append(features, o)
 	}
-	for _, d := range b.Foundations {
-		i := slices.IndexFunc(b.foundations, func(c CompiledFoundation) bool { return c.ID == d.ID })
+	for i := range b.foundations {
 		for j := range b.foundations[i].Targets {
 			t := &b.foundations[i].Targets[j]
 			for _, f := range features {
+				if slices.ContainsFunc(t.When, func(c TargetCondition) bool { return slices.Contains(excluded[c], f.id) }) {
+					continue
+				}
 				if slices.ContainsFunc(f.keys, func(k roundtrip.Path) bool { return slices.Equal(t.Path, k) || isUnder(t.Path, k) }) {
 					t.Owners = append(t.Owners, f.id)
 				}
