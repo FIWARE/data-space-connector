@@ -172,6 +172,7 @@ recognize:
   - {path: 'did.enabled', answer: identity.did.enabled, stage: features, kind: toggle}
   - {path: 'statusListServer.enabled', answer: identity.statuslist.enabled, stage: features, kind: toggle}
   - {path: 'keycloak.realm.wallets.enabled', answer: identity.wallets.enabled, stage: features, kind: toggle}
+  - {path: 'elsi.enabled', answer: identity.eidas.enabled, stage: features, kind: toggle}
   - {path: 'scorpio.enabled', answer: data.scorpio.enabled, stage: features, kind: toggle}
   - {path: 'tm-forum-api.enabled', answer: contract.tmforum.enabled, stage: features, kind: toggle}
   - {path: 'marketplace.enabled', answer: market.local.enabled, stage: features, kind: toggle}
