@@ -86,8 +86,8 @@ func TestRolesEndpoint(t *testing.T) {
 			if len(got.Features) != catalogueFeatures || got.Features[0].Title == "" || got.Features[0].Group == "" {
 				t.Errorf("features = %+v, want %d with title and group", got.Features, catalogueFeatures)
 			}
-			if !slices.Equal(got.Groups, model.Groups) {
-				t.Errorf("groups = %v, want %v", got.Groups, model.Groups)
+			if !slices.Equal(got.Groups, model.Groups()) {
+				t.Errorf("groups = %v, want %v", got.Groups, model.Groups())
 			}
 			for i, f := range latestBundle(t, bundles, dscChart).Features {
 				if i >= len(got.Features) {

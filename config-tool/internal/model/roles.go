@@ -31,11 +31,14 @@ const (
 	GroupObservability Group = "observability"
 )
 
-// Groups lists every feature group in catalogue order; Stage 5 shows them in this order.
-var Groups = []Group{
+// groups lists every feature group in catalogue order; Stage 5 shows them in this order.
+var groups = []Group{
 	GroupIdentity, GroupAccess, GroupData, GroupContracts, GroupMarketplace,
 	GroupInterop, GroupConsent, GroupOperator, GroupObservability,
 }
+
+// Groups returns every feature group in catalogue order, as a copy the caller may keep.
+func Groups() []Group { return slices.Clone(groups) }
 
 // Feature is one entry of the feature catalogue.
 type Feature struct {
@@ -266,7 +269,7 @@ func checkFeature(f Feature) error {
 		return errors.New("consequence is blank")
 	case f.Group == "":
 		return errors.New("group is missing")
-	case !slices.Contains(Groups, f.Group):
+	case !slices.Contains(groups, f.Group):
 		return fmt.Errorf("group %q is unknown", f.Group)
 	}
 	if err := checkKeys(f.Keys); err != nil {

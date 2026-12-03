@@ -126,7 +126,7 @@ func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 func catalogueBody(b model.Bundle) rolesResponse {
-	body := rolesResponse{Roles: make([]roleBody, 0, len(b.Roles)), Features: make([]featureBody, 0, len(b.Features)), Groups: model.Groups}
+	body := rolesResponse{Roles: make([]roleBody, 0, len(b.Roles)), Features: make([]featureBody, 0, len(b.Features)), Groups: model.Groups()}
 	for _, r := range b.Roles {
 		rb := roleBody{ID: r.ID, Title: r.Title, Summary: r.Summary, Chart: r.Chart, Docs: r.Docs, Features: r.Features}
 		if r.Floor != nil {
