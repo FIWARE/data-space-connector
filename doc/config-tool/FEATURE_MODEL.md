@@ -24,7 +24,7 @@ Profile (the answer set, the tool's whole state)
 ├── role          consumer | provider | consumer-provider | operator | custom
 ├── foundations   the cross-cutting values, answered once
 ├── infrastructure  one integration mode + its references per dependency
-├── features      { featureId: { enabled, source: preset|user, answers: {...} } }
+├── features      { featureId: { enabled, source: preset|loaded|user|dependency, answers: {...} } }
 ├── secrets       { secretName: { mode, keys, fingerprints } } — modes, never values
 └── overrides     raw values keys the tool does not own (hand-edited or loaded)
 
@@ -46,7 +46,7 @@ A feature declares:
 |---|---|
 | `id`, `title`, `summary` | `dsp.edc`, "Dataspace Protocol (DSP)", one line of what it gives you |
 | `group` | Identity · Access · Data · Contracts · Marketplace · Interoperability (`interop`) · Consent · Trust anchor (`operator`, the trust-anchor features `ta.*`) · Observability — shown in this order |
-| `requires` / `suggests` / `conflicts` | Other features, resolved when toggling |
+| `requires` / `suggests` / `conflicts` | Other features; a toggle resolves `requires` and `conflicts` ([Resolving toggles](#resolving-toggles)) |
 | `needs` | Ids of the chart's Stage 4 infrastructure dependencies (`postgres`, `mongo`, `vault`, `otlp`, `certManager`, …); the bundle refuses any other id |
 | `keys` | The chart subtrees it owns |
 | `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0032](../adr/0032-config-tool-feature-catalogue.md)) |
@@ -134,6 +134,38 @@ A shared key is needed while any feature that lists it is enabled ([ADR 0017](..
 | `obs.tracing` | Distributed traces from every component | `tracing.*`, `opentelemetry-collector.*`, `opentelemetry-operator.*` |
 | `obs.traceStore` | Store the traces in the cluster and browse them | `tempo.*`, `grafana.*` |
 | `obs.metrics` | Metrics and dashboards | `prometheus.*`, `grafana.*`, `fdsc-dashboard.*` |
+
+### Resolving toggles
+
+A toggle in Stage 5 is closed over the catalogue's relations by core package `internal/resolve`
+([ADR 0033](../adr/0033-config-tool-feature-resolution.md)). Every feature it moves besides the clicked one is
+recorded as `source: dependency`, and the line under the row says which and why.
+
+| Relation | Turning A on | Turning A off |
+|---|---|---|
+| A `requires` B | B turns on, transitively (`requires`) | — |
+| C `requires` A | — | C turns off, transitively (`requiredBy`) |
+| A `conflicts` with D (either side declares it) | D turns off, with whatever requires D (`conflicts`) | — |
+| A `needs` a dependency | Nothing switches. With no mode, no chart default and no `impliedBy` in force, `feature-needs-dependency` links Stage 4 | — |
+
+**Consent.** A toggle that turns any other feature off, or that moves a feature away from a value the loaded
+`values.yaml` set, is only previewed: the profile comes back unchanged and a dialog lists the changes. Confirming
+applies them; cancelling changes nothing. The clicked feature itself never asks. Pulling in a requirement the file
+did not set applies at once.
+
+Examples from the 10.16.0 catalogue:
+
+- `market.local` on turns `contract.tmforum` on: *Local marketplace needs TMForum contract APIs — turned on.*
+- `contract.management` on turns `contract.tmforum` and `access.policies` on. With a values file that sets
+  `tm-forum-api.enabled: false`, it asks first, because it changes that setting.
+- `access.policies` off with `contract.management`, `data.external` and `consent.provider` on asks to turn off all
+  four; `identity.issuer` off does the same for `identity.wallets` and `identity.eidas`.
+- A feature pulled in stays on when its requirer goes off; nothing turns it off behind the user's back. Its row
+  keeps an *On because …* hint, and the user turns it off like any other.
+
+Presets settle through the same resolver: user and loaded choices are never moved, and a contradiction between them
+stays as recorded and is reported as `feature-unsatisfied`. Toggles never touch answers or Stage 4 choices, so a
+feature turned on again finds its configuration where it left it.
 
 ## Role presets
 
@@ -328,7 +360,9 @@ already refuses a key that is not in `values.yaml`, so this is the same gate CI 
 | Public hostnames must differ per component, and resolve inside the cluster | [Hairpin DNS](../deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster) |
 | Only one release per cluster may own `postgres-operator`, `mongo-operator` or `cert-manager` | Cluster-wide resources belong to one release |
 | `identity.issuer`: the keystore path must be under `/opt/keycloak/data/<realm>/` | KC ≥ 26.6.4 reads realm keystores only from there |
-| `market.local` on ⇒ MongoDB mode ≠ *none* (shipped: `mongo-for-local-marketplace`, an error) | The BAE has no other store |
+| A feature on ⇒ every dependency it `needs` has a mode, a chart default or an `impliedBy` in force (shipped: `feature-needs-dependency`, an error; it covers `market.local` ⇒ MongoDB) | The BAE has no other store, the EDC no other secret store |
+| A feature turned on deliberately is not excluded by a chosen mode (shipped: `feature-dependency-excluded`, a warning) | It stays off, whatever Stage 5 says |
+| The feature state satisfies every `requires` and `conflicts` (shipped: `feature-unsatisfied`, an error) | A loaded or hand-edited choice the resolver may not override |
 | `data.scorpio` with a PostgreSQL that is not `bundled` ⇒ PostGIS confirmed (shipped: `postgis-for-scorpio-cluster` and `-external`, errors) | Scorpio's queries need it |
 | `dsp.edc` on ⇒ a secret store chosen, and `identity.did` replaced by the IdentityHub | DCP serves the DID document from the IdentityHub |
 | `environment: production` ⇒ `did:web`, a non-self-signed issuer, memory limits on the Java components | [Sizing](../deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components) |
