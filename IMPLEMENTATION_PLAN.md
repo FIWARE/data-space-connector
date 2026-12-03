@@ -131,7 +131,11 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
   `Graph.RequiredBy`), so the UI can word "on because X needs it" for a `dependency` row. `Deliberate` stays as it is:
   a `dependency` state that differs from the preset is deliberate.
 - `ApplyPreset` (role.go): after it builds `features` (preset, then loaded, then kept user toggles), it runs
-  `Graph.Settle` with `fixed` = user and loaded entries and the exclusion of the target bundle. Settled changes are
+  `Graph.Settle` with the exclusion of the target bundle and `fixed` = the user entries plus **every** id of the
+  `loaded` argument, true or false. A loaded `false` for a `not-offered` feature is never recorded as an entry
+  (`role.go`, `case o != model.OfferNotOffered || loaded[id]`), but it is still the user's file speaking, so it must be
+  fixed too. Otherwise Settle could pull it on as `dependency` and its `renders` would overwrite a key the file set.
+  The server passes `loadedToggles` on every re-apply, so the map is always at hand. Settled changes are
   recorded as `source: dependency`. They only ever touch preset or dependency entries, because Settle leaves fixed
   entries alone, so a `user`/`loaded` entry keeps its source and state across every re-apply. Entries with `source: dependency` are not carried across a re-apply; the settle
   re-derives them. Return the settle changes so `RoleChange` can carry them: add
@@ -148,6 +152,9 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
   - A property-style table over every role × a set of user toggles: after `ApplyPreset` every `user`/`loaded` entry is
     unchanged (state and source), and the effective state satisfies every `requires` and `conflicts` except the pairs
     in `Unresolved`.
+  - Role `consumer` with a loaded `data.external` on and a loaded `access.policies` off (not-offered, so not recorded):
+    `access.policies` stays off with no entry, `data.external` stays loaded-on, and `Unresolved` holds
+    (`data.external`, `access.policies`, `requires`).
   - Role `provider` with a loaded `contract.tmforum` off (`tm-forum-api.enabled: false`) and a user
     `contract.management` on: both entries keep their source and state, also after a second re-apply, and
     `Unresolved` holds (`contract.management`, `contract.tmforum`, `requires`). Neither becomes `dependency`.
@@ -163,8 +170,11 @@ Report what the resolver cannot fix by itself, in `internal/check`, as data-driv
   dependency has no chosen mode, no `chartDefault` in force and no `impliedBy` in force (below). As in
   `mongo-for-local-marketplace`, a loaded owner switch does not count; reuse the `chartDefault` half of
   `ownership.EffectiveMode` (extract a small exported helper there, e.g. `ownership.DefaultMode`, instead of
-  duplicating it). Reason `excluded` means the feature's **recorded** state is on, but a chosen mode's `Excluded`
-  turns it off. That is "set to a mode it cannot use", e.g. `identity.wallets` recorded on with `keycloak: external`.
+  duplicating it). Reason `excluded` means the feature was deliberately turned on (a recorded entry with source `user`, `loaded` or
+  `dependency`), but a chosen mode's `Excluded` turns it off. That is "set to a mode it cannot use", e.g.
+  `identity.wallets` user-on with `keycloak: external`. `preset` entries do not count: `identity.issuer` is `required` in
+  every DSC role and keycloak `external` excludes it by design, so counting the preset would warn on every supported
+  external Keycloak, with only a mode change to clear it.
   Results come in catalogue order, then by dependency id.
 - A dependency a feature deploys itself, as data: `model.Dependency` gains `impliedBy {mode, features}`. While the
   dependency's mode is unset and one of `features` is on, the dependency runs in `mode`, because the feature's own
@@ -194,9 +204,12 @@ Report what the resolver cannot fix by itself, in `internal/check`, as data-driv
     delete that rule and move its tests (`internal/check/mongo_test.go`) to the new rule. Step 6 updates its mentions in
     `config-tool/README.md` and `FEATURE_MODEL.md`; ADR 0027 stays as history.
   - `featureConsistency: {}`: one rule (`feature-unsatisfied`, error, stage `features`). It reports a `requires` that
-    is not met, or a conflicting pair both on, in the effective state. That is exactly `Settle`'s `Unresolved`, so the
-    rule runs `Graph.Settle` with every recorded entry fixed and reports one finding per pair. Contradictory fixed
-    entries produce one: user or loaded choices `Settle` refuses to override, or a hand-edited profile.
+    is not met, or a conflicting pair both on, in the effective state. It runs `Graph.Settle` over the full effective
+    state (`p.FeatureStates`, which covers every catalogue feature) with **every** catalogue feature fixed, and reports
+    one finding per `Unresolved` pair. Fixing only the recorded entries is not enough: an unrecorded not-offered feature
+    is off in the effective state and in the render, but Settle would quietly pull it on and report nothing.
+    Contradictory entries produce one: user or loaded choices `Settle` refuses to override, an unrecorded requirement of
+    a user toggle, or a hand-edited profile.
   - The model check refuses an unknown kind, a kind without its message, or `needs` ids that are not dependencies of
     the bundle (already checked for features; keep it).
 - `check.Evaluate` dispatches both kinds, so `POST /api/render`, `generate` and Review see them with no extra wiring.
@@ -207,9 +220,11 @@ Report what the resolver cannot fix by itself, in `internal/check`, as data-driv
   sets `decentralizedIam.vcAuthentication.postgres-operator.enabled: false` with no mode → error. `market.local` off
   → none. `obs.tracing` on with otlp unset → none (`impliedBy`). `obs.tracing` on with otlp `external` → none.
   `dsp.edc` on with vault unset → error naming the secret store, field `infrastructure.vault`. `identity.wallets`
-  recorded on and `keycloak: external` → the `feature-dependency-excluded` warning. Further rows:
+  user-on and `keycloak: external` → the `feature-dependency-excluded` warning. `keycloak: external` with the untouched
+  preset (`identity.issuer` recorded on as `preset`) → no finding. Further rows:
   - A fixture profile with a broken `requires` → `feature-unsatisfied`.
   - A user `contract.management` on with a loaded `contract.tmforum` off → `feature-unsatisfied`.
+  - Role `consumer`, user `data.external` on, `access.policies` unrecorded (not-offered) → `feature-unsatisfied`.
   - Model-check rows: `impliedBy` with an unknown mode, with a feature that does not need the dependency, and on a
     cluster-wide dependency are each refused. A `needs` rule with an unknown reason is refused.
   - `ownership.EffectiveMode` for otlp unset with `obs.tracing` on yields `bundled`.
@@ -278,12 +293,14 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
   - Preview without side effects plus `confirm`, so cancel is a no-op by construction.
   - The `Settle` precedence: user/loaded entries are never changed, and they beat preset entries. Contradictions
     between fixed entries, on `requires` and `conflicts` alike, stay as recorded and are reported as
-    `feature-unsatisfied`. The alternative of forcing a requirement on was rejected: it loses the user's or the loaded
+    `feature-unsatisfied`. Every loaded toggle is fixed, also a not-offered `false` that is not recorded, and the
+    consistency check fixes every catalogue feature of the effective state. The alternative of forcing a requirement on was rejected: it loses the user's or the loaded
     file's choice.
   - Preset satisfiability enforced by the bundle check.
   - The `needs` definition of "off": no mode, no chart default in force and no `impliedBy` in force; a loaded owner
     switch does not count. `impliedBy` covers a feature that deploys its own dependency (`obs.tracing`/`otlp`).
-  - The definition of "a mode it cannot use": a recorded-on feature that the mode excludes. The tool never switches a
+  - The definition of "a mode it cannot use": a feature deliberately on (source user, loaded or dependency, never
+    preset) that the mode excludes. The tool never switches a
     mode.
   - The `needs` rule kind, as two rules split by reason and severity, replaces `mongo-for-local-marketplace`. Answers
     are untouched by toggles.
