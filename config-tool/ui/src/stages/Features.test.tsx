@@ -15,7 +15,7 @@ import { toProfile } from '../api/profile'
 import type { FeatureGroup } from '../api/roles'
 import { catalogueFeature, FEATURE_DEFAULTS, featureChoices, MODEL, mockApi, POSTGRES, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
 import { READ_ONLY_HINT } from './DerivedAnswers'
-import { CANCEL, EXCLUDED_LINK, Features, KEEP_ON, KEYS_TOGGLE, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, TURN_OFF, WRITES_OFF_HEADING } from './Features'
+import { CANCEL, COUNTER_ID, EXCLUDED_LINK, Features, KEEP_ON, KEYS_TOGGLE, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, TURN_OFF, WRITES_OFF_HEADING } from './Features'
 import {
   conflictText,
   counterText,
@@ -188,6 +188,7 @@ function renderFeatures(state: AppState, roles: RoleFakes = {}) {
 const box = (title: string) => screen.getByRole('checkbox', { name: title })
 const findBox = (title: string) => screen.findByRole('checkbox', { name: title })
 const rowOf = (title: string) => box(title).closest('div') as HTMLElement
+const counter = () => document.getElementById(COUNTER_ID)
 const titlesIn = (section: string) => Array.from(screen.getByRole('group', { name: section }).querySelectorAll('strong'), (el) => el.textContent)
 const headings = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
 const withIssuer = (patch: Partial<Feature>) => () => ({ ...ROLES, features: ROLES.features.map((f) => (f.id === ISSUER.id ? { ...f, ...patch } : f)) })
@@ -278,9 +279,9 @@ describe('Features', () => {
     renderFeatures(onFeatures(role), { features: serverFeatures().features })
     await findBox(title)
     const total = 3
-    expect(screen.getByRole('status')).toHaveTextContent(counterText(before, total))
+    expect(counter()).toHaveTextContent(counterText(before, total))
     await userEvent.click(box(title))
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(counterText(after, total)))
+    await waitFor(() => expect(counter()).toHaveTextContent(counterText(after, total)))
   })
 
   it.each(['consumer', 'provider', 'custom'])('shows %s summaries that name no component', async (role) => {
@@ -450,8 +451,12 @@ describe('Features', () => {
   it('explains the features a toggle turned on and why each stays on', async () => {
     const server = resolving(LOCAL.id, [{ feature: TMFORUM.id, on: true, because: LOCAL.id, relation: 'requires' }])
     renderFeatures(onFeatures('consumer'), { roles: withResolved, features: server.features })
-    await userEvent.click(await findBox(LOCAL.title))
-    expect(await within(rowOf(LOCAL.title)).findByRole('status')).toHaveTextContent(`${LOCAL.title} needs ${TMFORUM.title} — turned on.`)
+    await findBox(LOCAL.title)
+    const region = within(rowOf(LOCAL.title)).getByRole('status')
+    expect(region).toBeEmptyDOMElement()
+    await userEvent.click(box(LOCAL.title))
+    await waitFor(() => expect(region).toHaveTextContent(`${LOCAL.title} needs ${TMFORUM.title} — turned on.`))
+    expect(within(rowOf(LOCAL.title)).getByRole('status')).toBe(region)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(box(TMFORUM.title)).toBeChecked()
     expect(box(TMFORUM.title)).toHaveAccessibleDescription(expect.stringContaining(onBecauseText([LOCAL.title])))

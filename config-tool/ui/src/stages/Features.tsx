@@ -34,6 +34,9 @@ import {
 } from './featuresText'
 import { useRoles } from './useRoles'
 
+/** Id of the features-on counter, a live region of its own next to the per-row explanation regions. */
+export const COUNTER_ID = 'features-counter'
+
 /** Heading of the stage. */
 export const FEATURES_HEADING = 'Which features should this connector run?'
 /** Lede under the heading: the preset is where the toggles start, not a limit. */
@@ -235,11 +238,10 @@ function FeatureRow({
           )
         </p>
       ))}
-      {explanation && (
-        <p className="hint" role="status">
-          {explanation}
-        </p>
-      )}
+      {/* Stays mounted so screen readers announce the text when it changes. */}
+      <p className="hint" role="status" id={`${id}-explanation`}>
+        {explanation}
+      </p>
       {error && (
         <p className="field-error" role="alert">
           {error}
@@ -430,7 +432,7 @@ function FeatureList({ roleId }: { roleId: string }) {
           </div>
         )
       })}
-      <p className="hint" role="status">
+      <p className="hint" role="status" id={COUNTER_ID}>
         {counterText(on, choices.length)}
       </p>
       {anyQuestions && <p className="hint">{QUESTIONS_LEGEND}</p>}
