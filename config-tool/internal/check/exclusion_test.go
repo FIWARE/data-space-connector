@@ -71,7 +71,7 @@ func TestExcludedFeatureField(t *testing.T) {
 	on := profile.Profile{Features: map[string]profile.FeatureState{issuerFeature: {Enabled: true, Source: profile.SourceUser}}}
 	for mode, want := range map[string]string{model.ModeBundled: model.FeatureOn, model.ModeExternal: model.FeatureOff} {
 		t.Run(mode, func(t *testing.T) {
-			if got, _ := value(b, model.FeatureFieldPrefix+issuerFeature, withMode(on, keycloakDep, mode), nil); got != want {
+			if got, _ := value(b, b, model.FeatureFieldPrefix+issuerFeature, withMode(on, keycloakDep, mode), nil); got != want {
 				t.Errorf("value = %q, want %q", got, want)
 			}
 		})

@@ -39,8 +39,9 @@ and the two are unrelated.
 - **One notion of on.** On and off are `effectiveState` from `internal/profile/choices.go`, which the toggles and the
   role-change summary already share ([ADR 0019](0019-config-tool-role-change.md)). A recorded feature is what it
   records. An unrecorded one takes its preset: on exactly when the offer `Recommends()`. That covers a profile saved
-  with an older bundle revision. An excluded feature is off. The render never uses `p.FeatureEnabled`, which treats
-  every unrecorded feature as off.
+  with an older bundle revision. An excluded feature is off. The L2 checks and the prerequisites read the same state:
+  `p.FeatureOn(cat, b)`, behind `FeaturesOn`, `FeatureEnabled` and `DependencyGated`, runs `effectiveState` over the
+  role catalogue. Without a role in the catalogue only a recorded state counts.
 - **No role, no render.** With no role chosen, features render nothing at all, so the chart defaults stand.
 - **Mode targets win.** When a Stage 4 mode excludes an owner, the path renders nothing from features; the mode owns
   it. When an active mode target writes the same path as a feature, the mode's value stands: `obs.tracing` with
@@ -94,8 +95,8 @@ role chosen nothing renders, and the findings stay as before.
 - **Write `<key>.enabled` for every owned key.** Several keys are not subcharts (`keycloak.realm.wallets`), and some
   switches are not named `enabled`.
 - **Turn `keys` into the written leaves.** Load and the exclusions need the owned subtrees, and they would lose them.
-- **A render rule of its own.** It would drift from the toggles the user sees. `p.FeatureEnabled` already disagrees
-  for unrecorded features.
+- **A render rule of its own.** It would drift from the toggles the user sees, as the recorded-only rule of
+  `p.FeatureEnabled` did for unrecorded features before it moved onto `effectiveState`.
 - **Generate a schema for the trust-anchor chart.** It would start refusing keys that its users set today.
 - **Pull the subcharts in the test.** That needs network access in `go test`, against the rule that tests never reach
   the network.

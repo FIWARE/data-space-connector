@@ -3,6 +3,7 @@ package check
 import (
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -128,8 +129,43 @@ func TestNotEquals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := holds(b, w, p, answers); got != tc.want {
+			if got := holds(b, b, w, p, answers); got != tc.want {
 				t.Errorf("holds = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestUnrecordedFeatureCounts: an unrecorded feature the role recommends or requires (a profile of an older bundle
+// revision) counts as on, as in Stage 5 and the render, so its component still needs a database host (ADR 0032).
+func TestUnrecordedFeatureCounts(t *testing.T) {
+	const (
+		rule           = "postgres-host-unresolved"
+		postgresDep    = "postgres"
+		scorpioFeature = "data.scorpio"
+	)
+	b := shipped(t)
+	scorpioHost := model.InfrastructureFieldPrefix + postgresDep + ".host.scorpio"
+	tests := []struct {
+		name     string
+		features map[string]profile.FeatureState
+		cat      model.Bundle
+		want     bool
+	}{
+		{name: "unrecorded recommended", cat: b, want: true},
+		{name: "recorded off", cat: b, features: map[string]profile.FeatureState{scorpioFeature: {Source: profile.SourceUser}}},
+		{name: "no catalogue reads recorded only"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := withMode(profile.Profile{Role: model.RoleProvider, Features: tc.features}, postgresDep, model.ModeExternal)
+			findings, err := Evaluate(b, p, render.Options{Catalogue: tc.cat}, ownership.Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := slices.ContainsFunc(only(findings, rule), func(f Finding) bool { return f.Field == scorpioHost })
+			if got != tc.want {
+				t.Errorf("%s at %s = %t, want %t; findings %+v", rule, scorpioHost, got, tc.want, only(findings, rule))
 			}
 		})
 	}

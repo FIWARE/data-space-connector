@@ -80,7 +80,8 @@ func TestFeatureChoicesExcluded(t *testing.T) {
 			if !maps.Equal(p.Features, recorded) {
 				t.Errorf("recorded features = %v, want %v", p.Features, recorded)
 			}
-			if got := p.FeatureEnabled(*findBundle(shipped, p.Model.Chart, p.Model.Version), featIssuer); got == tc.excluded {
+			b := *findBundle(shipped, p.Model.Chart, p.Model.Version)
+			if got := p.FeatureEnabled(b, b, featIssuer); got == tc.excluded {
 				t.Errorf("FeatureEnabled(%s) = %v, want %v", featIssuer, got, !tc.excluded)
 			}
 		})
@@ -168,7 +169,7 @@ func TestDependencyGated(t *testing.T) {
 			p := preset(t, shipped, model.RoleProvider, nil, map[string]bool{featIssuer: tc.issuer}).
 				SetInfraMode(depKeycloak, tc.mode)
 			b := *findBundle(shipped, p.Model.Chart, p.Model.Version)
-			if got := p.DependencyGated(b, depKeycloak); got != tc.want {
+			if got := p.DependencyGated(b, b, depKeycloak); got != tc.want {
 				t.Errorf("DependencyGated(%s) = %v, want %v", depKeycloak, got, tc.want)
 			}
 		})

@@ -47,7 +47,12 @@ func (s *Server) handlePrerequisites(w http.ResponseWriter, r *http.Request) {
 	}
 	// prepareProfile validated p, so its bundle is shipped.
 	b := findBundle(bundles, p.Model.Chart, p.Model.Version)
-	writeJSON(w, prerequisitesResponse{Prerequisites: prerequisites.Missing(*b, p, scan)})
+	cat, err := p.FeatureCatalogue(bundles)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
+	writeJSON(w, prerequisitesResponse{Prerequisites: prerequisites.Missing(*b, cat, p, scan)})
 }
 
 // decodeScan reads raw strictly, as the UI echoes the server's own scan; nil when raw is absent or null.

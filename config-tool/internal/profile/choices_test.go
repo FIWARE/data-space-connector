@@ -307,27 +307,38 @@ func TestUserChoicesRoundTrip(t *testing.T) {
 	}
 }
 
+// TestFeaturesOn: with p's role in the catalogue an unrecorded feature takes the role's preset, as in Stage 5 and the
+// render (ADR 0032); without one only a recorded state counts.
 func TestFeaturesOn(t *testing.T) {
 	m := dscProfile().Model
 	b := *findBundle(shippedBundles(t), m.Chart, m.Version)
-	p := Profile{Features: map[string]FeatureState{
+	recorded := map[string]FeatureState{
 		featIssuer:  {Enabled: true, Source: SourcePreset},
 		featScorpio: {Enabled: false, Source: SourceUser},
-	}}
+	}
 	tests := []struct {
-		name string
-		ids  []string
-		want bool
+		name     string
+		role     string
+		features map[string]FeatureState
+		cat      model.Bundle
+		ids      []string
+		want     bool
 	}{
-		{"no features", nil, true},
-		{"enabled", []string{featIssuer}, true},
-		{"disabled", []string{featScorpio}, false},
-		{"unrecorded", []string{featMarketLocal}, false},
-		{"one of two off", []string{featIssuer, featScorpio}, false},
+		{name: "no features", features: recorded, cat: b, want: true},
+		{name: "enabled", features: recorded, cat: b, ids: []string{featIssuer}, want: true},
+		{name: "disabled", features: recorded, cat: b, ids: []string{featScorpio}},
+		{name: "unrecorded, no role", features: recorded, cat: b, ids: []string{featMarketLocal}},
+		{name: "one of two off", features: recorded, cat: b, ids: []string{featIssuer, featScorpio}},
+		{name: "recorded off beats the preset", role: model.RoleProvider, features: recorded, cat: b, ids: []string{featScorpio}},
+		{name: "unrecorded recommended", role: model.RoleProvider, cat: b, ids: []string{featScorpio}, want: true},
+		{name: "unrecorded required", role: model.RoleProvider, cat: b, ids: []string{featIssuer}, want: true},
+		{name: "unrecorded available", role: model.RoleProvider, cat: b, ids: []string{featMarketLocal}},
+		{name: "role without catalogue", role: model.RoleProvider, ids: []string{featScorpio}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := p.FeaturesOn(b, tc.ids); got != tc.want {
+			p := Profile{Role: tc.role, Features: tc.features}
+			if got := p.FeaturesOn(tc.cat, b, tc.ids); got != tc.want {
 				t.Errorf("FeaturesOn(%v) = %v, want %v", tc.ids, got, tc.want)
 			}
 		})

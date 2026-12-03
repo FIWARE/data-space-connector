@@ -53,12 +53,13 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 	}
 	values := newChartValues(tree, opts.Overrides)
 	ex := p.Exclusion(b)
+	cat := opts.Catalogue
 	findings := []Finding{}
 	for _, r := range b.CheckRules() {
 		var fs []Finding
 		switch {
 		case r.Distinct != nil:
-			if allHold(b, r.When, p, answers) {
+			if allHold(b, cat, r.When, p, answers) {
 				fs, err = distinct(b, r, p, answers)
 			}
 		case r.DIDWebHost != nil:
@@ -69,30 +70,30 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 			fs, err = releaseCollision(b, r, p, env, values.Values)
 		// Before the plain when case: a memoryLimit rule's when is only its precondition.
 		case r.MemoryLimit != nil:
-			if allHold(b, r.When, p, answers) {
+			if allHold(b, cat, r.When, p, answers) {
 				fs, err = memoryLimit(b, r, values)
 			}
 		case r.CACoverage != nil:
-			if allHold(b, r.When, p, answers) {
+			if allHold(b, cat, r.When, p, answers) {
 				fs, err = caCoverage(b, r, tree, values)
 			}
 		case r.NoProxyCoverage != nil:
-			if allHold(b, r.When, p, answers) {
+			if allHold(b, cat, r.When, p, answers) {
 				fs, err = noProxyCoverage(b, r, p, answers, values)
 			}
 		case r.ComponentUnset != nil:
-			if allHold(b, r.When, p, answers) {
-				fs, err = componentUnset(b, r, p, answers)
+			if allHold(b, cat, r.When, p, answers) {
+				fs, err = componentUnset(b, cat, r, p, answers)
 			}
 		case r.InClusterReference != nil:
-			if allHold(b, r.When, p, answers) {
+			if allHold(b, cat, r.When, p, answers) {
 				fs, err = inClusterReference(b, r, p, answers, values)
 			}
 		case r.ValueSet != nil:
-			if allHold(b, r.When, p, answers) && valueSet(r, values) {
+			if allHold(b, cat, r.When, p, answers) && valueSet(r, values) {
 				fs = []Finding{finding(r, r.Field, "", r.Message)}
 			}
-		case allHold(b, r.When, p, answers):
+		case allHold(b, cat, r.When, p, answers):
 			fs = []Finding{finding(r, r.Field, "", r.Message)}
 		}
 		if err != nil {
@@ -178,7 +179,7 @@ func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[
 
 // componentUnset returns one finding per components row of r's dependency that asks r's question, whose features
 // are all on, whose question's when holds, and whose expanded answer does not resolve. It points at that row's field.
-func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any) ([]Finding, error) {
+func componentUnset(b, cat model.Bundle, r model.CheckRule, p profile.Profile, answers map[string]any) ([]Finding, error) {
 	cu := r.ComponentUnset
 	d, _ := b.Dependency(cu.Dependency)
 	var out []Finding
@@ -188,7 +189,7 @@ func componentUnset(b model.Bundle, r model.CheckRule, p profile.Profile, answer
 		}
 		id := model.InfraComponentQuestionID(d.ID, cu.Question, row.ID)
 		f, _ := b.Foundation(id)
-		if _, ok := answers[id]; ok || !p.FeaturesOn(b, f.Features) || !conditionsHold(f.AskedWhen, answers) {
+		if _, ok := answers[id]; ok || !p.FeaturesOn(cat, b, f.Features) || !conditionsHold(f.AskedWhen, answers) {
 			continue
 		}
 		msg, err := r.RenderMessage(map[string]string{
@@ -294,18 +295,18 @@ func given(p profile.Profile, id string) bool {
 }
 
 // allHold reports whether every condition of ws holds.
-func allHold(b model.Bundle, ws []model.RuleWhen, p profile.Profile, answers map[string]any) bool {
-	return !slices.ContainsFunc(ws, func(w model.RuleWhen) bool { return !holds(b, w, p, answers) })
+func allHold(b, cat model.Bundle, ws []model.RuleWhen, p profile.Profile, answers map[string]any) bool {
+	return !slices.ContainsFunc(ws, func(w model.RuleWhen) bool { return !holds(b, cat, w, p, answers) })
 }
 
 // holds reports whether w's field resolves to w.Equals, for NotEquals whether it does not resolve to it, or for
 // Unset or Set whether the answer is absent or resolves; an unanswered or non-string field never equals anything.
-func holds(b model.Bundle, w model.RuleWhen, p profile.Profile, answers map[string]any) bool {
+func holds(b, cat model.Bundle, w model.RuleWhen, p profile.Profile, answers map[string]any) bool {
 	if w.Unset || w.Set {
 		_, ok := answers[answerID(b, w.Field)]
 		return ok == w.Set
 	}
-	v, ok := value(b, w.Field, p, answers)
+	v, ok := value(b, cat, w.Field, p, answers)
 	if w.NotEquals != "" {
 		return !ok || v != w.NotEquals
 	}
@@ -313,7 +314,7 @@ func holds(b model.Bundle, w model.RuleWhen, p profile.Profile, answers map[stri
 }
 
 // value reads a field the bundle validated as addressable.
-func value(b model.Bundle, field string, p profile.Profile, answers map[string]any) (string, bool) {
+func value(b, cat model.Bundle, field string, p profile.Profile, answers map[string]any) (string, bool) {
 	switch field {
 	case model.FieldTargetEnvironment:
 		return string(p.Target.Environment), p.Target.Environment != ""
@@ -323,7 +324,7 @@ func value(b model.Bundle, field string, p profile.Profile, answers map[string]a
 		return p.Target.ReleaseName, p.Target.ReleaseName != ""
 	}
 	if id, ok := strings.CutPrefix(field, model.FeatureFieldPrefix); ok {
-		if p.FeatureEnabled(b, id) {
+		if p.FeatureEnabled(cat, b, id) {
 			return model.FeatureOn, true
 		}
 		return model.FeatureOff, true

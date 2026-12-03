@@ -143,7 +143,7 @@ func TestMissingScan(t *testing.T) {
 	for _, tc := range tests {
 		for _, dep := range clusterWide {
 			t.Run(tc.name+"/"+dep, func(t *testing.T) {
-				got := Missing(b, withModes("", map[string]string{dep: model.ModeCluster}), tc.scan)
+				got := Missing(b, b, withModes("", map[string]string{dep: model.ModeCluster}), tc.scan)
 				want := []Prerequisite{}
 				if tc.want != "" {
 					d, _ := b.Dependency(dep)
@@ -163,7 +163,7 @@ func TestMissingModes(t *testing.T) {
 	for _, dep := range clusterWide {
 		for _, mode := range []string{model.ModeBundled, model.ModeCluster, model.ModeExternal, modeUnset} {
 			t.Run(dep+"/"+mode, func(t *testing.T) {
-				got := Missing(b, withModes("", map[string]string{dep: mode}), nil)
+				got := Missing(b, b, withModes("", map[string]string{dep: mode}), nil)
 				wantListed := mode == model.ModeCluster
 				if listed := slices.ContainsFunc(got, func(p Prerequisite) bool { return p.Dependency == dep }); listed != wantListed || len(got) > 1 {
 					t.Errorf("Missing = %+v, want %s listed: %v", got, dep, wantListed)
@@ -181,7 +181,7 @@ func TestMissingOrderAndCommands(t *testing.T) {
 	}
 	for _, ns := range []string{"", namespace} {
 		t.Run("namespace "+ns, func(t *testing.T) {
-			got := Missing(b, withModes(ns, all), nil)
+			got := Missing(b, b, withModes(ns, all), nil)
 			var deps []string
 			for _, p := range got {
 				deps = append(deps, p.Dependency)
@@ -204,7 +204,7 @@ func TestMissingHiddenByFeature(t *testing.T) {
 	b := shipped(t)
 	p := withModes("", map[string]string{mongo: model.ModeCluster})
 	p.Features = map[string]profile.FeatureState{marketLocal: {Enabled: false, Source: profile.SourceUser}}
-	if got := Missing(b, p, nil); len(got) != 0 {
+	if got := Missing(b, b, p, nil); len(got) != 0 {
 		t.Errorf("Missing with %s off = %+v, want none", marketLocal, got)
 	}
 }
@@ -227,7 +227,7 @@ func TestMissingExcludedFeature(t *testing.T) {
 		t.Run(tc.mode, func(t *testing.T) {
 			p := withModes("", map[string]string{mongo: model.ModeCluster, keycloak: tc.mode})
 			p.Features = map[string]profile.FeatureState{issuer: {Enabled: true, Source: profile.SourceUser}}
-			if got := Missing(b, p, nil); len(got) != tc.want {
+			if got := Missing(b, b, p, nil); len(got) != tc.want {
 				t.Errorf("Missing with keycloak %s = %+v, want %d", tc.mode, got, tc.want)
 			}
 		})
@@ -240,7 +240,7 @@ func TestMissingIsPure(t *testing.T) {
 	p := withModes(namespace, map[string]string{certManager: model.ModeCluster, mongo: model.ModeCluster})
 	scan := scanAll(cluster.StatusFound, crd(), controller(true))
 	before := *scan
-	first, second := Missing(b, p, scan), Missing(b, p, scan)
+	first, second := Missing(b, b, p, scan), Missing(b, b, p, scan)
 	if !reflect.DeepEqual(first, second) {
 		t.Errorf("Missing is not deterministic: %+v, then %+v", first, second)
 	}

@@ -43,23 +43,35 @@ func (p Profile) Exclusion(b model.Bundle) Exclusion {
 	return Exclusion{Features: b.Excluded(modes), Foundations: b.Omitted(modes)}
 }
 
-// FeatureEnabled reports whether feature id is recorded on and no chosen mode of b excludes it.
-func (p Profile) FeatureEnabled(b model.Bundle, id string) bool {
-	return p.FeaturesOn(b, []string{id})
+// FeatureEnabled reports whether feature id is on in the state Stage 5 shows; see FeatureOn.
+func (p Profile) FeatureEnabled(cat, b model.Bundle, id string) bool {
+	return p.FeatureOn(cat, b)(id)
 }
 
-// FeaturesOn reports whether every feature of ids is enabled; an unrecorded or excluded feature counts as off.
-func (p Profile) FeaturesOn(b model.Bundle, ids []string) bool {
+// FeaturesOn reports whether every feature of ids is on in the state Stage 5 shows; see FeatureOn.
+func (p Profile) FeaturesOn(cat, b model.Bundle, ids []string) bool {
+	on := p.FeatureOn(cat, b)
+	return !slices.ContainsFunc(ids, func(id string) bool { return !on(id) })
+}
+
+// FeatureOn reports per feature what Stage 5 and the render use: effectiveState over p's role in catalogue cat, off
+// while a chosen mode of b excludes it. Without p's role in cat (no role, zero cat) only a recorded state is on.
+func (p Profile) FeatureOn(cat, b model.Bundle) func(id string) bool {
 	excluded := p.Exclusion(b).Features
-	return !slices.ContainsFunc(ids, func(id string) bool {
-		_, out := excluded[id]
-		return out || !p.Features[id].Enabled
-	})
+	r := findRole(cat, p.Role)
+	return func(id string) bool {
+		if r == nil {
+			_, out := excluded[id]
+			return !out && p.Features[id].Enabled
+		}
+		return effectiveState(r, id, p.Features, excluded).Enabled
+	}
 }
 
-// DependencyGated reports whether dependency dep of b is hidden; see model.Bundle.DependencyGated.
-func (p Profile) DependencyGated(b model.Bundle, dep string) bool {
-	return b.DependencyGated(dep, p.InfraModes(), func(id string) bool { return p.Features[id].Enabled })
+// DependencyGated reports whether dependency dep of b is hidden, with features on as FeatureOn says; see
+// model.Bundle.DependencyGated.
+func (p Profile) DependencyGated(cat, b model.Bundle, dep string) bool {
+	return b.DependencyGated(dep, p.InfraModes(), p.FeatureOn(cat, b))
 }
 
 // excludedFeatures is the feature exclusion of p's model bundle among bundles; empty when it is not shipped.
