@@ -1,0 +1,172 @@
+package render
+
+import (
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+)
+
+const (
+	// handWrittenQuestions sets a scalar and a list question by hand, without markers.
+	handWrittenQuestions = "../load/testdata/questions-handwritten.yaml"
+	samplerQuestion      = "obs.tracing.sampler"
+	samplerPath          = "tracing.sampler"
+	loadedSampler        = "always_on"
+	modelsQuestion       = "dsp.config.supportedModels"
+	modelsPath           = "dataSpaceConfig.supportedModels"
+	sampleNumber         = 3
+	sampleString         = "sample"
+	sampleSecret         = "sample-secret"
+)
+
+var (
+	// loadedModels are the items handWrittenQuestions lists.
+	loadedModels = []any{"https://example.org/schemas/a.json", "https://example.org/schemas/b.json"}
+	sampleList   = []any{"first", "second"}
+)
+
+// sampleAnswer is a valid answer to q that differs from its default.
+func sampleAnswer(t *testing.T, q model.FeatureQuestion) any {
+	t.Helper()
+	switch q.Type {
+	case model.QuestionBool:
+		return q.Default != true
+	case model.QuestionNumber:
+		return sampleNumber
+	case model.QuestionString:
+		return sampleString
+	case model.QuestionSecretRef:
+		return sampleSecret
+	case model.QuestionStringList:
+		return sampleList
+	case model.QuestionEnum:
+		i := slices.IndexFunc(q.Options, func(o model.Option) bool { return o.Value != q.Default })
+		if i < 0 {
+			t.Fatalf("enum %s offers nothing but its default", q.ID)
+		}
+		return q.Options[i].Value
+	}
+	t.Fatalf("question %s: no sample for type %s", q.ID, q.Type)
+	return nil
+}
+
+// TestQuestionsRender renders every question of the shipped bundle with its feature on: unanswered it writes no key,
+// and an answer, the chart default included, is copied to every renders path with its type (ADR 0034, Decision 3).
+func TestQuestionsRender(t *testing.T) {
+	bs := shippedBundles(t)
+	b := providerBundle(t)
+	for _, f := range b.Features {
+		for _, q := range f.Questions {
+			id := model.QuestionID(f.ID, q.ID)
+			t.Run(id, func(t *testing.T) {
+				base := toggled(t, bs, presetProfile(t, bs, roleProvider), map[string]bool{f.ID: true})
+				cases := []struct {
+					name   string
+					answer any
+				}{
+					{name: "unanswered"},
+					{name: "chart default", answer: q.Default},
+					{name: "answered", answer: sampleAnswer(t, q)},
+				}
+				for _, tc := range cases {
+					p := base
+					if tc.answer != nil {
+						p.Answers = map[string]any{id: tc.answer}
+					}
+					tree := renderRole(t, bs, p, "")
+					for _, path := range q.Renders {
+						l, ok := leafAt(tree, path)
+						switch {
+						case tc.answer == nil && ok:
+							t.Errorf("%s: %s = %v, want no key", tc.name, path, l.Value)
+						case tc.answer == nil:
+						case !ok:
+							t.Errorf("%s: %s not written, want %#v", tc.name, path, tc.answer)
+						case !reflect.DeepEqual(l.Value, tc.answer) || l.Provenance.Foundation != id:
+							t.Errorf("%s: %s = %#v from %s, want %#v from %s", tc.name, path, l.Value, l.Provenance.Foundation, tc.answer, id)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// renderLoaded loads src, answers p with every answer the load derived, then with answers, and renders it.
+func renderLoaded(t *testing.T, bs []model.Bundle, p profile.Profile, src []byte, answers map[string]any) Values {
+	t.Helper()
+	b := providerBundle(t)
+	cat, err := p.FeatureCatalogue(bs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := roundtrip.Path{}
+	res, err := load.Load(src, "values.yaml", []model.Bundle{b}, load.Options{Root: &root, Bundle: &b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Answers = map[string]any{}
+	for _, a := range res.Report.Answers {
+		p.Answers[a.ID] = a.Value
+	}
+	maps.Copy(p.Answers, answers)
+	tree, err := Render(b, p, Options{Catalogue: cat, Overrides: res})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewValues(tree, res)
+}
+
+// TestQuestionsLoadedHandWritten loads hand-written question values (ADR 0034, Decision 7): the recognized scalar
+// re-renders from its answer, and the list, which no rule reads back, is pinned whole even once it is answered.
+func TestQuestionsLoadedHandWritten(t *testing.T) {
+	bs := shippedBundles(t)
+	src, err := os.ReadFile(handWrittenQuestions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := toggled(t, bs, presetProfile(t, bs, roleProvider), map[string]bool{"obs.tracing": true, "dsp.config": true})
+	sampler, models := roundtrip.Path{roundtrip.Key("tracing"), roundtrip.Key("sampler")},
+		roundtrip.Path{roundtrip.Key("dataSpaceConfig"), roundtrip.Key("supportedModels")}
+	tests := []struct {
+		name    string
+		answers map[string]any
+		// pinned is whether a rendered leaf at modelsPath defers to the loaded list.
+		pinned bool
+	}{
+		{name: "list unanswered"},
+		{name: "list answered", answers: map[string]any{modelsQuestion: sampleList}, pinned: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := renderLoaded(t, bs, base, src, tc.answers)
+			if got, ok := v.Rendered(sampler); !ok || got != loadedSampler {
+				t.Errorf("%s rendered = %v (%t), want %s from %s", samplerPath, got, ok, loadedSampler, samplerQuestion)
+			}
+			if _, ok := v.Rendered(models); ok {
+				t.Errorf("%s renders over the loaded list", modelsPath)
+			}
+			pinned := slices.ContainsFunc(v.Leaves(), func(l Leaf) bool { return l.Path.String() == modelsPath && l.Provenance.Pinned })
+			if pinned != tc.pinned {
+				t.Errorf("%s pinned = %t, want %t", modelsPath, pinned, tc.pinned)
+			}
+			n, ok := v.Loaded(models)
+			var got []any
+			if ok {
+				if err := n.Decode(&got); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !reflect.DeepEqual(got, loadedModels) {
+				t.Errorf("%s keeps %v, want the loaded %v", modelsPath, got, loadedModels)
+			}
+		})
+	}
+}
