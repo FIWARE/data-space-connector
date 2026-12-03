@@ -28,20 +28,50 @@ export interface Role {
   features: Record<string, Offer>
 }
 
+/** A feature group id, mirroring `model.Group`; its title is UI copy. */
+export type FeatureGroup =
+  | 'identity'
+  | 'access'
+  | 'data'
+  | 'contracts'
+  | 'marketplace'
+  | 'interop'
+  | 'consent'
+  | 'operator'
+  | 'observability'
+
+/** One leaf a feature writes: `value` while it is on; `render` paths write the bundle's off value while it is off. */
+export interface FeatureRender {
+  path: string
+  value: unknown
+  whenDisabled: 'omit' | 'render'
+}
+
 /** One entry of the feature catalogue. */
 export interface Feature {
   id: string
   title: string
   summary: string
-  group: string
+  group: FeatureGroup
   /** What turning the feature off costs; empty when the bundle names none. */
   consequence: string
+  chart: string
+  /** The values subtrees the feature owns (ADR 0032). */
+  keys: string[]
+  renders: FeatureRender[]
+  /** Ids of the Stage 4 dependencies the feature uses. */
+  needs: string[]
+  /** Repo path into the role guides, optionally with an #anchor; empty when none. */
+  docs: string
+  /** How many questions the feature asks; 0 until US-5.3. */
+  questions: number
 }
 
-/** Body of GET /api/roles, mirroring `server.rolesResponse`; both lists are in bundle order. */
+/** Body of GET /api/roles, mirroring `server.rolesResponse`; both lists are in bundle order, `groups` in display order. */
 export interface RoleCatalogue {
   roles: Role[]
   features: Feature[]
+  groups: FeatureGroup[]
 }
 
 /** The target chart and version a preset replaced. */

@@ -172,6 +172,11 @@ function offers(recommended: string[], available: string[], required: string[] =
 const ROLE_FEATURES = ['identity.issuer', 'data.scorpio', 'obs.tracing', 'ta.registry']
 const DSC_FEATURES = ROLE_FEATURES.filter((id) => id !== 'ta.registry')
 
+/** The catalogue fields a fake feature leaves at their empty value. */
+export const FEATURE_DEFAULTS: Omit<Feature, 'id' | 'title' | 'summary' | 'group'> = {
+  consequence: '', chart: DSC_CHART, keys: [], renders: [], needs: [], docs: '', questions: 0,
+}
+
 /** A role catalogue shaped like the real 10.16.0 one, cut down to four features. */
 export const ROLES: RoleCatalogue = {
   roles: [
@@ -187,12 +192,18 @@ export const ROLES: RoleCatalogue = {
       features: offers([], DSC_FEATURES) },
   ],
   features: [
-    { id: 'identity.issuer', title: 'Credential issuer', summary: 'Keycloak issues VCs.', group: 'identity',
-      consequence: 'Participants cannot get credentials from you.' },
-    { id: 'data.scorpio', title: 'Context broker', summary: 'Scorpio NGSI-LD.', group: 'data', consequence: '' },
-    { id: 'obs.tracing', title: 'Tracing', summary: 'OTEL traces.', group: 'observability', consequence: '' },
-    { id: 'ta.registry', title: 'Trusted issuers registry', summary: 'The trust anchor.', group: 'operator', consequence: '' },
+    { ...FEATURE_DEFAULTS, id: 'identity.issuer', title: 'Credential issuer', summary: 'Keycloak issues VCs.', group: 'identity',
+      consequence: 'Participants cannot get credentials from you.', keys: ['keycloak'], needs: ['keycloak', 'postgres'],
+      docs: 'doc/deployment-integration/roles/README.md#credential-issuer',
+      renders: [{ path: 'keycloak.enabled', value: true, whenDisabled: 'render' }] },
+    { ...FEATURE_DEFAULTS, id: 'data.scorpio', title: 'Context broker', summary: 'Scorpio NGSI-LD.', group: 'data', keys: ['scorpio'],
+      needs: ['postgres'], renders: [{ path: 'scorpio.enabled', value: true, whenDisabled: 'render' }] },
+    { ...FEATURE_DEFAULTS, id: 'obs.tracing', title: 'Tracing', summary: 'OTEL traces.', group: 'observability', keys: ['tracing'],
+      renders: [{ path: 'tracing.enabled', value: true, whenDisabled: 'omit' }] },
+    { ...FEATURE_DEFAULTS, id: 'ta.registry', title: 'Trusted issuers registry', summary: 'The trust anchor.', group: 'operator',
+      chart: TRUST_ANCHOR, keys: ['trusted-issuers-list'] },
   ],
+  groups: ['identity', 'access', 'data', 'contracts', 'marketplace', 'interop', 'consent', 'operator', 'observability'],
 }
 
 /** The ROLES catalogue feature with `id`; throws for an unknown one. */
