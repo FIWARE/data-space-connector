@@ -46,9 +46,13 @@ Facts the steps rely on (verified on `config-tool` @ ce060512, bundle `model/10.
   (US-5.4) and Advanced (US-5.7).
 
 Decisions (the ADR in Step 8 records them; steps follow them):
-1. **Answer ids** are `<feature id>.<question id>` (e.g. `dsp.rainbow.dbName`). They are stored in `profile.Answers`,
+1. **Answer ids** are `<feature id>.<question id>` (e.g. `obs.tracing.sampler`). They are stored in `profile.Answers`,
    and the open field is `answers.<feature>.<question>`. The loader refuses an id that equals or prefixes a foundation
-   id, a synthetic id, a reserved ref or another question's id.
+   id, a synthetic id, a reserved ref or another question's id. The `<feature>.<question>` namespace already holds the
+   toggle answers of `recognize:` rules (`dsp.rainbow.enabled`, `model.ToggleSuffix`, read by `server/role.go`), so
+   the question id `enabled` is reserved, and a question answer id must not equal a `stage: features` recognize answer.
+   The only recognize answer that may equal a question id is the question's own `stage: configuration` rule
+   (Decision 7).
 2. **Question types** map onto the existing `FoundationType`s: `string`→`string`, `bool`→`bool`,
    `enum`→`choice` (with `options`), `secretRef`→`secretName`, plus two new types: `number` (a YAML int or float) and
    `stringList` (a list of strings, kept in order). Each `renders:` path compiles to a `copy` target of the answer, so
@@ -58,11 +62,16 @@ Decisions (the ADR in Step 8 records them; steps follow them):
 4. **Feature gating**: when the profile has a role in the catalogue, any target whose `Features` contains a feature
    that is off is dropped from the render. That covers foundations, infra questions, rows, elements, `each` targets and
    questions. The rules skip the answers of gated-off foundations the same way. Without a role nothing is gated, as
-   today. The one key a disabled feature still writes is its own `whenDisabled: render` off switch (ADR 0032).
-5. **Pages**: one page per enabled feature of the target chart, including features with no questions yet. Those pages
-   show "nothing to configure yet" plus the docs link. Pages come in topological order over `requires`, with catalogue
+   today, question targets included. The one key a disabled feature still writes is its own `whenDisabled: render`
+   off switch (ADR 0032).
+5. **Pages show exactly what renders**: one page per feature of the target chart whose questions render, including
+   features with no questions yet (those pages show "nothing to configure yet" plus the docs link). With a role that is
+   every feature `p.FeatureOn` holds. Without a role nothing is gated (Decision 4), so it is every recorded-on feature
+   (`FeatureOn` without a role) plus every feature that holds an answered question, e.g. one recognized from a loaded
+   file. No answer that renders is ever without a page that shows it, and a profile with no role, no recorded state and
+   no question answer has no pages. Pages come in topological order over `requires`, with catalogue
    order as the tie-break. A page has one of three statuses:
-   - `defaults`: no answered question, or no questions at all.
+   - `defaults`: no question answered or kept from the loaded file (Decision 7), or no questions at all.
    - `incomplete`: a `required` question is unanswered.
    - `configured`: otherwise.
 
@@ -70,6 +79,19 @@ Decisions (the ADR in Step 8 records them; steps follow them):
    An unanswered `required` question is also an open question.
 6. Questions are only allowed on a feature whose `chart` is the declaring bundle's chart; trust-anchor questions need
    the trust-anchor render bundle and are a follow-up.
+7. **Loaded values**: `internal/load` back-derives answers only through `recognize:` rules. A leaf under an owned
+   marker without a rule stays owned and underived, and a hand-written leaf without a rule is unknown and pinned
+   (`render.pin` keeps the loaded value over the rendered one).
+   - Scalar questions (`string`, `bool`, `number`, `enum`, `secretRef`) get one `recognize:` rule at their first
+     `renders` path, with `answer: <answer id>` and `stage: configuration`. The kind is `toggle` for `bool` and
+     `value` for the others. A hand-written value is then recognized and becomes the answer, so the leaf re-renders
+     instead of being pinned, and a generated file reloads to its answers. A loader check refuses a scalar question
+     without that rule.
+   - `stringList` questions are not back-derived. `roundtrip` walks a sequence into index leaves
+     (`supportedModels[0]`, …), no marker can sit on a sequence item, and `readValue` refuses non-scalars. A loaded
+     list stays pinned whole (`render.pin` already pins an owned list that a hand edit touches) and renders exactly as
+     written. The page reports that question as *kept from the loaded file*: for status it counts as answered, and an
+     answer given in Stage 6 does not replace it while the pin holds. The field says so and shows the loaded value.
 
 Rules for every step: the core stays free of `net/http` (`internal/layering_test.go`). The model is data in
 `model/10.16.0/bundle.yaml`, and every change to it bumps `revision` (check the current value first). No magic
@@ -95,8 +117,14 @@ Leave `Secrets` as is.
   compiled foundations of one feature, in declared order) for core and server.
 - Loader checks (errors name `feature/question`), each with a table-driven case in `questions_test.go` using a
   fixture under `internal/model/testdata/`:
-  - the id matches the foundation id pattern and is unique within the feature;
-  - the answer id does not equal or prefix any foundation, synthetic or reserved id (Decision 1);
+  - the id matches the foundation id pattern, is unique within the feature and is not `enabled` (Decision 1);
+  - the answer id does not equal or prefix any foundation, synthetic or reserved id, and does not equal a
+    `stage: features` recognize answer (Decision 1);
+  - every scalar question has exactly one `recognize:` rule at its first `renders` path with its answer id and
+    `stage: configuration`, and a `stringList` question has none (Decision 7). `compileQuestions` therefore runs before
+    `checkRecognizedFoundations`, which then sees the question's compiled foundation and checks its stage and kind.
+    Extend that check so that `TypeNumber` is read by a `value` rule (`scalarValue` already yields int64/float64,
+    which `Check` accepts), and keep refusing a rule on `TypeStringList`;
   - the type is known; `enum` has at least one option and only `enum` has options; `Default` passes the type's
     `Check` (and is one of the options for an enum);
   - `renders` is not empty, and every path parses, has no wildcard and lies under one of the feature's `keys`;
@@ -144,13 +172,19 @@ Fill `questions:` in `model/10.16.0/bundle.yaml` for `identity.did`, `identity.s
   - `dsp.config`: `supportedModels`, `supportedProtocols`, `authenticationProtocols` (stringList).
   - `obs.tracing`: `tracing.sampler` (enum of the OTEL samplers), `tracing.samplerArg` (string) and
     `tracing.propagators` (string).
-  - `identity.statuslist`, `dsp.rainbow`, `data.scorpio`, `contract.tmforum`, `dsp.edc`: replica count (number) and
-    one or two domain-level choices that live under the feature's own key and are not already written by a foundation
-    or infra target. Hosts, databases, Vault and OTLP endpoints are Stage 3/4 and stay there.
+  - `identity.statuslist`, `dsp.rainbow`, `data.scorpio`, `contract.tmforum`, `dsp.edc`: one or two domain-level
+    choices that live under the feature's own key and are not already written by a foundation or infra target. Hosts,
+    databases, Vault and OTLP endpoints are Stage 3/4 and stay there. A replica count only where the chart declares
+    the key: `identityhub.replicaCount` and the `fdsc-edc` one exist in values.yaml. `rainbow-deployment.yaml` and
+    `status-list-server-deployment.yaml` hard-code `replicas: 1`, so those features get no replica question. Scorpio
+    and TMForum get one only if `ChartKeys` resolves the subchart key.
+  - **A missing chart key means no question.** This step never adds a key to `values.yaml`, the schema or
+    `SubchartOnlyKeys` to make a question fit; chart changes are out of scope.
   - `identity.did`, `obs.traceStore`, `obs.metrics`: a few subchart keys, only where `ChartKeys` resolves them.
   A feature may end up with zero questions when nothing fits. It still gets its page, so say why in a YAML comment.
 - Each question has `label` and `help` wording in the style of the prototype (take wording, not code), `docs` pointing
   at the role guide where a section exists, and `default` equal to the chart's value.
+- Add the `recognize:` rule of every scalar question (Decision 7) next to the existing value rule.
 - Remove the "Configured by its questions (US-5.3)" comment where it no longer holds. Keep the `ta.onboarding` one,
   since that is a follow-up.
 - Tests:
@@ -160,8 +194,14 @@ Fill `questions:` in `model/10.16.0/bundle.yaml` for `identity.did`, `identity.s
   - `internal/render`, table-driven over every question of the bundle: an unanswered question renders no key; an
     answer equal to the chart default renders that key; an answer renders at every `renders` path with the answer's
     type.
-  - `internal/load`: a loaded file that sets a question path classifies it as owned, and back-derives the answer
-    where `invert` supports `copy`.
+  - `internal/load`, table-driven over two fixtures in `internal/load/testdata/`:
+    - a generated, marker-carrying file (written by `render` + `roundtrip` from a profile that answers a scalar and a
+      `stringList` question): the scalar leaf is owned and its answer is derived; the list leaves are owned, with the
+      list question listed as underived on its marker;
+    - a hand-written file that sets `tracing.sampler` and `dataSpaceConfig.supportedModels`: the sampler is
+      recognized and answers `obs.tracing.sampler`, and the list index leaves are unknown.
+  - `internal/render`, on the hand-written fixture: the recognized scalar re-renders (not pinned), the list is pinned
+    whole and keeps the loaded items, and answering the list question leaves the pin in place.
 
 ### Step 4: Core — ordered pages and their status (`internal/configuration`)
 Add a pure core package `config-tool/internal/configuration`, importing `model`, `profile`, `resolve` and `render`.
@@ -169,10 +209,13 @@ Add a pure core package `config-tool/internal/configuration`, importing `model`,
 - `resolve`: add `(g *Graph) Order(ids []string) []string`, a topological sort over `requires` restricted to `ids`,
   with catalogue order as the tie-break. It must be cycle-safe: it terminates, and catalogue order wins on a cycle.
   Add table-driven tests for chains, diamonds and an unrelated feature.
-- `configuration.Pages(cat, b model.Bundle, p profile.Profile) ([]Page, error)` returns
-  `Page{Feature string; Questions []string /* answer ids */; Answered []string; Missing []string /* required, unanswered */; Status Status}`.
-  The pages are the enabled features (`p.FeatureOn(cat, b)`) whose `Chart` is `p.Target.Chart`, in `Order`. The
-  `Status` constants are `defaults`/`incomplete`/`configured` (Decision 5).
+- `configuration.Pages(cat, b model.Bundle, p profile.Profile, pinned []string) ([]Page, error)` returns
+  `Page{Feature string; Questions []string /* answer ids */; Answered []string; Kept []string /* pinned by the loaded file */; Missing []string /* required, neither answered nor kept */; Status Status}`.
+  `pinned` holds the chart paths of the render leaves with `Provenance.Pinned`; nil when nothing is loaded. A question
+  is kept when one of its `renders` paths, or a path under it, is pinned (Decision 7). The pages follow Decision 5:
+  the features of `p.Target.Chart` that `p.FeatureOn(cat, b)` holds, and without a role also the features with an
+  answered question. They come in `Order`. The `Status` constants are `defaults`/`incomplete`/`configured`; kept
+  counts as answered.
   `NeedConfiguration(pages) int` counts the pages that have questions and are not `configured`.
 - Tests:
   - three enabled features give exactly three pages, in dependency order (e.g. `contract.management` after
@@ -180,7 +223,9 @@ Add a pure core package `config-tool/internal/configuration`, importing `model`,
   - a disabled or excluded feature has no page;
   - an untouched page has status `defaults`, one answered question gives `configured`, and an unanswered `required`
     question gives `incomplete`;
-  - without a role there are no pages;
+  - without a role, no recorded state and no question answer there are no pages; without a role, a recorded-on
+    feature gets its page, and so does a feature with an answered question (Decision 5);
+  - a question whose path is in `pinned` is listed in `Kept` and turns an untouched page into `configured`;
   - a profile on the trust-anchor chart gets only trust-anchor features.
   The required case needs a fixture bundle, because the shipped data may declare no required question.
 - Add the Stage 6 open questions to the core's open-question/unanswered computation used by `generate` if one exists.
@@ -193,7 +238,8 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
   feature carries `{feature, title, summary, docs, questions: [{answerId, id, label, help, type, options, default,
   required, docs, renders: [{path, component}]}]}`. Use `render.Targets` for `component`, as `handleFoundations` does.
 - `POST /api/configuration` takes `{profile, sourceSHA256?}`, prepares the profile like `handleFeatures`
-  (`prepareProfile`), and returns `{pages: [...], needConfiguration: n}`. It has no side effects.
+  (`prepareProfile`), and returns `{pages: [...], needConfiguration: n}`. When a loaded file is in play, it renders
+  with the same overrides as `POST /api/render` and passes the pinned leaf paths to `Pages`. It has no side effects.
 - Every route stays token-checked. Add both routes to the route table test in `server_test.go`, plus handler tests:
   unknown chart/version gives 404; three enabled features give three pages; answering a question changes that page's
   status and makes `POST /api/render` emit the key; an untouched page makes no key appear. Check that a profile save
@@ -209,7 +255,8 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
   or select (enum), an ordered add/remove list (stringList) and a Secret-name input (secretRef, with the existing
   Secret-name validation and the "name only, never the value" hint). It shows the chart default as placeholder text
   ("chart default: …") and never pre-fills it into the answer. Clearing a field removes the answer, which gives back
-  *unanswered*. Every field carries `<AskLater field=…>`.
+  *unanswered*. A kept question (Decision 7) shows the loaded value and says that the loaded file's value stays.
+  Every field carries `<AskLater field=…>`.
 - `ui/src/stages/Configuration.tsx`: renders the current page with title, summary, guide link and "Chart keys: …"
   (component list) as in MOCKUPS S6a, then its questions in declared order. A page without questions says that the
   feature uses the chart defaults and has nothing to configure yet. Text lives in `configurationText.ts`.
@@ -229,14 +276,16 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
   refreshes when a toggle or an answer changes. Zero hides it.
 - `stages/Review.tsx`: add a *Feature configuration* section that lists each page with its status. `defaults` reads
   *using defaults*, `incomplete` names the missing questions and links the page, and `configured` names the answered
-  questions.
+  questions and, separately, the ones kept from the loaded file. Without a role the section lists the pages of
+  Decision 5, so an answer recognized from a loaded file is never left out.
 - Vitest: the counter matches the fixture; answering the last question of a page decrements it; an untouched page
   appears on Review as *using defaults*; and an answered page appears as configured.
 
 ### Step 8: ADR, docs and context file
-- `doc/adr/0034-config-tool-feature-configuration.md` (format of 0033) records Decisions 1–6, including the answer id
+- `doc/adr/0034-config-tool-feature-configuration.md` (format of 0033) records Decisions 1–7, including the answer id
   scheme, the type mapping, display-only `default`, the render and rule gate with its no-role exception and the off
-  switch exception, page order and status, and the trust-anchor limitation. Add it to `doc/adr/README.md`. Update the
+  switch exception, page order and status (with the no-role page rule), the trust-anchor limitation and the loaded
+  value handling (recognize rules for scalars, pinned lists). Add it to `doc/adr/README.md`. Update the
   ADRs that defer to US-5.3 (0020, 0021, 0023, 0024, 0027, 0028, 0030) only where a short "resolved by ADR 0034" note
   is the convention.
 - `doc/config-tool/FEATURE_MODEL.md` (the `questions` row and catalogue section), `USER_JOURNEY.md` (Stage 5 counter,
