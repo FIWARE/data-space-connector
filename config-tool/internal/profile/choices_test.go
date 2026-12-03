@@ -333,3 +333,66 @@ func TestFeaturesOn(t *testing.T) {
 		})
 	}
 }
+
+// TestFeatureStates: the states the render reads equal Enabled of every Stage 5 choice, including unrecorded
+// required/recommended features (a profile of an older revision) and an exclusion (ADR 0032, Decision 2).
+func TestFeatureStates(t *testing.T) {
+	shipped := shippedBundles(t)
+	bare := preset(t, shipped, model.RoleProvider, nil, nil)
+	bare.Features = nil
+	recorded := preset(t, shipped, model.RoleProvider, nil, map[string]bool{featScorpio: false, featRainbow: true})
+	external := preset(t, shipped, model.RoleProvider, nil, nil).SetInfraMode(depKeycloak, modeExternal)
+	tests := []struct {
+		name string
+		p    Profile
+		want map[string]bool
+	}{
+		{"unrecorded required and recommended", bare, map[string]bool{featIssuer: true, featScorpio: true, featRainbow: false}},
+		{"recorded on and off", recorded, map[string]bool{featScorpio: false, featRainbow: true}},
+		{"excluded by an external Keycloak", external, map[string]bool{featIssuer: false, featWallets: false}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cat, err := tc.p.FeatureCatalogue(shipped)
+			if err != nil {
+				t.Fatal(err)
+			}
+			states, err := tc.p.FeatureStates(cat, *findBundle(shipped, tc.p.Model.Chart, tc.p.Model.Version))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for id, on := range tc.want {
+				if states[id].Enabled != on {
+					t.Errorf("%s enabled = %v, want %v", id, states[id].Enabled, on)
+				}
+			}
+			choices, err := tc.p.FeatureChoices(shipped)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range choices {
+				if states[c.ID].Enabled != c.Enabled {
+					t.Errorf("%s: FeatureStates enabled = %v, FeatureChoices %v", c.ID, states[c.ID].Enabled, c.Enabled)
+				}
+			}
+		})
+	}
+}
+
+// TestFeatureStatesWithoutRole: no role means no catalogue and no states; a role the catalogue lacks is an error.
+func TestFeatureStatesWithoutRole(t *testing.T) {
+	shipped := shippedBundles(t)
+	p := dscProfile()
+	b := *findBundle(shipped, p.Model.Chart, p.Model.Version)
+	cat, err := p.FeatureCatalogue(shipped)
+	if err != nil || cat.Chart != "" {
+		t.Errorf("FeatureCatalogue = %s@%s, %v; want the zero bundle", cat.Chart, cat.Version, err)
+	}
+	if states, err := p.FeatureStates(b, b); states != nil || err != nil {
+		t.Errorf("FeatureStates = %v, %v; want nil, nil", states, err)
+	}
+	p.Role = "no-such-role"
+	if _, err := p.FeatureStates(b, b); !errors.Is(err, ErrUnknownRole) {
+		t.Errorf("FeatureStates error = %v, want %v", err, ErrUnknownRole)
+	}
+}

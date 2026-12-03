@@ -146,15 +146,15 @@ func generateTrial(stdout, stderr io.Writer, dir string) error {
 
 // loadProfile reads the profile at path and refuses it unless it is complete enough to render:
 // beyond the structural checks of save and open, every Target field must be answered and well-formed.
-// It returns the shipped bundle the profile names.
-func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, error) {
+// It returns the shipped bundle the profile names and every shipped bundle.
+func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, []model.Bundle, error) {
 	p, err := profile.ReadFile(path)
 	if err != nil {
-		return profile.Profile{}, model.Bundle{}, err
+		return profile.Profile{}, model.Bundle{}, nil, err
 	}
 	shipped, err := model.Versions(models)
 	if err != nil {
-		return profile.Profile{}, model.Bundle{}, err
+		return profile.Profile{}, model.Bundle{}, nil, err
 	}
 	errs := p.Validate(shipped)
 	for _, e := range p.Target.Validate() {
@@ -166,24 +166,28 @@ func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, erro
 	if len(errs) == 0 {
 		// Validate refuses a profile whose bundle is not shipped.
 		i := slices.IndexFunc(shipped, func(b model.Bundle) bool { return b.Chart == p.Model.Chart && b.Version == p.Model.Version })
-		return p, shipped[i], nil
+		return p, shipped[i], shipped, nil
 	}
 	msgs := make([]string, len(errs))
 	for i, e := range errs {
 		msgs[i] = e.Error()
 	}
-	return profile.Profile{}, model.Bundle{}, fmt.Errorf("%s: %w", path, &invalidProfileError{msgs})
+	return profile.Profile{}, model.Bundle{}, nil, fmt.Errorf("%s: %w", path, &invalidProfileError{msgs})
 }
 
 // renderProfile renders the profile at path against the bundle it names, so bundle and profile
 // errors surface before anything is written. Every L2 finding goes to stderr; only an error one fails.
 func renderProfile(stderr io.Writer, path string, models fs.FS) error {
-	p, b, err := loadProfile(path, models)
+	p, b, shipped, err := loadProfile(path, models)
 	if err != nil {
 		return err
 	}
+	cat, err := p.FeatureCatalogue(shipped)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
 	res := loadSource(stderr, path, p, b)
-	opts := render.Options{Overrides: res}
+	opts := render.Options{Overrides: res, Catalogue: cat}
 	p = ownership.Settle(b, p, res)
 	if _, err := render.Render(b, p, opts); err != nil {
 		return fmt.Errorf("%s: %w", path, err)

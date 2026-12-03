@@ -226,3 +226,26 @@ func TestOmitRendersAreNoUnsetConditions(t *testing.T) {
 func unsetCondition(k *ChartKeys, p roundtrip.Path) bool {
 	return slices.ContainsFunc(k.conditions, func(c roundtrip.Path) bool { return slices.Equal(c, p) }) && !k.inValues(p)
 }
+
+// TestSingleSwitchFeaturesAreRecognized makes every feature whose one switch no other feature or mode target writes
+// carry a toggle rule at it, so a loaded file records the feature's state instead of pinning the switch. A switch
+// shared by several features, or one of several, has no single state to derive and stays a pinned hand edit.
+func TestSingleSwitchFeaturesAreRecognized(t *testing.T) {
+	b := latestRolesBundle(t)
+	owners := renderedPaths(b, chart, false)
+	maps.Copy(owners, renderedPaths(b, chart, true))
+	for _, f := range b.Features {
+		if f.Chart != chart || len(f.Renders) != 1 {
+			continue
+		}
+		path := f.Renders[0].Path
+		if len(owners[path]) != 1 || slices.Contains(permittedModeOverlaps, path) {
+			continue
+		}
+		if !slices.ContainsFunc(b.Rules(), func(r CompiledRule) bool {
+			return r.Stage == StageFeatures && r.Answer == f.ID+ToggleSuffix && r.Path.String() == path
+		}) {
+			t.Errorf("feature %s: no recognize toggle at %s", f.ID, path)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package load
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
@@ -90,5 +91,51 @@ func TestLoadMonitoringClasses(t *testing.T) {
 		if e.Note != "" {
 			t.Errorf("%s carries note %q, want none", e.Path, e.Note)
 		}
+	}
+}
+
+// TestLoadConsumerToggles loads k3s/consumer.yaml and checks that every recognized feature switch records the
+// feature's state as the file sets it, and that a switch the file leaves out records nothing.
+func TestLoadConsumerToggles(t *testing.T) {
+	embedded, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Load(readFile(t, filepath.Join(k3sDir, "consumer.yaml")), "consumer.yaml", embedded, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(embedded, func(b model.Bundle) bool {
+		return b.Chart == res.Report.Chart && b.Version == res.Report.ChartVersion
+	})
+	if i < 0 {
+		t.Fatalf("no bundle %s@%s", res.Report.Chart, res.Report.ChartVersion)
+	}
+	toggles := map[string]any{}
+	for _, a := range res.Report.Answers {
+		if a.Stage == string(model.StageFeatures) {
+			toggles[a.ID] = a.Value
+		}
+	}
+	rules := 0
+	for _, r := range embedded[i].Rules() {
+		if r.Stage != model.StageFeatures {
+			continue
+		}
+		rules++
+		got, recorded := toggles[r.Answer]
+		n, err := res.Doc.Lookup(append(slices.Clone(res.Root), r.Path...))
+		if err != nil {
+			if recorded {
+				t.Errorf("%s: recorded %v, but consumer.yaml has no %s", r.Answer, got, r.Path)
+			}
+			continue
+		}
+		if want := n.Value == "true"; got != want {
+			t.Errorf("%s = %v, want %v as consumer.yaml sets %s", r.Answer, got, want, r.Path)
+		}
+	}
+	if rules == 0 {
+		t.Fatal("the bundle has no feature toggle rules")
 	}
 }

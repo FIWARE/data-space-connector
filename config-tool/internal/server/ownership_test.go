@@ -45,6 +45,8 @@ func TestOwnershipEndpoint(t *testing.T) {
 	declared.Target.SharedCluster = true
 	unnamed := base
 	unnamed.Target.Namespace, unnamed.Target.ReleaseName = "", ""
+	withRole := base
+	withRole.Role = model.RoleProvider
 	external := base
 	external.Infrastructure = map[string]profile.InfraChoice{postgresDepID: {Mode: modeExternal}}
 	tgt := base.Target
@@ -63,6 +65,8 @@ func TestOwnershipEndpoint(t *testing.T) {
 		wantFreeTarget *ownership.Suggestion
 	}{
 		{name: "no scan", profile: base},
+		// Pins only that a valid role resolves its catalogue (ownership asserts 200); no output reads a feature switch.
+		{name: "role chosen", profile: withRole},
 		{name: "other release", profile: base, scan: releasesScan(other), wantOthers: []string{otherRelease},
 			wantRefused: clusterWideDeps, wantReason: ownership.ReasonOtherRelease},
 		{name: "declared", profile: declared, wantRefused: clusterWideDeps, wantReason: ownership.ReasonDeclared},

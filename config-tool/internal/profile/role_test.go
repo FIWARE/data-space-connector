@@ -449,7 +449,7 @@ const (
 const (
 	dscAnswerRules = `  - {path: fullnameOverride, answer: target.releaseLabel, stage: target, kind: value}
   - {path: nameOverride, answer: foundations.organization, stage: foundations, kind: value}
-  - {path: elsi.enabled, answer: config.elsi, stage: configuration, kind: toggle}
+  - {path: issuance.generatePasswords.enabled, answer: config.elsi, stage: configuration, kind: toggle}
 `
 	taAnswerRules = `  - {path: managedPostgres.teamId, answer: foundations.organization, stage: foundations, kind: value}
 `

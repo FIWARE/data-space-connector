@@ -555,7 +555,8 @@ func checkRoleMatrix(m *RoleMatrix, roles []Role, features []Feature) error {
 	return nil
 }
 
-// checkFeatureRules makes every rule at stage features a toggle of a catalogue feature, once a catalogue exists.
+// checkFeatureRules makes every rule at stage features a toggle of a catalogue feature at one of its render paths,
+// once a catalogue exists.
 func checkFeatureRules(rules []CompiledRule, features []Feature) error {
 	if len(features) == 0 {
 		return nil
@@ -565,11 +566,16 @@ func checkFeatureRules(rules []CompiledRule, features []Feature) error {
 			continue
 		}
 		id, ok := strings.CutSuffix(r.Answer, ToggleSuffix)
-		if !ok || !slices.ContainsFunc(features, func(f Feature) bool { return f.ID == id }) {
+		j := slices.IndexFunc(features, func(f Feature) bool { return f.ID == id })
+		if !ok || j < 0 {
 			return fmt.Errorf("recognize[%d]: answer %q is not <catalogue id>%s", i, r.Answer, ToggleSuffix)
 		}
 		if r.Kind != KindToggle {
 			return fmt.Errorf("recognize[%d]: kind %s at stage %s, want %s", i, r.Kind, StageFeatures, KindToggle)
+		}
+		// A generated file must reload to the state that rendered it.
+		if !slices.ContainsFunc(features[j].Renders, func(x Render) bool { p, _ := roundtrip.ParsePath(x.Path); return slices.Equal(p, r.Path) }) {
+			return fmt.Errorf("recognize[%d]: path %s is not a render path of feature %s", i, r.Path, id)
 		}
 	}
 	return nil
