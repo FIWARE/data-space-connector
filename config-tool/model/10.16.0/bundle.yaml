@@ -158,6 +158,22 @@
 #   id     one id segment
 #   path   the ingress block (keycloak.ingress)
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
+#
+# A feature's questions list (ADR 0034) is its Stage 6 page, in order. Each question compiles into the synthetic
+# answer <feature id>.<question id> (open field answers.<feature id>.<question id>); only a feature of this chart may
+# declare questions.
+#   id       one id segment, unique within the feature and never enabled (the feature's toggle answer)
+#   type     string | bool | number (a finite int or float) | enum (one of its options) | stringList (a list of
+#            non-empty strings) | secretRef (the name of an existing Secret, never its value)
+#   label, help, docs (as the feature's docs)
+#   options  an enum's {value, label, note}; only an enum has them
+#   default  the chart's own default, shown in the field and checked against the type; it never becomes an answer,
+#            so an unanswered question writes nothing
+#   required an unanswered required question leaves the page incomplete
+#   renders  chart paths under the feature's keys, each written by a copy of the answer; no other target, feature
+#            render or question writes them. A question that is not a stringList has exactly one recognize rule at
+#            its first path, answering it with stage configuration (toggle for a bool, value otherwise); a stringList
+#            has none
 chart: data-space-connector
 version: 10.16.0
 revision: 29

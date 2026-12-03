@@ -113,7 +113,8 @@ func TestReadChartKeysErrors(t *testing.T) {
 	}
 }
 
-// missingFeatureKeys returns one message per key or render path of features that its chart does not declare.
+// missingFeatureKeys returns one message per key, render or question render path of features that its chart does not
+// declare.
 func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*ChartKeys) []string {
 	t.Helper()
 	var missing []string
@@ -127,6 +128,9 @@ func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*Cha
 		for _, r := range f.Renders {
 			paths = append(paths, r.Path)
 		}
+		for _, q := range f.Questions {
+			paths = append(paths, q.Renders...)
+		}
 		for _, p := range paths {
 			if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool {
 				return s.Chart == f.Chart && s.Path == p
@@ -139,8 +143,9 @@ func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*Cha
 	return missing
 }
 
-// TestEmbeddedFeatureChartKeys checks every feature key and render path of the latest bundles against the charts in
-// this repository; an older bundle describes an older chart, which the repository no longer holds.
+// TestEmbeddedFeatureChartKeys checks every feature key, render and question render path of the latest bundles
+// against the charts in this repository; an older bundle describes an older chart, which the repository no longer
+// holds.
 func TestEmbeddedFeatureChartKeys(t *testing.T) {
 	got, err := Versions(bundles.FS)
 	if err != nil {
@@ -170,12 +175,15 @@ func TestSubchartOnlyKeysNeeded(t *testing.T) {
 func TestFeatureChartKeysMisspelled(t *testing.T) {
 	features := []Feature{
 		{ID: "data.scorpio", Chart: chart, Keys: []string{"scorpoi"}},
+		{ID: "obs.tracing", Chart: chart, Keys: []string{"tracing"},
+			Questions: []FeatureQuestion{{ID: "sampler", Renders: []string{"tracing.smapler"}}}},
 		{ID: "ta.registry", Chart: trustAnchor, Keys: []string{"trusted-issuers-list"},
 			Renders: []Render{{Path: "trusted-issuers-list.enabeld", Value: true}}},
 	}
 	got := missingFeatureKeys(t, features, map[string]*ChartKeys{})
 	want := []string{
 		"feature data.scorpio: chart key scorpoi not in charts/data-space-connector; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
+		"feature obs.tracing: chart key tracing.smapler not in charts/data-space-connector; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
 		"feature ta.registry: chart key trusted-issuers-list.enabeld not in charts/trust-anchor; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
 	}
 	if !slices.Equal(got, want) {
