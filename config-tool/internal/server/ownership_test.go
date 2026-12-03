@@ -65,7 +65,7 @@ func TestOwnershipEndpoint(t *testing.T) {
 		wantFreeTarget *ownership.Suggestion
 	}{
 		{name: "no scan", profile: base},
-		// The render under the response then carries the role's feature switches.
+		// Pins only that a valid role resolves its catalogue (ownership asserts 200); no output reads a feature switch.
 		{name: "role chosen", profile: withRole},
 		{name: "other release", profile: base, scan: releasesScan(other), wantOthers: []string{otherRelease},
 			wantRefused: clusterWideDeps, wantReason: ownership.ReasonOtherRelease},
