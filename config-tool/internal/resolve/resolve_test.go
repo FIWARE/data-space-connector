@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
@@ -79,12 +80,20 @@ func TestToggle(t *testing.T) {
 			[]Change{pull("access.policies", "contract.management"), pull("contract.tmforum", "contract.management")}},
 		{"identity.wallets pulls identity.issuer", true, nil, nil, "identity.wallets", true,
 			[]Change{pull("identity.issuer", "identity.wallets")}},
+		{"identity.eidas pulls identity.issuer", true, nil, nil, "identity.eidas", true,
+			[]Change{pull("identity.issuer", "identity.eidas")}},
+		{"data.external pulls access.policies", true, nil, nil, "data.external", true,
+			[]Change{pull("access.policies", "data.external")}},
+		{"market.central pulls contract.tmforum", true, nil, nil, "market.central", true,
+			[]Change{pull("contract.tmforum", "market.central")}},
+		{"consent.provider pulls access.policies", true, nil, nil, "consent.provider", true,
+			[]Change{pull("access.policies", "consent.provider")}},
 		{"access.policies off pushes out its three requirers", true,
 			on("access.policies", "contract.tmforum", "contract.management", "data.external", "consent.provider"), nil, "access.policies", false,
 			[]Change{pushed("data.external", "access.policies"), pushed("contract.management", "access.policies"), pushed("consent.provider", "access.policies")}},
-		{"contract.tmforum off pushes out management and local market", true,
-			on("access.policies", "contract.tmforum", "contract.management", "market.local"), nil, "contract.tmforum", false,
-			[]Change{pushed("contract.management", "contract.tmforum"), pushed("market.local", "contract.tmforum")}},
+		{"contract.tmforum off pushes out management and both markets", true,
+			on("access.policies", "contract.tmforum", "contract.management", "market.local", "market.central"), nil, "contract.tmforum", false,
+			[]Change{pushed("contract.management", "contract.tmforum"), pushed("market.local", "contract.tmforum"), pushed("market.central", "contract.tmforum")}},
 		{"identity.issuer off pushes out wallets and eIDAS", true,
 			on("identity.issuer", "identity.wallets", "identity.eidas"), nil, "identity.issuer", false,
 			[]Change{pushed("identity.wallets", "identity.issuer"), pushed("identity.eidas", "identity.issuer")}},
@@ -121,6 +130,61 @@ func TestToggle(t *testing.T) {
 			for _, c := range got.Changes {
 				if got.State[c.Feature] != c.On {
 					t.Errorf("state[%s] = %v, but change %+v", c.Feature, got.State[c.Feature], c)
+				}
+			}
+		})
+	}
+}
+
+// TestToggleEveryShippedChain walks every requires edge of the shipped catalogue, so a chain added later is covered too.
+func TestToggleEveryShippedChain(t *testing.T) {
+	bs, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var features []model.Feature
+	for _, b := range bs {
+		if b.Chart == shippedChart && b.Version == shippedVersion {
+			features = b.Features
+		}
+	}
+	if len(features) == 0 {
+		t.Fatalf("no features in %s %s", shippedChart, shippedVersion)
+	}
+	g := NewGraph(features)
+	requires := map[string][]string{}
+	for _, f := range features {
+		requires[f.ID] = f.Requires
+	}
+	for _, f := range features {
+		if len(f.Requires) == 0 {
+			continue
+		}
+		t.Run(f.ID, func(t *testing.T) {
+			wantPulled := map[string]bool{}
+			for queue := slices.Clone(f.Requires); len(queue) > 0; queue = queue[1:] {
+				if r := queue[0]; r != f.ID && !wantPulled[r] {
+					wantPulled[r] = true
+					queue = append(queue, requires[r]...)
+				}
+			}
+			res := g.Toggle(nil, nil, f.ID, true)
+			gotPulled := map[string]bool{}
+			for _, c := range res.Changes {
+				if !c.On || c.Relation != Requires {
+					t.Errorf("enabling %s: unexpected change %+v", f.ID, c)
+				}
+				gotPulled[c.Feature] = true
+			}
+			if !maps.Equal(gotPulled, wantPulled) {
+				t.Errorf("enabling %s pulled %v, want its closure %v", f.ID, gotPulled, wantPulled)
+			}
+			for _, r := range f.Requires {
+				off := g.Toggle(res.State, nil, r, false)
+				if !slices.ContainsFunc(off.Changes, func(c Change) bool {
+					return c.Feature == f.ID && !c.On && c.Relation == RequiredBy
+				}) {
+					t.Errorf("turning %s off did not push %s out: %+v", r, f.ID, off.Changes)
 				}
 			}
 		})
