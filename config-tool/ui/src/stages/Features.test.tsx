@@ -11,10 +11,12 @@ import { useStore } from '../state/context'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { catalogueFeature, FEATURE_DEFAULTS, MODEL, mockApi, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
+import { toProfile } from '../api/profile'
+import type { FeatureGroup } from '../api/roles'
+import { catalogueFeature, FEATURE_DEFAULTS, MODEL, mockApi, POSTGRES, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
 import { READ_ONLY_HINT } from './DerivedAnswers'
-import { AVAILABLE_SECTION, EXCLUDED_LINK, Features, KEEP_ON, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, NOT_RECOMMENDED_SECTION, TURN_OFF } from './Features'
-import { excludedText } from './featuresText'
+import { EXCLUDED_LINK, Features, KEEP_ON, KEYS_TOGGLE, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, TURN_OFF, WRITES_OFF_HEADING } from './Features'
+import { counterText, excludedText, groupTitle, QUESTIONS_LEGEND, questionsMarker } from './featuresText'
 
 const HTTP_UNPROCESSABLE = 422
 const DSC_MODEL = { chart: 'data-space-connector', version: '10.16.0', revision: 3 }
@@ -33,6 +35,8 @@ const PINNED: Target = {
   environment: Environment.Production,
   chartVersion: '10.16.0',
 }
+// Names of components the chart deploys; a summary says what a feature does, not which component does it.
+const COMPONENTS = ['Keycloak', 'Scorpio', 'APISIX', 'OPA', 'TMForum', 'Vault', 'EDC', 'Rainbow', 'IdentityHub', 'MongoDB', 'PostgreSQL']
 const PRESETS: Record<string, Record<string, FeatureState>> = {
   consumer: { [ISSUER.id]: PRESET_ON },
   provider: { [ISSUER.id]: PRESET_ON, [BROKER.id]: PRESET_ON },
@@ -61,14 +65,20 @@ function Probe() {
   return null
 }
 
-/** S5 plus a button that leaves it while the store lives on. */
+/** S5 plus buttons that leave it while the store lives on and that apply the Provider preset. */
 function Harness() {
+  const { state, dispatch } = useStore()
   const [shown, setShown] = useState(true)
+  const pickProvider = () =>
+    dispatch({ type: 'roleApplied', profile: { ...toProfile(state), role: 'provider', features: PRESETS.provider }, chartSwitch: null, change: null })
   return (
     <>
       {shown && <Features />}
       <button type="button" onClick={() => setShown(false)}>
         leave
+      </button>
+      <button type="button" onClick={pickProvider}>
+        pick provider
       </button>
       <Probe />
     </>
@@ -116,27 +126,106 @@ const box = (title: string) => screen.getByRole('checkbox', { name: title })
 const findBox = (title: string) => screen.findByRole('checkbox', { name: title })
 const rowOf = (title: string) => box(title).closest('div') as HTMLElement
 const titlesIn = (section: string) => Array.from(screen.getByRole('group', { name: section }).querySelectorAll('strong'), (el) => el.textContent)
+const headings = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+const withIssuer = (patch: Partial<Feature>) => () => ({ ...ROLES, features: ROLES.features.map((f) => (f.id === ISSUER.id ? { ...f, ...patch } : f)) })
 
 describe('Features', () => {
-  it('groups the role chart features into three sections, none disabled, the other chart left out', async () => {
-    renderFeatures(onFeatures('consumer'))
+  it.each<[string, readonly FeatureGroup[], string[]]>([
+    ['in bundle order', ROLES.groups, ['identity', 'data', 'observability']],
+    ['in the order the catalogue lists', [...ROLES.groups].reverse(), ['observability', 'data', 'identity']],
+  ])('groups the role chart features by capability %s, none disabled, the other chart left out', async (_name, groups, shown) => {
+    renderFeatures(onFeatures('consumer'), { roles: () => ({ ...ROLES, groups: [...groups] }) })
     await findBox(ISSUER.title)
-    expect(titlesIn('Recommended for Consumer')).toEqual([ISSUER.title])
-    expect(titlesIn(AVAILABLE_SECTION)).toEqual([TRACING.title])
-    expect(titlesIn(NOT_RECOMMENDED_SECTION)).toEqual([BROKER.title])
+    expect(headings()).toEqual(shown.map(groupTitle))
+    expect(titlesIn(groupTitle('identity'))).toEqual([ISSUER.title])
+    expect(titlesIn(groupTitle('data'))).toEqual([BROKER.title])
+    expect(titlesIn(groupTitle('observability'))).toEqual([TRACING.title])
     expect(screen.getAllByRole('checkbox').every((el) => !(el as HTMLInputElement).disabled)).toBe(true)
     expect(screen.queryByRole('checkbox', { name: REGISTRY.title })).not.toBeInTheDocument()
     expect(box(ISSUER.title)).toBeChecked()
     expect(box(TRACING.title)).not.toBeChecked()
   })
 
-  it('lists the required features in their own section first', async () => {
-    renderFeatures(onFeatures('consumer-provider'))
+  it.each([
+    ['required', 'consumer-provider', ISSUER.title, 'required for Consumer + Provider'],
+    ['recommended', 'provider', ISSUER.title, 'recommended for Provider'],
+    ['available', 'consumer', TRACING.title, 'optional for Consumer'],
+    ['not-offered', 'consumer', BROKER.title, 'not offered for Consumer'],
+  ])('badges a %s feature', async (_offer, role, title, badge) => {
+    renderFeatures(onFeatures(role))
+    expect(await findBox(title)).toHaveAccessibleDescription(expect.stringContaining(badge))
+  })
+
+  it('badges the features for the new role after a role change', async () => {
+    renderFeatures(onFeatures('consumer'))
+    expect(await findBox(BROKER.title)).toHaveAccessibleDescription(expect.stringContaining('not offered for Consumer'))
+    await userEvent.click(screen.getByRole('button', { name: 'pick provider' }))
+    await waitFor(() => expect(box(BROKER.title)).toHaveAccessibleDescription(expect.stringContaining('recommended for Provider')))
+    expect(box(TRACING.title)).toHaveAccessibleDescription(expect.stringContaining('optional for Provider'))
+  })
+
+  it.each([
+    ['by its title once Stage 4 is loaded', [POSTGRES], 'not offered for Consumer · needs PostgreSQL'],
+    ['by its id before', undefined, 'not offered for Consumer · needs postgres'],
+  ])('names the dependency a feature needs %s', async (_name, dependencies, badge) => {
+    renderFeatures({ ...onFeatures('consumer'), dependencies })
+    await findBox(BROKER.title)
+    expect(rowOf(BROKER.title)).toHaveTextContent(badge)
+    expect(rowOf(TRACING.title)).not.toHaveTextContent('needs')
+  })
+
+  it.each([
+    ['hides', 0, false],
+    ['shows', 4, true],
+  ])('%s the open-questions marker and its legend for %i questions', async (_name, questions, shown) => {
+    renderFeatures(onFeatures('consumer'), { roles: withIssuer({ questions }) })
     await findBox(ISSUER.title)
-    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    expect(headings).toEqual(['Required for Consumer + Provider', 'Recommended for Consumer + Provider', AVAILABLE_SECTION])
-    expect(titlesIn('Required for Consumer + Provider')).toEqual([ISSUER.title])
-    expect(box(ISSUER.title)).toBeChecked()
+    expect(within(rowOf(ISSUER.title)).queryByText(questionsMarker(questions)) !== null).toBe(shown)
+    expect(screen.queryByText(QUESTIONS_LEGEND) !== null).toBe(shown)
+  })
+
+  it.each([
+    [ISSUER, ['keycloak', 'keycloak.enabled: true', 'keycloak.enabled: false'], true],
+    [BROKER, ['scorpio', 'scorpio.enabled: true', 'scorpio.enabled: false'], true],
+    [TRACING, ['tracing', 'tracing.enabled: true'], false],
+  ])('keeps the values keys of $id closed until asked', async (feature, items, writesOff) => {
+    renderFeatures(onFeatures('consumer'))
+    await findBox(feature.title)
+    const button = within(rowOf(feature.title)).getByRole('button', { name: `${KEYS_TOGGLE} of ${feature.title}` })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(within(rowOf(feature.title)).queryByRole('list')).not.toBeInTheDocument()
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    const listed = within(rowOf(feature.title)).getAllByRole('listitem').map((li) => li.textContent)
+    expect(listed).toEqual(items)
+    expect(within(rowOf(feature.title)).queryByText(WRITES_OFF_HEADING) !== null).toBe(writesOff)
+  })
+
+  it('shows no values keys for a feature that owns and writes none', async () => {
+    renderFeatures(onFeatures('consumer'), { roles: withIssuer({ keys: [], renders: [] }) })
+    await findBox(ISSUER.title)
+    expect(within(rowOf(ISSUER.title)).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['an available feature on', 'consumer', TRACING.title, 1, 2],
+    ['a not-offered feature on', 'consumer', BROKER.title, 1, 2],
+    ['an available feature on next to two recommended', 'provider', TRACING.title, 2, 3],
+  ])('counts the features on after turning %s', async (_name, role, title, before, after) => {
+    renderFeatures(onFeatures(role), { features: serverFeatures().features })
+    await findBox(title)
+    const total = 3
+    expect(screen.getByRole('status')).toHaveTextContent(counterText(before, total))
+    await userEvent.click(box(title))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(counterText(after, total)))
+  })
+
+  it.each(['consumer', 'provider', 'custom'])('shows %s summaries that name no component', async (role) => {
+    const { container } = renderFeatures(onFeatures(role))
+    await findBox(ISSUER.title)
+    const summaries = Array.from(container.querySelectorAll('[id$="-summary"]'), (el) => el.textContent ?? '')
+    expect(summaries).toHaveLength(3)
+    for (const name of COMPONENTS) expect(summaries.filter((text) => text.includes(name))).toEqual([])
   })
 
   it('points to step 2 while no role is picked', async () => {
@@ -278,7 +367,8 @@ describe('Features', () => {
   it.each([ISSUER, WALLETS])('shows $id as not offered with its toggle disabled while the existing Keycloak excludes it', async (feature) => {
     renderFeatures(onFeatures('consumer'), { roles: () => ({ ...ROLES, features: [...ROLES.features, WALLETS] }), features: excludingIssuer })
     const toggle = await findBox(feature.title)
-    expect(titlesIn(NOT_RECOMMENDED_SECTION)).toContain(feature.title)
+    expect(titlesIn(groupTitle(feature.group))).toContain(feature.title)
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining('not offered for Consumer'))
     expect(toggle).toBeDisabled()
     expect(toggle).not.toBeChecked()
     expect(within(rowOf(feature.title)).getByText(excludedText(KEYCLOAK), { exact: false })).toBeInTheDocument()

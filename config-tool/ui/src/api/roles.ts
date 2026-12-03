@@ -45,6 +45,8 @@ export interface FeatureRender {
   path: string
   value: unknown
   whenDisabled: 'omit' | 'render'
+  /** Written while the feature is off; null unless `whenDisabled` is `render`. */
+  off: unknown
 }
 
 /** One entry of the feature catalogue. */
