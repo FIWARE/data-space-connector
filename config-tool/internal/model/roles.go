@@ -31,7 +31,8 @@ const (
 	GroupObservability Group = "observability"
 )
 
-var knownGroups = []Group{
+// Groups lists every feature group in catalogue order; Stage 5 shows them in this order.
+var Groups = []Group{
 	GroupIdentity, GroupAccess, GroupData, GroupContracts, GroupMarketplace,
 	GroupInterop, GroupConsent, GroupOperator, GroupObservability,
 }
@@ -265,7 +266,7 @@ func checkFeature(f Feature) error {
 		return errors.New("consequence is blank")
 	case f.Group == "":
 		return errors.New("group is missing")
-	case !slices.Contains(knownGroups, f.Group):
+	case !slices.Contains(Groups, f.Group):
 		return fmt.Errorf("group %q is unknown", f.Group)
 	}
 	if err := checkKeys(f.Keys); err != nil {

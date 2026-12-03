@@ -11,7 +11,7 @@ import { useStore } from '../state/context'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { catalogueFeature, MODEL, mockApi, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
+import { catalogueFeature, FEATURE_DEFAULTS, MODEL, mockApi, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
 import { READ_ONLY_HINT } from './DerivedAnswers'
 import { AVAILABLE_SECTION, EXCLUDED_LINK, Features, KEEP_ON, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, NOT_RECOMMENDED_SECTION, TURN_OFF } from './Features'
 import { excludedText } from './featuresText'
@@ -22,7 +22,7 @@ const ISSUER = catalogueFeature('identity.issuer')
 const BROKER = catalogueFeature('data.scorpio')
 const TRACING = catalogueFeature('obs.tracing')
 const REGISTRY = catalogueFeature('ta.registry')
-const WALLETS: Feature = { id: 'identity.wallets', title: 'Wallet clients', summary: 'Lissi and EUDI.', group: 'identity', consequence: '' }
+const WALLETS: Feature = { ...FEATURE_DEFAULTS, id: 'identity.wallets', title: 'Wallet clients', summary: 'Lissi and EUDI.', group: 'identity' }
 const KEYCLOAK = 'keycloak'
 const PRESET_ON: FeatureState = { enabled: true, source: 'preset' }
 const PINNED: Target = {
