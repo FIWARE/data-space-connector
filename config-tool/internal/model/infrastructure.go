@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -48,6 +49,8 @@ type Dependency struct {
 	Install *InstallSpec `yaml:"install"`
 	// ChartDefault, when set, is the mode the chart runs while the user chose none (ADR 0031).
 	ChartDefault *ChartDefault `yaml:"chartDefault"`
+	// ImpliedBy, when set, is the mode d runs in while its mode is unset and one of the features deploying it is on.
+	ImpliedBy *ImpliedBy `yaml:"impliedBy"`
 	// SwitchNote names what else a release loses when it switches its bundled to cluster, as a clause; display only.
 	SwitchNote string `yaml:"switchNote"`
 }
@@ -57,6 +60,12 @@ type ChartDefault struct {
 	Mode string `yaml:"mode"`
 	// Switch is one of the dependency's owner switches, a const true target of Mode.
 	Switch string `yaml:"switch"`
+}
+
+// ImpliedBy is the mode a dependency runs in because one of Features, which need it, deploys it through its renders.
+type ImpliedBy struct {
+	Mode     string   `yaml:"mode"`
+	Features []string `yaml:"features"`
 }
 
 // Mode is one way to meet a dependency; its targets render only while it is the chosen mode.
@@ -265,6 +274,41 @@ func checkOwnership(d Dependency) error {
 	return nil
 }
 
+// checkImpliedBy refuses an impliedBy on a cluster-wide dependency, with a mode d lacks, without features, with a
+// feature that is unknown or does not need d, or whose mode writes const false where one of its features renders true.
+func checkImpliedBy(d Dependency, catalogue []Feature) error {
+	ib := d.ImpliedBy
+	if ib == nil {
+		return nil
+	}
+	m, ok := d.Mode(ib.Mode)
+	switch {
+	case d.ClusterWide:
+		return errors.New("impliedBy: a cluster-wide dependency is judged by its owner switches, not by features")
+	case !ok:
+		return fmt.Errorf("impliedBy: mode %q is not a mode of the dependency", ib.Mode)
+	case len(ib.Features) == 0:
+		return errors.New("impliedBy: features is missing")
+	}
+	off := constPaths(m, false)
+	for _, id := range ib.Features {
+		i := slices.IndexFunc(catalogue, func(f Feature) bool { return f.ID == id })
+		if i < 0 || !slices.Contains(catalogue[i].Needs, d.ID) {
+			return fmt.Errorf("impliedBy: feature %q is unknown or does not need %s", id, d.ID)
+		}
+		for _, r := range catalogue[i].Renders {
+			rp, err := roundtrip.ParsePath(r.Path)
+			if err != nil || r.Value != true {
+				continue
+			}
+			if slices.ContainsFunc(off, func(o roundtrip.Path) bool { return o.String() == rp.String() }) {
+				return fmt.Errorf("impliedBy: mode %s writes %s false, which feature %s renders true", ib.Mode, r.Path, id)
+			}
+		}
+	}
+	return nil
+}
+
 // InfraModeID is the synthetic answer id of dependency dep's mode.
 func InfraModeID(dep string) string {
 	return InfraIDPrefix + dep + idSeparator + ModeQuestion
@@ -387,6 +431,9 @@ func compileInfrastructure(b *Bundle) error {
 			return fmt.Errorf("infrastructure[%d]: id %q is already declared by infrastructure[%d]", i, d.ID, j)
 		}
 		if err := compileModeScopes(b.Infrastructure[i].Modes, b.Features, b.foundations); err != nil {
+			return fmt.Errorf("infrastructure[%d] (%s): %w", i, d.ID, err)
+		}
+		if err := checkImpliedBy(d, b.Features); err != nil {
 			return fmt.Errorf("infrastructure[%d] (%s): %w", i, d.ID, err)
 		}
 		fs, rs, err := compileDependency(b.Infrastructure[i], rows, b.foundations, b.TopLevelKeys)

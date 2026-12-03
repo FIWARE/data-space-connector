@@ -22,7 +22,8 @@ const (
 	OriginProfile Origin = "profile"
 	// OriginLoaded: the loaded values file sets an owner switch true, which counts as a loaded bundled choice.
 	OriginLoaded Origin = "loaded"
-	// OriginChartDefault: the mode is unset and the chart installs the dependency by default.
+	// OriginChartDefault: the mode is unset and the chart installs the dependency by default, or a feature that is on
+	// deploys it (impliedBy).
 	OriginChartDefault Origin = "chartDefault"
 )
 
@@ -35,8 +36,9 @@ type Env struct {
 }
 
 // EffectiveMode is the mode d runs with under p and the values v (ADR 0031): a stored tool suggestion yields to an
-// owner switch the loaded file sets true, and an unset mode falls back to that switch, then to d's chartDefault.
-func EffectiveMode(d model.Dependency, p profile.Profile, v render.Values) (string, Origin) {
+// owner switch the loaded file sets true, and an unset mode falls back to that switch, then to DefaultMode.
+// on reports the effective feature state; nil means every feature is off.
+func EffectiveMode(d model.Dependency, p profile.Profile, on func(string) bool, v render.Values) (string, Origin) {
 	c := p.Infrastructure[d.ID]
 	loaded := loadedOwner(d, v)
 	switch {
@@ -45,13 +47,25 @@ func EffectiveMode(d model.Dependency, p profile.Profile, v render.Values) (stri
 	case loaded:
 		return model.ModeBundled, OriginLoaded
 	}
+	if mode := DefaultMode(d, on, v); mode != "" {
+		return mode, OriginChartDefault
+	}
+	return "", ""
+}
+
+// DefaultMode is the mode d runs with while the user chose none, ignoring a loaded owner switch: d's chartDefault
+// unless v sets its switch false, then d's impliedBy while one of its features is on (nil on: none is). Empty for none.
+func DefaultMode(d model.Dependency, on func(string) bool, v render.Values) string {
 	if cd := d.ChartDefault; cd != nil {
 		// The bundle validated the switch.
 		if sw, err := roundtrip.ParsePath(cd.Switch); err == nil && v.Bool(sw, true) {
-			return cd.Mode, OriginChartDefault
+			return cd.Mode
 		}
 	}
-	return "", ""
+	if ib := d.ImpliedBy; ib != nil && on != nil && slices.ContainsFunc(ib.Features, on) {
+		return ib.Mode
+	}
+	return ""
 }
 
 // loadedOwner reports whether the loaded file sets one of d's owner switches true.
@@ -112,7 +126,8 @@ func Suggest(b *model.Bundle, p profile.Profile, scan *cluster.Result, v render.
 		if refused {
 			s.Refused = reasonStrings(r.Reasons)
 		}
-		_, origin := EffectiveMode(d, p, v)
+		// Cluster-wide only, and the bundle refuses impliedBy there, so feature state does not matter.
+		_, origin := EffectiveMode(d, p, nil, v)
 		protected := origin == OriginLoaded || refused && !r.Verified && mayOwn(*b, d, p, scan, v)
 		switch {
 		case protected && toolChoice(c) && c.Mode != model.ModeBundled:
@@ -141,7 +156,7 @@ func chartDefaultBundled(d model.Dependency, p profile.Profile, v render.Values)
 		p.Infrastructure = maps.Clone(p.Infrastructure)
 		delete(p.Infrastructure, d.ID)
 	}
-	mode, origin := EffectiveMode(d, p, v.LoadedOnly())
+	mode, origin := EffectiveMode(d, p, nil, v.LoadedOnly())
 	return origin == OriginChartDefault && mode == model.ModeBundled
 }
 
