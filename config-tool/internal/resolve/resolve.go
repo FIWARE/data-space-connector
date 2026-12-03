@@ -29,8 +29,8 @@ type Change struct {
 	Relation Relation
 }
 
-// Unresolved is a contradiction Settle may not resolve, usually between fixed entries: Feature is on and requires the
-// off Other, or Feature and Other conflict and both stay on.
+// Unresolved is a contradiction Settle may not resolve: one between fixed entries, or one the input already held where
+// no fixed-on feature picks a side. Feature is on and requires the off Other, or Feature and Other conflict and both stay on.
 type Unresolved struct {
 	Feature, Other string
 	Relation       Relation
@@ -313,8 +313,55 @@ func (r *run) strong() map[string]bool {
 	return strong
 }
 
+// dropPulls undoes the requirements this run pulled in that no longer serve: those no remaining on feature needs
+// (a conflict loser's), and those caught in a conflict no fixed-on feature stands behind, which Settle cannot decide
+// and leaves as the input's own unmet requirement. strong features are never dropped.
+func (r *run) dropPulls(strong map[string]bool) {
+	pulled := func(id string) bool { return r.state[id] && !r.before[id] && r.why[id].Relation == Requires }
+	blocked := map[string]bool{}
+	for {
+		needed := map[string]bool{}
+		var queue []string
+		for _, id := range r.g.ids {
+			if r.state[id] && !pulled(id) {
+				needed[id] = true
+				queue = append(queue, id)
+			}
+		}
+		for len(queue) > 0 {
+			n := queue[0]
+			queue = queue[1:]
+			for _, req := range r.g.requires[n] {
+				if r.state[req] && !needed[req] && !blocked[req] {
+					needed[req] = true
+					queue = append(queue, req)
+				}
+			}
+		}
+		for _, id := range r.g.ids {
+			if pulled(id) && !needed[id] {
+				r.state[id] = false
+				delete(r.why, id)
+			}
+		}
+		grew := false
+		for _, id := range r.g.ids {
+			if !pulled(id) || strong[id] || blocked[id] {
+				continue
+			}
+			if slices.ContainsFunc(r.g.conflicts[id], func(c string) bool { return r.state[c] && !strong[c] }) {
+				blocked[id], grew = true, true
+			}
+		}
+		if !grew {
+			return
+		}
+	}
+}
+
 // Settle makes state satisfy requires and conflicts wherever that moves no fixed entry; values in fixed override
-// state. Contradictions among the fixed entries stay as recorded and are returned as Unresolved.
+// state. Contradictions among the fixed entries stay as recorded and are returned as Unresolved, as does a conflict
+// no fixed-on feature decides; a requirement pulled in only for a conflict loser goes off again.
 func (g *Graph) Settle(state, fixed map[string]bool, excluded map[string]string) Resolution {
 	r := g.newRun(state, fixed, excluded)
 	for _, id := range g.ids {
@@ -342,6 +389,7 @@ func (g *Graph) Settle(state, fixed map[string]bool, excluded map[string]string)
 			r.pushOut(loser, strong, false)
 		}
 	}
+	r.dropPulls(strong)
 	res := r.resolution()
 	for _, a := range g.ids {
 		if !r.state[a] {
