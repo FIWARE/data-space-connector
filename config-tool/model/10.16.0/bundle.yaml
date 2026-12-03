@@ -160,7 +160,7 @@
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 chart: data-space-connector
 version: 10.16.0
-revision: 28
+revision: 29
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -822,8 +822,8 @@ rules:
     stage: infrastructure
     needs: {reason: "off"}
     message: >-
-      {{ .feature }} needs {{ .dependency }}. Choose how it runs, even when the loaded file already deploys it: the
-      tool does not take the choice from it.
+      {{ .feature }} needs {{ .dependency }}, and no way to run it is chosen. Choose one in Stage 4; the tool does
+      not take the choice from the loaded file.
     doc: doc/deployment-integration/roles/PREREQUISITES.md
   # A feature turned on deliberately that a chosen mode turns off again; a preset entry does not count (ADR 0033).
   - id: feature-dependency-excluded

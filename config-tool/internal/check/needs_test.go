@@ -133,6 +133,9 @@ func TestNeeds(t *testing.T) {
 		{"issuer, postgres chart default", withModes(on(issuerFeature), nil), "", nil, ""},
 		{"issuer, loaded file turns postgres off", withModes(on(issuerFeature), nil), postgresOffValues,
 			[]string{needsOff + " " + model.InfrastructureFieldPrefix + postgresDep}, "PostgreSQL"},
+		{"issuer and policies, loaded file turns postgres off", withModes(on(issuerFeature, policiesFeature), nil), postgresOffValues,
+			[]string{needsOff + " " + model.InfrastructureFieldPrefix + postgresDep, needsOff + " " + model.InfrastructureFieldPrefix + postgresDep},
+			"no way to run it is chosen"},
 		{"tracing, otlp unset", withModes(on(tracingFeature), nil), "", nil, ""},
 		{"tracing, otlp external", withModes(on(tracingFeature), map[string]string{otlpDep: model.ModeExternal}), "", nil, ""},
 		{"edc, vault unset", withModes(on(edcFeature), nil), "",
@@ -174,6 +177,15 @@ func TestNeeds(t *testing.T) {
 			if !reflect.DeepEqual(keys, tc.want) {
 				t.Fatalf("findings = %v, want %v", keys, tc.want)
 			}
+			// The UI keys and ids finding notes by rule, field and related, so no two findings may share them.
+			seen := map[[3]string]bool{}
+			for _, f := range got {
+				k := [3]string{f.Rule, f.Field, f.Related}
+				if seen[k] {
+					t.Errorf("duplicate finding %v", k)
+				}
+				seen[k] = true
+			}
 			if len(got) > 0 && !strings.Contains(got[0].Message, tc.wantText) {
 				t.Errorf("message = %q, want it to contain %q", got[0].Message, tc.wantText)
 			}
@@ -185,6 +197,53 @@ func TestNeeds(t *testing.T) {
 				if f.Stage != wantStage {
 					t.Errorf("%s: stage = %s, want %s", f.Rule, f.Stage, wantStage)
 				}
+			}
+		})
+	}
+}
+
+// TestFeatureConsistencyConflict pins the conflictMessage branch, which no shipped feature reaches yet.
+func TestFeatureConsistencyConflict(t *testing.T) {
+	const (
+		alpha    = "alpha"
+		beta     = "beta"
+		gamma    = "gamma"
+		conflict = "{{ .feature }} and {{ .other }} cannot be on together."
+	)
+	cat := model.Bundle{Chart: "fixture", Features: []model.Feature{
+		{ID: alpha, Title: "Alpha", Conflicts: []string{beta}},
+		{ID: beta, Title: "Beta"},
+		{ID: gamma, Title: "Gamma"},
+	}}
+	r := model.CheckRule{
+		ID: unsatisfied, Severity: model.SeverityError, Stage: model.StageFeatures,
+		FeatureConsistency: &model.RuleFeatureConsistency{ConflictMessage: conflict},
+		Message:            "{{ .feature }} requires {{ .other }}.",
+	}
+	tests := []struct {
+		name string
+		on   []string
+		want []Finding
+	}{
+		{"both on", []string{alpha, beta, gamma}, []Finding{{
+			Rule: unsatisfied, Severity: model.SeverityError, Stage: model.StageFeatures,
+			Field: model.FeatureFieldPrefix + alpha, Related: model.FeatureFieldPrefix + beta,
+			Message: "Alpha and Beta cannot be on together.",
+		}}},
+		{"one on", []string{alpha, gamma}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := map[string]bool{}
+			for _, id := range tc.on {
+				m[id] = true
+			}
+			got, err := featureConsistency(cat, cat, r, profile.Profile{Features: features(profile.SourceUser, m)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("findings = %#v, want %#v", got, tc.want)
 			}
 		})
 	}

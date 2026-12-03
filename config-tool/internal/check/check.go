@@ -21,7 +21,7 @@ type Finding struct {
 	Field    string         `json:"field"`
 	Message  string         `json:"message"`
 	Doc      string         `json:"doc"`
-	// Related is the other field a distinct or didWebHost finding concerns; empty for a when rule.
+	// Related is the other field a distinct, didWebHost, needs or featureConsistency finding concerns; empty for a when rule.
 	Related string `json:"related,omitempty"`
 }
 

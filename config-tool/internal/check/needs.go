@@ -48,7 +48,8 @@ func Unmet(b, cat model.Bundle, p profile.Profile, v render.Values) []Need {
 	return out
 }
 
-// needs returns one finding per unmet need of r's reason, pointing at the dependency's Stage 4 field and doc.
+// needs returns one finding per unmet need of r's reason, pointing at the dependency's Stage 4 field and doc. Related
+// names the feature, so the findings of several features needing one dependency stay distinct.
 func needs(b, cat model.Bundle, r model.CheckRule, p profile.Profile, v render.Values) ([]Finding, error) {
 	var out []Finding
 	for _, n := range Unmet(b, cat, p, v) {
@@ -62,7 +63,7 @@ func needs(b, cat model.Bundle, r model.CheckRule, p profile.Profile, v render.V
 		if err != nil {
 			return nil, err
 		}
-		f := finding(r, model.InfrastructureFieldPrefix+d.ID, "", msg)
+		f := finding(r, model.InfrastructureFieldPrefix+d.ID, model.FeatureFieldPrefix+n.Feature, msg)
 		f.Doc = cmp.Or(d.Doc, r.Doc)
 		out = append(out, f)
 	}
