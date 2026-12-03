@@ -13,6 +13,7 @@ import {
   KEPT,
   KEPT_REASON,
   NO_FEATURE_CHANGES,
+  resolvedText,
   TURNS_OFF,
   TURNS_ON,
 } from './roleChangeText'
@@ -33,7 +34,8 @@ function Section({ heading, rows }: { heading: string; rows: readonly { key: str
   )
 }
 
-/** Renders a RoleChange with catalogue titles (falling back to the id); each feature id shows in one section only.
+/** Renders a RoleChange with catalogue titles (falling back to the id); each feature id shows in one section only, a
+ *  resolved one with its cause.
  *  `dependencies` are the old chart's, naming the dropped infrastructure choices. */
 export function RoleChangeSummary({
   change,
@@ -47,7 +49,11 @@ export function RoleChangeSummary({
   dependencies?: readonly Dependency[]
 }) {
   const title = (id: string) => catalogue?.features.find((f) => f.id === id)?.title ?? id
-  const features = (ids: readonly string[]) => ids.map((id) => ({ key: id, text: title(id) }))
+  const features = (ids: readonly string[]) =>
+    ids.map((id) => {
+      const resolved = change.resolved.find((r) => r.feature === id)
+      return { key: id, text: resolved ? resolvedText(resolved, title) : title(id) }
+    })
   const kept = change.kept.map((k) => ({ key: k.id, text: `${title(k.id)}: ${k.enabled ? 'on' : 'off'}, ${KEPT_REASON[k.source]}` }))
   const noChange = change.enabled.length === 0 && change.disabled.length === 0 && kept.length === 0
   const listed = new Set([...change.enabled, ...change.disabled, ...change.kept.map((k) => k.id)])
