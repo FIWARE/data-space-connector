@@ -167,10 +167,11 @@ type run struct {
 	why     map[string]Change
 	fixed   map[string]bool
 	exclude map[string]string
+	root    map[string]string // the feature whose pushOut walk turned a requiredBy change off
 }
 
 func (g *Graph) newRun(state, fixed map[string]bool, excluded map[string]string) *run {
-	r := &run{g: g, before: maps.Clone(state), state: maps.Clone(state), why: map[string]Change{}, exclude: excluded}
+	r := &run{g: g, before: maps.Clone(state), state: maps.Clone(state), why: map[string]Change{}, root: map[string]string{}, exclude: excluded}
 	if r.before == nil {
 		r.before = map[string]bool{}
 		r.state = map[string]bool{}
@@ -212,26 +213,34 @@ func (r *run) pullIn(id string, seen map[string]bool) {
 	}
 }
 
+// link is a pushOut walk step: a feature and the latest feature on its chain to the root that went off.
+type link struct{ id, cause string }
+
 // pushOut turns off the on, non-fixed features that transitively require id; keep holds features never moved.
-// With onlyMoved the walk continues only through features it turned off, so every change's Because changed too;
-// without it, Settle also reaches dependants behind an off or fixed-on intermediate.
+// With onlyMoved the walk continues only through features it turned off; without it, Settle also reaches
+// dependants behind an off or fixed-on intermediate, and Because skips such an intermediate.
 func (r *run) pushOut(id string, keep map[string]bool, onlyMoved bool) {
 	seen := map[string]bool{id: true}
-	queue := []string{id}
+	queue := []link{{id, id}}
 	for len(queue) > 0 {
 		n := queue[0]
 		queue = queue[1:]
-		for _, d := range r.g.dependants[n] {
+		for _, d := range r.g.dependants[n.id] {
 			if seen[d] {
 				continue
 			}
 			seen[d] = true
 			moved := r.state[d] && !r.fixed[d] && !keep[d]
 			if moved {
-				r.set(d, false, n, RequiredBy)
+				r.set(d, false, n.cause, RequiredBy)
+				r.root[d] = id
+			}
+			cause := n.cause
+			if r.before[d] && !r.state[d] {
+				cause = d
 			}
 			if moved || !onlyMoved {
-				queue = append(queue, d)
+				queue = append(queue, link{d, cause})
 			}
 		}
 	}
@@ -241,9 +250,15 @@ func (r *run) pushOut(id string, keep map[string]bool, onlyMoved bool) {
 func (r *run) resolution() Resolution {
 	res := Resolution{State: r.state}
 	for _, id := range r.g.sorted(slices.Collect(maps.Keys(r.why))) {
-		if c := r.why[id]; r.before[id] != c.On {
-			res.Changes = append(res.Changes, c)
+		c := r.why[id]
+		if r.before[id] == c.On {
+			continue
 		}
+		// Settle may pull an intermediate back on after the walk; then the walk's root is the cause that changed.
+		if c.Relation == RequiredBy && r.before[c.Because] == r.state[c.Because] {
+			c.Because = r.root[id]
+		}
+		res.Changes = append(res.Changes, c)
 	}
 	return res
 }

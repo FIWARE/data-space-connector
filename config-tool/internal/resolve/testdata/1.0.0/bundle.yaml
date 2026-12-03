@@ -1,4 +1,4 @@
-# Fixture catalogue for internal/resolve: a requires cycle, a chain, and a conflict with dependants on the loser.
+# Fixture catalogue for internal/resolve: a requires cycle, a chain with a second requirer, and a conflict with dependants on the loser.
 chart: resolve-fixture
 version: 1.0.0
 revision: 1
@@ -8,6 +8,7 @@ features:
   - {id: cyc.c, title: C, summary: Cycle end, group: data, requires: [cyc.a]}
   - {id: top, title: Top, summary: Chain top, group: data, requires: [mid]}
   - {id: mid, title: Mid, summary: Chain middle, group: data, requires: [base]}
+  - {id: side, title: Side, summary: Also needs mid, group: data, requires: [mid]}
   - {id: base, title: Base, summary: Chain base, group: data}
   - {id: rival, title: Rival, summary: Conflicts with mid, group: data, conflicts: [mid]}
   - {id: fan, title: Fan, summary: Needs rival, group: data, requires: [rival]}

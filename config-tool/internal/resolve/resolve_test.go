@@ -212,6 +212,10 @@ func TestSettle(t *testing.T) {
 			nil, []Unresolved{{Feature: "mid", Other: "base", Relation: Requires}}},
 		{"non-fixed link between fixed-on and fixed-off stays on", false, on("mid"), map[string]bool{"top": true, "base": false},
 			nil, []Unresolved{{Feature: "mid", Other: "base", Relation: Requires}}},
+		{"Because skips a fixed-on intermediate", false, on("top"), map[string]bool{"mid": true, "base": false},
+			[]Change{pushed("top", "base")}, []Unresolved{{Feature: "mid", Other: "base", Relation: Requires}}},
+		{"Because skips an intermediate pulled back on", false, on("top", "mid"), map[string]bool{"side": true, "base": false},
+			[]Change{pushed("top", "base")}, []Unresolved{{Feature: "mid", Other: "base", Relation: Requires}}},
 		{"fixed-on side beats a conflicting feature and its dependants", false, on("rival", "fan", "fan2"), map[string]bool{"top": true},
 			[]Change{pull("mid", "top"), pull("base", "mid"), beaten("rival", "mid"), pushed("fan", "rival"), pushed("fan2", "fan")}, nil},
 		{"two fixed-on conflicting features stay on", false, nil, map[string]bool{"rival": true, "mid": true},
@@ -285,7 +289,7 @@ func TestDependants(t *testing.T) {
 	}{
 		{"access.policies", true, "access.policies", []string{"data.external", "contract.management", "consent.provider"}},
 		{"contract.tmforum", true, "contract.tmforum", []string{"contract.management", "market.local", "market.central"}},
-		{"transitive", false, "base", []string{"top", "mid"}},
+		{"transitive", false, "base", []string{"top", "mid", "side"}},
 		{"cycle leaves out the feature itself", false, "cyc.a", []string{"cyc.b", "cyc.c"}},
 		{"none", false, "top", nil},
 	}
