@@ -43,6 +43,9 @@ Rules for every step: the core stays free of `net/http` (`internal/layering_test
 `model/10.16.0/bundle.yaml` and any change to it bumps `revision`; no magic constants; table-driven tests; one-line
 GoDoc/JSDoc on new exported identifiers, matching the files' existing density. Run from `config-tool/`:
 `go test ./...`, `make lint`, and for UI steps `make ui` + `npm test` (in `ui/`).
+The US-5.2 line in `AGENTS.md` is a short summary, and this plan wins wherever the two differ. Consent is also needed
+for a change that overrides a loaded toggle, not only for one that turns features off. "Unmet" means no mode, no
+chart default and no `impliedBy` in force. Settle never overrides a user or loaded entry.
 
 ## Steps
 
