@@ -207,8 +207,8 @@ type Foundation struct {
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc     string   `yaml:"doc"`
 	Targets []Target `yaml:"targets"`
-	// Features are feature ids; Stage 3 hides the foundation while any is off. Display only until US-5.3 gates the
-	// render and the rules on them (ADR 0034).
+	// Features are feature ids; while any is off, Stage 3 hides the foundation and, with a role, render and rules
+	// drop it (ADR 0034).
 	Features []string `yaml:"features"`
 }
 
@@ -290,8 +290,8 @@ type CompiledFoundation struct {
 	AskedWhen []TargetCondition
 	Options   []Option
 	Targets   []CompiledTarget
-	// Features gate the foundation's display only, until US-5.3 gates the render on them; nil when it is always
-	// shown. A feature question's is its own feature.
+	// Features gate the foundation's display and, with a role, its render and rules (ADR 0034); nil when it is
+	// always shown. A feature question's is its own feature.
 	Features []string
 	// defaults are tried in order: the first whose When holds and whose refs resolve gives the default.
 	defaults []CompiledDefault
@@ -415,8 +415,11 @@ type CompiledTarget struct {
 	Replaces bool
 	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
 	Features []string
-	tpls     []*template.Template
-	argRefs  [][]string
+	// Owners are the chart's features whose keys hold the target's path; with a role the target renders only while one
+	// is on (ADR 0034). Nil when no feature owns the path.
+	Owners  []string
+	tpls    []*template.Template
+	argRefs [][]string
 }
 
 // Templates are the parsed args of a tpl, join or copy target, in order; nil for const.
@@ -838,20 +841,80 @@ func (f *CompiledFoundation) updateRefs() {
 	f.Refs = sortedSet(refs)
 }
 
-// checkFoundationFeatures refuses a feature id that is repeated or names no catalogue feature of chart.
+// setOwners records on each compiled target (declared, infrastructure and question) the features of b's chart whose
+// keys hold its path, so a target writing into a feature's subtree stops when that feature is off. A feature the
+// target's mode excludes is no owner: that mode takes the feature's paths over (ADR 0030).
+func setOwners(b *Bundle) {
+	excluded := map[TargetCondition][]string{}
+	for _, d := range b.Infrastructure {
+		for _, m := range d.Modes {
+			excluded[TargetCondition{ID: InfraModeID(d.ID), Equals: m.ID}] = m.Excluded
+		}
+	}
+	type owned struct {
+		id   string
+		keys []roundtrip.Path
+	}
+	var features []owned
+	for _, f := range b.Features {
+		if f.Chart != b.Chart {
+			continue
+		}
+		o := owned{id: f.ID}
+		for _, k := range f.Keys {
+			// checkKeys has parsed every key already.
+			p, _ := roundtrip.ParsePath(k)
+			o.keys = append(o.keys, p)
+		}
+		features = append(features, o)
+	}
+	for i := range b.foundations {
+		for j := range b.foundations[i].Targets {
+			t := &b.foundations[i].Targets[j]
+			for _, f := range features {
+				if slices.ContainsFunc(t.When, func(c TargetCondition) bool { return slices.Contains(excluded[c], f.id) }) {
+					continue
+				}
+				if slices.ContainsFunc(f.keys, func(k roundtrip.Path) bool { return slices.Equal(t.Path, k) || isUnder(t.Path, k) }) {
+					t.Owners = append(t.Owners, f.id)
+				}
+			}
+		}
+	}
+}
+
+// checkFoundationFeatures refuses a foundation feature id that is repeated, and any foundation or target feature id
+// that names no catalogue feature of chart.
 func checkFoundationFeatures(fs []CompiledFoundation, features []Feature, chart string) error {
+	known := func(id string) error { return checkFeatureID(features, chart, id) }
 	for i, f := range fs {
 		for j, id := range f.Features {
-			k := slices.IndexFunc(features, func(c Feature) bool { return c.ID == id })
-			switch {
-			case k < 0:
-				return fmt.Errorf("foundations[%d] (%s): features[%d]: %q names no feature of the catalogue", i, f.ID, j, id)
-			case features[k].Chart != chart:
-				return fmt.Errorf("foundations[%d] (%s): features[%d]: %s is a feature of chart %s, not %s", i, f.ID, j, id, features[k].Chart, chart)
-			case slices.Index(f.Features, id) < j:
+			if err := known(id); err != nil {
+				return fmt.Errorf("foundations[%d] (%s): features[%d]: %w", i, f.ID, j, err)
+			}
+			if slices.Index(f.Features, id) < j {
 				return fmt.Errorf("foundations[%d] (%s): features[%d]: %s is already listed", i, f.ID, j, id)
 			}
 		}
+		for j, t := range f.Targets {
+			for k, id := range t.Features {
+				if err := known(id); err != nil {
+					return fmt.Errorf("foundations[%d] (%s): targets[%d]: features[%d]: %w", i, f.ID, j, k, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkFeatureID refuses an id that names no catalogue feature of chart.
+func checkFeatureID(catalogue []Feature, chart, id string) error {
+	k := slices.IndexFunc(catalogue, func(c Feature) bool { return c.ID == id })
+	switch {
+	case k < 0:
+		return fmt.Errorf("%q names no feature of the catalogue", id)
+	case catalogue[k].Chart != chart:
+		return fmt.Errorf("%s is a feature of chart %s, not %s", id, catalogue[k].Chart, chart)
 	}
 	return nil
 }

@@ -336,6 +336,7 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 	if err := checkFoundationFeatures(b.foundations, b.Features, b.Chart); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
+	setOwners(&b)
 	if err := checkRecognizedFoundations(b.rules, b.foundations); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}

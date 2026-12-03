@@ -38,7 +38,7 @@ type Dependency struct {
 	Doc   string `yaml:"doc"`
 	// ClusterWide marks a dependency a cluster runs once; its bundled mode must then carry Warning and Doc.
 	ClusterWide bool `yaml:"clusterWide"`
-	// Features gate the dependency's display only; its questions inherit them.
+	// Features gate the dependency's display and, with a role, its render; its questions inherit them.
 	Features []string `yaml:"features"`
 	// Components are the rows the perComponent questions of a mode are asked for.
 	Components []Component `yaml:"components"`
@@ -76,10 +76,10 @@ type Mode struct {
 	Warning string `yaml:"warning"`
 	Doc     string `yaml:"doc"`
 	// Development marks a mode suitable for development only; ProductionDoc then links the production setup.
-	Development   bool       `yaml:"development"`
-	ProductionDoc string     `yaml:"productionDoc"`
-	Targets       []Target   `yaml:"targets"`
-	Questions     []Question `yaml:"questions"`
+	Development   bool         `yaml:"development"`
+	ProductionDoc string       `yaml:"productionDoc"`
+	Targets       []ModeTarget `yaml:"targets"`
+	Questions     []Question   `yaml:"questions"`
 	// PerIngress targets are written below every ingresses row, their keys relative to the row's path.
 	PerIngress []IngressTarget `yaml:"perIngress"`
 	// PerIngressQuestion is asked once per ingresses row, as <id>.<ingress id>.
@@ -110,7 +110,7 @@ type Question struct {
 	Default string `yaml:"default"`
 	// Defaults, on a perComponent question only, are tried in order before the row's default and Default.
 	Defaults []GatedDefault `yaml:"defaults"`
-	// Features gate the question's display only; it also inherits its dependency's and its row's.
+	// Features gate the question's display and, with a role, its render; it also inherits its dependency's and its row's.
 	Features []string `yaml:"features"`
 	// Requirement, on a perComponent secretName question only, is listed per row with the row's secretKeys and
 	// purpose while the mode is chosen and the answer resolves; the answer is its name.
@@ -153,6 +153,12 @@ type Component struct {
 	// Targets render while the mode with the perComponent questions is chosen; they read only the row's own
 	// answers and its dependency's.
 	Targets []Target `yaml:"targets"`
+}
+
+// ModeTarget is a mode's target; Features gate it beyond its dependency's, for a key only those features use.
+type ModeTarget struct {
+	Target   `yaml:",inline"`
+	Features []string `yaml:"features"`
 }
 
 // IngressTarget is a target below every ingress block; Key is relative to the row's path.
@@ -430,7 +436,7 @@ func compileInfrastructure(b *Bundle) error {
 		if j := slices.IndexFunc(b.Infrastructure[:i], func(o Dependency) bool { return o.ID == d.ID }); j >= 0 {
 			return fmt.Errorf("infrastructure[%d]: id %q is already declared by infrastructure[%d]", i, d.ID, j)
 		}
-		if err := compileModeScopes(b.Infrastructure[i].Modes, b.Features, b.foundations); err != nil {
+		if err := compileModeScopes(b.Infrastructure[i].Modes, b.Features, b.Chart, b.foundations); err != nil {
 			return fmt.Errorf("infrastructure[%d] (%s): %w", i, d.ID, err)
 		}
 		if err := checkImpliedBy(d, b.Features); err != nil {
@@ -588,11 +594,11 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			requirements = append(requirements, infraRequirement{where: fmt.Sprintf("%s: requirements[%d]", where, j), r: r, features: own})
 		}
 		for j, t := range m.Targets {
-			ct, err := compileInfraTarget(modeID, t, when, topLevelKeys)
+			ct, err := compileInfraTarget(modeID, t.Target, when, topLevelKeys)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: targets[%d]: %w", where, j, err)
 			}
-			ct.Features = own
+			ct.Features = mergeFeatures(own, t.Features)
 			mode.Targets = append(mode.Targets, ct)
 		}
 		if (len(m.PerIngress) > 0 || m.PerIngressQuestion != nil) && len(rows) == 0 {
@@ -902,9 +908,26 @@ func withoutExcluded(m Mode, features []string) []string {
 	return out
 }
 
-// compileModeScopes validates each mode's excludes against the catalogue and its omits against the declared
-// foundations fs, and sets Excluded to the excludes closed over requires.
-func compileModeScopes(modes []Mode, catalogue []Feature, fs []CompiledFoundation) error {
+// checkModeTargetFeatures refuses a feature that is no catalogue feature of chart, a repeated one and one m excludes,
+// which would never let the target render. It runs before compiling, where the error can name the declared target.
+func checkModeTargetFeatures(m Mode, features []Feature, chart string, ids []string) error {
+	for i, id := range ids {
+		if err := checkFeatureID(features, chart, id); err != nil {
+			return fmt.Errorf("features[%d]: %w", i, err)
+		}
+		switch {
+		case slices.Index(ids, id) < i:
+			return fmt.Errorf("features[%d]: %s is already listed", i, id)
+		case slices.Contains(m.Excluded, id):
+			return fmt.Errorf("features[%d]: %s is excluded by the mode", i, id)
+		}
+	}
+	return nil
+}
+
+// compileModeScopes validates each mode's excludes against the catalogue, its omits against the declared
+// foundations fs and its targets' features, and sets Excluded to the excludes closed over requires.
+func compileModeScopes(modes []Mode, catalogue []Feature, chart string, fs []CompiledFoundation) error {
 	for i := range modes {
 		m := &modes[i]
 		for j, id := range m.Excludes {
@@ -926,6 +949,11 @@ func compileModeScopes(modes []Mode, catalogue []Feature, fs []CompiledFoundatio
 			}
 		}
 		m.Excluded = closeExcludes(m.Excludes, catalogue)
+		for j, t := range m.Targets {
+			if err := checkModeTargetFeatures(*m, catalogue, chart, t.Features); err != nil {
+				return fmt.Errorf("modes[%d] (%s): targets[%d]: %w", i, m.ID, j, err)
+			}
+		}
 	}
 	return nil
 }

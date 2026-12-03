@@ -1,6 +1,6 @@
 # Exclusions and omissions (ADR 0030): issuer gates the keycloak dependency, whose external mode excludes it and so
 # also wallets (requires issuer) and eidas (requires wallets); vault, gated on wallets, has an external mode that omits
-# host.vault. certs writes per ingress, so its keycloak row's items carry the owner host.keycloak's issuer too.
+# host.vault, and one of whose bundled targets carries tracing of its own. certs writes per ingress, so its keycloak row's items carry the owner host.keycloak's issuer too.
 chart: data-space-connector
 version: 1.0.0
 revision: 1
@@ -50,7 +50,9 @@ infrastructure:
     modes:
       - id: bundled
         label: Deploy Vault
-        targets: [{path: vault.enabled, fn: const, args: [true]}]
+        targets:
+          - {path: vault.enabled, fn: const, args: [true]}
+          - {path: vault.injector.enabled, fn: const, args: [true], features: [tracing]}
       - id: external
         label: Use an existing Vault
         omits: [host.vault]

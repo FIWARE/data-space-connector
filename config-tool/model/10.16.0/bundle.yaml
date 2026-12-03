@@ -27,9 +27,10 @@
 #              conflict from the mechanisms table
 #            each, within: a key path written into every loaded element of the list at path that holds the
 #              mapping within (default: each's parent); it never creates an element
-#   features feature ids; display only: Stage 3 hides the foundation while any of them is off. It gates
-#            neither the render nor the rules (US-5.3). A host lists the feature whose keys cover its ingress,
-#            plus, behind APISIX, the feature that deploys the route's upstream
+#   features feature ids: Stage 3 hides the foundation while any of them is off and, with a role, render and
+#            rules drop its targets (ADR 0034). A host lists the feature whose keys cover its ingress,
+#            plus, behind APISIX, the feature that deploys the route's upstream. With a role, a target that lies
+#            under features' keys also renders only while one of those features is on
 # Templates are Go text/template holding only text and {{ .id }} actions, plus {{ fullname .ref "chart" }}:
 # Helm's standard fullname of a release's chart. The target fns:
 #   tpl    renders its one template arg
@@ -108,8 +109,8 @@
 #   id           one id segment (certManager): the key in the profile's infrastructure map
 #   title, help, doc
 #   clusterWide  a cluster runs the dependency once; its bundled mode must then carry warning and doc
-#   features     feature ids, display only as on a foundation: Stage 4 hides the dependency, a row or a question
-#                while any of them is off, and a hidden question is not open. Render and rules ignore them (US-5.3)
+#   features     feature ids, as on a foundation: Stage 4 hides the dependency, a row or a question while any of
+#                them is off, a hidden question is not open, and with a role its targets are not rendered
 #   components   [{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose, targets}]:
 #                the rows a mode's perComponent questions expand over (ADR 0027). questions is the subset of
 #                perComponent ids the row asks; defaults maps a question id to the row's default, which applies
@@ -136,7 +137,9 @@
 #                (suitable for development only) needs productionDoc. Every target of a mode, its questions' and rows'
 #                included, renders only while the mode is chosen, so two modes may write one path or one element
 #                key. A mode's, a question's or a row's target may write an element, never each or mechanism. Two
-#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030)
+#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030).
+#                A mode target may carry features, which gate it on top of the dependency's, for a key only those
+#                features use (Scorpio's database in the shared operator cluster); never one the mode excludes
 #     excludes   feature ids the chosen mode forces off and stops offering, closed over requires; computed, never
 #                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0030)
 #     omits      Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns; the
@@ -176,7 +179,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 29
+revision: 33
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -260,14 +263,17 @@ features:
     renders:
       - {path: elsi.enabled, value: true}
   # The access features switch the components, never decentralizedIam.vcAuthentication or .odrlAuthorization:
-  # vc-authentication also carries the bundled Postgres other features use (k3s/consumer.yaml does the same).
+  # vc-authentication also carries the bundled Postgres other features use (k3s/consumer.yaml does the same), so
+  # access.verification owns its components only and its keys leave managedPostgres and postgres-operator unowned.
   # The standalone credentials-config-service stays off: the verifier serves its API itself (role guide matrix).
   - id: access.verification
     title: Credential verification
     group: access
     # registration fills this connector's own trusted-issuers list. Its Job needs `til` and `issuer`, which questions
     # set (US-5.3), so the feature renders no registration switch.
-    keys: [decentralizedIam.vcAuthentication, registration]
+    keys: [decentralizedIam.vcAuthentication.vcverifier, decentralizedIam.vcAuthentication.trusted-issuers-list,
+           decentralizedIam.vcAuthentication.credentials-config-service, decentralizedIam.vcAuthentication.dss,
+           registration]
     summary: Check incoming credentials against the issuers the data space trusts, and hand out access tokens
     consequence: "Without credential verification this connector cannot accept a participant's access token."
     suggests: [access.policies]
@@ -1347,7 +1353,8 @@ infrastructure:
           requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: The TLS certificate and key of a public host.}
   # ADR 0027. The external rows' targets are the verified key table there. bundled and cluster keep the Zalando CR the
   # vc-authentication subchart renders from managedPostgres.config and add Scorpio's and the status list server's
-  # role and database, as k3s/provider.yaml does; Scorpio stays on the postgres superuser, which PostGIS needs.
+  # role and database, as k3s/provider.yaml does; Scorpio stays on the postgres superuser, which PostGIS needs. Those
+  # targets are gated on Scorpio and the status list server, since other features share the cluster.
   - id: postgres
     title: PostgreSQL
     help: >-
@@ -1506,11 +1513,11 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [true]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           # The operator's Secret for the statuslist role of the cluster the CR names postgres.
           - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
       - id: cluster
@@ -1518,11 +1525,11 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
         questions:
           - id: clusterPostgis
@@ -1978,7 +1985,7 @@ foundations:
     #   the ODRL-PAP and marketplace env lists and the dashboard providers: lists with other content, US-5.6, US-5.3
     #   dataSpaceConfig and APISIX: chart 10.16.0 has no DID key there
     # The fdsc-edc keys sit under common, never under deployment.<name>: the subchart creates one controlplane per
-    # deployment entry, and their names are the user's. They are not gated on fdsc-edc yet (US-5.3).
+    # deployment entry, and their names are the user's. Each target renders only while a feature owning it is on.
     targets:
       - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.did', fn: copy, args: ["{{ .did.value }}"]}
       - {path: 'contract-management.did', fn: copy, args: ["{{ .did.value }}"]}
