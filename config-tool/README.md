@@ -1095,9 +1095,10 @@ off*. The footer counts *n of m features on* for the target chart.
 - A toggle that turns other features off, or that changes a toggle the loaded values file set, asks too, in the same
   single dialog: *Turn off TMForum contract APIs?* lists the dependants (*Turn off all three*), a conflict reads
   *X cannot run together with Y*, and an override names the values file. Cancel leaves the store untouched; confirm
-  sends the toggle again with `confirm: true`. A toggle clicked while that preview was in flight is dropped.
-  Every other toggle, including turning on a not-offered feature, applies at once.
-- Toggles are sent one at a time, each on top of the previous answer, so a quick second click is never lost.
+  sends the toggle again with `confirm: true`. Every other toggle, including turning on a not-offered feature, applies
+  at once.
+- Toggles are sent one at a time, each on top of the previous answer, so a quick second click is never lost, unless
+  it was clicked while a toggle that needs confirmation was in flight: that click is dropped, since the dialog opens.
 - A feature a chosen Stage 4 mode excludes is off and its checkbox disabled, with a note and a link to Stage 4
   ([Vault, tracing and Keycloak](#vault-tracing-and-keycloak)).
 - An unmet need shows *needs <dependency> — no mode chosen yet* (or *— its chosen mode cannot run this feature*) next
