@@ -130,15 +130,25 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
 - `FeatureChoice` gains `RequiredBy []string`, the on features that directly require it (from
   `Graph.RequiredBy`), so the UI can word "on because X needs it" for a `dependency` row. `Deliberate` stays as it is:
   a `dependency` state that differs from the preset is deliberate.
-- `ApplyPreset` (role.go): after it builds `features` (preset, then loaded, then kept user toggles), it runs
+- `ApplyPreset` (role.go): after it builds `features` (order below), it runs
   `Graph.Settle` with the exclusion of the target bundle and `fixed` = the user entries plus **every** id of the
   `loaded` argument, true or false. A loaded `false` for a `not-offered` feature is never recorded as an entry
   (`role.go`, `case o != model.OfferNotOffered || loaded[id]`), but it is still the user's file speaking, so it must be
   fixed too. Otherwise Settle could pull it on as `dependency` and its `renders` would overwrite a key the file set.
   The server passes `loadedToggles` on every re-apply, so the map is always at hand. Settled changes are
   recorded as `source: dependency`. They only ever touch preset or dependency entries, because Settle leaves fixed
-  entries alone, so a `user`/`loaded` entry keeps its source and state across every re-apply. Entries with `source: dependency` are not carried across a re-apply; the settle
-  re-derives them. Return the settle changes so `RoleChange` can carry them: add
+  entries alone, so a `user`/`loaded` entry keeps its source and state across every re-apply.
+  - A confirmed toggle may override a loaded value, and that override must survive a re-apply. Examples: turning
+    `contract.management` on over a loaded `contract.tmforum` off pulls it on, and turning a loaded-on
+    `contract.tmforum` off pushes a loaded-on `market.local` off. Both become `dependency` entries. Rule: a
+    `dependency` entry whose id is in `loaded` with a different value is the user's consent to override the file. It
+    is carried across the re-apply and is fixed with its own state, which beats `loaded[id]`. This also covers an
+    unrecorded not-offered `false`, because only `ApplyPreset` holds the `loaded` map; `ToggleFeature` cannot see it.
+  - Every other `dependency` entry (not in `loaded`, or equal to it) is dropped, and the settle re-derives it from
+    the user and loaded entries it followed from.
+  - Build order: preset, then loaded, then kept dependency overrides, then kept user toggles. `fixed` takes each id's
+    resulting state.
+  Return the settle changes so `RoleChange` can carry them: add
   `RoleChange.Resolved []resolve.Change` in `rolechange.go`, and list a `dependency` feature that keeps its state under
   `Kept` like a user one.
 - Tests (`choices_test.go`, `role_test.go`, `rolechange_test.go`, table-driven):
@@ -152,7 +162,15 @@ Wire the resolver into `internal/profile` so every write of `p.Features` goes th
   - A property-style table over every role × a set of user toggles: after `ApplyPreset` every `user`/`loaded` entry is
     unchanged (state and source), and the effective state satisfies every `requires` and `conflicts` except the pairs
     in `Unresolved`.
-  - Role `consumer` with a loaded `data.external` on and a loaded `access.policies` off (not-offered, so not recorded):
+  - ToggleFeature (confirm) then ApplyPreset (same role, same `loaded`), one row per override direction:
+    - `provider` with loaded `contract.tmforum` off, user turns `contract.management` on;
+    - `provider` with loaded `contract.tmforum` and `market.local` on, user turns `contract.tmforum` off;
+    - `consumer` with a synthetic loaded `access.policies` off (unrecorded), user turns `data.external` on.
+    The effective state equals the state after the toggle and `Unresolved` is empty, also after a second re-apply. After
+    a switch to another role of the same chart, the overriding entry keeps its source and state.
+  - Role `consumer` with a loaded `data.external` on and a loaded `access.policies` off (not-offered, so not recorded).
+    The real loader cannot produce this pair, because neither feature has a `kind: toggle` recognize rule. The test
+    passes the `loaded` map to `ApplyPreset` directly and says so in a comment:
     `access.policies` stays off with no entry, `data.external` stays loaded-on, and `Unresolved` holds
     (`data.external`, `access.policies`, `requires`).
   - Role `provider` with a loaded `contract.tmforum` off (`tm-forum-api.enabled: false`) and a user
@@ -296,6 +314,10 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
     `feature-unsatisfied`. Every loaded toggle is fixed, also a not-offered `false` that is not recorded, and the
     consistency check fixes every catalogue feature of the effective state. The alternative of forcing a requirement on was rejected: it loses the user's or the loaded
     file's choice.
+  - A confirmed toggle may override a loaded value. The resulting `dependency` entry is kept across a re-apply and fixed
+    only when it differs from the loaded value, so `ToggleFeature` and `ApplyPreset` agree. Writing such overrides as
+    `user` was rejected: `ToggleFeature` cannot see an unrecorded not-offered loaded `false`, and the row would lose its
+    "on because" explanation.
   - Preset satisfiability enforced by the bundle check.
   - The `needs` definition of "off": no mode, no chart default in force and no `impliedBy` in force; a loaded owner
     switch does not count. `impliedBy` covers a feature that deploys its own dependency (`obs.tracing`/`otlp`).
@@ -311,7 +333,8 @@ Make the resolver visible in `ui/src/stages/Features.tsx`. Copy goes in `feature
 - `config-tool/README.md`: Stage 5 behaviour, the new API fields of `POST /api/features`, the `dependency` source in the
   profile format section, the new rule kinds.
 - `AGENTS.md`: change the US-5.2 line from *planned* to *shipped*. Correct it where the implementation deviated; at
-  least add `impliedBy` to "no mode, no chart default", and state that Settle never overrides user/loaded entries.
+  least add `impliedBy` to "no mode, no chart default", and state that Settle never overrides user/loaded entries
+  and that a `dependency` entry overriding a loaded value survives a re-apply.
 - Run `.github/scripts/check-links.sh` (or at least confirm that every new relative link resolves), then
   `go test ./...` (the doc-link tests in `internal/model`), `npm test` and `make lint`.
 - Acceptance: every acceptance criterion of the ticket is traceable to a test named in Steps 1–5; docs and links green.
