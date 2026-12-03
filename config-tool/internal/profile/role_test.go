@@ -89,7 +89,7 @@ func TestApplyPresetRoles(t *testing.T) {
 	shipped := shippedBundles(t)
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {
-			got, _, err := dscProfile().ApplyPreset(shipped, tc.role, nil)
+			got, _, _, err := dscProfile().ApplyPreset(shipped, tc.role, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +110,7 @@ func TestApplyPresetChartSwitch(t *testing.T) {
 	shipped := shippedBundles(t)
 	dscCatalogue := &ModelRef{Chart: dscChart, Version: latest, Revision: shippedDSCRevision}
 
-	op, sw, err := dscProfile().ApplyPreset(shipped, model.RoleOperator, nil)
+	op, sw, _, err := dscProfile().ApplyPreset(shipped, model.RoleOperator, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestApplyPresetChartSwitch(t *testing.T) {
 		t.Errorf("catalogue = %+v, want %+v", op.Catalogue, dscCatalogue)
 	}
 
-	back, sw, err := op.ApplyPreset(shipped, model.RoleProvider, nil)
+	back, sw, _, err := op.ApplyPreset(shipped, model.RoleProvider, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestApplyPresetChartSwitch(t *testing.T) {
 		t.Errorf("back = %s@%q catalogue %+v, want %s, an empty version and no catalogue", back.Target.Chart, back.Target.ChartVersion, back.Catalogue, dscChart)
 	}
 
-	same, sw, err := dscProfile().ApplyPreset(shipped, model.RoleConsumer, nil)
+	same, sw, _, err := dscProfile().ApplyPreset(shipped, model.RoleConsumer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestApplyPresetWithSource(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {
-			got, _, err := p.ApplyPreset(shipped, tc.role, nil)
+			got, _, _, err := p.ApplyPreset(shipped, tc.role, nil)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
 			}
@@ -174,11 +174,11 @@ func TestApplyPresetWithSource(t *testing.T) {
 
 func TestApplyPresetLoadedToggles(t *testing.T) {
 	shipped := shippedBundles(t)
-	provider, _, err := dscProfile().ApplyPreset(shipped, model.RoleProvider, nil)
+	provider, _, _, err := dscProfile().ApplyPreset(shipped, model.RoleProvider, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	consumer, _, err := dscProfile().ApplyPreset(shipped, model.RoleConsumer, nil)
+	consumer, _, _, err := dscProfile().ApplyPreset(shipped, model.RoleConsumer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestApplyPresetLoadedToggles(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := dscProfile()
-			got, _, err := p.ApplyPreset(shipped, tc.role, tc.loaded)
+			got, _, _, err := p.ApplyPreset(shipped, tc.role, tc.loaded)
 			if tc.wantErr != "" {
 				if !errors.Is(err, ErrFeatureOfOtherChart) || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("err = %v, want %v naming %s", err, ErrFeatureOfOtherChart, tc.wantErr)
@@ -249,7 +249,7 @@ func TestApplyPresetRefuses(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := dscProfile()
-			got, sw, err := p.ApplyPreset(shipped, tc.role, tc.loaded)
+			got, sw, _, err := p.ApplyPreset(shipped, tc.role, tc.loaded)
 			if err == nil || sw != nil || !reflect.DeepEqual(got, p) {
 				t.Errorf("ApplyPreset = %+v, %+v, %v; want the profile unchanged and an error", got, sw, err)
 			}
@@ -266,17 +266,17 @@ func TestApplyPresetDoesNotMutateInput(t *testing.T) {
 	loaded := map[string]bool{"dsp.rainbow": true}
 	wantFeatures, wantLoaded, wantCatalogue, wantAnswers := maps.Clone(p.Features), maps.Clone(loaded), *p.Catalogue, maps.Clone(p.Answers)
 
-	if _, _, err := p.ApplyPreset(shipped, model.RoleOperator, loaded); err == nil {
+	if _, _, _, err := p.ApplyPreset(shipped, model.RoleOperator, loaded); err == nil {
 		t.Fatal("operator with a dsp toggle loaded: want an error")
 	}
 	for _, role := range []string{model.RoleProvider, model.RoleOperator} {
-		got, _, err := p.ApplyPreset(shipped, role, map[string]bool{})
+		got, _, _, err := p.ApplyPreset(shipped, role, map[string]bool{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		got.Answers["written.after"] = 1
 	}
-	if _, _, err := p.ApplyPreset(shipped, model.RoleProvider, loaded); err != nil {
+	if _, _, _, err := p.ApplyPreset(shipped, model.RoleProvider, loaded); err != nil {
 		t.Fatal(err)
 	}
 	if !maps.Equal(p.Features, wantFeatures) || !maps.Equal(loaded, wantLoaded) || *p.Catalogue != wantCatalogue || !maps.Equal(p.Answers, wantAnswers) {
@@ -287,7 +287,7 @@ func TestApplyPresetDoesNotMutateInput(t *testing.T) {
 // TestRoleGolden pins the encoding of an Operator profile and its round trip.
 func TestRoleGolden(t *testing.T) {
 	shipped := shippedBundles(t)
-	op, _, err := dscProfile().ApplyPreset(shipped, model.RoleOperator, nil)
+	op, _, _, err := dscProfile().ApplyPreset(shipped, model.RoleOperator, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func TestApplyPresetIgnoresHeldCatalogueOfRoleModel(t *testing.T) {
 		Target:    validTarget(),
 		Catalogue: &ModelRef{Chart: dscChart, Version: older, Revision: 1},
 	}
-	got, sw, err := p.ApplyPreset(b, model.RoleProvider, nil)
+	got, sw, _, err := p.ApplyPreset(b, model.RoleProvider, nil)
 	if err != nil || sw != nil {
 		t.Fatalf("ApplyPreset: %+v, %v", sw, err)
 	}
@@ -516,7 +516,7 @@ func enabledIDs(p Profile) map[string]bool {
 func TestApplyPresetConsumerToConsumerProviderGains(t *testing.T) {
 	shipped := shippedBundles(t)
 	consumer := preset(t, shipped, model.RoleConsumer, nil, nil)
-	both, _, err := consumer.ApplyPreset(shipped, model.RoleConsumerProvider, nil)
+	both, _, _, err := consumer.ApplyPreset(shipped, model.RoleConsumerProvider, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func TestApplyPresetKeepsAnswersWithinChart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, sw, err := p.ApplyPreset(shipped, tc.to, nil)
+			got, sw, _, err := p.ApplyPreset(shipped, tc.to, nil)
 			if err != nil || sw != nil {
 				t.Fatalf("ApplyPreset = %+v, %v; want no switch and no error", sw, err)
 			}
@@ -578,7 +578,7 @@ func TestApplyPresetKeepsHandTogglesBothWays(t *testing.T) {
 	p := preset(t, shipped, model.RoleConsumer, nil, map[string]bool{featRainbow: true, featIssuer: false})
 	for _, role := range []string{model.RoleConsumerProvider, model.RoleConsumer} {
 		var err error
-		if p, _, err = p.ApplyPreset(shipped, role, nil); err != nil {
+		if p, _, _, err = p.ApplyPreset(shipped, role, nil); err != nil {
 			t.Fatal(err)
 		}
 		for id, w := range want {
@@ -608,7 +608,7 @@ func TestApplyPresetChartSwitchAnswers(t *testing.T) {
 	}
 	for _, tc := range tests {
 		before := p
-		got, sw, err := p.ApplyPreset(b, tc.role, nil)
+		got, sw, _, err := p.ApplyPreset(b, tc.role, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -655,7 +655,7 @@ func TestRequiredOffer(t *testing.T) {
 	}
 	j := slices.IndexFunc(choices, func(c FeatureChoice) bool { return c.ID == featIssuer })
 	wantChoice := FeatureChoice{ID: featIssuer, Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourcePreset}
-	if j < 0 || choices[j] != wantChoice {
+	if j < 0 || !reflect.DeepEqual(choices[j], wantChoice) {
 		t.Errorf("unrecorded %s: choices = %+v, want %+v", featIssuer, choices, wantChoice)
 	}
 }

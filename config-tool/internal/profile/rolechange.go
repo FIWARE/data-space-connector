@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
 // RoleChange is the summary shown before a role change is applied (US-2.3, ADR 0019); it holds ids only.
@@ -14,9 +15,11 @@ type RoleChange struct {
 	// Enabled and Disabled are the features whose effective state went off -> on and on -> off.
 	Enabled  []string `json:"enabled"`
 	Disabled []string `json:"disabled"`
-	// Kept are the user and loaded toggles of the new profile that keep their state. A feature excluded on both
-	// sides is in no list: it is off throughout and its recorded toggle stays stored.
+	// Kept are the user, loaded and dependency toggles of the new profile that keep their state. A feature excluded on
+	// both sides is in no list: it is off throughout and its recorded toggle stays stored.
 	Kept []KeptFeature `json:"kept"`
+	// Resolved are the changes ApplyPreset's settling made over requires and conflicts (ADR 0033); never nil.
+	Resolved []resolve.Change `json:"resolved"`
 }
 
 // KeptFeature is a toggle a role change keeps; Source tells the UI who set it.
@@ -26,9 +29,9 @@ type KeptFeature struct {
 	Source  FeatureSource `json:"source"`
 }
 
-// RoleChangeTo summarises the change from p to after, the ApplyPreset result; ErrNoRole when p has no role.
-// The same effective-state rule covers a change within a chart and a chart switch.
-func (p Profile) RoleChangeTo(bundles []model.Bundle, after Profile) (RoleChange, error) {
+// RoleChangeTo summarises the change from p to after, the ApplyPreset result with its resolution settled; ErrNoRole
+// when p has no role. The same effective-state rule covers a change within a chart and a chart switch.
+func (p Profile) RoleChangeTo(bundles []model.Bundle, after Profile, settled resolve.Resolution) (RoleChange, error) {
 	_, from, err := p.roleCatalogue(bundles)
 	if err != nil {
 		return RoleChange{}, err
@@ -50,7 +53,8 @@ func (p Profile) RoleChangeTo(bundles []model.Bundle, after Profile) (RoleChange
 	}
 
 	wasOut, nowOut := p.excludedFeatures(bundles), after.excludedFeatures(bundles)
-	rc := RoleChange{FromRole: p.Role, ToRole: after.Role, Enabled: []string{}, Disabled: []string{}, Kept: []KeptFeature{}}
+	rc := RoleChange{FromRole: p.Role, ToRole: after.Role, Enabled: []string{}, Disabled: []string{}, Kept: []KeptFeature{},
+		Resolved: append([]resolve.Change{}, settled.Changes...)}
 	for _, id := range catalogueOrder(cat, ids) {
 		_, wasEx := wasOut[id]
 		if _, nowEx := nowOut[id]; wasEx && nowEx {
@@ -58,7 +62,7 @@ func (p Profile) RoleChangeTo(bundles []model.Bundle, after Profile) (RoleChange
 		}
 		was, now := effectiveState(from, id, p.Features, wasOut), effectiveState(to, id, after.Features, nowOut)
 		switch {
-		case (now.Source == SourceUser || now.Source == SourceLoaded) && now.Enabled == was.Enabled:
+		case (now.Source == SourceUser || now.Source == SourceLoaded || now.Source == SourceDependency) && now.Enabled == was.Enabled:
 			rc.Kept = append(rc.Kept, KeptFeature{ID: id, Enabled: now.Enabled, Source: now.Source})
 		case now.Enabled && !was.Enabled:
 			rc.Enabled = append(rc.Enabled, id)

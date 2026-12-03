@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
 // FeatureChoice is the state of one feature next to its preset value; the UI words it (ADR 0018).
@@ -18,32 +19,58 @@ type FeatureChoice struct {
 	Source     FeatureSource `json:"source"`
 	// ExcludedBy is the dependency whose chosen mode forces the feature off and stops offering it (ADR 0030).
 	ExcludedBy string `json:"excludedBy,omitempty"`
+	// RequiredBy are the on features that directly require this one, in catalogue order (ADR 0033).
+	RequiredBy []string `json:"requiredBy,omitempty"`
 }
 
-// SetFeature records the user's toggle of feature id as source user, whatever decided it before; turning on a
-// feature a chosen mode excludes fails with ErrFeatureExcluded. It never modifies p's maps and returns p unchanged
-// with any error.
-func (p Profile) SetFeature(bundles []model.Bundle, id string, enabled bool) (Profile, error) {
+// ToggleFeature records the user's toggle of feature id as source user and closes it over requires and conflicts
+// (ADR 0033): every other change is recorded as source dependency. loaded holds the values file's toggles (nil
+// without one). When a change turns a feature off or moves a toggle the file set and confirm is false, it returns p
+// itself with the resolution: the preview. It never modifies p's maps and touches no field but Features.
+func (p Profile) ToggleFeature(bundles []model.Bundle, id string, on, confirm bool, loaded map[string]bool) (Profile, resolve.Resolution, error) {
 	cat, r, err := p.roleCatalogue(bundles)
 	if err != nil {
-		return p, err
+		return p, resolve.Resolution{}, err
 	}
 	if _, ok := r.Features[id]; !ok {
-		return p, fmt.Errorf("%w %q", ErrUnknownFeature, id)
+		return p, resolve.Resolution{}, fmt.Errorf("%w %q", ErrUnknownFeature, id)
 	}
 	if !inScope(cat, r, id) {
-		return p, fmt.Errorf("%w: %s sets values of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, id, featureChart(cat, id), r.ID, r.Chart)
+		return p, resolve.Resolution{}, fmt.Errorf("%w: %s sets values of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, id, featureChart(cat, id), r.ID, r.Chart)
 	}
-	if by, ok := p.excludedFeatures(bundles)[id]; ok && enabled {
-		return p, fmt.Errorf("%w: %s by dependency %s", ErrFeatureExcluded, id, by)
+	excluded := p.excludedFeatures(bundles)
+	if by, ok := excluded[id]; ok && on {
+		return p, resolve.Resolution{}, fmt.Errorf("%w: %s by dependency %s", ErrFeatureExcluded, id, by)
+	}
+	res := resolve.NewGraph(cat.Features).Toggle(onStates(cat, r, p.Features, excluded), excluded, id, on)
+	for _, c := range res.Changes {
+		if c.On && !inScope(cat, r, c.Feature) {
+			return p, res, fmt.Errorf("%w: %s requires %s of chart %s, role %s deploys chart %s", ErrFeatureOfOtherChart, c.Because, c.Feature, featureChart(cat, c.Feature), r.ID, r.Chart)
+		}
+	}
+	kept := maps.Clone(loaded)
+	if kept == nil {
+		kept = map[string]bool{}
+	}
+	// A profile opened without its values file still knows which toggles the file set.
+	for fid, f := range p.Features {
+		if _, ok := kept[fid]; !ok && f.Source == SourceLoaded {
+			kept[fid] = f.Enabled
+		}
+	}
+	if len(res.Consent(kept)) > 0 && !confirm {
+		return p, res, nil
 	}
 	out := p
 	out.Features = maps.Clone(p.Features)
 	if out.Features == nil {
 		out.Features = map[string]FeatureState{}
 	}
-	out.Features[id] = FeatureState{Enabled: enabled, Source: SourceUser}
-	return out, nil
+	out.Features[id] = FeatureState{Enabled: on, Source: SourceUser}
+	for _, c := range res.Changes {
+		out.Features[c.Feature] = FeatureState{Enabled: c.On, Source: SourceDependency}
+	}
+	return out, res, nil
 }
 
 // FeatureChoices lists every feature of the role's chart in catalogue order; an unrecorded feature
@@ -54,6 +81,8 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 		return nil, err
 	}
 	excluded := p.excludedFeatures(bundles)
+	states := onStates(cat, r, p.Features, excluded)
+	g := resolve.NewGraph(cat.Features)
 	choices := []FeatureChoice{}
 	for _, f := range cat.Features {
 		o, ok := r.Features[f.ID]
@@ -69,6 +98,7 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 		choices = append(choices, FeatureChoice{
 			ID: f.ID, Offer: o, Preset: preset, Enabled: s.Enabled, Source: s.Source,
 			Deliberate: by == "" && s.Enabled != preset && s.Source != SourcePreset, ExcludedBy: by,
+			RequiredBy: g.RequiredBy(states, f.ID),
 		})
 	}
 	return choices, nil
@@ -113,6 +143,15 @@ func effectiveState(r *model.Role, id string, recorded map[string]FeatureState, 
 		s.Enabled = false
 	}
 	return s
+}
+
+// onStates is effectiveState's on/off value for every feature of cat, the input of the resolver.
+func onStates(cat model.Bundle, r *model.Role, recorded map[string]FeatureState, excluded map[string]string) map[string]bool {
+	out := make(map[string]bool, len(cat.Features))
+	for _, f := range cat.Features {
+		out[f.ID] = effectiveState(r, f.ID, recorded, excluded).Enabled
+	}
+	return out
 }
 
 // roleCatalogue resolves the profile's role catalogue and role.

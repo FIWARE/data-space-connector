@@ -18,6 +18,7 @@ const (
 	infraBundleFile  = "testdata/infrastructure.bundle.yaml"
 	infraProfileFile = "testdata/infrastructure" + FileSuffix
 	depCertManager   = "certManager"
+	depMongo         = "mongo"
 	infraField       = model.InfrastructureFieldPrefix + depCertManager
 )
 
@@ -318,7 +319,7 @@ func TestApplyPresetInfrastructure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := preset(t, shipped, model.RoleProvider, nil, nil)
 			p.Infrastructure, p.Open = infra, slices.Clone(open)
-			got, sw, err := p.ApplyPreset(shipped, tc.role, nil)
+			got, sw, _, err := p.ApplyPreset(shipped, tc.role, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

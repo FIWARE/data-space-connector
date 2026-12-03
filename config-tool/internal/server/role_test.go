@@ -14,6 +14,7 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
 const (
@@ -336,7 +337,7 @@ func TestFeaturesEndpoint(t *testing.T) {
 				t.Errorf("choices list %s of the other chart", featureRegistry)
 			}
 			if tc.wantChoice != nil {
-				if c := choiceOf(got.Choices, tc.wantChoice.ID); c != *tc.wantChoice {
+				if c := choiceOf(got.Choices, tc.wantChoice.ID); !reflect.DeepEqual(c, *tc.wantChoice) {
 					t.Errorf("choice = %+v, want %+v", c, *tc.wantChoice)
 				}
 			}
@@ -409,6 +410,7 @@ const (
 	featurePolicies  = "access.policies"
 	featureRainbow   = "dsp.rainbow"
 	featureAuthority = "consent.authority"
+	featureTMForum   = "contract.tmforum"
 )
 
 func TestPresetRoleChange(t *testing.T) {
@@ -421,7 +423,7 @@ func TestPresetRoleChange(t *testing.T) {
 		// from is the role set before the change; empty for the first pick.
 		from    string
 		toggles map[string]bool
-		// edit writes records SetFeature refuses, e.g. a feature of the other chart.
+		// edit writes records ToggleFeature refuses, e.g. a feature of the other chart.
 		edit func(*profile.Profile)
 		to   string
 		// wantChange is nil when the response must carry change: null.
@@ -438,7 +440,9 @@ func TestPresetRoleChange(t *testing.T) {
 		{name: "hand toggles kept on the way down", from: model.RoleConsumerProvider, to: model.RoleConsumer,
 			toggles: map[string]bool{featureScorpio: false, featureMarket: true},
 			wantChange: &profile.RoleChange{Enabled: []string{}, Disabled: []string{featureVerification, featurePolicies},
-				Kept: []profile.KeptFeature{user(featureScorpio, false), user(featureMarket, true)}}},
+				Kept: []profile.KeptFeature{user(featureScorpio, false),
+					{ID: featureTMForum, Enabled: true, Source: profile.SourceDependency}, user(featureMarket, true)},
+				Resolved: []resolve.Change{{Feature: featureTMForum, On: true, Because: featureMarket, Relation: resolve.Requires}}}},
 		{name: "consumer to operator", from: model.RoleConsumer, to: model.RoleOperator, wantDropped: []string{},
 			wantChange: &profile.RoleChange{Enabled: []string{featureRegistry}, Disabled: []string{featureIssuer, featureDID},
 				Kept: []profile.KeptFeature{}}},
@@ -470,6 +474,9 @@ func TestPresetRoleChange(t *testing.T) {
 			got := ps.mustPreset(p, tc.to)
 			if tc.wantChange != nil {
 				tc.wantChange.FromRole, tc.wantChange.ToRole = tc.from, tc.to
+				if tc.wantChange.Resolved == nil {
+					tc.wantChange.Resolved = []resolve.Change{}
+				}
 			}
 			if c := got.Change; (c == nil) != (tc.wantChange == nil) || c != nil && !reflect.DeepEqual(*c, *tc.wantChange) {
 				t.Errorf("change = %+v, want %+v", c, tc.wantChange)
@@ -483,10 +490,11 @@ func TestPresetRoleChange(t *testing.T) {
 			if got.Change == nil {
 				return
 			}
-			// Kept must hold exactly the user toggles ApplyPreset carried into the new profile.
+			// Kept must hold exactly the user and dependency toggles ApplyPreset carried into the new profile; no
+			// dependency entry of these rows changes its state.
 			var carried, kept []string
 			for id, f := range got.Profile.Features {
-				if f.Source == profile.SourceUser {
+				if f.Source == profile.SourceUser || f.Source == profile.SourceDependency {
 					carried = append(carried, id)
 				}
 			}
