@@ -2,9 +2,9 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import type { FeatureChoice, FeaturesResult } from '../api/features'
-import type { Feature } from '../api/roles'
-import type { FeatureState } from '../api/profile'
+import type { FeatureChoice, FeatureNeed, FeaturesResult } from '../api/features'
+import type { Feature, FeatureChange } from '../api/roles'
+import type { FeatureState, Profile } from '../api/profile'
 import { repositoryDocUrl } from '../links'
 import { Environment, TargetType, type Target } from '../state/answers'
 import { useStore } from '../state/context'
@@ -13,10 +13,26 @@ import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
 import { toProfile } from '../api/profile'
 import type { FeatureGroup } from '../api/roles'
-import { catalogueFeature, FEATURE_DEFAULTS, MODEL, mockApi, POSTGRES, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
+import { catalogueFeature, FEATURE_DEFAULTS, featureChoices, MODEL, mockApi, POSTGRES, recordToggle, refusedRole, REPORT, ROLES, type FeaturesBody, type RoleFakes } from '../test/api'
 import { READ_ONLY_HINT } from './DerivedAnswers'
-import { EXCLUDED_LINK, Features, KEEP_ON, KEYS_TOGGLE, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, TURN_OFF, WRITES_OFF_HEADING } from './Features'
-import { counterText, excludedText, groupTitle, QUESTIONS_LEGEND, questionsMarker } from './featuresText'
+import { CANCEL, EXCLUDED_LINK, Features, KEEP_ON, KEYS_TOGGLE, NO_ROLE_ANSWERS_HINT, NO_ROLE_LINK, TURN_OFF, WRITES_OFF_HEADING } from './Features'
+import {
+  conflictText,
+  counterText,
+  dependantsText,
+  excludedText,
+  groupTitle,
+  keptText,
+  onBecauseText,
+  overrideText,
+  QUESTIONS_LEGEND,
+  questionsMarker,
+  turnOffAllLabel,
+  turnOffTitle,
+  turnOnLabel,
+  turnOnTitle,
+  unmetNeedText,
+} from './featuresText'
 
 const HTTP_UNPROCESSABLE = 422
 const DSC_MODEL = { chart: 'data-space-connector', version: '10.16.0', revision: 3 }
@@ -26,6 +42,18 @@ const TRACING = catalogueFeature('obs.tracing')
 const REGISTRY = catalogueFeature('ta.registry')
 const WALLETS: Feature = { ...FEATURE_DEFAULTS, id: 'identity.wallets', title: 'Wallet clients', summary: 'Lissi and EUDI.', group: 'identity' }
 const KEYCLOAK = 'keycloak'
+// Features of the real catalogue's requires chains, and a conflicting pair no 10.16.0 feature declares.
+const contracts = (id: string, title: string, group: FeatureGroup = 'contracts'): Feature => ({ ...FEATURE_DEFAULTS, id, title, summary: `${title}.`, group })
+const TMFORUM = contracts('contract.tmforum', 'TMForum contract APIs')
+const MANAGEMENT = contracts('contract.management', 'Contract management')
+const CENTRAL = contracts('market.central', 'Publish to the central marketplace', 'marketplace')
+const LOCAL = contracts('market.local', 'Local marketplace', 'marketplace')
+const RAINBOW = contracts('interop.rainbow', 'Rainbow DSP', 'interop')
+const EDC = contracts('interop.edc', 'EDC DSP', 'interop')
+const RESOLVED = [TMFORUM, MANAGEMENT, CENTRAL, LOCAL, RAINBOW, EDC]
+const REQUIRES: Record<string, string[]> = { [MANAGEMENT.id]: [TMFORUM.id], [CENTRAL.id]: [TMFORUM.id], [LOCAL.id]: [TMFORUM.id] }
+const USER_ON: FeatureState = { enabled: true, source: 'user' }
+const MONGO = 'mongo'
 const PRESET_ON: FeatureState = { enabled: true, source: 'preset' }
 const PINNED: Target = {
   ...initialState.answers.target,
@@ -112,6 +140,41 @@ function excludingIssuer(body: FeaturesBody): FeaturesResult {
   )
   return { ...result, choices }
 }
+
+/** The choices of ROLES plus RESOLVED, with `requiredBy` from REQUIRES and `needs` laid over by feature id. */
+function resolvedChoices(profile: Profile, needs: Record<string, FeatureNeed[]> = {}): FeatureChoice[] {
+  const features = profile.features ?? {}
+  const extra = RESOLVED.map((f): FeatureChoice => {
+    const state = features[f.id] ?? { enabled: false, source: 'preset' as const }
+    const requiredBy = Object.keys(REQUIRES).filter((id) => features[id]?.enabled && REQUIRES[id]?.includes(f.id))
+    return { id: f.id, offer: 'not-offered', preset: false, ...state, deliberate: state.enabled && state.source !== 'preset', needs: [], ...(requiredBy.length > 0 && { requiredBy }) }
+  })
+  return [...featureChoices(profile), ...extra].map((c) => (needs[c.id] ? { ...c, needs: needs[c.id] ?? [] } : c))
+}
+
+/** POST /api/features resolving a toggle of `feature` into `changes`: while `consent` is unconfirmed the request profile
+ *  comes back unchanged, otherwise the changes are recorded as source dependency. */
+function resolving(feature: string, changes: FeatureChange[], consent: FeatureChange[] = [], needs: Record<string, FeatureNeed[]> = {}) {
+  const bodies: FeaturesBody[] = []
+  const features = (body: FeaturesBody): FeaturesResult => {
+    bodies.push(body)
+    const toggle = body.toggle
+    if (toggle?.feature !== feature) {
+      const result = recordToggle(body)
+      return { ...result, choices: resolvedChoices(result.profile, needs) }
+    }
+    if (consent.length > 0 && !toggle.confirm) {
+      return { profile: body.profile, choices: resolvedChoices(body.profile, needs), resolution: { changes, consent, needsConsent: true } }
+    }
+    const dependency = Object.fromEntries(changes.map((c) => [c.feature, { enabled: c.on, source: 'dependency' as const }]))
+    const profile = { ...body.profile, features: { ...body.profile.features, [toggle.feature]: { enabled: toggle.enabled, source: 'user' as const }, ...dependency } }
+    return { profile, choices: resolvedChoices(profile, needs), resolution: { changes, consent, needsConsent: false } }
+  }
+  const toggles = () => bodies.filter((body) => body.toggle).map((body) => body.toggle)
+  return { features, toggles }
+}
+
+const withResolved = () => ({ ...ROLES, features: [...ROLES.features, ...RESOLVED] })
 
 function renderFeatures(state: AppState, roles: RoleFakes = {}) {
   mockApi(undefined, MODEL, undefined, {}, {}, roles)
@@ -324,7 +387,7 @@ describe('Features', () => {
   ])('asks before turning off a recommended feature, with %s and the role guide', async (_name, title, text) => {
     renderFeatures(onFeatures('provider'))
     await userEvent.click(await findBox(title))
-    const dialog = screen.getByRole('dialog', { name: `Turn off ${title}?` })
+    const dialog = await screen.findByRole('dialog', { name: `Turn off ${title}?` })
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining(text))
     expect(within(dialog).getByRole('link', { name: 'What the Provider role needs ↗' })).toHaveAttribute('href', repositoryDocUrl('roles#provider'))
     expect(within(dialog).getByRole('button', { name: KEEP_ON })).toHaveFocus()
@@ -333,21 +396,24 @@ describe('Features', () => {
   it.each([
     ['the cancel button', () => userEvent.click(screen.getByRole('button', { name: KEEP_ON }))],
     ['Escape', () => userEvent.keyboard('{Escape}')],
-  ])('keeps the feature on after %s', async (_name, cancel) => {
+  ])('keeps the feature on after %s, sending only the preview', async (_name, cancel) => {
     const server = serverFeatures()
     renderFeatures(onFeatures('provider'), { features: server.features })
     await userEvent.click(await findBox(ISSUER.title))
+    await screen.findByRole('dialog')
+    const before = probe.state.answers.features
     await cancel()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(box(ISSUER.title)).toBeChecked()
-    expect(server.toggles()).toHaveLength(0)
+    expect(server.toggles().map((body) => body.toggle)).toEqual([{ feature: ISSUER.id, enabled: false }])
+    expect(probe.state.answers.features).toBe(before)
   })
 
   it('asks before turning off a required feature and marks the choice', async () => {
     const server = serverFeatures()
     renderFeatures(onFeatures('consumer-provider'), { features: server.features })
     await userEvent.click(await findBox(ISSUER.title))
-    expect(screen.getByRole('dialog', { name: `Turn off ${ISSUER.title}?` })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: `Turn off ${ISSUER.title}?` })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: TURN_OFF }))
     await waitFor(() => expect(box(ISSUER.title)).not.toBeChecked())
     expect(rowOf(ISSUER.title)).toHaveTextContent('required for Consumer + Provider — you turned it off')
@@ -357,9 +423,12 @@ describe('Features', () => {
     const server = serverFeatures()
     renderFeatures(onFeatures('provider'), { features: server.features })
     await userEvent.click(await findBox(ISSUER.title))
-    await userEvent.click(screen.getByRole('button', { name: TURN_OFF }))
+    await userEvent.click(await screen.findByRole('button', { name: TURN_OFF }))
     await waitFor(() => expect(box(ISSUER.title)).not.toBeChecked())
-    expect(server.toggles().map((body) => body.toggle)).toEqual([{ feature: ISSUER.id, enabled: false }])
+    expect(server.toggles().map((body) => body.toggle)).toEqual([
+      { feature: ISSUER.id, enabled: false },
+      { feature: ISSUER.id, enabled: false, confirm: true },
+    ])
     expect(rowOf(ISSUER.title)).toHaveTextContent('recommended on for Provider — you turned it off')
     expect(probe.state.answers.features[ISSUER.id]).toEqual({ enabled: false, source: 'user' })
   })
@@ -374,6 +443,123 @@ describe('Features', () => {
     expect(within(rowOf(feature.title)).getByText(excludedText(KEYCLOAK), { exact: false })).toBeInTheDocument()
     expect(box(TRACING.title)).toBeEnabled()
     await userEvent.click(within(rowOf(feature.title)).getByRole('button', { name: EXCLUDED_LINK }))
+    expect(probe.state.stage).toBe(StageId.Infrastructure)
+  })
+
+
+  it('explains the features a toggle turned on and why each stays on', async () => {
+    const server = resolving(LOCAL.id, [{ feature: TMFORUM.id, on: true, because: LOCAL.id, relation: 'requires' }])
+    renderFeatures(onFeatures('consumer'), { roles: withResolved, features: server.features })
+    await userEvent.click(await findBox(LOCAL.title))
+    expect(await within(rowOf(LOCAL.title)).findByRole('status')).toHaveTextContent(`${LOCAL.title} needs ${TMFORUM.title} — turned on.`)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(box(TMFORUM.title)).toBeChecked()
+    expect(box(TMFORUM.title)).toHaveAccessibleDescription(expect.stringContaining(onBecauseText([LOCAL.title])))
+    expect(probe.state.answers.features[TMFORUM.id]).toEqual({ enabled: true, source: 'dependency' })
+  })
+
+  const DEPENDANTS: FeatureChange[] = [
+    { feature: MANAGEMENT.id, on: false, because: TMFORUM.id, relation: 'requiredBy' },
+    { feature: CENTRAL.id, on: false, because: TMFORUM.id, relation: 'requiredBy' },
+  ]
+  const ALL_CONTRACTS = { [TMFORUM.id]: USER_ON, [MANAGEMENT.id]: USER_ON, [CENTRAL.id]: USER_ON }
+
+  it('lists the dependants before turning a feature off and traps focus in the dialog', async () => {
+    renderFeatures(onFeatures('consumer', ALL_CONTRACTS), { roles: withResolved, features: resolving(TMFORUM.id, DEPENDANTS, DEPENDANTS).features })
+    await userEvent.click(await findBox(TMFORUM.title))
+    const dialog = await screen.findByRole('dialog', { name: turnOffTitle(TMFORUM.title) })
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining(dependantsText([MANAGEMENT.title, CENTRAL.title])))
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining(keptText(DEPENDANTS.length)))
+    const cancel = within(dialog).getByRole('button', { name: CANCEL })
+    expect(cancel).toHaveFocus()
+    await userEvent.tab()
+    expect(within(dialog).getByRole('button', { name: turnOffAllLabel(DEPENDANTS.length + 1) })).toHaveFocus()
+    await userEvent.tab()
+    expect(cancel).toHaveFocus()
+  })
+
+  it.each([
+    ['cancel keeps everything and sends only the preview', CANCEL, false],
+    ['confirm re-sends the toggle with consent', turnOffAllLabel(DEPENDANTS.length + 1), true],
+  ])('turning off a required feature: %s', async (_name, answer, confirmed) => {
+    const server = resolving(TMFORUM.id, DEPENDANTS, DEPENDANTS)
+    renderFeatures(onFeatures('consumer', ALL_CONTRACTS), { roles: withResolved, features: server.features })
+    await userEvent.click(await findBox(TMFORUM.title))
+    await screen.findByRole('dialog')
+    const before = probe.state.answers.features
+    await userEvent.click(screen.getByRole('button', { name: answer }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const preview = { feature: TMFORUM.id, enabled: false }
+    if (!confirmed) {
+      await new Promise((done) => setTimeout(done))
+      expect(server.toggles()).toEqual([preview])
+      expect(probe.state.answers.features).toBe(before)
+      for (const f of [TMFORUM, MANAGEMENT, CENTRAL]) expect(box(f.title)).toBeChecked()
+      return
+    }
+    await waitFor(() => expect(box(TMFORUM.title)).not.toBeChecked())
+    expect(server.toggles()).toEqual([preview, { ...preview, confirm: true }])
+    expect(box(MANAGEMENT.title)).not.toBeChecked()
+    expect(box(CENTRAL.title)).not.toBeChecked()
+    expect(within(rowOf(TMFORUM.title)).getByRole('status')).toHaveTextContent(`${MANAGEMENT.title} and ${CENTRAL.title} need ${TMFORUM.title} — both turned off.`)
+  })
+
+  it('merges the cost of turning off a recommended feature with its dependants into one dialog', async () => {
+    const dependant: FeatureChange = { feature: TMFORUM.id, on: false, because: ISSUER.id, relation: 'requiredBy' }
+    renderFeatures(onFeatures('provider', { [TMFORUM.id]: USER_ON }), { roles: withResolved, features: resolving(ISSUER.id, [dependant], [dependant]).features })
+    await userEvent.click(await findBox(ISSUER.title))
+    const dialog = await screen.findByRole('dialog', { name: turnOffTitle(ISSUER.title) })
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(new RegExp(`^${ISSUER.consequence}.*${dependantsText([TMFORUM.title])}`)))
+    expect(within(dialog).getByRole('button', { name: KEEP_ON })).toHaveFocus()
+    expect(within(dialog).getByRole('button', { name: turnOffAllLabel(2) })).toBeInTheDocument()
+  })
+
+  it.each<[string, Record<string, FeatureState>, Feature, FeatureChange[], string]>([
+    [
+      'a conflict',
+      { [EDC.id]: USER_ON },
+      RAINBOW,
+      [{ feature: EDC.id, on: false, because: RAINBOW.id, relation: 'conflicts' }],
+      conflictText(RAINBOW.title, [EDC.title]),
+    ],
+    [
+      'an override of the values file',
+      { [TMFORUM.id]: { enabled: false, source: 'loaded' } },
+      MANAGEMENT,
+      [{ feature: TMFORUM.id, on: true, because: MANAGEMENT.id, relation: 'requires' }],
+      overrideText(TMFORUM.title, MANAGEMENT.title, MANAGEMENT.title),
+    ],
+  ])('asks before turning on a feature with %s; cancel keeps, confirm re-sends', async (_name, features, toggled, consent, text) => {
+    const server = resolving(toggled.id, consent, consent)
+    renderFeatures(onFeatures('consumer', features), { roles: withResolved, features: server.features })
+    const preview = { feature: toggled.id, enabled: true }
+    await userEvent.click(await findBox(toggled.title))
+    const dialog = await screen.findByRole('dialog', { name: turnOnTitle(toggled.title) })
+    expect(dialog).toHaveAccessibleDescription(text)
+    const before = probe.state.answers.features
+    await userEvent.click(within(dialog).getByRole('button', { name: CANCEL }))
+    await new Promise((done) => setTimeout(done))
+    expect(server.toggles()).toEqual([preview])
+    expect(probe.state.answers.features).toBe(before)
+    expect(box(toggled.title)).not.toBeChecked()
+
+    await userEvent.click(box(toggled.title))
+    await userEvent.click(await screen.findByRole('button', { name: turnOnLabel(toggled.title) }))
+    await waitFor(() => expect(box(toggled.title)).toBeChecked())
+    expect(server.toggles()).toEqual([preview, preview, { ...preview, confirm: true }])
+    const changed = consent[0]
+    if (changed) expect(probe.state.answers.features[changed.feature]).toEqual({ enabled: changed.on, source: 'dependency' })
+  })
+
+  it('shows an unmet infrastructure need with a link to Stage 4', async () => {
+    const needs = { [LOCAL.id]: [{ dependency: MONGO, mode: '', met: false, reason: 'off' as const }] }
+    renderFeatures(onFeatures('consumer', { [LOCAL.id]: USER_ON }), { roles: withResolved, features: resolving(LOCAL.id, [], [], needs).features })
+    const toggle = await findBox(LOCAL.title)
+    const text = unmetNeedText(MONGO, 'off')
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(text))
+    expect(rowOf(TMFORUM.title)).not.toHaveTextContent(text)
+    await userEvent.click(within(rowOf(LOCAL.title)).getByRole('button', { name: EXCLUDED_LINK }))
     expect(probe.state.stage).toBe(StageId.Infrastructure)
   })
 

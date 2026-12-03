@@ -1,9 +1,9 @@
-/** S5 Features: one toggle per feature of the target chart, grouped by capability, starting from the role preset
- *  (ADR 0018, 0032). */
+/** S5 Features: one toggle per feature of the target chart, grouped by capability, starting from the role preset;
+ *  a toggle that turns others off or overrides the values file is previewed until confirmed (ADR 0018, 0032, 0033). */
 import { useEffect, useRef, useState } from 'react'
 import { fetchFeatures, type FeatureChoice, type FeatureToggle } from '../api/features'
 import { toProfile, type FeatureState, type Profile } from '../api/profile'
-import { recommends, type Feature, type Role as RoleDef } from '../api/roles'
+import { recommends, type Feature, type FeatureChange, type Role as RoleDef } from '../api/roles'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { repositoryDocUrl } from '../links'
 import { useStore } from '../state/context'
@@ -11,7 +11,27 @@ import { deliberateLabel } from '../state/deliberate'
 import type { AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { DerivedAnswers } from './DerivedAnswers'
-import { badgeText, counterText, excludedText, groupTitle, needsText, QUESTIONS_LEGEND, questionsMarker } from './featuresText'
+import {
+  badgeText,
+  conflictText,
+  counterText,
+  dependantsText,
+  excludedText,
+  explanationText,
+  groupTitle,
+  keptText,
+  knockOnText,
+  needsText,
+  onBecauseText,
+  overrideText,
+  QUESTIONS_LEGEND,
+  questionsMarker,
+  turnOffAllLabel,
+  turnOffTitle,
+  turnOnLabel,
+  turnOnTitle,
+  unmetNeedText,
+} from './featuresText'
 import { useRoles } from './useRoles'
 
 /** Heading of the stage. */
@@ -36,8 +56,25 @@ export const WRITES_OFF_HEADING = 'Writes while off'
 export const KEEP_ON = 'Keep it on'
 /** The confirm dialog's answer that turns the feature off. */
 export const TURN_OFF = 'Turn it off'
-/** Text of the link to Stage 4 under an excluded feature. */
+/** The confirm dialog's answer that leaves everything as it was, when nothing recommended is at stake. */
+export const CANCEL = 'Cancel'
+/** Text of the link to Stage 4 under an excluded feature or an unmet need. */
 export const EXCLUDED_LINK = 'Stage 4'
+
+/** A toggle whose preview waits for the user's answer; `recommended` marks one that turns off a recommended feature. */
+interface Asking {
+  feature: Feature
+  toggle: FeatureToggle
+  consent: FeatureChange[]
+  recommended: boolean
+}
+
+/** Changes grouped by their direct cause, in the order the first of each appears. */
+function byCause(changes: readonly FeatureChange[]): [string, FeatureChange[]][] {
+  const groups = new Map<string, FeatureChange[]>()
+  for (const c of changes) groups.set(c.because, [...(groups.get(c.because) ?? []), c])
+  return [...groups]
+}
 
 function withoutKey(errors: Record<string, string>, key: string): Record<string, string> {
   return Object.fromEntries(Object.entries(errors).filter(([id]) => id !== key))
@@ -112,6 +149,9 @@ function FeatureRow({
   choice,
   role,
   needs,
+  dependencyTitle,
+  requiredBy,
+  explanation,
   error,
   onToggle,
   onStage4,
@@ -121,12 +161,27 @@ function FeatureRow({
   role: RoleDef
   /** Titles of the Stage 4 dependencies the feature uses. */
   needs: readonly string[]
+  /** Title of a Stage 4 dependency by its id. */
+  dependencyTitle: (id: string) => string
+  /** Titles of the on features that require this one. */
+  requiredBy: readonly string[]
+  /** What the last toggle of this feature changed and why; absent when it changed nothing else. */
+  explanation?: string
   error?: string
   onToggle: () => void
   onStage4: () => void
 }) {
   const id = `feature-${feature.id}`
-  const described = [`${id}-badge`, `${id}-summary`, choice.deliberate && `${id}-marker`, choice.excludedBy && `${id}-excluded`]
+  const unmet = choice.needs.filter((need) => !need.met)
+  const dependency = choice.source === 'dependency' && choice.enabled
+  const described = [
+    `${id}-badge`,
+    `${id}-summary`,
+    choice.deliberate && `${id}-marker`,
+    dependency && `${id}-because`,
+    choice.excludedBy && `${id}-excluded`,
+    ...unmet.map((need) => `${id}-needs-${need.dependency}`),
+  ]
     .filter(Boolean)
     .join(' ')
   return (
@@ -154,6 +209,11 @@ function FeatureRow({
               {deliberateLabel(choice, role.title)}
             </span>
           )}
+          {dependency && (
+            <span className="deliberate" id={`${id}-because`}>
+              {onBecauseText(requiredBy)}
+            </span>
+          )}
         </span>
       </label>
       <KeysDisclosure feature={feature} />
@@ -164,6 +224,20 @@ function FeatureRow({
             {EXCLUDED_LINK}
           </button>
           )
+        </p>
+      )}
+      {unmet.map((need) => (
+        <p className="hint" key={need.dependency} id={`${id}-needs-${need.dependency}`}>
+          {unmetNeedText(dependencyTitle(need.dependency), need.reason)} (
+          <button type="button" className="link" onClick={onStage4}>
+            {EXCLUDED_LINK}
+          </button>
+          )
+        </p>
+      ))}
+      {explanation && (
+        <p className="hint" role="status">
+          {explanation}
         </p>
       )}
       {error && (
@@ -184,6 +258,64 @@ function profileOf(state: AppState, features: Record<string, FeatureState>): Pro
   return { ...toProfile(state), features }
 }
 
+/** One dialog for every consequence of a toggle: the cost of turning off a recommended feature, the dependants that
+ *  go off with it, the features a conflict turns off and the values-file toggles it overrides. */
+function ToggleDialog({
+  asking,
+  role,
+  title,
+  onCancel,
+  onConfirm,
+}: {
+  asking: Asking
+  role: RoleDef
+  title: (id: string) => string
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const { feature, toggle, consent, recommended } = asking
+  const titles = (changes: readonly FeatureChange[]) => changes.map((c) => title(c.feature))
+  if (!toggle.enabled) {
+    const dependants = consent.filter((c) => !c.on)
+    return (
+      <ConfirmDialog
+        title={turnOffTitle(feature.title)}
+        cancelLabel={recommended || dependants.length === 0 ? KEEP_ON : CANCEL}
+        confirmLabel={dependants.length > 0 ? turnOffAllLabel(dependants.length + 1) : TURN_OFF}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      >
+        {recommended && <p>{feature.consequence || feature.summary}</p>}
+        {dependants.length > 0 && (
+          <>
+            <p>{dependantsText(titles(dependants))}</p>
+            <p>{keptText(dependants.length)}</p>
+          </>
+        )}
+        {recommended && (
+          <p className="hint">
+            <a href={repositoryDocUrl(role.docs)} target="_blank" rel="noreferrer">
+              What the {role.title} role needs ↗
+            </a>
+          </p>
+        )}
+      </ConfirmDialog>
+    )
+  }
+  const lines = [
+    ...byCause(consent.filter((c) => c.relation === 'conflicts')).map(([because, cs]) => conflictText(title(because), titles(cs))),
+    ...consent.filter((c) => c.relation === 'requires' && c.on).map((c) => overrideText(title(c.feature), title(c.because), feature.title)),
+    ...byCause(consent.filter((c) => c.relation === 'requiredBy')).map(([because, cs]) => knockOnText(titles(cs), title(because), feature.title)),
+  ]
+  return (
+    <ConfirmDialog title={turnOnTitle(feature.title)} cancelLabel={CANCEL} confirmLabel={turnOnLabel(feature.title)} onCancel={onCancel} onConfirm={onConfirm}>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </ConfirmDialog>
+  )
+}
+
 /** The toggle list once a role is picked. */
 function FeatureList({ roleId }: { roleId: string }) {
   const { state, dispatch } = useStore()
@@ -193,7 +325,8 @@ function FeatureList({ roleId }: { roleId: string }) {
   const [loadError, setLoadError] = useState<string>()
   const [refused, setRefused] = useState<Record<string, string>>({})
   const [queued, setQueued] = useState(0)
-  const [confirming, setConfirming] = useState<Feature>()
+  const [asking, setAsking] = useState<Asking>()
+  const [explained, setExplained] = useState<{ feature: string; changes: FeatureChange[] }>()
   const latest = useRef(state)
   // Each request carries the whole profile, so the next one starts from the previous response, not from the render.
   const features = useRef(state.answers.features)
@@ -221,9 +354,11 @@ function FeatureList({ roleId }: { roleId: string }) {
     )
   }, [])
 
-  const send = (toggle: FeatureToggle) => {
+  // A preview that needs consent, or any toggle `ask` marks, changes nothing until the dialog confirms and re-sends it.
+  const send = (feature: Feature, toggle: FeatureToggle, ask = false) => {
     depth.current += 1
     setQueued((n) => n + 1)
+    setExplained(undefined)
     setRefused((errors) => withoutKey(errors, toggle.feature))
     queue.current = queue.current.then(async () => {
       // A response after the stage was left must not change a configuration started since; the rest of the queue ends.
@@ -231,9 +366,15 @@ function FeatureList({ roleId }: { roleId: string }) {
       try {
         const result = await fetchFeatures(profileOf(latest.current, features.current), latest.current.loaded?.sha256, toggle)
         if (!mounted.current) return
+        const resolution = result.resolution
+        if (!toggle.confirm && (ask || resolution?.needsConsent)) {
+          setAsking({ feature, toggle, consent: resolution?.consent ?? [], recommended: ask })
+          return
+        }
         features.current = result.profile.features ?? {}
         setChoices(result.choices)
         dispatch({ type: 'featuresChanged', features: features.current })
+        if (resolution && resolution.changes.length > 0) setExplained({ feature: toggle.feature, changes: resolution.changes })
       } catch (err) {
         if (mounted.current) setRefused((errors) => ({ ...errors, [toggle.feature]: (err as Error).message }))
       } finally {
@@ -248,16 +389,15 @@ function FeatureList({ roleId }: { roleId: string }) {
   if (error) return <p className="field-error">{error}</p>
   if (!role || !catalogue || !choices) return null
 
-  const toggle = (feature: Feature, choice: FeatureChoice) => {
-    if (choice.enabled && recommends(choice.offer)) setConfirming(feature)
-    else send({ feature: feature.id, enabled: !choice.enabled })
-  }
+  const toggle = (feature: Feature, choice: FeatureChoice) =>
+    send(feature, { feature: feature.id, enabled: !choice.enabled }, choice.enabled && recommends(choice.offer))
   const titled = choices.flatMap((choice) => {
     const feature = catalogue.features.find((f) => f.id === choice.id)
     return feature ? [{ feature, choice }] : []
   })
 
   const titleOf = (dependency: string) => state.dependencies?.find((d) => d.id === dependency)?.title ?? dependency
+  const featureTitle = (id: string) => catalogue.features.find((f) => f.id === id)?.title ?? id
   const on = choices.filter((choice) => choice.enabled).length
   const anyQuestions = titled.some(({ feature }) => feature.questions > 0)
 
@@ -278,6 +418,9 @@ function FeatureList({ roleId }: { roleId: string }) {
                   choice={choice}
                   role={role}
                   needs={feature.needs.map(titleOf)}
+                  dependencyTitle={titleOf}
+                  requiredBy={(choice.requiredBy ?? []).map(featureTitle)}
+                  explanation={explained?.feature === feature.id ? explanationText(explained.changes, featureTitle) : undefined}
                   error={refused[feature.id]}
                   onToggle={() => toggle(feature, choice)}
                   onStage4={() => dispatch({ type: 'goTo', stage: StageId.Infrastructure })}
@@ -291,24 +434,17 @@ function FeatureList({ roleId }: { roleId: string }) {
         {counterText(on, choices.length)}
       </p>
       {anyQuestions && <p className="hint">{QUESTIONS_LEGEND}</p>}
-      {confirming && (
-        <ConfirmDialog
-          title={`Turn off ${confirming.title}?`}
-          cancelLabel={KEEP_ON}
-          confirmLabel={TURN_OFF}
-          onCancel={() => setConfirming(undefined)}
+      {asking && (
+        <ToggleDialog
+          asking={asking}
+          role={role}
+          title={featureTitle}
+          onCancel={() => setAsking(undefined)}
           onConfirm={() => {
-            setConfirming(undefined)
-            send({ feature: confirming.id, enabled: false })
+            setAsking(undefined)
+            send(asking.feature, { ...asking.toggle, confirm: true })
           }}
-        >
-          <p>{confirming.consequence || confirming.summary}</p>
-          <p className="hint">
-            <a href={repositoryDocUrl(role.docs)} target="_blank" rel="noreferrer">
-              What the {role.title} role needs ↗
-            </a>
-          </p>
-        </ConfirmDialog>
+        />
       )}
     </div>
   )
