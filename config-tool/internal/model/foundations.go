@@ -883,18 +883,33 @@ func setOwners(b *Bundle) {
 	}
 }
 
-// checkFoundationFeatures refuses a feature id that is repeated or names no catalogue feature of chart.
+// checkFoundationFeatures refuses a foundation feature id that is repeated, and any foundation or target feature id
+// that names no catalogue feature of chart.
 func checkFoundationFeatures(fs []CompiledFoundation, features []Feature, chart string) error {
+	known := func(id string) error {
+		k := slices.IndexFunc(features, func(c Feature) bool { return c.ID == id })
+		switch {
+		case k < 0:
+			return fmt.Errorf("%q names no feature of the catalogue", id)
+		case features[k].Chart != chart:
+			return fmt.Errorf("%s is a feature of chart %s, not %s", id, features[k].Chart, chart)
+		}
+		return nil
+	}
 	for i, f := range fs {
 		for j, id := range f.Features {
-			k := slices.IndexFunc(features, func(c Feature) bool { return c.ID == id })
-			switch {
-			case k < 0:
-				return fmt.Errorf("foundations[%d] (%s): features[%d]: %q names no feature of the catalogue", i, f.ID, j, id)
-			case features[k].Chart != chart:
-				return fmt.Errorf("foundations[%d] (%s): features[%d]: %s is a feature of chart %s, not %s", i, f.ID, j, id, features[k].Chart, chart)
-			case slices.Index(f.Features, id) < j:
+			if err := known(id); err != nil {
+				return fmt.Errorf("foundations[%d] (%s): features[%d]: %w", i, f.ID, j, err)
+			}
+			if slices.Index(f.Features, id) < j {
 				return fmt.Errorf("foundations[%d] (%s): features[%d]: %s is already listed", i, f.ID, j, id)
+			}
+		}
+		for j, t := range f.Targets {
+			for k, id := range t.Features {
+				if err := known(id); err != nil {
+					return fmt.Errorf("foundations[%d] (%s): targets[%d]: features[%d]: %w", i, f.ID, j, k, err)
+				}
 			}
 		}
 	}

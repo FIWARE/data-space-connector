@@ -15,6 +15,9 @@ const (
 	gateDBServer    = "db.example.org"
 	gateIssuer      = "letsencrypt-prod"
 	gateKeycloakURL = "https://keycloak.example.org"
+	// scorpioPostgis and statusListDB are mode targets of the operator cluster gated on their feature.
+	scorpioPostgis = "decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis"
+	statusListDB   = "decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb"
 )
 
 // gatedLeaves are the leaves of tree written by a target of b gated on feature; a feature's own switch and a base or
@@ -44,13 +47,19 @@ func TestFeatureGate(t *testing.T) {
 		// foundation is the foundation whose gated target must render while the feature is on.
 		foundation string
 		element    bool
-		infra      map[string]profile.InfraChoice
+		// path, when set, is the gated leaf that must render while the feature is on.
+		path  string
+		infra map[string]profile.InfraChoice
 	}{
 		{name: "host foundation", feature: "data.scorpio", foundation: "host.scorpio"},
 		{name: "infra row", feature: "data.scorpio", foundation: model.InfraModeID(postgres),
 			infra: map[string]profile.InfraChoice{postgres: {Mode: model.ModeExternal, Answers: map[string]any{"server": gateDBServer}}}},
 		{name: "infra row element", feature: "data.scorpio", foundation: model.InfraModeID(postgres), element: true,
 			infra: map[string]profile.InfraChoice{postgres: {Mode: model.ModeExternal, Answers: map[string]any{"server": gateDBServer}}}},
+		{name: "mode target cluster", feature: "data.scorpio", foundation: model.InfraModeID(postgres), path: scorpioPostgis,
+			infra: map[string]profile.InfraChoice{postgres: {Mode: model.ModeCluster}}},
+		{name: "mode target bundled", feature: "identity.statuslist", foundation: model.InfraModeID(postgres), path: statusListDB,
+			infra: map[string]profile.InfraChoice{postgres: {Mode: model.ModeBundled}}},
 		{name: "list element", feature: "obs.tracing", foundation: "infra.otlp.endpoint", element: true,
 			infra: map[string]profile.InfraChoice{"otlp": {Mode: "external", Answers: map[string]any{"endpoint": otlpEndpoint}}}},
 	}
@@ -65,7 +74,8 @@ func TestFeatureGate(t *testing.T) {
 			onTree := renderRole(t, bs, on, "")
 			if !slices.ContainsFunc(gatedLeaves(b, onTree, tc.feature), func(l Leaf) bool {
 				f, _ := b.Foundation(l.Provenance.Foundation)
-				return l.Provenance.Foundation == tc.foundation && (f.Targets[l.Provenance.Target].Element != nil) == tc.element
+				return l.Provenance.Foundation == tc.foundation && (f.Targets[l.Provenance.Target].Element != nil) == tc.element &&
+					(tc.path == "" || l.Path.String() == tc.path)
 			}) {
 				t.Fatalf("%s on: no gated leaf of %s (element %t); the case tests nothing", tc.feature, tc.foundation, tc.element)
 			}

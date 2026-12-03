@@ -76,10 +76,10 @@ type Mode struct {
 	Warning string `yaml:"warning"`
 	Doc     string `yaml:"doc"`
 	// Development marks a mode suitable for development only; ProductionDoc then links the production setup.
-	Development   bool       `yaml:"development"`
-	ProductionDoc string     `yaml:"productionDoc"`
-	Targets       []Target   `yaml:"targets"`
-	Questions     []Question `yaml:"questions"`
+	Development   bool         `yaml:"development"`
+	ProductionDoc string       `yaml:"productionDoc"`
+	Targets       []ModeTarget `yaml:"targets"`
+	Questions     []Question   `yaml:"questions"`
 	// PerIngress targets are written below every ingresses row, their keys relative to the row's path.
 	PerIngress []IngressTarget `yaml:"perIngress"`
 	// PerIngressQuestion is asked once per ingresses row, as <id>.<ingress id>.
@@ -153,6 +153,12 @@ type Component struct {
 	// Targets render while the mode with the perComponent questions is chosen; they read only the row's own
 	// answers and its dependency's.
 	Targets []Target `yaml:"targets"`
+}
+
+// ModeTarget is a mode's target; Features gate it beyond its dependency's, for a key only those features use.
+type ModeTarget struct {
+	Target   `yaml:",inline"`
+	Features []string `yaml:"features"`
 }
 
 // IngressTarget is a target below every ingress block; Key is relative to the row's path.
@@ -588,11 +594,14 @@ func compileDependency(d Dependency, rows []ingressRow, fs []CompiledFoundation,
 			requirements = append(requirements, infraRequirement{where: fmt.Sprintf("%s: requirements[%d]", where, j), r: r, features: own})
 		}
 		for j, t := range m.Targets {
-			ct, err := compileInfraTarget(modeID, t, when, topLevelKeys)
+			ct, err := compileInfraTarget(modeID, t.Target, when, topLevelKeys)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: targets[%d]: %w", where, j, err)
 			}
-			ct.Features = own
+			if err := checkModeTargetFeatures(m, t.Features); err != nil {
+				return nil, nil, fmt.Errorf("%s: targets[%d]: %w", where, j, err)
+			}
+			ct.Features = mergeFeatures(own, t.Features)
 			mode.Targets = append(mode.Targets, ct)
 		}
 		if (len(m.PerIngress) > 0 || m.PerIngressQuestion != nil) && len(rows) == 0 {
@@ -900,6 +909,20 @@ func withoutExcluded(m Mode, features []string) []string {
 		return nil
 	}
 	return out
+}
+
+// checkModeTargetFeatures refuses a repeated feature and one m excludes, which would never let the target render;
+// checkFoundationFeatures checks the ids against the catalogue.
+func checkModeTargetFeatures(m Mode, features []string) error {
+	for i, id := range features {
+		switch {
+		case slices.Index(features, id) < i:
+			return fmt.Errorf("features[%d]: %s is already listed", i, id)
+		case slices.Contains(m.Excluded, id):
+			return fmt.Errorf("features[%d]: %s is excluded by the mode", i, id)
+		}
+	}
+	return nil
 }
 
 // compileModeScopes validates each mode's excludes against the catalogue and its omits against the declared

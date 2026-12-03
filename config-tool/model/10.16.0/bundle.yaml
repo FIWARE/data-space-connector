@@ -137,7 +137,9 @@
 #                (suitable for development only) needs productionDoc. Every target of a mode, its questions' and rows'
 #                included, renders only while the mode is chosen, so two modes may write one path or one element
 #                key. A mode's, a question's or a row's target may write an element, never each or mechanism. Two
-#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030)
+#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030).
+#                A mode target may carry features, which gate it on top of the dependency's, for a key only those
+#                features use (Scorpio's database in the shared operator cluster); never one the mode excludes
 #     excludes   feature ids the chosen mode forces off and stops offering, closed over requires; computed, never
 #                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0030)
 #     omits      Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns; the
@@ -177,7 +179,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 32
+revision: 33
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -1351,7 +1353,8 @@ infrastructure:
           requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: The TLS certificate and key of a public host.}
   # ADR 0027. The external rows' targets are the verified key table there. bundled and cluster keep the Zalando CR the
   # vc-authentication subchart renders from managedPostgres.config and add Scorpio's and the status list server's
-  # role and database, as k3s/provider.yaml does; Scorpio stays on the postgres superuser, which PostGIS needs.
+  # role and database, as k3s/provider.yaml does; Scorpio stays on the postgres superuser, which PostGIS needs. Those
+  # targets are gated on Scorpio and the status list server, since other features share the cluster.
   - id: postgres
     title: PostgreSQL
     help: >-
@@ -1510,11 +1513,11 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [true]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           # The operator's Secret for the statuslist role of the cluster the CR names postgres.
           - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
       - id: cluster
@@ -1522,11 +1525,11 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
         questions:
           - id: clusterPostgis

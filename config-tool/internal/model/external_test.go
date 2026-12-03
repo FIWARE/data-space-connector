@@ -29,7 +29,10 @@ func TestDependencySwitchOwnership(t *testing.T) {
 			t.Fatalf("no dependency %s", id)
 		}
 		for _, m := range dep.Modes {
-			targets := slices.Clone(m.Targets)
+			var targets []Target
+			for _, mt := range m.Targets {
+				targets = append(targets, mt.Target)
+			}
 			for _, q := range slices.Concat(m.Questions, m.PerComponent) {
 				targets = append(targets, q.Targets...)
 			}

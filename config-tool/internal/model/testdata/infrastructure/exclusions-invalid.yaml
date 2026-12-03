@@ -25,3 +25,18 @@
   override:
     infrastructure:
       - {id: db, title: DB, modes: [{id: bundled, label: Bundled}, {id: external, label: External, omits: [infra.db.mode]}]}
+- name: mode target names an unknown feature
+  err: '(infra.db.mode): targets[0]: features[0]: "ledger" names no feature of the catalogue'
+  override:
+    infrastructure:
+      - {id: db, title: DB, modes: [{id: bundled, label: Bundled, targets: [{path: vault.enabled, fn: const, args: [true], features: [ledger]}]}]}
+- name: mode target repeats a feature
+  err: 'modes[0] (bundled): targets[0]: features[1]: tracing is already listed'
+  override:
+    infrastructure:
+      - {id: db, title: DB, modes: [{id: bundled, label: Bundled, targets: [{path: vault.enabled, fn: const, args: [true], features: [tracing, tracing]}]}]}
+- name: mode target names a feature its mode excludes
+  err: 'modes[0] (external): targets[0]: features[0]: wallets is excluded by the mode'
+  override:
+    infrastructure:
+      - {id: db, title: DB, modes: [{id: external, label: External, excludes: [issuer], targets: [{path: vault.enabled, fn: const, args: [false], features: [wallets]}]}]}
