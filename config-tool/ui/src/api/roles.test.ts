@@ -48,7 +48,8 @@ describe('api/roles', () => {
   })
 
   it('returns the role change the server reports for a profile that has a role', async () => {
-    const change = { fromRole: 'consumer', toRole: 'provider', enabled: ['data.scorpio'], disabled: [], kept: [{ id: 'obs.tracing', enabled: true, source: 'user' as const }] }
+    const change = { fromRole: 'consumer', toRole: 'provider', enabled: ['data.scorpio'], disabled: [], kept: [{ id: 'obs.tracing', enabled: true, source: 'user' as const }],
+      resolved: [{ feature: 'data.scorpio', on: true, because: 'obs.tracing', relation: 'requires' as const }] }
     mockApi(undefined, undefined, undefined, undefined, undefined, { preset: (body) => ({ profile: body.profile, chartSwitch: null, change }) })
     await expect(applyPreset({ ...PROFILE, role: 'consumer' }, 'provider')).resolves.toMatchObject({ change })
   })

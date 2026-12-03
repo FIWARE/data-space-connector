@@ -249,7 +249,7 @@ export function featureChoices(profile: Profile): FeatureChoice[] {
       const offer = role.features[f.id] ?? 'not-offered'
       const preset = recommends(offer)
       const state = profile.features?.[f.id] ?? { enabled: false, source: 'preset' as const }
-      return { id: f.id, offer, preset, ...state, deliberate: state.enabled !== preset && state.source !== 'preset' }
+      return { id: f.id, offer, preset, ...state, deliberate: state.enabled !== preset && state.source !== 'preset', needs: [] }
     })
 }
 
@@ -258,7 +258,7 @@ export function recordToggle(body: FeaturesBody): FeaturesResult {
   const { profile, toggle } = body
   const features = toggle ? { ...profile.features, [toggle.feature]: { enabled: toggle.enabled, source: 'user' as const } } : profile.features
   const next = { ...profile, features }
-  return { profile: next, choices: featureChoices(next) }
+  return { profile: next, choices: featureChoices(next), resolution: toggle ? { changes: [], consent: [], needsConsent: false } : null }
 }
 
 /** A feature's state as the server reads it: recorded, else the preset of the profile's ROLES role. */
@@ -275,7 +275,7 @@ export function roleChange(before: Profile, after: Profile): RoleChange | null {
   )
   const known = ROLES.features.map((f) => f.id)
   const ordered = [...known.filter((id) => ids.has(id)), ...[...ids].filter((id) => !known.includes(id)).sort()]
-  const change: RoleChange = { fromRole: before.role, toRole: after.role ?? '', enabled: [], disabled: [], kept: [] }
+  const change: RoleChange = { fromRole: before.role, toRole: after.role ?? '', enabled: [], disabled: [], kept: [], resolved: [] }
   for (const id of ordered) {
     const was = effectiveState(before, id)
     const now = effectiveState(after, id)

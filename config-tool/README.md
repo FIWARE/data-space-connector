@@ -1072,10 +1072,17 @@ off*. The footer counts *n of m features on* for the target chart.
 - A feature a chosen Stage 4 mode excludes is off and its checkbox disabled, with a note and a link to Stage 4
   ([Vault, tracing and Keycloak](#vault-tracing-and-keycloak)).
 
-`POST /api/features` takes `profile`, `sourceSha256` and an optional `toggle: {feature, enabled}`, and returns the
-profile and `choices`: per feature `offer`, `preset`, `enabled`, `source`, `deliberate` and, while excluded,
-`excludedBy`. Without `toggle` it only reads the choices. No role, an unknown feature or a feature of another chart is
-422; turning on an excluded feature is 409. The core returns values only,
+`POST /api/features` takes `profile`, `sourceSha256` and an optional `toggle: {feature, enabled, confirm}`, and returns
+the profile, `choices` and `resolution`. A choice has `offer`, `preset`, `enabled`, `source`, `deliberate`, while
+excluded `excludedBy`, the on features that require it as `requiredBy`, and `needs: [{dependency, mode, met, reason}]`,
+judged as the `needs` findings are: `mode` is the chosen mode or default in force, and a loaded owner switch counts for
+neither. An off feature's needs are met, except for a deliberately-on feature a chosen mode excludes, which reports
+`reason: excluded`. Answers the render refuses do not fail the call; needs are then judged on the loaded values alone.
+`resolution` is null without `toggle`, otherwise `changes` (`{feature, on, because, relation}`), the subset needing
+`consent`, and `needsConsent`. A toggle that turns other features off, or moves one away from the loaded values file,
+needs `confirm: true`; until then the answer carries the request profile unchanged, so cancelling is a no-op. Without
+`toggle` it only reads the choices. No role, an unknown feature or a feature of another chart is 422; turning on an
+excluded feature is 409. The core returns values only,
 and every sentence shown is UI copy or bundle data. A catalogue feature may set `consequence:` in the bundle, and
 `go test` requires it on every feature a shipped role recommends.
 

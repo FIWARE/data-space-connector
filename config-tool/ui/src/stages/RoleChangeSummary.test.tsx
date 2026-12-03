@@ -15,6 +15,7 @@ const CHANGE: RoleChange = {
     { id: 'obs.tracing', enabled: true, source: 'user' },
     { id: 'ta.registry', enabled: false, source: 'loaded' },
   ],
+  resolved: [],
 }
 
 const items = (heading: string) => within(screen.getByRole('list', { name: heading })).getAllByRole('listitem').map((li) => li.textContent)

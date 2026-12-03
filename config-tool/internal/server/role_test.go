@@ -330,10 +330,13 @@ func TestFeaturesEndpoint(t *testing.T) {
 				return
 			}
 			bundles := mustBundles(t, ps.srv)
-			if want, err := got.Profile.FeatureChoices(bundles); err != nil || !reflect.DeepEqual(got.Choices, want) {
+			if want, err := got.Profile.FeatureChoices(bundles); err != nil || !reflect.DeepEqual(plainChoices(got.Choices), want) {
 				t.Errorf("choices = %+v, want the profile's %+v (err %v)", got.Choices, want, err)
 			}
-			if slices.ContainsFunc(got.Choices, func(c profile.FeatureChoice) bool { return c.ID == featureRegistry }) {
+			if tc.toggle == nil && got.Resolution != nil {
+				t.Errorf("resolution = %+v without a toggle, want null", got.Resolution)
+			}
+			if slices.ContainsFunc(got.Choices, func(c featureChoiceBody) bool { return c.ID == featureRegistry }) {
 				t.Errorf("choices list %s of the other chart", featureRegistry)
 			}
 			if tc.wantChoice != nil {
@@ -600,12 +603,25 @@ func (ps *profileSession) mustPreset(p profile.Profile, role string) presetRespo
 	return got
 }
 
-func choiceOf(choices []profile.FeatureChoice, id string) profile.FeatureChoice {
-	i := slices.IndexFunc(choices, func(c profile.FeatureChoice) bool { return c.ID == id })
+func choiceOf(choices []featureChoiceBody, id string) profile.FeatureChoice {
+	return choiceBodyOf(choices, id).FeatureChoice
+}
+
+func choiceBodyOf(choices []featureChoiceBody, id string) featureChoiceBody {
+	i := slices.IndexFunc(choices, func(c featureChoiceBody) bool { return c.ID == id })
 	if i < 0 {
-		return profile.FeatureChoice{}
+		return featureChoiceBody{}
 	}
 	return choices[i]
+}
+
+// plainChoices strips the needs, leaving what profile.FeatureChoices returns.
+func plainChoices(choices []featureChoiceBody) []profile.FeatureChoice {
+	out := []profile.FeatureChoice{}
+	for _, c := range choices {
+		out = append(out, c.FeatureChoice)
+	}
+	return out
 }
 
 func mustBundles(t *testing.T, srv *Server) []model.Bundle {
@@ -625,4 +641,193 @@ func latestBundle(t *testing.T, bundles []model.Bundle, chart string) *model.Bun
 		t.Fatalf("no latest bundle for chart %s", chart)
 	}
 	return &bundles[i]
+}
+
+const (
+	featureExternal    = "data.external"
+	featureConsent     = "consent.provider"
+	featureManagement  = "contract.management"
+	tmforumOff         = "tm-forum-api:\n  enabled: false\n"
+	mongoOwnerOn       = "mongo-operator:\n  enabled: true\nmanagedMongo:\n  enabled: true\n"
+	answerDIDMethod    = "did.method"
+	answerDIDValue     = "did.value"
+	methodDIDKey       = "did:key"
+	dependencyMongo    = "mongo"
+	dependencyPostgres = "postgres"
+	dependencyKeycloak = "keycloak"
+	featureWallets     = "identity.wallets"
+)
+
+// TestFeaturesResolution covers the preview/confirm contract of POST /api/features (ADR 0033): a toggle that needs
+// consent and lacks it answers the prepared request profile byte for byte.
+func TestFeaturesResolution(t *testing.T) {
+	provider := profile.Profile{Target: completeTarget(), Role: model.RoleProvider}
+	withDependants := provider
+	withDependants.Features = map[string]profile.FeatureState{
+		featureExternal: {Enabled: true, Source: profile.SourceUser},
+		featureConsent:  {Enabled: true, Source: profile.SourceUser},
+	}
+	dependantsOff := []resolve.Change{
+		{Feature: featureExternal, On: false, Because: featurePolicies, Relation: resolve.RequiredBy},
+		{Feature: featureConsent, On: false, Because: featurePolicies, Relation: resolve.RequiredBy},
+	}
+	tmforumOn := resolve.Change{Feature: featureTMForum, On: true, Because: featureManagement, Relation: resolve.Requires}
+	tmforumForMarket := resolve.Change{Feature: featureTMForum, On: true, Because: featureMarket, Relation: resolve.Requires}
+	tests := []struct {
+		name    string
+		load    string
+		profile profile.Profile
+		toggle  featureToggle
+		// wantChanges are the resolution's changes, wantConsent those that need consent.
+		wantChanges  []resolve.Change
+		wantConsent  []resolve.Change
+		wantPending  bool
+		wantFeatures map[string]profile.FeatureState
+	}{
+		{name: "turning off a required feature is previewed", profile: withDependants,
+			toggle:      featureToggle{Feature: featurePolicies},
+			wantChanges: dependantsOff, wantConsent: dependantsOff, wantPending: true},
+		{name: "confirmed turn-off records the dependants", profile: withDependants,
+			toggle:      featureToggle{Feature: featurePolicies, Confirm: true},
+			wantChanges: dependantsOff, wantConsent: dependantsOff,
+			wantFeatures: map[string]profile.FeatureState{
+				featurePolicies: {Enabled: false, Source: profile.SourceUser},
+				featureExternal: {Enabled: false, Source: profile.SourceDependency},
+				featureConsent:  {Enabled: false, Source: profile.SourceDependency},
+			}},
+		{name: "overriding a loaded toggle is previewed", load: tmforumOff, profile: provider,
+			toggle:      featureToggle{Feature: featureManagement, Enabled: true},
+			wantChanges: []resolve.Change{tmforumOn}, wantConsent: []resolve.Change{tmforumOn}, wantPending: true},
+		{name: "confirmed override records the requirement", load: tmforumOff, profile: provider,
+			toggle:      featureToggle{Feature: featureManagement, Enabled: true, Confirm: true},
+			wantChanges: []resolve.Change{tmforumOn}, wantConsent: []resolve.Change{tmforumOn},
+			wantFeatures: map[string]profile.FeatureState{
+				featureManagement: {Enabled: true, Source: profile.SourceUser},
+				featureTMForum:    {Enabled: true, Source: profile.SourceDependency},
+			}},
+		{name: "a pulled-in requirement needs no consent", profile: provider,
+			toggle:      featureToggle{Feature: featureMarket, Enabled: true},
+			wantChanges: []resolve.Change{tmforumForMarket}, wantConsent: []resolve.Change{},
+			wantFeatures: map[string]profile.FeatureState{
+				featureMarket:  {Enabled: true, Source: profile.SourceUser},
+				featureTMForum: {Enabled: true, Source: profile.SourceDependency},
+			}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := newProfileSession(t)
+			var sha string
+			if tc.load != "" {
+				sha = ps.load(valuesName, tc.load).SHA256
+			}
+			_, raw, prepared := ps.features(featuresRequest{Profile: tc.profile, SourceSHA256: sha}, false)
+			wantBytes := profileBytes(t, raw)
+			toggle := tc.toggle
+			status, raw, got := ps.features(featuresRequest{Profile: tc.profile, SourceSHA256: sha, Toggle: &toggle}, false)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d: %s", status, raw)
+			}
+			res := got.Resolution
+			if res == nil {
+				t.Fatalf("resolution = null, want one: %s", raw)
+			}
+			if !reflect.DeepEqual(res.Changes, tc.wantChanges) || !reflect.DeepEqual(res.Consent, tc.wantConsent) ||
+				res.NeedsConsent != tc.wantPending {
+				t.Errorf("resolution = %+v, want changes %+v, consent %+v, needsConsent %t", *res, tc.wantChanges, tc.wantConsent, tc.wantPending)
+			}
+			if tc.wantPending {
+				if gotBytes := profileBytes(t, raw); gotBytes != wantBytes {
+					t.Errorf("preview profile = %s, want the prepared request profile %s", gotBytes, wantBytes)
+				}
+				if !reflect.DeepEqual(got.Choices, prepared.Choices) {
+					t.Errorf("preview choices = %+v, want the request profile's %+v", got.Choices, prepared.Choices)
+				}
+				return
+			}
+			if !reflect.DeepEqual(got.Profile.Features, tc.wantFeatures) {
+				t.Errorf("features = %+v, want %+v", got.Profile.Features, tc.wantFeatures)
+			}
+		})
+	}
+}
+
+// TestFeatureNeeds pins the needs each choice carries, judged as the needs findings are.
+func TestFeatureNeeds(t *testing.T) {
+	provider := profile.Profile{Target: completeTarget(), Role: model.RoleProvider}
+	walletsExternal := provider.SetInfraMode(dependencyKeycloak, modeExternal)
+	walletsExternal.Features = map[string]profile.FeatureState{featureWallets: {Enabled: true, Source: profile.SourceUser}}
+	// The DID was edited, then the method switched: the render refuses it, Stage 5 must still open.
+	refusedDID := provider
+	refusedDID.Answers = map[string]any{answerDIDMethod: methodDIDKey, answerDIDValue: "did:web:example.org"}
+	tests := []struct {
+		name    string
+		load    string
+		profile profile.Profile
+		toggle  *featureToggle
+		feature string
+		want    []needBody
+	}{
+		{name: "local marketplace with mongo unset", profile: provider,
+			toggle: &featureToggle{Feature: featureMarket, Enabled: true}, feature: featureMarket,
+			want: []needBody{{Dependency: dependencyMongo, Met: false, Reason: model.NeedOff}}},
+		{name: "local marketplace with mongo bundled", profile: provider.SetInfraMode(dependencyMongo, model.ModeBundled),
+			toggle: &featureToggle{Feature: featureMarket, Enabled: true}, feature: featureMarket,
+			want: []needBody{{Dependency: dependencyMongo, Mode: model.ModeBundled, Met: true}}},
+		{name: "a mode that excludes a deliberate feature", profile: walletsExternal, feature: featureWallets,
+			want: []needBody{{Dependency: dependencyKeycloak, Mode: modeExternal, Met: false, Reason: model.NeedExcluded}}},
+		{name: "an off feature needs nothing", profile: provider, feature: featureMarket,
+			want: []needBody{{Dependency: dependencyMongo, Met: true}}},
+		{name: "postgres met by the chart default", profile: provider, feature: featureVerification,
+			want: []needBody{{Dependency: dependencyPostgres, Mode: model.ModeBundled, Met: true}}},
+		{name: "a feature without needs", profile: provider, feature: featureManagement, want: []needBody{}},
+		// A loaded owner switch shows as bundled in Stage 4, but meets no need, so mode and reason agree on off.
+		{name: "a loaded mongo owner switch meets no need", load: mongoOwnerOn, profile: provider,
+			toggle: &featureToggle{Feature: featureMarket, Enabled: true}, feature: featureMarket,
+			want: []needBody{{Dependency: dependencyMongo, Met: false, Reason: model.NeedOff}}},
+		{name: "answers the render refuses", profile: refusedDID,
+			toggle: &featureToggle{Feature: featureMarket, Enabled: true}, feature: featureMarket,
+			want: []needBody{{Dependency: dependencyMongo, Met: false, Reason: model.NeedOff}}},
+		{name: "the chart default without a render", profile: refusedDID, feature: featureVerification,
+			want: []needBody{{Dependency: dependencyPostgres, Mode: model.ModeBundled, Met: true}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := newProfileSession(t)
+			var sha string
+			if tc.load != "" {
+				sha = ps.load(valuesName, tc.load).SHA256
+			}
+			status, raw, got := ps.features(featuresRequest{Profile: tc.profile, SourceSHA256: sha, Toggle: tc.toggle}, false)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d: %s", status, raw)
+			}
+			if c := choiceBodyOf(got.Choices, tc.feature); !reflect.DeepEqual(c.Needs, tc.want) {
+				t.Errorf("%s needs = %+v, want %+v", tc.feature, c.Needs, tc.want)
+			}
+		})
+	}
+}
+
+// TestPresetCarriesResolved: a re-apply that settles a hand-edited requirement explains it.
+func TestPresetCarriesResolved(t *testing.T) {
+	ps := newProfileSession(t)
+	p := ps.mustPreset(profile.Profile{Target: completeTarget()}, model.RoleCustom).Profile
+	p.Features = map[string]profile.FeatureState{featureExternal: {Enabled: true, Source: profile.SourceUser}}
+	got := ps.mustPreset(p, model.RoleCustom)
+	want := []resolve.Change{{Feature: featurePolicies, On: true, Because: featureExternal, Relation: resolve.Requires}}
+	if got.Change == nil || !reflect.DeepEqual(got.Change.Resolved, want) {
+		t.Errorf("change = %+v, want resolved %+v", got.Change, want)
+	}
+}
+
+// profileBytes returns the raw JSON of the profile field of a features response.
+func profileBytes(t *testing.T, raw string) string {
+	t.Helper()
+	var body struct {
+		Profile json.RawMessage `json:"profile"`
+	}
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		t.Fatalf("body %q is not a features response: %v", raw, err)
+	}
+	return string(body.Profile)
 }

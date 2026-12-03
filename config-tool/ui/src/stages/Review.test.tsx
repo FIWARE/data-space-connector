@@ -238,8 +238,8 @@ describe('Review', () => {
     ['the load report', REPORT],
   ])('lists the role changes of this session on %s', async (_name, loaded) => {
     const roleChanges: AppliedRoleChange[] = [
-      { change: { fromRole: 'consumer', toRole: 'provider', enabled: [BROKER.id], disabled: [], kept: [] }, chartSwitch: null },
-      { change: { fromRole: 'provider', toRole: 'gone-role', enabled: [], disabled: [BROKER.id], kept: [] }, chartSwitch: null },
+      { change: { fromRole: 'consumer', toRole: 'provider', enabled: [BROKER.id], disabled: [], kept: [], resolved: [] }, chartSwitch: null },
+      { change: { fromRole: 'provider', toRole: 'gone-role', enabled: [], disabled: [BROKER.id], kept: [], resolved: [] }, chartSwitch: null },
     ]
     renderReview(loaded, undefined, { answers: { infrastructure: {}, values: {}, role: 'gone-role', features: {}, target: ANSWERED }, roleChanges })
     const panel = within((await screen.findByRole('heading', { level: 3, name: ROLE_CHANGES_HEADING })).closest('.panel') as HTMLElement)

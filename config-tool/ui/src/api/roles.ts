@@ -98,6 +98,17 @@ export interface KeptFeature {
   source: FeatureSource
 }
 
+/** Why a feature changed along with another one, mirroring `resolve.Relation` (ADR 0033). */
+export type Relation = 'requires' | 'requiredBy' | 'conflicts'
+
+/** One consequence of a toggle or preset, mirroring `resolve.Change`; `because` is the direct parent in the chain. */
+export interface FeatureChange {
+  feature: string
+  on: boolean
+  because: string
+  relation: Relation
+}
+
 /** The summary of a role change, mirroring `profile.RoleChange` (ADR 0019): ids only, in catalogue order. */
 export interface RoleChange {
   fromRole: string
@@ -106,6 +117,8 @@ export interface RoleChange {
   enabled: string[]
   disabled: string[]
   kept: KeptFeature[]
+  /** Why entries of `enabled`/`disabled` follow from requires and conflicts (ADR 0033). */
+  resolved: FeatureChange[]
 }
 
 /** Answer of POST /api/preset; `chartSwitch` is null when the role deploys the profile's chart; `change` is null
