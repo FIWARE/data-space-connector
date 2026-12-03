@@ -38,7 +38,8 @@ const (
 
 // Evaluate returns the findings of b's rules over p, sorted by severity, stage and rule id; a rule's own
 // findings keep foundation order. Rules read resolved answers, so a derived default counts, and read features only
-// through a when on features.<id> and in componentUnset, which skips the rows Stage 4 hides. The precondition kinds
+// through a when on features.<id>, in componentUnset, which skips the rows Stage 4 hides, and in needs and
+// featureConsistency (ADR 0033). The precondition kinds
 // read the tree rendered with opts over the loaded file, the ownership kinds also env. p is settled
 // first (ownership.Settle). It errors when the answers do not resolve or the render fails.
 func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env ownership.Env) ([]Finding, error) {
@@ -68,6 +69,10 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 			fs, err = clusterWideOwner(b, r, p, env, values.Values)
 		case r.ReleaseCollision != nil:
 			fs, err = releaseCollision(b, r, p, env, values.Values)
+		case r.Needs != nil:
+			fs, err = needs(b, cat, r, p, values.Values)
+		case r.FeatureConsistency != nil:
+			fs, err = featureConsistency(b, cat, r, p)
 		// Before the plain when case: a memoryLimit rule's when is only its precondition.
 		case r.MemoryLimit != nil:
 			if allHold(b, cat, r.When, p, answers) {

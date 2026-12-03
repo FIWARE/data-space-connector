@@ -76,6 +76,26 @@ const (
 	MessageClusterLabel = "clusterLabel"
 )
 
+// The keys a needs or featureConsistency message template may use (ADR 0033); a needs message also uses
+// MessageDependency, the dependency's title.
+const (
+	// MessageFeature is the title of the feature the finding concerns.
+	MessageFeature = "feature"
+	// MessageOther is the title of the feature a featureConsistency finding's feature requires or conflicts with.
+	MessageOther = "other"
+)
+
+// NeedReason says why a feature's infrastructure dependency is not met (ADR 0033).
+type NeedReason string
+
+// The reasons a needs rule reports.
+const (
+	// NeedOff: the feature is on and the dependency has no mode, no chart default and no impliedBy in force.
+	NeedOff NeedReason = "off"
+	// NeedExcluded: the feature was turned on deliberately, but a chosen mode of the dependency excludes it.
+	NeedExcluded NeedReason = "excluded"
+)
+
 // The keys a releaseCollision message template may use (ADR 0031).
 const (
 	// MessageRelease, MessageNamespace and MessageChart describe the existing release.
@@ -101,6 +121,11 @@ var (
 	releaseCollisionKeys = []string{MessageRelease, MessageNamespace, MessageChart, MessageCollision}
 	// releaseCollisionFields are the fields a releaseCollision finding may point at.
 	releaseCollisionFields = []string{FieldTargetNamespace, FieldTargetReleaseName}
+	// needsKeys are the keys a needs message may use.
+	needsKeys = []string{MessageFeature, MessageDependency}
+	// featureConsistencyKeys are the keys a featureConsistency message or conflictMessage may use.
+	featureConsistencyKeys = []string{MessageFeature, MessageOther}
+	knownNeedReasons       = []NeedReason{NeedOff, NeedExcluded}
 )
 
 var (
@@ -153,8 +178,12 @@ type CheckRule struct {
 	ClusterWideOwnerUnverified *RuleClusterWideOwner `yaml:"clusterWideOwnerUnverified"`
 	// ReleaseCollision finds each scanned release that collides with the target.
 	ReleaseCollision *RuleReleaseCollision `yaml:"releaseCollision"`
+	// Needs finds each feature whose infrastructure dependency is unmet for its reason (ADR 0033).
+	Needs *RuleNeeds `yaml:"needs"`
+	// FeatureConsistency finds each requires or conflicts the effective feature state breaks (ADR 0033).
+	FeatureConsistency *RuleFeatureConsistency `yaml:"featureConsistency"`
 	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset,
-	// inClusterReference or ownership rule, where it is a template over the keys its kind documents.
+	// inClusterReference or standalone rule, where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc string `yaml:"doc"`
@@ -193,6 +222,16 @@ type RuleClusterWideOwner struct{}
 // RuleReleaseCollision has no settings: the scan's releases decide (ADR 0031).
 type RuleReleaseCollision struct{}
 
+// RuleNeeds reports the features whose dependency is unmet for Reason.
+type RuleNeeds struct {
+	Reason NeedReason `yaml:"reason"`
+}
+
+// RuleFeatureConsistency reports an unmet requires with the rule's message, a conflicting pair with ConflictMessage.
+type RuleFeatureConsistency struct {
+	ConflictMessage string `yaml:"conflictMessage"`
+}
+
 // RuleWhen holds while the resolved Field equals Equals, with NotEquals while it is absent or another value, with
 // Unset while the answer Field is absent, or with Set while it resolves. It has exactly one of the four; an absent
 // field never equals anything.
@@ -226,7 +265,7 @@ func (b Bundle) DistinctIDs(r CheckRule) []string {
 // RenderMessage returns r's message, with data filled in for a rule whose kind makes it a template.
 func (r CheckRule) RenderMessage(data map[string]string) (string, error) {
 	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil && r.ComponentUnset == nil &&
-		r.InClusterReference == nil && r.ownershipKind() == "" {
+		r.InClusterReference == nil && r.standaloneKind() == "" {
 		return r.Message, nil
 	}
 	return RenderTemplate(r.ID, r.Message, data)
@@ -340,8 +379,8 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	}
 	// A precondition kind's when is its precondition, not a kind of its own.
 	pre := r.preconditionKind()
-	if own := r.ownershipKind(); own != "" {
-		return checkOwnershipRule(r, own, pre)
+	if own := r.standaloneKind(); own != "" {
+		return checkStandaloneRule(r, own, pre)
 	}
 	kinds := 0
 	for _, has := range []bool{len(r.When) > 0 && pre == "" && r.Distinct == nil, r.Distinct != nil, r.DIDWebHost != nil} {
@@ -397,18 +436,21 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	return checkDoc(r.Doc)
 }
 
-// ownershipKinds names each ownership kind r has, in declaration order; empty for one it lacks.
-func (r CheckRule) ownershipKinds() []string {
+// standaloneKinds names each standalone kind r has, in declaration order; empty for one it lacks. A standalone kind
+// combines with no other kind and no when: the ownership kinds, needs and featureConsistency.
+func (r CheckRule) standaloneKinds() []string {
 	return []string{
 		kindIf(r.ClusterWideOwner != nil, "clusterWideOwner"),
 		kindIf(r.ClusterWideOwnerUnverified != nil, "clusterWideOwnerUnverified"),
 		kindIf(r.ReleaseCollision != nil, "releaseCollision"),
+		kindIf(r.Needs != nil, "needs"),
+		kindIf(r.FeatureConsistency != nil, "featureConsistency"),
 	}
 }
 
-// ownershipKind is the first ownership kind of r; empty for none.
-func (r CheckRule) ownershipKind() string {
-	for _, k := range r.ownershipKinds() {
+// standaloneKind is the first standalone kind of r; empty for none.
+func (r CheckRule) standaloneKind() string {
+	for _, k := range r.standaloneKinds() {
 		if k != "" {
 			return k
 		}
@@ -416,11 +458,11 @@ func (r CheckRule) ownershipKind() string {
 	return ""
 }
 
-// checkOwnershipRule validates a rule of ownership kind own: it combines with no other kind and no when, has the
+// checkStandaloneRule validates a rule of standalone kind own: it combines with no other kind and no when, has the
 // stage, severity and field its kind fixes, and a message over its kind's keys. pre is r's precondition kind, if any.
-func checkOwnershipRule(r CheckRule, own, pre string) error {
+func checkStandaloneRule(r CheckRule, own, pre string) error {
 	n := 0
-	for _, k := range r.ownershipKinds() {
+	for _, k := range r.standaloneKinds() {
 		if k != "" {
 			n++
 		}
@@ -432,6 +474,10 @@ func checkOwnershipRule(r CheckRule, own, pre string) error {
 		severity = SeverityWarning
 	case r.ReleaseCollision != nil:
 		stage, keys, severity = StageTarget, releaseCollisionKeys, r.Severity
+	case r.Needs != nil:
+		keys, severity = needsKeys, r.Severity
+	case r.FeatureConsistency != nil:
+		stage, keys, severity = StageFeatures, featureConsistencyKeys, r.Severity
 	}
 	switch {
 	case n > 1 || pre != "" || r.Distinct != nil || r.DIDWebHost != nil || len(r.When) > 0:
@@ -448,7 +494,20 @@ func checkOwnershipRule(r CheckRule, own, pre string) error {
 	if err := checkMessage(r, keys); err != nil {
 		return err
 	}
+	switch {
+	case r.Needs != nil && !slices.Contains(knownNeedReasons, r.Needs.Reason):
+		return fmt.Errorf("%s: reason %q is not %s or %s", own, r.Needs.Reason, NeedOff, NeedExcluded)
+	case r.FeatureConsistency != nil:
+		if err := checkTemplate(r.ID, "conflictMessage", r.FeatureConsistency.ConflictMessage, keys); err != nil {
+			return err
+		}
+	}
 	return checkDoc(r.Doc)
+}
+
+// RenderConflictMessage returns a featureConsistency rule's conflictMessage with data filled in.
+func (r CheckRule) RenderConflictMessage(data map[string]string) (string, error) {
+	return RenderTemplate(r.ID, r.FeatureConsistency.ConflictMessage, data)
 }
 
 // preconditionKinds names each precondition kind r has, in declaration order; empty for one it lacks.

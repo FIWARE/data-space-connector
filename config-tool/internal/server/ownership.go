@@ -77,7 +77,7 @@ func (s *Server) handleOwnership(w http.ResponseWriter, r *http.Request) {
 		Collisions:    nonNil(ownership.Collisions(scan, p.Target, postgresCluster)),
 	}
 	for _, d := range b.Infrastructure {
-		if mode, origin := ownership.EffectiveMode(d, p, v); d.ClusterWide && mode == model.ModeBundled && origin == ownership.OriginLoaded {
+		if mode, origin := ownership.EffectiveMode(d, p, nil, v); d.ClusterWide && mode == model.ModeBundled && origin == ownership.OriginLoaded {
 			body.LoadedBundled = append(body.LoadedBundled, d.ID)
 		}
 	}

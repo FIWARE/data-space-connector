@@ -108,7 +108,33 @@ func TestEffectiveMode(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Infrastructure: tc.infra}
-			mode, origin := EffectiveMode(dependency(t, b, tc.dep), p, valuesWith(t, tc.leaves, tc.loaded))
+			mode, origin := EffectiveMode(dependency(t, b, tc.dep), p, nil, valuesWith(t, tc.leaves, tc.loaded))
+			if mode != tc.wantMode || origin != tc.wantOrigin {
+				t.Errorf("EffectiveMode = %q, %q, want %q, %q", mode, origin, tc.wantMode, tc.wantOrigin)
+			}
+		})
+	}
+}
+
+func TestEffectiveModeImpliedBy(t *testing.T) {
+	const otlp, tracing = "otlp", "obs.tracing"
+	b := shipped(t)
+	tests := []struct {
+		name       string
+		mode       string
+		on         func(string) bool
+		wantMode   string
+		wantOrigin Origin
+	}{
+		{"unset, tracing on", "", func(id string) bool { return id == tracing }, model.ModeBundled, OriginChartDefault},
+		{"unset, tracing off", "", func(string) bool { return false }, unsetMode, noOrigin},
+		{"unset, no feature state", "", nil, unsetMode, noOrigin},
+		{"external, tracing on", model.ModeExternal, func(id string) bool { return id == tracing }, model.ModeExternal, OriginProfile},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := profile.Profile{Infrastructure: map[string]profile.InfraChoice{otlp: {Mode: tc.mode}}}
+			mode, origin := EffectiveMode(dependency(t, b, otlp), p, tc.on, valuesWith(t, nil, ""))
 			if mode != tc.wantMode || origin != tc.wantOrigin {
 				t.Errorf("EffectiveMode = %q, %q, want %q, %q", mode, origin, tc.wantMode, tc.wantOrigin)
 			}
