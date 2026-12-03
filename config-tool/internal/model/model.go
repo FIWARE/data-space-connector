@@ -394,7 +394,7 @@ func checkRecognizedFoundations(rules []CompiledRule, fs []CompiledFoundation) e
 		switch {
 		case f.Type == TypeBool:
 			want = KindToggle
-		case f.Type == TypeNumber:
+		case f.Type.IsNumeric():
 		case !f.Type.IsString():
 			return fmt.Errorf("recognize[%d]: answer %q is a %s, which a single leaf cannot answer", i, r.Answer, f.Type)
 		}

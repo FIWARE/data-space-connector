@@ -38,7 +38,7 @@ func sampleAnswer(t *testing.T, q model.FeatureQuestion) any {
 	switch q.Type {
 	case model.QuestionBool:
 		return q.Default != true
-	case model.QuestionNumber:
+	case model.QuestionNumber, model.QuestionInteger:
 		return sampleNumber
 	case model.QuestionString:
 		return sampleString

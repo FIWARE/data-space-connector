@@ -113,6 +113,14 @@ func TestQuestionsInvalid(t *testing.T) {
 		{"enum default not an option", []string{"default: always", "default: never"}, `questions[3] (sampler): default never is not one of the options`},
 		{"number default text", []string{"default: 0.5", "default: half"}, `questions[2] (ratio): default half: must be a finite number`},
 		{"bool default text", []string{"default: false", `default: "no"`}, `questions[1] (insecure): default no:`},
+		{"minimum on a string", []string{"label: Services, ", "label: Services, minimum: 1, "},
+			`questions[5] (services): minimum is only allowed on a number or an integer`},
+		{"number default below its minimum", []string{"default: 0.5", "minimum: 1, default: 0.5"},
+			`questions[2] (ratio): default 0.5: must be at least 1`},
+		{"integer default fractional", []string{"type: number, default: 0.5", "type: integer, default: 0.5"},
+			`questions[2] (ratio): default 0.5: must be a whole number`},
+		{"integer minimum fractional", []string{"type: number, default: 0.5", "type: integer, minimum: 0.5, default: 1"},
+			`questions[2] (ratio): minimum 0.5: must be a whole number`},
 		{"stringList default with an empty entry", []string{"default: [scorpio, tmforum]", `default: [scorpio, ""]`},
 			`questions[5] (services): default [scorpio ]: [1] must be a non-empty string`},
 		{"renders missing", []string{"renders: [tracing.services]", "renders: []"}, `questions[5] (services): renders is missing`},
@@ -229,6 +237,13 @@ func TestNumberAndStringListCheck(t *testing.T) {
 		{TypeNumber, 0.25, true},
 		{TypeNumber, "3", false},
 		{TypeNumber, true, false},
+		{TypeInteger, 3, true},
+		{TypeInteger, int64(-3), true},
+		{TypeInteger, uint64(3), true},
+		{TypeInteger, 3.0, true},
+		{TypeInteger, 1.5, false},
+		{TypeInteger, float64(maxExactInteger) * 2, false},
+		{TypeInteger, "3", false},
 		{TypeStringList, []any{"a", "b"}, true},
 		{TypeStringList, []any{}, true},
 		{TypeStringList, []any{"a", ""}, false},
@@ -245,7 +260,7 @@ func TestNumberAndStringListCheck(t *testing.T) {
 }
 
 func TestIsString(t *testing.T) {
-	for _, typ := range []FoundationType{TypeBool, TypeCredentialTypes, TypeNumber, TypeStringList} {
+	for _, typ := range []FoundationType{TypeBool, TypeCredentialTypes, TypeNumber, TypeInteger, TypeStringList} {
 		if typ.IsString() {
 			t.Errorf("%s.IsString() = true", typ)
 		}

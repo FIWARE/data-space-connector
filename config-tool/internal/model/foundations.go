@@ -65,6 +65,8 @@ const (
 	TypeRealm FoundationType = "realm"
 	// TypeNumber is a finite YAML int or float; only feature questions use it, and only a copy target writes it.
 	TypeNumber FoundationType = "number"
+	// TypeInteger is a whole TypeNumber, such as a replica count; only feature questions use it.
+	TypeInteger FoundationType = "integer"
 	// TypeStringList is an ordered list of non-empty strings; only feature questions use it, and only a copy target
 	// writes it.
 	TypeStringList FoundationType = "stringList"
@@ -136,6 +138,8 @@ const (
 	maxCredentialTypes = 64
 	// maxStringListItems caps a stringList answer; a chart list a user types by hand stays short.
 	maxStringListItems = 256
+	// maxExactInteger is the largest whole number a float64, which encoding/json decodes every number to, holds exactly.
+	maxExactInteger = 1 << 53
 	// CredentialTypeKey is the required key of one credentialTypes element.
 	CredentialTypeKey = "type"
 	// CredentialDescriptionKey is the optional key of one credentialTypes element.
@@ -293,6 +297,8 @@ type CompiledFoundation struct {
 	// Features gate the foundation's display and, with a role, its render and rules (ADR 0034); nil when it is
 	// always shown. A feature question's is its own feature.
 	Features []string
+	// Minimum is the smallest answer a number or integer accepts; nil without a bound.
+	Minimum *float64
 	// defaults are tried in order: the first whose When holds and whose refs resolve gives the default.
 	defaults []CompiledDefault
 	prefix   *template.Template
@@ -370,7 +376,13 @@ func (f CompiledFoundation) PrefixRefs() []string {
 // Check returns why v is not a valid answer of f, without echoing v; nil when it is valid.
 func (f CompiledFoundation) Check(v any) error {
 	if f.Type != TypeChoice {
-		return f.Type.Check(v)
+		if err := f.Type.Check(v); err != nil {
+			return err
+		}
+		if n, ok := numberValue(v); ok && f.Minimum != nil && n < *f.Minimum {
+			return fmt.Errorf("must be at least %v", *f.Minimum)
+		}
+		return nil
 	}
 	if s, ok := v.(string); ok && slices.Contains(f.optionValues(), s) {
 		return nil
@@ -480,6 +492,8 @@ func (t FoundationType) Check(v any) error {
 		return checkCredentialTypes(v)
 	case TypeNumber:
 		return checkNumber(v)
+	case TypeInteger:
+		return checkInteger(v)
 	case TypeStringList:
 		return checkStringList(v)
 	}
@@ -549,7 +563,12 @@ func (t FoundationType) Check(v any) error {
 
 // IsString reports whether answers of t are strings, which a template may interpolate.
 func (t FoundationType) IsString() bool {
-	return t != TypeBool && t != TypeCredentialTypes && t != TypeNumber && t != TypeStringList
+	return t != TypeBool && t != TypeCredentialTypes && !t.IsNumeric() && t != TypeStringList
+}
+
+// IsNumeric reports whether answers of t are numbers, which a value rule reads and a minimum bounds.
+func (t FoundationType) IsNumeric() bool {
+	return t == TypeNumber || t == TypeInteger
 }
 
 // checkNumber accepts the finite numbers yaml.v3, encoding/json and the loader decode a scalar to.
@@ -563,6 +582,30 @@ func checkNumber(v any) error {
 		}
 	}
 	return fmt.Errorf("must be a finite number")
+}
+
+// checkInteger accepts a whole number within ±maxExactInteger; encoding/json decodes one to a float64.
+func checkInteger(v any) error {
+	n, ok := numberValue(v)
+	if checkNumber(v) != nil || !ok || n != math.Trunc(n) || math.Abs(n) > maxExactInteger {
+		return fmt.Errorf("must be a whole number between -%d and %d", int64(maxExactInteger), int64(maxExactInteger))
+	}
+	return nil
+}
+
+// numberValue is v as a float64 when it is one of the numbers checkNumber accepts.
+func numberValue(v any) (float64, bool) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case float64:
+		return n, true
+	}
+	return 0, false
 }
 
 // checkStringList accepts what yaml.v3 and encoding/json decode a list of strings to: []any of non-empty strings.

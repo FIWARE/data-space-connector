@@ -166,8 +166,9 @@
 # answer <feature id>.<question id> (open field answers.<feature id>.<question id>); only a feature of this chart may
 # declare questions.
 #   id       one id segment, unique within the feature and never enabled (the feature's toggle answer)
-#   type     string | bool | number (a finite int or float) | enum (one of its options) | stringList (a list of
-#            non-empty strings) | secretRef (the name of an existing Secret, never its value)
+#   type     string | bool | number (a finite int or float) | integer (a whole number) | enum (one of its options) |
+#            stringList (a list of non-empty strings) | secretRef (the name of an existing Secret, never its value)
+#   minimum  the smallest answer a number or integer accepts
 #   label, help, docs (as the feature's docs)
 #   options  an enum's {value, label, note}; only an enum has them
 #   default  the chart's own default, shown in the field and checked against the type; it never becomes an answer,
@@ -179,7 +180,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 34
+revision: 35
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -415,13 +416,15 @@ features:
       - id: replicas
         label: Connector replicas
         help: How many pods each fdsc-edc deployment runs.
-        type: number
+        type: integer
+        minimum: 1
         default: 1
         renders: [fdsc-edc.common.deployment.replicaCount]
       - id: identityhubReplicas
         label: IdentityHub replicas
         help: How many pods the IdentityHub runs.
-        type: number
+        type: integer
+        minimum: 1
         default: 1
         renders: [identityhub.replicaCount]
   - id: dsp.rainbow
