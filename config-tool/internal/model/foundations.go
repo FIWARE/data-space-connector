@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"regexp"
 	"slices"
@@ -62,6 +63,11 @@ const (
 	TypeSecretKey FoundationType = "secretKey"
 	// TypeRealm is a Keycloak realm name.
 	TypeRealm FoundationType = "realm"
+	// TypeNumber is a finite YAML int or float; only feature questions use it, and only a copy target writes it.
+	TypeNumber FoundationType = "number"
+	// TypeStringList is an ordered list of non-empty strings; only feature questions use it, and only a copy target
+	// writes it.
+	TypeStringList FoundationType = "stringList"
 )
 
 // FoundationGroup is the Stage 3 panel a foundation is asked in.
@@ -128,6 +134,8 @@ const (
 	maxURLLength = 2048
 	// maxCredentialTypes caps a credentialTypes answer; a data space announces a handful.
 	maxCredentialTypes = 64
+	// maxStringListItems caps a stringList answer; a chart list a user types by hand stays short.
+	maxStringListItems = 256
 	// CredentialTypeKey is the required key of one credentialTypes element.
 	CredentialTypeKey = "type"
 	// CredentialDescriptionKey is the optional key of one credentialTypes element.
@@ -199,8 +207,8 @@ type Foundation struct {
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc     string   `yaml:"doc"`
 	Targets []Target `yaml:"targets"`
-	// Features are feature ids; Stage 3 hides the foundation while any is off. Display only: neither the
-	// render nor the rules read them (US-5.3).
+	// Features are feature ids; Stage 3 hides the foundation while any is off. Display only until US-5.3 gates the
+	// render and the rules on them (ADR 0034).
 	Features []string `yaml:"features"`
 }
 
@@ -282,7 +290,8 @@ type CompiledFoundation struct {
 	AskedWhen []TargetCondition
 	Options   []Option
 	Targets   []CompiledTarget
-	// Features gate the foundation's display only; nil when it is always shown.
+	// Features gate the foundation's display only, until US-5.3 gates the render on them; nil when it is always
+	// shown. A feature question's is its own feature.
 	Features []string
 	// defaults are tried in order: the first whose When holds and whose refs resolve gives the default.
 	defaults []CompiledDefault
@@ -434,7 +443,8 @@ func (t CompiledTarget) conditions(owner string) []TargetCondition {
 	return cs
 }
 
-// CompiledFoundations returns the declared foundations and the synthetic infra.* ones, compiled, in bundle order.
+// CompiledFoundations returns the declared foundations, the synthetic infra.* ones and the feature questions,
+// compiled, in bundle order.
 func (b Bundle) CompiledFoundations() []CompiledFoundation {
 	return slices.Clone(b.foundations)
 }
@@ -465,6 +475,10 @@ func (t FoundationType) Check(v any) error {
 		return nil
 	case TypeCredentialTypes:
 		return checkCredentialTypes(v)
+	case TypeNumber:
+		return checkNumber(v)
+	case TypeStringList:
+		return checkStringList(v)
 	}
 	s, ok := v.(string)
 	if !ok {
@@ -532,7 +546,37 @@ func (t FoundationType) Check(v any) error {
 
 // IsString reports whether answers of t are strings, which a template may interpolate.
 func (t FoundationType) IsString() bool {
-	return t != TypeBool && t != TypeCredentialTypes
+	return t != TypeBool && t != TypeCredentialTypes && t != TypeNumber && t != TypeStringList
+}
+
+// checkNumber accepts the finite numbers yaml.v3, encoding/json and the loader decode a scalar to.
+func checkNumber(v any) error {
+	switch n := v.(type) {
+	case int, int64, uint64:
+		return nil
+	case float64:
+		if !math.IsInf(n, 0) && !math.IsNaN(n) {
+			return nil
+		}
+	}
+	return fmt.Errorf("must be a finite number")
+}
+
+// checkStringList accepts what yaml.v3 and encoding/json decode a list of strings to: []any of non-empty strings.
+func checkStringList(v any) error {
+	list, ok := v.([]any)
+	if !ok {
+		return fmt.Errorf("must be a list of strings")
+	}
+	if len(list) > maxStringListItems {
+		return fmt.Errorf("must list at most %d entries", maxStringListItems)
+	}
+	for i, e := range list {
+		if s, ok := e.(string); !ok || s == "" {
+			return fmt.Errorf("[%d] must be a non-empty string", i)
+		}
+	}
+	return nil
 }
 
 func checkURL(s string) error {
