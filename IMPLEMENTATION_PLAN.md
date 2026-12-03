@@ -103,6 +103,12 @@ Decisions (the ADR in Step 8 records them; steps follow them):
        That must not be silent: the page reports the question as *underived*, the field says the loaded file had a
        value that could not be read back and must be answered again, and Review names it on the page (Step 7).
        With the profile reopened alongside, the answer is in `profile.Answers` and nothing is lost.
+     - **Writer contract.** No code writes owned markers yet: `roundtrip.MarkerPrefix` is only read (`findMarker`),
+       `render` returns a `Tree`, and `dsc-config generate -p` returns `errGeneratePending` until US-7.1. `Underived`
+       is the marker's `AnswerIDs` minus the ids an owned leaf derived (`load/classify.go`), so the warning above
+       fires only if the writer lists the list question. The contract the future writer must follow, recorded in
+       ADR 0034 (Step 8): an owned marker lists every answer id rendered in its scope, `stringList` question ids
+       included. This ticket does not build the writer; its tests use hand-built marker fixtures.
 
 Rules for every step: the core stays free of `net/http` (`internal/layering_test.go`). The model is data in
 `model/10.16.0/bundle.yaml`, and every change to it bumps `revision` (check the current value first). No magic
@@ -216,9 +222,12 @@ Fill `questions:` in `model/10.16.0/bundle.yaml` for `identity.did`, `identity.s
     answer equal to the chart default renders that key; an answer renders at every `renders` path with the answer's
     type.
   - `internal/load`, table-driven over two fixtures in `internal/load/testdata/`:
-    - a generated, marker-carrying file (written by `render` + `roundtrip` from a profile that answers a scalar and a
-      `stringList` question): the scalar leaf is owned and its answer is derived; the list leaves are owned, with the
-      list question listed as underived on its marker, and nothing is pinned;
+    - a marker-carrying file built by hand, as `roundtrip/marker_test.go` does, since no writer exists yet
+      (Decision 7): `# dsc-config:owned obs.tracing.sampler` over `tracing.sampler` and
+      `# dsc-config:owned dsp.config.supportedModels` over `dataSpaceConfig.supportedModels`, as the writer contract
+      demands. The scalar leaf is owned
+      and its answer is derived; the list leaves are owned, the list question is listed as underived on its marker,
+      and nothing is pinned;
     - a hand-written file that sets `tracing.sampler` and `dataSpaceConfig.supportedModels`: the sampler is
       recognized and answers `obs.tracing.sampler`, and the list index leaves are unknown.
   - `internal/render`, on the hand-written fixture: the recognized scalar re-renders (not pinned), the list is pinned
@@ -316,7 +325,9 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
 - `doc/adr/0034-config-tool-feature-configuration.md` (format of 0033) records Decisions 1–7, including the answer id
   scheme, the type mapping, display-only `default`, the render and rule gate with its no-role exception and the off
   switch exception, page order and status (with the no-role page rule), the trust-anchor limitation and the loaded
-  value handling (recognize rules for scalars, pinned hand-written lists, underived generated lists). Add it to `doc/adr/README.md`. Update the
+  value handling (recognize rules for scalars, pinned hand-written lists, underived generated lists), plus the writer
+  contract for US-7.1: an owned marker lists every answer id rendered in its scope, `stringList` question ids
+  included. Add it to `doc/adr/README.md`. Update the
   ADRs that defer to US-5.3 (0020, 0021, 0023, 0024, 0027, 0028, 0030) only where a short "resolved by ADR 0034" note
   is the convention.
 - `doc/config-tool/FEATURE_MODEL.md` (the `questions` row and catalogue section), `USER_JOURNEY.md` (Stage 5 counter,
