@@ -1,5 +1,6 @@
-/** UI copy of Stage 5: group titles and the exclusion note (ADR 0018, 0030); the core returns ids only. */
-import type { FeatureGroup } from '../api/roles'
+/** UI copy of Stage 5: group titles, badges, the counter and the exclusion note (ADR 0018, 0030, 0032); the core
+ *  returns ids and offers only. */
+import type { FeatureGroup, Offer } from '../api/roles'
 
 // Titles of the feature groups GET /api/roles lists, worded as in MOCKUPS.md S5.
 const GROUP_TITLES: Record<FeatureGroup, string> = {
@@ -26,3 +27,34 @@ const EXCLUDED_BY: Record<string, string> = { keycloak: 'Provided by the existin
 export function excludedText(dependency: string): string {
   return EXCLUDED_BY[dependency] ?? 'Turned off by a choice'
 }
+
+// How a preset offers a feature, before the role title (ADR 0032 Decision 4).
+const OFFER_WORDS: Record<Offer, string> = {
+  required: 'required',
+  recommended: 'recommended',
+  available: 'optional',
+  'not-offered': 'not offered',
+}
+
+/** The badge of a feature the role offers as `offer`; without a role title it is plain *optional*. */
+export function badgeText(offer: Offer, roleTitle?: string): string {
+  return roleTitle ? `${OFFER_WORDS[offer]} for ${roleTitle}` : OFFER_WORDS.available
+}
+
+/** The hint naming the Stage 4 dependencies a feature uses, by their titles. */
+export function needsText(dependencies: readonly string[]): string {
+  return `needs ${dependencies.join(' and ')}`
+}
+
+/** The footer counter over the target chart's features. */
+export function counterText(on: number, total: number): string {
+  return `${on} of ${total} features on`
+}
+
+/** The marker of a feature with open questions on step 6. */
+export function questionsMarker(open: number): string {
+  return `⚙ ${open}`
+}
+
+/** The footer legend of the ⚙ marker, shown only while a feature has open questions. */
+export const QUESTIONS_LEGEND = '⚙ n = n questions still open on step 6'
