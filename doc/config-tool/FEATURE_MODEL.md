@@ -45,13 +45,14 @@ A feature declares:
 | Field | Meaning |
 |---|---|
 | `id`, `title`, `summary` | `dsp.edc`, "Dataspace Protocol (DSP)", one line of what it gives you |
-| `group` | Identity · Access · Data · Contracts · Marketplace · Interop · Consent · Observability · Operator (the trust-anchor features `ta.*`) |
+| `group` | Identity · Access · Data · Contracts · Marketplace · Interoperability (`interop`) · Consent · Trust anchor (`operator`, the trust-anchor features `ta.*`) · Observability — shown in this order |
 | `requires` / `suggests` / `conflicts` | Other features, resolved when toggling |
-| `needs` | Infrastructure dependencies (`postgres`, `mongo`, `certs`, `vault`) |
-| `keys` | The chart keys it owns, with the render function per key |
+| `needs` | Ids of the chart's Stage 4 infrastructure dependencies (`postgres`, `mongo`, `vault`, `otlp`, `certManager`, …); the bundle refuses any other id |
+| `keys` | The chart subtrees it owns |
+| `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0032](../adr/0032-config-tool-feature-catalogue.md)) |
 | `secrets` | The Secrets it needs: name, keys, class (bootstrap / external / identity) and the chart switch that owns them, see [Secret handling](SECRETS.md#what-a-connector-needs) |
 | `questions` | The ordered question list of its configuration page |
-| `docs` | Deep link into the role guides |
+| `docs` | Deep link into the guide that explains the feature |
 | `since` / `removedIn` | Chart versions it exists in |
 
 ## The feature catalogue
@@ -59,89 +60,96 @@ A feature declares:
 Toggle defaults differ from the **chart** defaults on purpose: the chart turns several
 components on by default for the local demo, the tool starts from the role.
 
+The tables below are the design view. The shipped catalogue is `features:` in
+[`model/10.16.0/bundle.yaml`](../../config-tool/model/10.16.0/bundle.yaml), with the exact `keys`, `renders` and
+`needs` per feature; [ADR 0032](../adr/0032-config-tool-feature-catalogue.md) fixes the render rule and the
+[tool README](../../config-tool/README.md#the-catalogue-in-the-bundle) lists every field. A test checks every key and
+render path against the chart's `values.schema.json` and `values.yaml`.
+
 The bundle writes `x.*` as `x`, because a key names its whole subtree, and lists concrete paths instead of
-qualifiers such as "+ ingress". Features may share keys (`vcCredentials`, `grafana`, `contract-management`).
+qualifiers such as "+ ingress". Features may share keys (`grafana`, `contract-management`).
 A shared key is needed while any feature that lists it is enabled ([ADR 0017](../adr/0017-config-tool-role-presets.md)).
+*Needs* lists Stage 4 dependencies (`needs:` in the bundle), *Requires* lists other features (`requires:`).
 
 ### Identity
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `identity.issuer` | Issue Verifiable Credentials to your users (Keycloak, OID4VCI) | `keycloak.*`, `vcCredentials` | postgres, certs |
-| `identity.did` | Publish the organization's DID document (`did:web`/`did:key`) | `did.*` | certs |
-| `identity.statuslist` | Revoke issued credentials (token status list) | `statusListServer.*` | postgres |
-| `identity.vcoperator` | Manage credential definitions as Kubernetes resources | `vc-operator.*`, `vcCredentials.*` | — |
-| `identity.wallets` | Preset clients for the Lissi and EUDI wallets | `keycloak.realm.wallets.*` | `identity.issuer` |
-| `identity.eidas` | eIDAS/ELSI certificate-based identity and validation | `elsi.*`, `decentralizedIam.vcAuthentication.vcverifier.deployment.eidas` | `identity.issuer` |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `identity.issuer` | Issue Verifiable Credentials to your users so they can prove who they are | `keycloak.*` | postgres | — |
+| `identity.did` | Publish your organization's DID document so others can verify what you sign | `did.*` | — | — |
+| `identity.statuslist` | Revoke credentials you issued, through a token status list | `statusListServer.*` | postgres | — |
+| `identity.vcoperator` | Manage credential definitions as Kubernetes resources | `vc-operator.*`, `vcCredentials.*` | — | — |
+| `identity.wallets` | Preset clients for the Lissi and EUDI wallets | `keycloak.realm.wallets.*` | — | `identity.issuer` |
+| `identity.eidas` | Sign and check identities with eIDAS qualified certificates | `elsi.*`, `decentralizedIam.vcAuthentication.vcverifier.deployment.eidas` | — | `identity.issuer` |
 
 ### Access
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `access.verification` | Verify incoming credentials, hand out access tokens (VCVerifier + local Trusted Issuers List) | `decentralizedIam.vcAuthentication.*` | postgres, certs |
-| `access.policies` | Enforce ODRL policies on every request (APISIX + OPA + ODRL-PAP) | `decentralizedIam.odrlAuthorization.*` | postgres, certs |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `access.verification` | Check incoming credentials against the issuers the data space trusts, and hand out access tokens | `decentralizedIam.vcAuthentication.*`, `registration.*` | postgres | — |
+| `access.policies` | Enforce the access policies you define on every request to your services | `decentralizedIam.odrlAuthorization.*` | postgres | — |
 
 ### Data
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `data.scorpio` | An NGSI-LD context broker as the data service | `scorpio.*` | postgres (PostGIS) |
-| `data.external` | Protect data services you run yourself | `decentralizedIam.odrlAuthorization.apisix.routes` | `access.policies` |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `data.scorpio` | An NGSI-LD context broker as the data service | `scorpio.*` | postgres (PostGIS) | — |
+| `data.external` | Protect data services you run yourself | `decentralizedIam.odrlAuthorization.apisix.routes` | — | `access.policies` |
 
 ### Contracts and marketplace
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `contract.tmforum` | TMForum product/contract APIs | `tm-forum-api.*` | postgres |
-| `contract.management` | Turn orders into access policies automatically | `contract-management.*` | `contract.tmforum`, `access.policies` |
-| `market.local` | A marketplace of your own (BAE) | `marketplace.*` | mongo, `contract.tmforum` |
-| `market.central` | Publish into the data space's central marketplace | `contract-management.*` (central endpoints) | `contract.tmforum` |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `contract.tmforum` | Standard TMForum APIs for product offerings, orders and contracts | `tm-forum-api.*` | postgres | — |
+| `contract.management` | Turn orders into access policies automatically | `contract-management.*` | — | `contract.tmforum`, `access.policies` |
+| `market.local` | A marketplace of your own, where customers browse and order your offerings | `marketplace.*` | mongo | `contract.tmforum` |
+| `market.central` | Publish into the data space's central marketplace | `contract-management.*` (central endpoints) | — | `contract.tmforum` |
 
 ### Interoperability
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `dsp.edc` | Dataspace Protocol via EDC, with DCP identity (IdentityHub) | `fdsc-edc.*`, `identityhub.*`, `registration.*` | postgres, vault, certs |
-| `dsp.rainbow` | The Rust DSP implementation (Rainbow) | `rainbow.*` | postgres |
-| `dsp.config` | Serve `/.well-known/data-space-configuration` | `dataSpaceConfig.*` | certs |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `dsp.edc` | Negotiate contracts and transfer data over the Dataspace Protocol, with decentralized identity (DCP) | `fdsc-edc.*`, `identityhub.*` | postgres, vault | — |
+| `dsp.rainbow` | The Dataspace Protocol through a lightweight implementation written in Rust | `rainbow.*` | postgres | — |
+| `dsp.config` | Serve `/.well-known/data-space-configuration` | `dataSpaceConfig.*` | — | — |
 
 ### Consent
 
-| Feature | Gives you | Chart keys | Needs |
-|---|---|---|---|
-| `consent.provider` | Enforce data-subject consent on provider APIs | `consent-facade.*`, `consent-owner-resolver.*` | `access.policies` |
-| `consent.authority` *(Operator)* | Run the data space's consent manager | trust-anchor `consentManagement.*`, `consent-manager.*`, `consent-facade.*` | postgres |
+| Feature | Gives you | Chart keys | Needs | Requires |
+|---|---|---|---|---|
+| `consent.provider` | Enforce data-subject consent on provider APIs | `consent-facade.*`, `consent-owner-resolver.*` | — | `access.policies` |
+| `consent.authority` *(Operator)* | Run the data space's consent manager | trust-anchor `consentManagement.*`, `consent-manager.*`, `consent-facade.*` | — | — |
 
-### Operator role (trust-anchor chart)
+### Trust anchor (trust-anchor chart, Operator role)
 
 | Feature | Gives you | Chart keys |
 |---|---|---|
-| `ta.registry` | Trusted Issuers Registry + Trusted Issuers List API | `trusted-issuers-list.*` |
-| `ta.onboarding` | Participant onboarding | `trusted-issuers-list.*` + ingress |
+| `ta.registry` | Keep the list of issuers the data space trusts and serve it to every participant | `trusted-issuers-list.*` |
+| `ta.onboarding` | Let new participants register with the data space | `trusted-issuers-list.*` + ingress |
 
 ### Observability
 
 | Feature | Gives you | Chart keys |
 |---|---|---|
 | `obs.tracing` | Distributed traces from every component | `tracing.*`, `opentelemetry-collector.*`, `opentelemetry-operator.*` |
-| `obs.traceStore` | Store and browse traces (Tempo + Grafana) | `tempo.*`, `grafana.*` |
+| `obs.traceStore` | Store the traces in the cluster and browse them | `tempo.*`, `grafana.*` |
 | `obs.metrics` | Metrics and dashboards | `prometheus.*`, `grafana.*`, `fdsc-dashboard.*` |
 
 ## Role presets
 
-`R` recommended on, `o` available off, `–` not offered (off, but the user may turn it on when the feature belongs to
-the role's chart, [ADR 0018](../adr/0018-config-tool-deliberate-choices.md)).
+`Req` required on, `R` recommended on, `o` available off, `–` not offered (off, but the user may turn it on when the
+feature belongs to the role's chart, [ADR 0018](../adr/0018-config-tool-deliberate-choices.md)).
 
 | Feature | Consumer | Provider | Consumer + Provider | Operator | Custom |
 |---|---|---|---|---|---|
-| `identity.issuer` | **R** | **R** | **R** | – | o |
-| `identity.did` | **R** | **R** | **R** | – | o |
+| `identity.issuer` | **Req** | **Req** | **Req** | – | o |
+| `identity.did` | **Req** | **Req** | **Req** | – | o |
 | `identity.statuslist` | o | o | o | – | o |
 | `identity.vcoperator` | o | o | o | – | o |
 | `identity.wallets` | o | o | o | – | o |
 | `identity.eidas` | o | o | o | – | o |
-| `access.verification` | – | **R** | **R** | – | o |
-| `access.policies` | – | **R** | **R** | – | o |
+| `access.verification` | – | **Req** | **Req** | – | o |
+| `access.policies` | – | **Req** | **Req** | – | o |
 | `data.scorpio` | – | **R** | **R** | – | o |
 | `data.external` | – | o | o | – | o |
 | `contract.tmforum` | – | o | o | – | o |
@@ -153,14 +161,15 @@ the role's chart, [ADR 0018](../adr/0018-config-tool-deliberate-choices.md)).
 | `dsp.config` | o | o | o | – | o |
 | `consent.provider` | – | o | o | – | o |
 | `consent.authority` | – | – | – | o | – |
-| `ta.registry` | – | – | – | **R** | – |
+| `ta.registry` | – | – | – | **Req** | – |
 | `ta.onboarding` | – | – | – | o | – |
 | `obs.tracing` | o | o | o | – | o |
 | `obs.traceStore` | o | o | o | – | o |
 | `obs.metrics` | o | o | o | – | o |
 
 The component matrix in [roles/README.md](../deployment-integration/roles/README.md#component-matrix) is
-authoritative: `Required` is **R**, `Optional` is o, `-` is –, and `Built into X` takes row X's value.
+authoritative: `Required` is **Req** (offer `required`, which behaves like `recommended` and only badges
+differently), `Optional` is o, `-` is –, and `Built into X` takes row X's value.
 `internal/model/rolematrix_test.go` fails when the bundle disagrees with it. Rows that no matrix component
 maps to (`data.scorpio`, `market.*`, `obs.*`, ...) follow this document.
 

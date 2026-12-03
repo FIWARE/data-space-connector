@@ -39,11 +39,12 @@ type Prerequisite struct {
 }
 
 // Missing lists, in bundle order, every visible dependency in mode cluster whose controller the scan did not
-// find outside this release. A nil scan reports each as ReasonNotScanned. The result is never nil.
-func Missing(b model.Bundle, p profile.Profile, scan *cluster.Result) []Prerequisite {
+// find outside this release; features count as on as in Stage 5 over role catalogue cat. A nil scan reports each as
+// ReasonNotScanned. The result is never nil.
+func Missing(b, cat model.Bundle, p profile.Profile, scan *cluster.Result) []Prerequisite {
 	out := []Prerequisite{}
 	for _, d := range b.Infrastructure {
-		if d.Install == nil || p.DependencyGated(b, d.ID) || p.Infrastructure[d.ID].Mode != model.ModeCluster {
+		if d.Install == nil || p.DependencyGated(cat, b, d.ID) || p.Infrastructure[d.ID].Mode != model.ModeCluster {
 			continue
 		}
 		probe := ""

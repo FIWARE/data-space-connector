@@ -1,4 +1,5 @@
 # A production profile with the custom resource profile: java-memory-limit warns, and warnings never block generate.
+# The TIR address keeps the Provider's required verification free of errors once a test adds the role.
 format: 1
 model: {chart: data-space-connector, version: 10.16.0, revision: 26}
 target:
@@ -12,5 +13,6 @@ target:
 answers:
   domain.base: example.org
   resources.profile: custom
+  dataspace.tirAddress: https://tir.example.org/
 open: []
 secrets: {}

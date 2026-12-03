@@ -287,8 +287,10 @@ A configuration without a role has one open question on Role.
 Stage 2 offers five presets ([ADR 0017](../doc/adr/0017-config-tool-role-presets.md)): **Consumer**,
 **Provider** and **Consumer + Provider** deploy `data-space-connector`, **Operator** deploys `trust-anchor`, and
 **Custom** deploys `data-space-connector` with nothing recommended. A role rates each catalogue feature:
-`recommended` (on), `available` (off) or `not-offered` (off, left out of the profile unless the user or a loaded
-file turns it on, see [Features](#features-stage-5)). A role offers only features of its own chart, so Custom does
+`required` (on, a component the role guide's matrix marks *Required*), `recommended` (on), `available` (off) or
+`not-offered` (off, left out of the profile unless the user or a loaded file turns it on, see
+[Features](#features-stage-5)). `required` behaves like `recommended` everywhere (`Offer.Recommends()`); only the
+badge differs. A role offers only features of its own chart, so Custom does
 not offer the three trust-anchor features.
 Each card shows a floor of memory and CPU from [Sizing](../doc/deployment-integration/roles/PREREQUISITES.md#sizing),
 and the chart version it was measured with. Custom has none, because its footprint depends on the selection.
@@ -301,7 +303,9 @@ with it. Changing the matrix therefore means changing the bundle and bumping its
 is refused. Features may share a key. The trust-anchor bundle declares no roles, so its catalogue comes from the
 latest `data-space-connector` release bundle that declares them.
 
-`GET /api/roles?chart=&version=` lists the roles and features for a target. `POST /api/preset` takes `profile`,
+`GET /api/roles?chart=&version=` lists the roles, the features (`id`, `title`, `summary`, `group`, `consequence`,
+`chart`, `keys`, `renders`, `needs`, `docs` and `questions`, a count that stays 0 until US-5.3) and `groups`, the
+group ids in display order, for a target. `POST /api/preset` takes `profile`,
 `role` and `sourceSha256`, and returns the profile with the preset applied:
 
 - **Operator switches the chart** to `trust-anchor` and clears `chartVersion`. A notice names the chart and version
@@ -529,8 +533,9 @@ findings point at one field and name the other in `related`, so Stage 3 and Revi
 `field` and `when` as its precondition and yields one finding naming every listed table component that deploys (each
 of its `enabledKeys` true in the render, else the loaded file, else the chart default) and ends up without a memory
 limit (none rendered, loaded or at a fallback path, and no `chartMemoryLimit`, which a loaded `null` drops). Its
-`message` may use only `{{ .components }}`. Until US-5.3 renders `enabled` keys, a feature that is off does not stop a
-component from being named. `check.Evaluate` takes the loaded overrides as `render.Options`.
+`message` may use only `{{ .components }}`. Once a role is chosen, [features render their switches](#the-catalogue-in-the-bundle),
+so the component of a feature that is off is not named; with no role the chart defaults decide
+([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md#5-deployment-follows-the-switches)). `check.Evaluate` takes the loaded overrides as `render.Options`.
 
 `caCoverage`, `noProxyCoverage` and `valueSet` ([ADR 0025](../doc/adr/0025-config-tool-proxy-and-private-ca.md#10-l2-rules-and-the-no-insecure-guard))
 check the egress fan-out against the final values. The 10.16.0 bundle's rules include the following; the Stage 4 rules
@@ -970,7 +975,7 @@ is on, tracing while `obs.tracing` is on, and Keycloak while `identity.issuer` i
 | `keycloak` | nothing | `url`, `realm` (`realm`), `issuer`, `credentialEndpoint`, `tokenEndpoint` (`url`, derived from `url` and `realm`) | `keycloak.enabled: false` |
 
 `bundled` of `otlp` and `keycloak` writes nothing, because the subchart switch belongs to `obs.tracing` and
-`identity.issuer` (US-5.3), and `external` writes `false` only where the feature cannot switch it on again. Vault
+`identity.issuer` ([Features](#the-catalogue-in-the-bundle)), and `external` writes `false` only where the feature cannot switch it on again. Vault
 `external` uses token auth only; the chart has no keys for AppRole or Kubernetes auth. `token` is never written, and
 the chart's `"root"` default stays inert, because every template prefers `existingSecret`. The unsealer
 (`vault.unattended.*`) is untouched. Vault `external` also `omits` the Stage 3 foundation `host.vault`: its APISIX
@@ -1047,13 +1052,20 @@ Revision 26 adds the dependency `otelOperator` with its `install:` entry, the ru
 
 Stage 5 lists every feature of the chart the role deploys, and only those
 ([ADR 0018](../doc/adr/0018-config-tool-deliberate-choices.md)). Features of the other chart never appear, because
-their keys do not exist in the target chart. The list has three sections: *Recommended for <role>*, *Available* and
-*Not recommended for this role*. Each feature has a checkbox, and none is disabled.
+their keys do not exist in the target chart. The features are grouped by capability (Identity, Access, Data,
+Contracts, Marketplace, Interoperability, Consent, Trust anchor, Observability) in the order of `groups`
+([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md)). Each row has a checkbox, the title, the one-line
+`summary` (which names no component) and a badge: *required*, *recommended*, *optional* or *not offered for <Role>*,
+followed by one *needs …* hint naming the `needs` dependencies by their Stage 4 titles (their ids until Stage 4 has
+loaded), e.g. *needs PostgreSQL and Vault*. `⚙ n` appears only for a feature with open
+questions on step 6. A *Values keys* disclosure, closed by default, lists the owned `keys` under *Owns*, the
+`renders` as `path: value` under *Writes while on* and, for `whenDisabled: render`, `path: off` under *Writes while
+off*. The footer counts *n of m features on* for the target chart.
 
 - A toggle is recorded as `source: user` and stays so, also on a role switch within the chart.
 - A feature whose state differs from the preset and did not come from it is a *deliberate choice*. It carries a
   marker such as *recommended on for Provider — you turned it off*, and Review lists it under *Deliberate choices*.
-- Turning off a recommended feature asks first. The dialog names the feature's `consequence` (or its `summary`) and
+- Turning off a required or recommended feature asks first. The dialog names the feature's `consequence` (or its `summary`) and
   links the role guide. Focus starts on *Keep it on*, Tab stays inside the dialog, and Escape keeps the feature on.
   Every other toggle, including turning on a not-offered feature, applies at once.
 - Toggles are sent one at a time, each on top of the previous answer, so a quick second click is never lost.
@@ -1066,6 +1078,68 @@ profile and `choices`: per feature `offer`, `preset`, `enabled`, `source`, `deli
 422; turning on an excluded feature is 409. The core returns values only,
 and every sentence shown is UI copy or bundle data. A catalogue feature may set `consequence:` in the bundle, and
 `go test` requires it on every feature a shipped role recommends.
+
+### The catalogue in the bundle
+
+`features:` in `model/<version>/bundle.yaml` holds one entry per feature
+([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md)). Decoding is strict, so an unknown field fails the bundle.
+
+| Field | Meaning |
+|---|---|
+| `id`, `title`, `summary` | `summary` is one line in the user's words; a test refuses any component name in it (matrix components, chart top-level keys, dependency names and aliases) |
+| `group` | `identity`, `access`, `data`, `contracts`, `marketplace`, `interop`, `consent`, `operator` or `observability` |
+| `chart` | The chart the feature belongs to; only that chart's roles offer it and only its render writes it |
+| `requires`, `suggests`, `conflicts` | Other feature ids, never the feature itself, and never one id in both `requires` and `conflicts`. Resolution on toggle is US-5.2 |
+| `needs` | `infrastructure:` dependency ids of the feature's chart, shown as *needs …* |
+| `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them |
+| `renders` | The leaves the feature writes: `{path, value, whenDisabled, off}` |
+| `consequence` | What turning it off costs, shown in the confirmation dialog |
+| `docs` | A repository path, with an optional `#anchor`, to the guide that explains the feature; a test checks the file exists |
+| `since`, `removedIn` | Chart versions (semver), `since` before `removedIn` |
+| `questions`, `secrets` | Reserved for US-5.3/5.5/5.6 and Epic 8: decoded, not yet used |
+
+A render `path` sits under one of the feature's own `keys`, is a scalar leaf, and does not nest within another render
+path of the same chart. `whenDisabled` is `omit` (the default) or `render`, and `off` is set exactly when it is
+`render`. A switch the chart turns on by default (`true`, or a `Chart.yaml` condition `values.yaml` leaves unset, such
+as `fdsc-edc.enabled`) says `render, off: false`; an explicit `false` default says `omit`. A test refuses an `omit`
+path that is an unset condition, so an `omit` feature never leaves a default-on subchart running, and another refuses
+an `off` switch whose subtree holds a bundled database a mode writes. `data.external` and `ta.onboarding` own keys but
+render none; questions configure them.
+
+`internal/render` writes the features after the foundations:
+
+- **State.** On and off are what Stage 5 shows (`profile.FeatureStates`, the same `effectiveState` as
+  `POST /api/features`): a recorded feature is what it records, an unrecorded one follows its offer
+  (`Offer.Recommends()`), and an excluded one is off. With no role chosen, features render nothing at all.
+- **Rule.** An enabled feature writes `value` at each render path, a disabled one writes `off` at its `render` paths
+  and nothing elsewhere. A path several features own (`grafana.enabled`, `contract-management.enabled`) takes `value`
+  while any owner is on, and `off` only when every owner is off and says `render`. Owners group by `(chart, path)` and
+  must agree on `value` and `off`.
+- **Scope.** Only features of the target chart render, read from the role catalogue (`profile.CatalogueBundle`), so a
+  connector never gets a trust-anchor key.
+- **Modes win.** When a Stage 4 mode excludes an owner, or an active mode target writes the same path, the mode's
+  value stands (`otlp: external` writes `opentelemetry-collector.enabled: false` while `obs.tracing` is on). The bundle
+  check permits only these two overlaps with foundation targets.
+
+Feature leaves carry provenance `feature.<id>` (a shared path lists every owner), and a loaded hand edit at a render
+path is pinned like any foundation target. A feature with a single switch no other writer shares has a `recognize:`
+toggle rule at it, so a generated file reloads to the same feature states. A feature with several switches
+(`dsp.edc`, `access.*`, `obs.*`, `consent.provider`, `identity.vcoperator`), or one sharing a switch
+(`contract.management`/`market.central`, `identity.issuer` with the Keycloak mode), has no single state to read back:
+its switches load as pinned hand edits, and Stage 5 shows the preset. Open the `.dscprofile.yaml` instead to restore
+every toggle. `internal/render/presets_test.go` renders
+each preset and compares every feature leaf with `k3s/provider.yaml`, `k3s/consumer.yaml` and `k3s/trust-anchor.yaml`.
+The profile never stores a rendered key, only `features: {<id>: {enabled, source}}`.
+
+**Chart keys exist.** `model.ChartKeys` resolves a path through the chart's `values.schema.json` and, below an open
+subchart object or for `charts/trust-anchor` (no schema), through its `values.yaml` and `Chart.yaml` conditions.
+`internal/model/chartkeys_test.go` checks every `keys` entry and render path of each chart's latest bundle and fails
+with `feature <id>: chart key <path> not in charts/<chart>; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go`. A key set only in a
+subchart's own values goes in `model.SubchartOnlyKeys`, one row with the subchart, the version the key was checked
+against and its default, which the preset reference test reads; re-check the rows on a dependency bump. A row the resolver finds by now fails, so drop it then.
+
+**Bundle.** Revision 27 fills every feature's new fields and `renders`, rewrites the summaries without component
+names and moves the matrix's *Required* cells to `required`.
 
 ## Try it locally
 

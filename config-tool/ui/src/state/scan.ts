@@ -5,6 +5,7 @@ import type { ReleaseRef } from './reducer'
 import { DetectAction, type ProbeStatus, type ScanResult, type Suggestion } from '../api/scan'
 import { INFRA_SOURCE_DETECTED, INFRA_SOURCE_REFUSED, TargetType, type Answers, type InfraChoice, type Session } from './answers'
 import { dependencyHidden } from './infrastructure'
+import type { FeatureAnswers } from './foundations'
 
 /** What a scan was taken for; any change makes it stale. `kubeconfig` empty means the default rules. */
 export interface ScanKey {
@@ -115,7 +116,7 @@ export function participantsScan(answers: Answers, session: Session): ScanState 
 }
 
 /** The ids of the dependencies Stage 4 hides under `answers`' features and exclusions (`dependencyHidden`). */
-export function hiddenDependencies(dependencies: readonly Dependency[] = [], answers: Pick<Answers, 'role' | 'features' | 'infrastructure'>): string[] {
+export function hiddenDependencies(dependencies: readonly Dependency[] = [], answers: FeatureAnswers & Pick<Answers, 'infrastructure'>): string[] {
   return dependencies.filter((d) => dependencyHidden(d, dependencies, answers)).map((d) => d.id)
 }
 

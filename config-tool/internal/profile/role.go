@@ -123,10 +123,10 @@ func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[str
 
 	features := map[string]FeatureState{}
 	for id, o := range r.Features {
-		switch o {
-		case model.OfferRecommended:
+		switch {
+		case o.Recommends():
 			features[id] = FeatureState{Enabled: true, Source: SourcePreset}
-		case model.OfferAvailable:
+		case o == model.OfferAvailable:
 			features[id] = FeatureState{Enabled: false, Source: SourcePreset}
 		}
 	}

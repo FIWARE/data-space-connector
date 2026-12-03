@@ -21,6 +21,8 @@ const (
 type rolesResponse struct {
 	Roles    []roleBody    `json:"roles"`
 	Features []featureBody `json:"features"`
+	// Groups are the feature group ids in display order; their titles are UI copy (ADR 0018).
+	Groups []model.Group `json:"groups"`
 }
 
 type roleBody struct {
@@ -47,6 +49,22 @@ type featureBody struct {
 	Group   model.Group `json:"group"`
 	// Consequence is empty when the bundle names none; the UI then shows Summary.
 	Consequence string `json:"consequence"`
+	Chart       string `json:"chart"`
+	// Keys are the owned subtrees, Renders the leaves the feature writes (ADR 0032).
+	Keys    []string            `json:"keys"`
+	Renders []featureRenderBody `json:"renders"`
+	Needs   []string            `json:"needs"`
+	Docs    string              `json:"docs"`
+	// Questions counts the feature's own questions; 0 until US-5.3.
+	Questions int `json:"questions"`
+}
+
+// featureRenderBody is one leaf a feature writes; WhenDisabled is never empty, and Off is null unless it is render.
+type featureRenderBody struct {
+	Path         string             `json:"path"`
+	Value        any                `json:"value"`
+	WhenDisabled model.WhenDisabled `json:"whenDisabled"`
+	Off          any                `json:"off"`
 }
 
 // presetRequest is the body of POST /api/preset; SourceSHA256 names the loaded slot as on save.
@@ -109,7 +127,7 @@ func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 func catalogueBody(b model.Bundle) rolesResponse {
-	body := rolesResponse{Roles: make([]roleBody, 0, len(b.Roles)), Features: make([]featureBody, 0, len(b.Features))}
+	body := rolesResponse{Roles: make([]roleBody, 0, len(b.Roles)), Features: make([]featureBody, 0, len(b.Features)), Groups: model.Groups()}
 	for _, r := range b.Roles {
 		rb := roleBody{ID: r.ID, Title: r.Title, Summary: r.Summary, Chart: r.Chart, Docs: r.Docs, Features: r.Features}
 		if r.Floor != nil {
@@ -118,9 +136,24 @@ func catalogueBody(b model.Bundle) rolesResponse {
 		body.Roles = append(body.Roles, rb)
 	}
 	for _, f := range b.Features {
-		body.Features = append(body.Features, featureBody{ID: f.ID, Title: f.Title, Summary: f.Summary, Group: f.Group, Consequence: f.Consequence})
+		body.Features = append(body.Features, featureBodyOf(f))
 	}
 	return body
+}
+
+func featureBodyOf(f model.Feature) featureBody {
+	renders := make([]featureRenderBody, 0, len(f.Renders))
+	for _, r := range f.Renders {
+		body := featureRenderBody{Path: r.Path, Value: r.Value, WhenDisabled: model.WhenDisabledOmit}
+		if r.RendersOff() {
+			body.WhenDisabled, body.Off = model.WhenDisabledRender, r.Off
+		}
+		renders = append(renders, body)
+	}
+	return featureBody{
+		ID: f.ID, Title: f.Title, Summary: f.Summary, Group: f.Group, Consequence: f.Consequence, Chart: f.Chart,
+		Keys: nonNil(f.Keys), Renders: renders, Needs: nonNil(f.Needs), Docs: f.Docs, Questions: len(f.Questions),
+	}
 }
 
 // handlePreset applies a role preset to the profile after the same preparation a save does (ADR 0015 §7).

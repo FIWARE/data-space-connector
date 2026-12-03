@@ -70,14 +70,27 @@ func TestCatalogue(t *testing.T) {
 	}
 }
 
+// TestSinceOfAnotherChartNotCompared pins that a feature's since is compared only with its own chart's version.
+func TestSinceOfAnotherChartNotCompared(t *testing.T) {
+	const taFeature = "group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}"
+	fsys := catalogueFS(t, taFeature, "group: operator, chart: trust-anchor, keys: [trusted-issuers-list], since: 2.0.0}")
+	if _, err := Versions(fsys); err != nil {
+		t.Fatalf("Versions: %v", err)
+	}
+}
+
 func TestCatalogueValidation(t *testing.T) {
 	const (
-		didFeature   = "{id: identity.did, title: DID, summary: Publish a DID, group: identity, keys: [did]}"
+		// didKeys is identity.did's keys and renders; a row writing its own renders replaces both.
+		didKeys      = "keys: [did], renders: [{path: did.enabled, value: true}]"
+		didFeature   = "{id: identity.did, title: DID, summary: Publish a DID, group: identity, " + didKeys + "}"
 		consumerOffs = "{identity.issuer: recommended, identity.did: recommended, data.scorpio: not-offered,"
 		customOffs   = "{identity.issuer: available, identity.did: available,"
 		taFeature    = "group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}"
 		head         = "chart: " + chart + "\nversion: 1.0.0\nrevision: 1\n"
 		oneFeature   = "features:\n  - {id: a, title: A, summary: A, group: data}\n"
+		// sharedRenders is obs.tracing's keys up to obs.metrics' entry, both owning grafana.
+		sharedRenders = "keys: [tracing, grafana]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana]}"
 	)
 	tests := []struct {
 		name, old, new string
@@ -98,10 +111,40 @@ func TestCatalogueValidation(t *testing.T) {
 		{"key repeated", "keys: [did]", "keys: [did, did]", `features[1] (identity.did): keys[1]: "did" is already listed at keys[0]`},
 		{"key under an earlier key", "keys: [did]", "keys: [did, did.port]", `features[1] (identity.did): keys[1]: "did.port" is under keys[0] "did"`},
 		{"key above a later key", "keys: [did]", "keys: [did.port, did]", `features[1] (identity.did): keys[1]: keys[0] "did.port" is under "did"`},
-		{"key outside topLevelKeys", "keys: [did]", "keys: [vault]", `1.0.0/bundle.yaml: features[1] (identity.did): keys[0]: "vault" is not in topLevelKeys of data-space-connector 1.0.0`},
+		{"key outside topLevelKeys", "keys: [did]", "keys: [did, vault]", `1.0.0/bundle.yaml: features[1] (identity.did): keys[1]: "vault" is not in topLevelKeys of data-space-connector 1.0.0`},
 		{"key outside the other chart's topLevelKeys", "keys: [trusted-issuers-list]", "keys: [did]", `features[6] (ta.registry): keys[0]: "did" is not in topLevelKeys of trust-anchor 0.1.0`},
 		{"feature chart not shipped", "", head + "features:\n  - {id: a, title: A, summary: A, group: data, chart: nowhere}\n", `features[0] (a): chart "nowhere" has no shipped bundle`},
 		{"unknown feature field", "group: identity, keys: [did]", "group: identity, key: [did]", "field key not found"},
+		{"suggests unknown", "requires: [identity.did]", "requires: [identity.did], suggests: [identity.nope]", `features[2] (data.scorpio): suggests "identity.nope", which is not in the catalogue`},
+		{"suggests itself", "requires: [identity.did]", "requires: [identity.did], suggests: [data.scorpio]", "features[2] (data.scorpio): suggests itself"},
+		{"conflicts unknown", "requires: [identity.did]", "requires: [identity.did], conflicts: [identity.nope]", `features[2] (data.scorpio): conflicts "identity.nope", which is not in the catalogue`},
+		{"conflicts itself", "requires: [identity.did]", "requires: [identity.did], conflicts: [data.scorpio]", "features[2] (data.scorpio): conflicts itself"},
+		{"requires and conflicts", "requires: [identity.did]", "requires: [identity.did], conflicts: [identity.did]", `features[2] (data.scorpio): both requires and conflicts "identity.did"`},
+		{"needs no dependency", "keys: [did]", "keys: [did], needs: [postgres]", `features[1] (identity.did): needs[0]: "postgres" is no infrastructure dependency of data-space-connector 1.0.0`},
+		{"since not semver", "keys: [did]", "keys: [did], since: '10.16'", `features[1] (identity.did): since "10.16" is not semver`},
+		{"removedIn not semver", "keys: [did]", "keys: [did], removedIn: next", `features[1] (identity.did): removedIn "next" is not semver`},
+		{"since not below removedIn", "keys: [did]", "keys: [did], since: 10.16.0, removedIn: 10.16.0", "features[1] (identity.did): since 10.16.0 is not below removedIn 10.16.0"},
+		{"since above the bundle version", "keys: [did]", "keys: [did], since: 1.0.1", "features[1] (identity.did): since 1.0.1 is above the bundle's " + chart + " 1.0.0"},
+		{"render malformed", didKeys, "keys: [did], renders: [{path: 'did..x', value: true}]", "features[1] (identity.did): renders[0]: roundtrip: invalid path"},
+		{"render path missing", didKeys, "keys: [did], renders: [{value: true}]", "features[1] (identity.did): renders[0]: path is missing"},
+		{"render wildcard", didKeys, "keys: [did], renders: [{path: did.*, value: true}]", `features[1] (identity.did): renders[0]: "did.*" holds "*"`},
+		{"render outside keys", didKeys, "keys: [did], renders: [{path: scorpio.enabled, value: true}]", `features[1] (identity.did): renders[0]: "scorpio.enabled" is under none of the feature's keys`},
+		{"render repeated", didKeys, "keys: [did], renders: [{path: did.enabled, value: true}, {path: did.enabled, value: true}]", `features[1] (identity.did): renders[1]: "did.enabled" is already listed at renders[0]`},
+		{"render value missing", didKeys, "keys: [did], renders: [{path: did.enabled}]", "features[1] (identity.did): renders[0]: value is missing"},
+		{"whenDisabled unknown", didKeys, "keys: [did], renders: [{path: did.enabled, value: true, whenDisabled: keep}]", `features[1] (identity.did): renders[0]: whenDisabled "keep" is unknown`},
+		{"off missing", didKeys, "keys: [did], renders: [{path: did.enabled, value: true, whenDisabled: render}]", "features[1] (identity.did): renders[0]: off is missing; whenDisabled render needs it"},
+		{"off without render", didKeys, "keys: [did], renders: [{path: did.enabled, value: true, whenDisabled: omit, off: false}]", "features[1] (identity.did): renders[0]: off is set, but only whenDisabled render writes it"},
+		{"shared path value disagrees", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: false}]}",
+			"features[5] (obs.metrics): renders[0]: grafana.enabled writes value false, but obs.tracing writes true"},
+		{"shared path off disagrees", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: false}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: 'no'}]}",
+			"features[5] (obs.metrics): renders[0]: grafana.enabled writes off no, but obs.tracing writes false"},
+		{"shared path off from a later owner disagrees", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: false}]}\n  - {id: obs.dashboards, title: Dashboards, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana.enabled, value: true, whenDisabled: render, off: 'no'}]}",
+			"features[6] (obs.dashboards): renders[0]: grafana.enabled writes off no, but obs.metrics writes false"},
+		{"render value not scalar", didKeys, "keys: [did], renders: [{path: did.port, value: {a: 1}}]", "features[1] (identity.did): renders[0]: value map[a:1] is not a scalar"},
+		{"render off not scalar", didKeys, "keys: [did], renders: [{path: did.enabled, value: true, whenDisabled: render, off: [false]}]", "features[1] (identity.did): renders[0]: off [false] is not a scalar"},
+		{"render nested in the feature", didKeys, "keys: [did], renders: [{path: did.enabled, value: true}, {path: did, value: true}]", "features[1] (identity.did): renders[1]: did nests with did.enabled of identity.did"},
+		{"render nested across features", sharedRenders, "keys: [tracing, grafana], renders: [{path: grafana.enabled, value: true}]}\n  - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana], renders: [{path: grafana, value: true}]}",
+			"features[5] (obs.metrics): renders[0]: grafana nests with grafana.enabled of obs.tracing"},
 		// roles
 		{"roles out of order", "  - id: consumer\n", "  - id: provider\n", "roles are [provider provider consumer-provider operator custom], want [consumer provider consumer-provider operator custom]"},
 		{"role unknown", "  - id: custom\n", "  - id: everything\n", "roles are [consumer provider consumer-provider operator everything]"},
@@ -119,6 +162,8 @@ func TestCatalogueValidation(t *testing.T) {
 		{"preset offers another chart's feature", "obs.metrics: available, ta.registry: not-offered}", "obs.metrics: available, ta.registry: available}", "roles[0] (consumer): offers ta.registry of chart trust-anchor, want only features of chart data-space-connector"},
 		{"operator offers a dsc feature", "{identity.issuer: not-offered,", "{identity.issuer: available,", "roles[3] (operator): offers identity.issuer of chart data-space-connector, want only features of chart trust-anchor"},
 		{"custom recommends", customOffs, "{identity.issuer: recommended, identity.did: available,", "roles[4] (custom): recommends identity.issuer; custom must recommend nothing"},
+		{"custom requires", customOffs, "{identity.issuer: required, identity.did: available,", "roles[4] (custom): recommends identity.issuer; custom must recommend nothing"},
+		{"required requires available", "identity.did: recommended, data.scorpio: recommended", "identity.did: available, data.scorpio: required", "roles[1] (provider): recommends data.scorpio but not its requirement identity.did"},
 		{"recommended requires available", "identity.did: recommended, data.scorpio: recommended", "identity.did: available, data.scorpio: recommended", "roles[1] (provider): recommends data.scorpio but not its requirement identity.did"},
 		{"available requires not offered", customOffs, "{identity.issuer: available, identity.did: not-offered,", "roles[4] (custom): offers data.scorpio but not its requirement identity.did"},
 		{"roles without features", "", head + "roles: [{id: consumer}]\n", "roles need features"},
@@ -131,6 +176,7 @@ func TestCatalogueValidation(t *testing.T) {
 		{"feature rule names no catalogue id", "answer: dsp.rainbow.enabled", "answer: dsp.edc.enabled", `recognize[2]: answer "dsp.edc.enabled" is not <catalogue id>.enabled`},
 		{"feature rule answer without suffix", "answer: dsp.rainbow.enabled", "answer: dsp.rainbow", `recognize[2]: answer "dsp.rainbow" is not <catalogue id>.enabled`},
 		{"feature rule is a value", "answer: dsp.rainbow.enabled, stage: features, kind: toggle", "answer: dsp.rainbow.enabled, stage: features, kind: value", "recognize[2]: kind value at stage features, want toggle"},
+		{"feature rule off its renders", "{path: rainbow.enabled, answer: dsp.rainbow.enabled", "{path: rainbow.image, answer: dsp.rainbow.enabled", "recognize[2]: path rainbow.image is not a render path of feature dsp.rainbow"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,7 +232,7 @@ func TestShippedRecommendedHaveConsequence(t *testing.T) {
 		recommended := map[string]bool{}
 		for _, r := range b.Roles {
 			for id, offer := range r.Features {
-				if offer == OfferRecommended {
+				if offer.Recommends() {
 					recommended[id] = true
 				}
 			}
@@ -194,6 +240,25 @@ func TestShippedRecommendedHaveConsequence(t *testing.T) {
 		for _, f := range b.Features {
 			if recommended[f.ID] && strings.TrimSpace(f.Consequence) == "" {
 				t.Errorf("%s %s: feature %s is recommended but has no consequence", b.Chart, b.Version, f.ID)
+			}
+		}
+	}
+}
+
+// TestShippedFeatureDocsExist checks every shipped feature's docs path, without its #anchor, against the repo.
+func TestShippedFeatureDocsExist(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range got {
+		for _, f := range b.Features {
+			if f.Docs == "" {
+				continue
+			}
+			file, _, _ := strings.Cut(f.Docs, "#")
+			if _, err := os.Stat(path.Join(repoRoot, file)); err != nil {
+				t.Errorf("%s %s: feature %s: docs %q: %v", b.Chart, b.Version, f.ID, f.Docs, err)
 			}
 		}
 	}
@@ -247,6 +312,39 @@ func TestRoleCatalogue(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("RoleCatalogue = %s %s, want %s %s", got.Chart, got.Version, tc.want.Chart, tc.want.Version)
+			}
+		})
+	}
+}
+
+const (
+	rendersFixture = "testdata/catalogue/renders.yaml"
+	rendersInvalid = "testdata/catalogue/renders-invalid.yaml"
+)
+
+// TestRenderCollisions pins the two overlaps a mode target may have with a feature render, and refuses any other.
+func TestRenderCollisions(t *testing.T) {
+	b := loadFixture(t, rendersFixture)
+	if got := b.Features[1].Renders[0]; got.Value != true || got.Off != false || !got.RendersOff() {
+		t.Errorf("tracing renders[0] = %+v, want value true, off false, whenDisabled render", got)
+	}
+	testOverrides(t, rendersFixture, rendersInvalid)
+}
+
+func TestOfferRecommends(t *testing.T) {
+	tests := []struct {
+		offer Offer
+		want  bool
+	}{
+		{OfferRequired, true},
+		{OfferRecommended, true},
+		{OfferAvailable, false},
+		{OfferNotOffered, false},
+	}
+	for _, tc := range tests {
+		t.Run(string(tc.offer), func(t *testing.T) {
+			if got := tc.offer.Recommends(); got != tc.want {
+				t.Errorf("%s.Recommends() = %v, want %v", tc.offer, got, tc.want)
 			}
 		})
 	}

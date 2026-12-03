@@ -12,7 +12,7 @@ import { useBundleDataError } from '../chrome/bundleData'
 import { repositoryDocUrl } from '../links'
 import { INFRA_SOURCE_DETECTED, INFRA_SOURCE_REFUSED, type InfraChoice } from '../state/answers'
 import { useStore } from '../state/context'
-import { checkAnswer, reservedRefs, textAnswer } from '../state/foundations'
+import { checkAnswer, featureAnswers, reservedRefs, textAnswer } from '../state/foundations'
 import {
   activeMode,
   choiceOf,
@@ -596,7 +596,7 @@ export function Infrastructure() {
   const { target } = state.answers
   const { catalogue } = useRoles(target.chart, target.chartVersion)
   const featureTitle = (id: string) => catalogue?.features.find((f) => f.id === id)?.title ?? id
-  const ctx = infraContext(state.answers, state.foundations, reservedRefs(target), state.dependencies)
+  const ctx = infraContext(featureAnswers(state), state.foundations, reservedRefs(target), state.dependencies)
   const dependencies = state.dependencies && shownDependencies(state.dependencies, ctx)
   return (
     <section>

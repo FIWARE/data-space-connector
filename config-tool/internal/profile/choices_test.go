@@ -116,17 +116,17 @@ func TestFeatureChoices(t *testing.T) {
 		want FeatureChoice
 	}{
 		{"recommended turned off by the user", consumer,
-			FeatureChoice{ID: featIssuer, Offer: model.OfferRecommended, Preset: true, Enabled: false, Deliberate: true, Source: SourceUser}},
+			FeatureChoice{ID: featIssuer, Offer: model.OfferRequired, Preset: true, Enabled: false, Deliberate: true, Source: SourceUser}},
 		{"not-offered turned on by the user", consumer,
 			FeatureChoice{ID: featMarketLocal, Offer: model.OfferNotOffered, Enabled: true, Deliberate: true, Source: SourceUser}},
 		{"available turned on by the values file", consumer,
 			FeatureChoice{ID: featRainbow, Offer: model.OfferAvailable, Enabled: true, Deliberate: true, Source: SourceLoaded}},
 		{"user choice equal to the preset", consumer,
-			FeatureChoice{ID: featDID, Offer: model.OfferRecommended, Preset: true, Enabled: true, Source: SourceUser}},
+			FeatureChoice{ID: featDID, Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourceUser}},
 		{"absent not-offered feature", consumer,
 			FeatureChoice{ID: featScorpio, Offer: model.OfferNotOffered, Source: SourcePreset}},
 		{"absent recommended feature", bare,
-			FeatureChoice{ID: featVerification, Offer: model.OfferRecommended, Preset: true, Enabled: true, Source: SourcePreset}},
+			FeatureChoice{ID: featVerification, Offer: model.OfferRequired, Preset: true, Enabled: true, Source: SourcePreset}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -307,29 +307,103 @@ func TestUserChoicesRoundTrip(t *testing.T) {
 	}
 }
 
+// TestFeaturesOn: with p's role in the catalogue an unrecorded feature takes the role's preset, as in Stage 5 and the
+// render (ADR 0032); without one only a recorded state counts.
 func TestFeaturesOn(t *testing.T) {
 	m := dscProfile().Model
 	b := *findBundle(shippedBundles(t), m.Chart, m.Version)
-	p := Profile{Features: map[string]FeatureState{
+	recorded := map[string]FeatureState{
 		featIssuer:  {Enabled: true, Source: SourcePreset},
 		featScorpio: {Enabled: false, Source: SourceUser},
-	}}
+	}
 	tests := []struct {
-		name string
-		ids  []string
-		want bool
+		name     string
+		role     string
+		features map[string]FeatureState
+		cat      model.Bundle
+		ids      []string
+		want     bool
 	}{
-		{"no features", nil, true},
-		{"enabled", []string{featIssuer}, true},
-		{"disabled", []string{featScorpio}, false},
-		{"unrecorded", []string{featMarketLocal}, false},
-		{"one of two off", []string{featIssuer, featScorpio}, false},
+		{name: "no features", features: recorded, cat: b, want: true},
+		{name: "enabled", features: recorded, cat: b, ids: []string{featIssuer}, want: true},
+		{name: "disabled", features: recorded, cat: b, ids: []string{featScorpio}},
+		{name: "unrecorded, no role", features: recorded, cat: b, ids: []string{featMarketLocal}},
+		{name: "one of two off", features: recorded, cat: b, ids: []string{featIssuer, featScorpio}},
+		{name: "recorded off beats the preset", role: model.RoleProvider, features: recorded, cat: b, ids: []string{featScorpio}},
+		{name: "unrecorded recommended", role: model.RoleProvider, cat: b, ids: []string{featScorpio}, want: true},
+		{name: "unrecorded required", role: model.RoleProvider, cat: b, ids: []string{featIssuer}, want: true},
+		{name: "unrecorded available", role: model.RoleProvider, cat: b, ids: []string{featMarketLocal}},
+		{name: "role without catalogue", role: model.RoleProvider, ids: []string{featScorpio}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := p.FeaturesOn(b, tc.ids); got != tc.want {
+			p := Profile{Role: tc.role, Features: tc.features}
+			if got := p.FeaturesOn(tc.cat, b, tc.ids); got != tc.want {
 				t.Errorf("FeaturesOn(%v) = %v, want %v", tc.ids, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestFeatureStates: the states the render reads equal Enabled of every Stage 5 choice, including unrecorded
+// required/recommended features (a profile of an older revision) and an exclusion (ADR 0032, Decision 2).
+func TestFeatureStates(t *testing.T) {
+	shipped := shippedBundles(t)
+	bare := preset(t, shipped, model.RoleProvider, nil, nil)
+	bare.Features = nil
+	recorded := preset(t, shipped, model.RoleProvider, nil, map[string]bool{featScorpio: false, featRainbow: true})
+	external := preset(t, shipped, model.RoleProvider, nil, nil).SetInfraMode(depKeycloak, modeExternal)
+	tests := []struct {
+		name string
+		p    Profile
+		want map[string]bool
+	}{
+		{"unrecorded required and recommended", bare, map[string]bool{featIssuer: true, featScorpio: true, featRainbow: false}},
+		{"recorded on and off", recorded, map[string]bool{featScorpio: false, featRainbow: true}},
+		{"excluded by an external Keycloak", external, map[string]bool{featIssuer: false, featWallets: false}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cat, err := tc.p.FeatureCatalogue(shipped)
+			if err != nil {
+				t.Fatal(err)
+			}
+			states, err := tc.p.FeatureStates(cat, *findBundle(shipped, tc.p.Model.Chart, tc.p.Model.Version))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for id, on := range tc.want {
+				if states[id].Enabled != on {
+					t.Errorf("%s enabled = %v, want %v", id, states[id].Enabled, on)
+				}
+			}
+			choices, err := tc.p.FeatureChoices(shipped)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range choices {
+				if states[c.ID].Enabled != c.Enabled {
+					t.Errorf("%s: FeatureStates enabled = %v, FeatureChoices %v", c.ID, states[c.ID].Enabled, c.Enabled)
+				}
+			}
+		})
+	}
+}
+
+// TestFeatureStatesWithoutRole: no role means no catalogue and no states; a role the catalogue lacks is an error.
+func TestFeatureStatesWithoutRole(t *testing.T) {
+	shipped := shippedBundles(t)
+	p := dscProfile()
+	b := *findBundle(shipped, p.Model.Chart, p.Model.Version)
+	cat, err := p.FeatureCatalogue(shipped)
+	if err != nil || cat.Chart != "" {
+		t.Errorf("FeatureCatalogue = %s@%s, %v; want the zero bundle", cat.Chart, cat.Version, err)
+	}
+	if states, err := p.FeatureStates(b, b); states != nil || err != nil {
+		t.Errorf("FeatureStates = %v, %v; want nil, nil", states, err)
+	}
+	p.Role = "no-such-role"
+	if _, err := p.FeatureStates(b, b); !errors.Is(err, ErrUnknownRole) {
+		t.Errorf("FeatureStates error = %v, want %v", err, ErrUnknownRole)
 	}
 }

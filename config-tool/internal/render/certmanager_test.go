@@ -196,6 +196,9 @@ func TestCertManagerModeSwitch(t *testing.T) {
 	}
 }
 
+// featureNeeds matches a feature's needs line.
+var featureNeeds = regexp.MustCompile(`(?m)^    needs: \[[^\]]*\]\n`)
+
 // infraOnlyLists are the lists entries only infrastructure rows write, which the stripped bundle refuses.
 var infraOnlyLists = []string{
 	"scorpio.additionalEnvVars",
@@ -227,6 +230,8 @@ func TestCertManagerUnansweredRendersAsBefore(t *testing.T) {
 		listEnd := listStart + len(open) + strings.Index(stripped[listStart+len(open):], listEntryStart)
 		stripped = stripped[:listStart] + stripped[listEnd:]
 	}
+	// Features name infrastructure ids in needs, which the stripped bundle no longer has.
+	stripped = featureNeeds.ReplaceAllString(stripped, "")
 	shipped := fstest.MapFS{providerVersion + "/bundle.yaml": {Data: []byte(stripped)}}
 	ta, err := fs.ReadFile(bundles.FS, trustAnchorBundle)
 	if err != nil {

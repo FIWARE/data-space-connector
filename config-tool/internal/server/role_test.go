@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -85,12 +86,86 @@ func TestRolesEndpoint(t *testing.T) {
 			if len(got.Features) != catalogueFeatures || got.Features[0].Title == "" || got.Features[0].Group == "" {
 				t.Errorf("features = %+v, want %d with title and group", got.Features, catalogueFeatures)
 			}
+			if !slices.Equal(got.Groups, model.Groups()) {
+				t.Errorf("groups = %v, want %v", got.Groups, model.Groups())
+			}
 			for i, f := range latestBundle(t, bundles, dscChart).Features {
-				if i < len(got.Features) && got.Features[i].Consequence != f.Consequence {
-					t.Errorf("feature %s consequence = %q, want %q", f.ID, got.Features[i].Consequence, f.Consequence)
+				if i >= len(got.Features) {
+					break
 				}
+				checkFeatureBody(t, got.Features[i], f, got.Groups)
 			}
 		})
+	}
+}
+
+// checkFeatureBody compares the decoded catalogue entry fb with the bundle's feature f.
+func checkFeatureBody(t *testing.T, fb featureBody, f model.Feature, groups []model.Group) {
+	t.Helper()
+	if fb.ID != f.ID || fb.Consequence != f.Consequence || fb.Chart != f.Chart || fb.Docs != f.Docs {
+		t.Errorf("feature %s = %+v, want the bundle's id, consequence, chart %q and docs %q", f.ID, fb, f.Chart, f.Docs)
+	}
+	if !slices.Equal(fb.Keys, f.Keys) || !slices.Equal(fb.Needs, nonNil(f.Needs)) {
+		t.Errorf("feature %s keys = %v needs = %v, want %v and %v", f.ID, fb.Keys, fb.Needs, f.Keys, f.Needs)
+	}
+	if fb.Questions != len(f.Questions) {
+		t.Errorf("feature %s questions = %d, want %d", f.ID, fb.Questions, len(f.Questions))
+	}
+	if !slices.Contains(groups, fb.Group) {
+		t.Errorf("feature %s group %q is not among the groups %v", f.ID, fb.Group, groups)
+	}
+	if len(fb.Renders) != len(f.Renders) {
+		t.Fatalf("feature %s renders = %+v, want %d", f.ID, fb.Renders, len(f.Renders))
+	}
+	for j, r := range f.Renders {
+		want, wantOff := model.WhenDisabledOmit, any(nil)
+		if r.RendersOff() {
+			want, wantOff = model.WhenDisabledRender, r.Off
+		}
+		got := fb.Renders[j]
+		if got.Path != r.Path || fmt.Sprint(got.Value) != fmt.Sprint(r.Value) || got.WhenDisabled != want ||
+			fmt.Sprint(got.Off) != fmt.Sprint(wantOff) {
+			t.Errorf("feature %s render %d = %+v, want path %s, value %v, whenDisabled %s, off %v",
+				f.ID, j, got, r.Path, r.Value, want, wantOff)
+		}
+	}
+}
+
+// TestFeaturesOffersFollowRole pins that the choices carry the offers of the profile's role, so the badges follow it.
+func TestFeaturesOffersFollowRole(t *testing.T) {
+	ps := newProfileSession(t)
+	cat, err := model.RoleCatalogue(mustBundles(t, ps.srv), dscChart, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	offersOf := func(role string) map[string]model.Offer {
+		for _, r := range cat.Roles {
+			if r.ID == role {
+				return r.Features
+			}
+		}
+		t.Fatalf("no role %s", role)
+		return nil
+	}
+	p := profile.Profile{Target: completeTarget()}
+	var previous map[string]model.Offer
+	for _, role := range []string{model.RoleProvider, model.RoleConsumer} {
+		p = ps.mustPreset(p, role).Profile
+		status, raw, got := ps.features(featuresRequest{Profile: p}, false)
+		if status != http.StatusOK {
+			t.Fatalf("%s: features status = %d: %s", role, status, raw)
+		}
+		offers := map[string]model.Offer{}
+		for _, c := range got.Choices {
+			offers[c.ID] = c.Offer
+			if want := offersOf(role)[c.ID]; c.Offer != want {
+				t.Errorf("%s: %s offer = %q, want %q", role, c.ID, c.Offer, want)
+			}
+		}
+		if maps.Equal(offers, previous) {
+			t.Errorf("%s: offers did not change with the role: %v", role, offers)
+		}
+		previous = offers
 	}
 }
 
@@ -222,7 +297,7 @@ func TestFeaturesEndpoint(t *testing.T) {
 	}{
 		{name: "choices without a toggle", profile: provider, want: http.StatusOK},
 		{name: "recommended feature turned off", profile: provider, toggle: &featureToggle{Feature: featureVerification},
-			want: http.StatusOK, wantChoice: &profile.FeatureChoice{ID: featureVerification, Offer: model.OfferRecommended,
+			want: http.StatusOK, wantChoice: &profile.FeatureChoice{ID: featureVerification, Offer: model.OfferRequired,
 				Preset: true, Enabled: false, Deliberate: true, Source: profile.SourceUser}},
 		{name: "not-offered feature of the chart turned on", profile: consumer, toggle: &featureToggle{Feature: featureMarket, Enabled: true},
 			want: http.StatusOK, wantChoice: &profile.FeatureChoice{ID: featureMarket, Offer: model.OfferNotOffered,

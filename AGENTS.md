@@ -258,12 +258,17 @@ pom.xml                       # drives local-deploy + integration tests
   never `token`. OTLP has no chart headers key, so its Secret is a requirement only (`OTEL_EXPORTER_OTLP_HEADERS`). An
   external Keycloak is answers only plus `keycloak.enabled: false`, and its mode `excludes: [identity.issuer]`
   (computed, never stored). Core `internal/issuer` serves Stage 6. Requirement keys may be templates.
-- US-4.6 (#136, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0031): core `internal/ownership` judges, from the scan
+- US-4.6 (#136, shipped, ADR 0031): core `internal/ownership` judges, from the scan
   (`ReleaseCharts` = every bundled chart, so Trust Anchors count) and the new `target.sharedCluster` answer, whether a
   `clusterWide` dependency's `bundled` mode is refused and why, and suggests a free namespace/release. The probe marks the
   target's own release `OwnRelease`; an own controller always keeps `bundled`. Rule kind `clusterWideOwner` (error);
   `check.Evaluate` and `POST /api/render` take the optional scan like `POST /api/prerequisites`. Fixed-name ClusterIssuers
   (`templates/cert-manager-issuer.yaml`) make `certManagerResources` cluster-wide too.
+- US-5.1 (#137, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0032): `model.Feature` gains `suggests`/`conflicts`/`needs`/
+  `docs`/`since`/`removedIn`, placeholders `questions`/`secrets`, and `renders: [{path, value, whenDisabled, off}]`. `keys` stays the
+  owned subtrees, and `renders` are the leaves written. A disabled feature writes nothing unless `whenDisabled: render`, and an excluded
+  one never writes. New offer `required` (= matrix *Required*), always checked via `Offer.Recommends()`. `model.ChartKeys` checks every
+  key against the schema, falling back to `values.yaml`/Chart.yaml conditions below open subcharts and for trust-anchor.
 
 ## Documentation
 

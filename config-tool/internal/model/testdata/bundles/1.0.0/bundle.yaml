@@ -13,9 +13,9 @@ recognize:
   - {path: registration.til, answer: registration.til, stage: configuration, kind: value}
 features:
   - {id: identity.issuer, title: Issuer, summary: Issue credentials, group: identity, keys: [keycloak]}
-  - {id: identity.did, title: DID, summary: Publish a DID, group: identity, keys: [did]}
-  - {id: data.scorpio, title: Scorpio, summary: A context broker, group: data, requires: [identity.did], keys: [scorpio]}
-  - {id: dsp.rainbow, title: Rainbow, summary: The Rust DSP, group: interop, keys: [rainbow, registration.rainbow]}
+  - {id: identity.did, title: DID, summary: Publish a DID, group: identity, keys: [did], renders: [{path: did.enabled, value: true}]}
+  - {id: data.scorpio, title: Scorpio, summary: A context broker, group: data, requires: [identity.did], keys: [scorpio], renders: [{path: scorpio.enabled, value: true, whenDisabled: render, off: false}]}
+  - {id: dsp.rainbow, title: Rainbow, summary: The Rust DSP, group: interop, keys: [rainbow, registration.rainbow], renders: [{path: rainbow.enabled, value: true}]}
   - {id: obs.tracing, title: Tracing, summary: Traces, group: observability, keys: [tracing, grafana]}
   - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana]}
   - {id: ta.registry, title: Registry, summary: Trusted issuers, group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}

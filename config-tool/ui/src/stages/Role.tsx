@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { toProfile } from '../api/profile'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
-import { applyPreset, type ChartSwitch, type PresetResult, type Role as RoleDef, type RoleCatalogue, type RoleChange } from '../api/roles'
+import { applyPreset, recommends, type ChartSwitch, type PresetResult, type Role as RoleDef, type RoleCatalogue, type RoleChange } from '../api/roles'
 import { repositoryDocUrl, SIZING_URL } from '../links'
 import { DEFAULT_CHART } from '../state/answers'
 import { useStore } from '../state/context'
@@ -20,7 +20,7 @@ export const DEPENDS_ON_SELECTION = 'depends on your selection'
 const ARROW_STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
 
 function recommendedCount(role: RoleDef): number {
-  return Object.values(role.features).filter((offer) => offer === 'recommended').length
+  return Object.values(role.features).filter(recommends).length
 }
 
 /** One-line footprint of a card: recommended features and the measured floor. */

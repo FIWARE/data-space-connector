@@ -1,6 +1,8 @@
 /** Foundation answer validation and resolution, mirroring `model.CompiledFoundation.Check` and `render.resolve` in Go. */
 import type { CredentialType, Foundation, FoundationOption, FoundationType } from '../api/foundations'
+import { recommends, type Offer } from '../api/roles'
 import { UNANSWERED, type Answers, type AnswerValue, type Target } from './answers'
+import type { AppState } from './reducer'
 
 /** DNS name limit, `maxHostnameLength` in Go. */
 export const MAX_HOSTNAME_LENGTH = 253
@@ -301,15 +303,31 @@ export function textAnswer(value: AnswerValue | undefined): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-/** Whether a feature `f` is gated on is off, which hides it on Stage 3 (display only, the render ignores it).
- *  An `excluded` feature (a Stage 4 mode's, ADR 0030) is always off; otherwise nothing is off while no role is picked,
- *  and after one, an absent feature is not offered and so off. */
-export function featureOff(
-  f: Pick<Foundation, 'features'>,
-  answers: Pick<Answers, 'role' | 'features'>,
-  excluded: ReadonlySet<string> = NO_FEATURES,
-): boolean {
-  return f.features.some((id) => excluded.has(id) || (answers.role !== undefined && answers.features[id]?.enabled !== true))
+/** The chosen role's offer per feature id, which decides a feature the profile has not recorded. */
+export type RolePreset = Readonly<Record<string, Offer>>
+
+/** What `featureOff` reads: the feature answers plus the chosen role's preset, absent until the catalogue is loaded. */
+export type FeatureAnswers = Pick<Answers, 'role' | 'features'> & { preset?: RolePreset }
+
+/** Whether a feature `f` is gated on is off, which hides it on Stage 3 (display only), as `profile.FeatureOn` in Go.
+ *  An `excluded` feature (a Stage 4 mode's, ADR 0030) is always off; nothing else is off while no role is picked. After
+ *  one, a recorded feature follows its toggle and an unrecorded one its role preset, off while that is not loaded. */
+export function featureOff(f: Pick<Foundation, 'features'>, answers: FeatureAnswers, excluded: ReadonlySet<string> = NO_FEATURES): boolean {
+  return f.features.some((id) => excluded.has(id) || (answers.role !== undefined && !featureOn(answers, id)))
+}
+
+// effectiveState in Go: an unrecorded feature, as in a profile of an older bundle revision, takes the preset's value.
+function featureOn(answers: FeatureAnswers, id: string): boolean {
+  const recorded = answers.features[id]
+  if (recorded !== undefined) return recorded.enabled
+  const offer = answers.preset?.[id]
+  return offer !== undefined && recommends(offer)
+}
+
+/** The answers with the chosen role's preset, as `featureOff` reads them; no preset while none is loaded. */
+export function featureAnswers(state: Pick<AppState, 'answers' | 'rolePresets'>): Answers & Pick<FeatureAnswers, 'preset'> {
+  const { role } = state.answers
+  return { ...state.answers, preset: role === undefined ? undefined : state.rolePresets?.[role] }
 }
 
 const NO_FEATURES: ReadonlySet<string> = new Set()

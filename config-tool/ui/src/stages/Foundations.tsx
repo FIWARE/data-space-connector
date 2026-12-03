@@ -6,7 +6,7 @@ import { fetchRender, type AnswerDiff, type Change, type ChangeGroup, type Findi
 import { AskLater } from '../chrome/AskLater'
 import { PUBLIC_NAMES_URL } from '../links'
 import { useStore } from '../state/context'
-import { answerErrors, defaultApplies, defaultValue, featureOff, reservedRefs, textAnswer, validAnswers } from '../state/foundations'
+import { answerErrors, defaultApplies, defaultValue, featureAnswers, featureOff, reservedRefs, textAnswer, validAnswers } from '../state/foundations'
 import { excludedFeatures, omittedFoundations } from '../state/infrastructure'
 import { answerFieldId, fieldElementId, fieldStage } from '../state/openQuestions'
 import { renderCluster } from '../state/scan'
@@ -144,7 +144,7 @@ function Hosts({ hosts, findings }: { hosts: readonly Foundation[]; findings: re
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
   const excluded = excludedFeatures(state.dependencies ?? [], state.answers.infrastructure)
   const omitted = omittedFoundations(state.dependencies ?? [], state.answers.infrastructure)
-  const off = (h: Foundation) => featureOff(h, state.answers, excluded) || omitted.has(h.id)
+  const off = (h: Foundation) => featureOff(h, featureAnswers(state), excluded) || omitted.has(h.id)
   const visible = hosts.filter((h) => !off(h) || kept.has(h.id) || exposed(state, findings, h))
   const newlyKept = visible.filter((h) => off(h) && !kept.has(h.id)).map((h) => h.id)
   if (newlyKept.length > 0) setKept(new Set([...kept, ...newlyKept]))

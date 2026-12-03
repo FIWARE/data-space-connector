@@ -254,7 +254,7 @@ describe('Foundations', () => {
       expect(diff.getByRole('group', { name: heading })).toHaveTextContent(line)
     })
 
-    const OFF = {}
+    const OFF = { 'identity.issuer': { enabled: false, source: 'user' as const } }
     it('keeps a pinned host whose feature is off visible after Reset and shows the value it derives', async () => {
       const fetchMock = renderFoundations(withValues({ 'domain.base': BASE, 'host.keycloak': HAND_HOST }, OFF))
       const hosts = await hostsGroup()
