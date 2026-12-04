@@ -429,8 +429,20 @@ describe('an inherited question', () => {
     expect(await screen.findByRole('heading', { name: FOUNDATIONS_HEADING })).toBeInTheDocument()
   })
 
+  it('shows a question the loaded file keeps as a plain field, not as inherited', async () => {
+    const pages = (body: PagesBody): PagesResult => {
+      const result = pagesOf(body.profile, [STATUS_LIST])
+      return { ...result, pages: result.pages.map((p) => ({ ...p, kept: [DOMAIN.answerId] })) }
+    }
+    renderPage(onPage({ 'domain.base': 'acme.org' }), pages)
+    expect(await screen.findByText(new RegExp(KEPT_NOTE.slice(0, 20)))).toBeInTheDocument()
+    expect(await shown()).toHaveValue('')
+    expect(screen.queryByText(INHERITED_BADGE)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: `${OVERRIDE_LABEL} ${DOMAIN.label}` })).not.toBeInTheDocument()
+  })
+
   it.each<[string, AppState['answers']['values'], Partial<Page>, string]>([
-    ['inherited', { 'domain.base': 'acme.org' }, { inherited: [DOMAIN.answerId] }, inheritedText([DOMAIN.label])],
+    ['inherited',{ 'domain.base': 'acme.org' }, { inherited: [DOMAIN.answerId] }, inheritedText([DOMAIN.label])],
     ['overridden', { 'domain.base': 'acme.org', [DOMAIN.answerId]: OWN }, {}, overriddenText([DOMAIN.label])],
   ])('names an %s question on Review', async (_, values, listed, line) => {
     const pages = (body: PagesBody): PagesResult => {

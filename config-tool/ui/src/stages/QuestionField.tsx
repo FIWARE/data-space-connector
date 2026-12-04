@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import type { Page, Question } from '../api/configuration'
 import type { LoadReport } from '../api/load'
-import type { AnswerLabel } from '../api/render'
+import type { KnownAnswerLabel } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
 import { PinnableField, type PinCopy } from '../chrome/PinnableField'
 import { repositoryDocUrl } from '../links'
@@ -160,7 +160,7 @@ const INHERITED_COPY: PinCopy = { badge: INHERITED_BADGE, edit: OVERRIDE_LABEL, 
 
 /** An inherited question (ADR 0035): its source's value with *Override* until answered, then the input with *Reset to
  *  inherited*. The source link focuses the field the source is asked in. */
-function InheritedField({ q, source, id, describedBy, notes }: { q: Question; source: AnswerLabel; id: string; describedBy: string; notes: ReactNode }) {
+function InheritedField({ q, source, id, describedBy, notes }: { q: Question; source: KnownAnswerLabel; id: string; describedBy: string; notes: ReactNode }) {
   const { state, dispatch } = useStore()
   const ctx = infraContext(featureAnswers(state), state.foundations, reservedRefs(state.answers.target), state.dependencies)
   const set: Set = (v) => dispatch({ type: 'setAnswer', id: q.answerId, value: v })
@@ -236,7 +236,8 @@ export function QuestionField({ question: q, page }: { question: Question; page?
       </p>
     </>
   )
-  if (q.inheritsFrom) return <InheritedField q={q} source={q.inheritsFrom} id={id} describedBy={describedBy} notes={notes} />
+  // A kept question renders the loaded file's value, not its source's, so it shows as a plain field with KEPT_NOTE.
+  if (q.inheritsFrom && !kept) return <InheritedField q={q} source={q.inheritsFrom} id={id} describedBy={describedBy} notes={notes} />
   return (
     <div className="row">
       {labelled ? <span className="label">{q.label}</span> : <label htmlFor={id}>{q.label}</label>}

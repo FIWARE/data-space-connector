@@ -2,6 +2,7 @@
 import { PinKind, type Pin } from '../api/render'
 import { useStore } from '../state/context'
 import { answerFieldId, sourceFieldId } from '../state/openQuestions'
+import { isStageId } from '../state/stageIds'
 import { answerLabelText, LEAF_PIN_HINT, PINNED_LABEL, PINS_HEADING, PINS_HINT, RESET_PIN_LABEL, SOURCES_LABEL, wouldDerive } from './pinsText'
 
 const NOT_SET = '—'
@@ -16,7 +17,8 @@ function PinItem({ pin }: { pin: Pin }) {
   const { dispatch } = useStore()
   const label = answerLabelText({ id: pin.id ?? (pin.foundation || pin.path) ?? '', label: pin.label, stage: pin.stage })
   const answer = pin.kind === PinKind.Answer && pin.id !== undefined
-  const field = answer ? answerFieldId(pin.id as string) : pin.foundation !== '' ? sourceFieldId(pin.foundation) : undefined
+  // An id the bundle does not know (stage '') has no field to focus, e.g. a feature switch's `feature.<id>`.
+  const field = answer ? answerFieldId(pin.id as string) : pin.foundation !== '' && isStageId(pin.stage) ? sourceFieldId(pin.foundation) : undefined
   const inherited = shown(pin.inherited)
   return (
     <li>
@@ -28,11 +30,15 @@ function PinItem({ pin }: { pin: Pin }) {
       {pin.sources.length > 0 && (
         <span className="hint">
           {SOURCES_LABEL}{' '}
-          {pin.sources.map((s) => (
-            <button key={s.id} type="button" className="link" onClick={() => dispatch({ type: 'focusField', field: sourceFieldId(s.id) })}>
-              {answerLabelText(s)}
-            </button>
-          ))}
+          {pin.sources.map((s) =>
+            isStageId(s.stage) ? (
+              <button key={s.id} type="button" className="link" onClick={() => dispatch({ type: 'focusField', field: sourceFieldId(s.id) })}>
+                {answerLabelText(s)}
+              </button>
+            ) : (
+              <span key={s.id}>{answerLabelText(s)}</span>
+            ),
+          )}
         </span>
       )}
       {field !== undefined && (

@@ -2,7 +2,7 @@
 import { api } from './client'
 import type { FoundationOption, TargetRef } from './foundations'
 import type { Profile } from './profile'
-import type { AnswerLabel } from './render'
+import type { KnownAnswerLabel } from './render'
 
 /** A question's declared type, mirroring `model.QuestionType`. */
 export type QuestionType = 'string' | 'url' | 'bool' | 'number' | 'integer' | 'enum' | 'stringList' | 'secretRef'
@@ -22,7 +22,7 @@ export interface Question {
   docs: string
   renders: TargetRef[]
   /** The foundation the field follows until overridden (ADR 0035); null for none. */
-  inheritsFrom: AnswerLabel | null
+  inheritsFrom: KnownAnswerLabel | null
 }
 
 /** One feature's page definition in catalogue order; `questions` is empty while it has nothing to configure yet. */

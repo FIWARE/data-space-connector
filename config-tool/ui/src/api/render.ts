@@ -52,8 +52,14 @@ export interface ChangeGroup {
 export interface AnswerLabel {
   id: string
   label: string
-  stage: StageId
+  stage: StageId | typeof NO_STAGE
 }
+
+/** The stage the server sends for an id the bundle does not know, such as a feature switch's `feature.<id>`. */
+export const NO_STAGE = ''
+
+/** An AnswerLabel of an id the bundle knows, as a validated `inheritsFrom` source always is. */
+export type KnownAnswerLabel = AnswerLabel & { stage: StageId }
 
 /** Whether a pin is a given answer or a hand edit of the loaded file, mirroring `render.PinKind`. */
 export const PinKind = { Answer: 'answer', Leaf: 'leaf' } as const
@@ -71,24 +77,18 @@ export interface Pin {
   sources: AnswerLabel[]
   foundation: string
   label: string
-  stage: StageId
+  stage: StageId | typeof NO_STAGE
 }
 
 /** An unanswered derived answer whose resolved value changed, mirroring `render.DerivedChange`; null is unresolved. */
-export interface DerivedChange {
-  id: string
-  label: string
-  stage: StageId
+export interface DerivedChange extends AnswerLabel {
   before: unknown
   after: unknown
 }
 
 /** A given answer kept while its derived value moved: *pinned, not updated*. `before`/`after` are the derived values,
  *  empty when nothing derives. */
-export interface PinnedAnswer {
-  id: string
-  label: string
-  stage: StageId
+export interface PinnedAnswer extends AnswerLabel {
   kept: unknown
   before: string
   after: string

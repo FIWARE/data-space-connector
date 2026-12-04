@@ -6,7 +6,7 @@ import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { Environment, TargetType, type Target } from '../state/answers'
 import type { FeatureState } from '../api/profile'
-import { PinKind, type Pin, type RenderResult } from '../api/render'
+import { NO_STAGE, PinKind, type Pin, type RenderResult } from '../api/render'
 import type { FieldId } from '../state/openQuestions'
 import { initialState, type AppliedRoleChange, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
@@ -333,7 +333,18 @@ describe('Review', () => {
       stage: StageId.Configuration,
     }
     const TWO_SOURCES: Pin = { ...OVERRIDDEN, sources: [labelOf('domain.base'), STATUS_SOURCE] }
-    const LEAF: Pin = { kind: PinKind.Leaf, path: 'did.port', value: '3001', inherited: '3000', sources: [], foundation: '', label: '', stage: StageId.Foundations }
+    const LEAF: Pin = { kind: PinKind.Leaf, path: 'did.port', value: '3001', inherited: '3000', sources: [], foundation: '', label: '', stage: NO_STAGE }
+    // A hand-edited feature switch: neither its foundation nor its source is an id the bundle labels.
+    const FEATURE_LEAF: Pin = {
+      kind: PinKind.Leaf,
+      path: 'keycloak.enabled',
+      value: false,
+      inherited: true,
+      sources: [{ id: 'identity.issuer', label: '', stage: NO_STAGE }],
+      foundation: 'feature.identity.issuer',
+      label: '',
+      stage: NO_STAGE,
+    }
     const PROFILE_PIN: Pin = {
       kind: PinKind.Answer,
       id: 'resources.profile',
@@ -378,6 +389,16 @@ describe('Review', () => {
       expect(within(row).queryByRole('button', { name: new RegExp(`^${RESET_PIN_LABEL}`) }) !== null).toBe(resettable)
       expect(within(row).queryByText(LEAF_PIN_HINT) !== null).toBe(!resettable)
       if (pin.kind === PinKind.Leaf) expect(row).toHaveTextContent(pin.path as string)
+    })
+
+    it('names an unlabelled leaf pin by its id, without a stage or a link', async () => {
+      renderPins([FEATURE_LEAF])
+      await screen.findByRole('heading', { level: 3, name: PINS_HEADING })
+      const row = pinsList().getByRole('listitem')
+      expect(row).toHaveTextContent(FEATURE_LEAF.foundation)
+      expect(row).toHaveTextContent(`${SOURCES_LABEL} identity.issuer`)
+      expect(row).not.toHaveTextContent('Stage')
+      expect(within(row).queryAllByRole('button')).toHaveLength(0)
     })
 
     it('links an answered resource profile to the Stage 1 environment field', async () => {

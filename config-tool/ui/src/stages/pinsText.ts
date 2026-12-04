@@ -1,6 +1,6 @@
 /** UI copy of S7 Review's "Set by hand" section, apart from the component so fast refresh keeps working. */
 import type { AnswerLabel } from '../api/render'
-import { stageNumber, StageId } from '../state/stageIds'
+import { isStageId, stageNumber, StageId } from '../state/stageIds'
 
 /** Heading of the section. */
 export const PINS_HEADING = 'Set by hand'
@@ -26,8 +26,9 @@ export function stageLabelText(stage: number, label: string): string {
   return `Stage ${stage} · ${label}`
 }
 
-/** An answer id by its server-sent label, prefixed with its stage unless Stage 3 asks it; the id when the bundle has no label. */
+/** An answer id by its server-sent label, prefixed with its stage unless Stage 3 asks it or the bundle does not know
+ *  it; the id when the bundle has no label. */
 export function answerLabelText(entry: AnswerLabel): string {
   const label = entry.label || entry.id
-  return entry.stage === StageId.Foundations ? label : stageLabelText(stageNumber(entry.stage), label)
+  return !isStageId(entry.stage) || entry.stage === StageId.Foundations ? label : stageLabelText(stageNumber(entry.stage), label)
 }
