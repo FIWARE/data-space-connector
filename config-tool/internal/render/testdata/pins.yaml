@@ -1,0 +1,21 @@
+# A host whose default reads two answers, so its pin depends on both.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [portal]
+foundations:
+  - id: domain.base
+    stage: foundations
+    type: domain
+    label: Base domain
+  - id: portal.prefix
+    stage: foundations
+    type: string
+    label: Portal prefix
+  - id: host.portal
+    stage: foundations
+    type: hostname
+    default: "{{ .portal.prefix }}.{{ .domain.base }}"
+    label: Portal host
+    targets:
+      - {path: portal.host, fn: copy, args: ["{{ .host.portal }}"]}

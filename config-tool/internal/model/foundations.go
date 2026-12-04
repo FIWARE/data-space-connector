@@ -308,6 +308,8 @@ type CompiledFoundation struct {
 	defaultGate []string
 	// inheritsFrom is a feature question's inherited source; see InheritsFrom.
 	inheritsFrom string
+	// label is the declared label, a per-row question's row label appended; see Bundle.AnswerLabel.
+	label string
 }
 
 // CompiledDefault is one entry of a foundation's ordered defaults: a template, or a constant, applied while When holds.
@@ -478,6 +480,23 @@ func (b Bundle) Foundation(id string) (CompiledFoundation, bool) {
 		return CompiledFoundation{}, false
 	}
 	return b.foundations[i], true
+}
+
+// targetFieldLabels are the Stage 1 labels of the reserved refs, as ui/src/stages/Target.tsx shows them.
+var targetFieldLabels = map[string]string{
+	FieldTargetEnvironment: "Environment",
+	RefTargetRelease:       "Release name",
+	RefTargetNamespace:     "Namespace",
+}
+
+// AnswerLabel is the label and stage of answer id: a compiled foundation, synthetic ones included, or a reserved ref
+// (a Stage 1 field). False when the bundle knows neither.
+func (b Bundle) AnswerLabel(id string) (string, Stage, bool) {
+	if l, ok := targetFieldLabels[id]; ok {
+		return l, StageTarget, true
+	}
+	f, ok := b.Foundation(id)
+	return f.label, f.Stage, ok
 }
 
 // FoundationOrder lists the foundation ids so that each comes after the answers its Refs name; ties
@@ -768,7 +787,7 @@ func compileFoundation(f Foundation, topLevelKeys []string) (CompiledFoundation,
 	if !f.Type.IsString() && (f.Default != "" || f.DefaultWhen != nil || f.Prefix != "") {
 		return CompiledFoundation{}, fmt.Errorf("a %s takes no default, defaultWhen or prefix", f.Type)
 	}
-	c := CompiledFoundation{ID: f.ID, Stage: f.Stage, Type: f.Type, Group: group, Options: f.Options, Features: f.Features}
+	c := CompiledFoundation{ID: f.ID, Stage: f.Stage, Type: f.Type, Group: group, Options: f.Options, Features: f.Features, label: f.Label}
 	if f.DefaultWhen != nil && f.Default == "" {
 		return CompiledFoundation{}, fmt.Errorf("defaultWhen needs a default")
 	}

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -14,10 +15,12 @@ const (
 	hostStatusList   = "host.statusList"
 	serverDomainID   = "identity.statuslist.serverDomain"
 	serverDomainPath = "statusListServer.env.serverDomain"
-	statusListID     = "identity.statuslist"
-	pinnedDomain     = "status.pinned.example.net"
-	hostPinned       = "status.host.example.net"
-	verificationID   = "access.verification"
+	// serverDomainLabel is serverDomainID's label in the shipped bundle.
+	serverDomainLabel = "Status list server domain"
+	statusListID      = "identity.statuslist"
+	pinnedDomain      = "status.pinned.example.net"
+	hostPinned        = "status.host.example.net"
+	verificationID    = "access.verification"
 
 	// inheritFixture's questions inherit a host, an infra answer and a release-derived name.
 	inheritFixture = "testdata/inherit.yaml"
@@ -108,8 +111,8 @@ func TestInheritedTypeMismatch(t *testing.T) {
 	if _, err := DerivedDiff(b, p, withAnswers(p, map[string]any{domainBase: otherDomain}), model.Bundle{}); err != nil {
 		t.Errorf("DerivedDiff: %v", err)
 	}
-	if _, err := HandSet(b, p, model.Bundle{}); err != nil {
-		t.Errorf("HandSet: %v", err)
+	if _, err := Pins(b, p, Tree{}, model.Bundle{}); err != nil {
+		t.Errorf("Pins: %v", err)
 	}
 }
 
@@ -119,12 +122,14 @@ func TestInheritedPins(t *testing.T) {
 	src, _ := b.Foundation(hostStatusList)
 	before, after := hostOn(t, b, src, referenceDomain), hostOn(t, b, src, otherDomain)
 	pinned := onProvider(map[string]any{domainBase: otherDomain, serverDomainID: pinnedDomain})
-	hand, err := HandSet(b, pinned, model.Bundle{})
+	pins, err := Pins(b, pinned, Tree{}, model.Bundle{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (HandSetAnswer{ID: serverDomainID, Value: pinnedDomain, Derived: after}); !slices.Contains(hand, want) {
-		t.Errorf("HandSet = %+v, want it to hold %+v", hand, want)
+	want := Pin{Kind: PinAnswer, ID: serverDomainID, Value: pinnedDomain, Inherited: after, Sources: []string{hostStatusList},
+		Foundation: serverDomainID, Label: serverDomainLabel, Stage: model.StageConfiguration}
+	if !slices.ContainsFunc(pins, func(p Pin) bool { return reflect.DeepEqual(p, want) }) {
+		t.Errorf("Pins = %+v, want it to hold %+v", pins, want)
 	}
 	tests := []struct {
 		name       string
@@ -220,15 +225,15 @@ func TestSilencedNotListed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hand, err := HandSet(tc.bundle, next, cat)
+			pins, err := Pins(tc.bundle, next, Tree{}, cat)
 			if err != nil {
 				t.Fatal(err)
 			}
 			listed := slices.ContainsFunc(diff.Rederived, func(c DerivedChange) bool { return c.ID == tc.id })
 			if tc.pin {
 				listed = slices.ContainsFunc(diff.Pinned, func(c PinnedAnswer) bool { return c.ID == tc.id })
-				if handSet := slices.ContainsFunc(hand, func(h HandSetAnswer) bool { return h.ID == tc.id }); handSet != tc.want {
-					t.Errorf("HandSet lists %s: %t, want %t", tc.id, handSet, tc.want)
+				if pinned := slices.ContainsFunc(pins, func(p Pin) bool { return p.ID == tc.id }); pinned != tc.want {
+					t.Errorf("Pins lists %s: %t, want %t", tc.id, pinned, tc.want)
 				}
 			}
 			if listed != tc.want {

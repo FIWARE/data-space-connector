@@ -362,13 +362,13 @@ func TestAnswerListsSkipInfrastructure(t *testing.T) {
 			prev.Model = profile.ModelRef{Chart: b.Chart, Version: b.Version}
 			next := prev
 			next.Answers = map[string]any{domainBase: otherBase}
-			hand, err := HandSet(b, next, model.Bundle{})
+			hand, err := Pins(b, next, Tree{}, model.Bundle{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, h := range hand {
 				if model.IsInfraID(h.ID) {
-					t.Errorf("HandSet lists %s", h.ID)
+					t.Errorf("Pins lists %s", h.ID)
 				}
 			}
 			diff, err := DerivedDiff(b, prev, next, model.Bundle{})

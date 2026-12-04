@@ -315,6 +315,11 @@ func checkImpliedBy(d Dependency, catalogue []Feature) error {
 	return nil
 }
 
+// rowLabel labels a question expanded for one ingress or component row.
+func rowLabel(question, row string) string {
+	return question + " (" + row + ")"
+}
+
 // InfraModeID is the synthetic answer id of dependency dep's mode.
 func InfraModeID(dep string) string {
 	return InfraIDPrefix + dep + idSeparator + ModeQuestion
@@ -765,6 +770,7 @@ func compileComponents(d Dependency, questions []CompiledFoundation, seen map[st
 			if err != nil {
 				return nil, nil, nil, fmt.Errorf("%s: %s: %w", qw, r.ID, err)
 			}
+			c.label = rowLabel(q.Label, r.Label)
 			fs = append(fs, c)
 			asked[c.ID] = c.AskedWhen
 			if q.Requirement != nil {
@@ -1091,7 +1097,7 @@ func compileIngressQuestion(dep string, q IngressQuestion, r ingressRow, fs []Co
 	if err != nil {
 		return CompiledFoundation{}, err
 	}
-	c.Group = ""
+	c.Group, c.label = "", rowLabel(q.Label, r.Label)
 	if q.Replaces {
 		def, isConst, err := replacedDefault(fs, path)
 		if err != nil {
