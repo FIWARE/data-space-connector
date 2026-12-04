@@ -1,5 +1,5 @@
 /** Open questions: fields left unanswered or deliberately marked "ask later", each counted once. */
-import type { FeatureQuestions } from '../api/configuration'
+import type { FeatureQuestions, Page } from '../api/configuration'
 import type { Foundation } from '../api/foundations'
 import type { Dependency } from '../api/infrastructure'
 import { TargetType, type Target } from './answers'
@@ -200,6 +200,11 @@ function configurationOpen(state: AppState): AnswerFieldId[] {
     const missing = currentPage(p, state.questions, state.answers.values).missing
     return p.questions.map(answerFieldId).filter((id) => marked.includes(id) || missing.includes(answerId(id)))
   })
+}
+
+/** The open Stage 6 questions of one page, counted as `openQuestions` lists them; Stage 5's `⚙ n` marker shows it. */
+export function pageOpenCount(state: AppState, page: Page): number {
+  return configurationOpen(state).filter((id) => page.questions.includes(answerId(id))).length
 }
 
 // Only what Stage 4 asks right now counts: an inactive mode's or a hidden question's answer and marker are kept for a

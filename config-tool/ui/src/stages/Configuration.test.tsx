@@ -38,7 +38,7 @@ import {
   underivedText,
 } from './configurationText'
 import { NEED_CONFIGURATION_ID } from './Features'
-import { needConfigurationText } from './featuresText'
+import { needConfigurationText, QUESTIONS_LEGEND, questionsMarker } from './featuresText'
 
 const ON: FeatureState = { enabled: true, source: 'preset' }
 const OFF: FeatureState = { enabled: false, source: 'user' }
@@ -287,6 +287,35 @@ describe('Stage 5 counter and Review', () => {
     await userEvent.click(railStage(/\d Features/))
     await waitFor(() => expect(needCounter()).toHaveTextContent(needConfigurationText(1)))
     expect(within(featureRow(CATALOGUE_TRACING.title)).queryByLabelText(NEEDS_CONFIGURATION)).not.toBeInTheDocument()
+  })
+
+  const markerOf = (title: string) => featureRow(title).querySelector('.questions')
+  const BROKER_OFF: AppState = { ...onStage(StageId.Features), answers: { ...THREE_ON.answers, features: { ...THREE_ON.answers.features, [BROKER.feature]: OFF } } }
+
+  it.each<[string, AppState, [string, string | null][], boolean]>([
+    ['an unanswered required one', onStage(StageId.Features), [[CATALOGUE_TRACING.title, questionsMarker(1)], [CATALOGUE_BROKER.title, questionsMarker(0)]], true],
+    ['a marked one', { ...onStage(StageId.Features), open: [`answers.${MODE.answerId}`] }, [[CATALOGUE_BROKER.title, questionsMarker(1)]], true],
+    ['none once the required one is answered', onStage(StageId.Features, { [ENDPOINT.answerId]: 'collector:4317' }), [[CATALOGUE_TRACING.title, questionsMarker(0)]], false],
+    ['no marker while the feature is off', BROKER_OFF, [[CATALOGUE_BROKER.title, null]], true],
+  ])('marks each on feature with its open questions: %s', async (_, state, rows, legend) => {
+    renderStage(state)
+    await within(await pageEntries()).findAllByRole('button')
+    await screen.findByRole('checkbox', { name: CATALOGUE_TRACING.title })
+    for (const [title, marker] of rows) {
+      if (marker === null) expect(markerOf(title)).toBeNull()
+      else await waitFor(() => expect(markerOf(title)?.textContent).toBe(marker))
+    }
+    expect(screen.queryByText(QUESTIONS_LEGEND) !== null).toBe(legend)
+  })
+
+  it('drops the open count from the marker once the page is answered', async () => {
+    renderStage(onStage(StageId.Features))
+    await waitFor(() => expect(markerOf(CATALOGUE_TRACING.title)?.textContent).toBe(questionsMarker(1)))
+    await showPage(TRACING.title)
+    await userEvent.type(screen.getByLabelText(ENDPOINT.label), 'collector:4317')
+    await userEvent.click(railStage(/\d Features/))
+    await waitFor(() => expect(markerOf(CATALOGUE_TRACING.title)?.textContent).toBe(questionsMarker(0)))
+    expect(screen.queryByText(QUESTIONS_LEGEND)).not.toBeInTheDocument()
   })
 
   it('hides the counter when no page needs configuration', async () => {

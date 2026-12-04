@@ -14,6 +14,7 @@ import {
   needsText,
   onBecauseText,
   overrideText,
+  questionsMarker,
   turnOffAllLabel,
   unmetNeedText,
 } from './featuresText'
@@ -134,5 +135,14 @@ describe('needConfigurationText', () => {
     [3, '3 features need configuration'],
   ])('counts %i', (n, want) => {
     expect(needConfigurationText(n)).toBe(want)
+  })
+})
+
+describe('questionsMarker', () => {
+  it.each<[number, string]>([
+    [0, '⚙'],
+    [2, '⚙ 2'],
+  ])('marks %i open questions', (n, want) => {
+    expect(questionsMarker(n)).toBe(want)
   })
 })

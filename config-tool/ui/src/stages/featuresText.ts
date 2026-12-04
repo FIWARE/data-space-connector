@@ -57,12 +57,12 @@ export function needConfigurationText(n: number): string {
   return n === 1 ? '1 feature needs configuration' : `${n} features need configuration`
 }
 
-/** The marker of a feature with open questions on step 6. */
+/** The marker of an on feature whose step 6 page has questions; bare when none of them is open. */
 export function questionsMarker(open: number): string {
-  return `⚙ ${open}`
+  return open > 0 ? `⚙ ${open}` : '⚙'
 }
 
-/** The footer legend of the ⚙ marker, shown only while a feature has open questions. */
+/** The footer legend of the ⚙ marker, shown only while an on feature has open questions. */
 export const QUESTIONS_LEGEND = '⚙ n = n questions still open on step 6'
 
 /** Titles as prose: "A", "A and B", "A, B and C". */

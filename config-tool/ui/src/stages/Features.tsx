@@ -6,6 +6,7 @@ import { toProfile, type FeatureState, type Profile } from '../api/profile'
 import { recommends, type Feature, type FeatureChange, type Role as RoleDef } from '../api/roles'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { currentPages, needsConfiguration } from '../state/configuration'
+import { pageOpenCount } from '../state/openQuestions'
 import { repositoryDocUrl } from '../links'
 import { useStore } from '../state/context'
 import { deliberateLabel } from '../state/deliberate'
@@ -162,6 +163,7 @@ function FeatureRow({
   explanation,
   error,
   needsConfiguration,
+  openQuestions,
   onToggle,
   onStage4,
 }: {
@@ -179,6 +181,8 @@ function FeatureRow({
   error?: string
   /** Whether the feature is on and its Stage 6 page still needs configuration. */
   needsConfiguration: boolean
+  /** Open questions on the feature's Stage 6 page; absent while it is off or its page has no questions. */
+  openQuestions?: number
   onToggle: () => void
   onStage4: () => void
 }) {
@@ -218,7 +222,7 @@ function FeatureRow({
             <span className="badge" id={`${id}-badge`}>
               {[badgeText(choice.offer, role.title), needs.length > 0 && needsText(needs)].filter(Boolean).join(' · ')}
             </span>
-            {feature.questions > 0 && <span className="questions">{questionsMarker(feature.questions)}</span>}
+            {openQuestions !== undefined && <span className="questions">{questionsMarker(openQuestions)}</span>}
           </span>
           <span id={`${id}-summary`}>{feature.summary}</span>
           {choice.deliberate && (
@@ -420,14 +424,14 @@ function FeatureList({ roleId }: { roleId: string }) {
   const titleOf = (dependency: string) => state.dependencies?.find((d) => d.id === dependency)?.title ?? dependency
   const featureTitle = (id: string) => catalogue.features.find((f) => f.id === id)?.title ?? id
   const on = choices.filter((choice) => choice.enabled).length
-  const anyQuestions = titled.some(({ feature }) => feature.questions > 0)
-  // The pages lag a toggle until they are re-listed, so a feature just turned off must not keep its dot.
+  // The pages lag a toggle until they are re-listed, so a feature just turned off must not keep its dot or marker.
   const enabled = new Set(choices.filter((choice) => choice.enabled).map((choice) => choice.id))
-  const pending = new Set(
-    currentPages(state.pages, state.questions, state.answers.values)
-      .filter((p) => enabled.has(p.feature) && needsConfiguration(p))
-      .map((p) => p.feature),
+  const pages = currentPages(state.pages, state.questions, state.answers.values).filter(
+    (p) => enabled.has(p.feature) && p.questions.length > 0,
   )
+  const pending = new Set(pages.filter(needsConfiguration).map((p) => p.feature))
+  const open = new Map(pages.map((p) => [p.feature, pageOpenCount(state, p)]))
+  const anyOpen = [...open.values()].some((n) => n > 0)
 
   return (
     <div role="group" aria-label="Features" aria-busy={queued > 0}>
@@ -451,6 +455,7 @@ function FeatureList({ roleId }: { roleId: string }) {
                   explanation={explained?.feature === feature.id ? explanationText(explained.changes, featureTitle) : undefined}
                   error={refused[feature.id]}
                   needsConfiguration={pending.has(feature.id)}
+                  openQuestions={open.get(feature.id)}
                   onToggle={() => toggle(feature, choice)}
                   onStage4={() => dispatch({ type: 'goTo', stage: StageId.Infrastructure })}
                 />
@@ -465,7 +470,7 @@ function FeatureList({ roleId }: { roleId: string }) {
       <p className="hint" role="status" id={NEED_CONFIGURATION_ID}>
         {pending.size > 0 && needConfigurationText(pending.size)}
       </p>
-      {anyQuestions && <p className="hint">{QUESTIONS_LEGEND}</p>}
+      {anyOpen && <p className="hint">{QUESTIONS_LEGEND}</p>}
       {asking && (
         <ToggleDialog
           asking={asking}

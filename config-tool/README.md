@@ -1077,8 +1077,9 @@ Contracts, Marketplace, Interoperability, Consent, Trust anchor, Observability) 
 ([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md)). Each row has a checkbox, the title, the one-line
 `summary` (which names no component) and a badge: *required*, *recommended*, *optional* or *not offered for <Role>*,
 followed by one *needs …* hint naming the `needs` dependencies by their Stage 4 titles (their ids until Stage 4 has
-loaded), e.g. *needs PostgreSQL and Vault*. `⚙ n` appears only for a feature with open
-questions on step 6. A *Values keys* disclosure, closed by default, lists the owned `keys` under *Owns*, the
+loaded), e.g. *needs PostgreSQL and Vault*. An on feature whose step 6 page has questions shows `⚙ n`, where n
+counts that page's open questions (required and unanswered, or marked *ask later*), or a bare `⚙` when none is open; a
+feature that is off shows none. A *Values keys* disclosure, closed by default, lists the owned `keys` under *Owns*, the
 `renders` as `path: value` under *Writes while on* and, for `whenDisabled: render`, `path: off` under *Writes while
 off*. The footer counts *n of m features on* for the target chart.
 
