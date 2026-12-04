@@ -286,8 +286,9 @@ another needs asks, and offers to turn both off; so does a change that overrides
 values file. A feature whose Stage 4 dependency has no mode says so and links Stage 4
 ([ADR 0033](../adr/0033-config-tool-feature-resolution.md), [Resolving toggles](FEATURE_MODEL.md#resolving-toggles)).
 
-Features that are enabled but not yet configured carry a dot; the counter in the footer reads
-`3 features need configuration`.
+Features that are enabled but not yet configured carry a mark; the counter in the footer reads
+`3 features need configuration`. It counts the Stage 6 pages that have questions and are not *configured*
+([ADR 0034](../adr/0034-config-tool-feature-configuration.md)).
 
 ## Stage 6 — Feature configuration
 
@@ -304,6 +305,13 @@ One page per enabled feature, in dependency order, each with:
 
 A feature can be left unconfigured: it keeps the chart defaults and is listed at review as
 *"using defaults"*.
+
+Each page is an entry in the rail, and every field has *Ask later*. A question's chart default is shown, never
+pre-filled, so an unanswered question writes no key. A page is *using defaults*, *incomplete* (a required question is
+unanswered) or *configured*. With a role, a feature that is off contributes no key at all, its Stage 3 and Stage 4
+targets included ([ADR 0034](../adr/0034-config-tool-feature-configuration.md),
+[Configuring a feature](FEATURE_MODEL.md#configuring-a-feature)). Inherited fields and *Advanced* come with US-5.4
+and US-5.7.
 
 The heaviest page is **credential issuance**: the Keycloak realm, its clients, the credential
 types the data space defined (from stage 3), the claims each one carries, and the users or

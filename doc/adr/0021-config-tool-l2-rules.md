@@ -87,7 +87,7 @@ names are the user's, so the tool cannot own them.
   `fdsc-edc.common.config.edc.participant.id`, as `values.yaml` requires. That is accepted until US-8.11 owns the
   pair; a render test pins it.
 - The fdsc-edc targets are not feature-gated (US-5.3), so every render emits them. They are inert while the
-  component is off and never add a workload.
+  component is off and never add a workload. Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) § 4 for profiles with a role.
 
 ## Alternatives
 

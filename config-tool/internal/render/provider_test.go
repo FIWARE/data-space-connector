@@ -97,9 +97,9 @@ var providerExclusions = []exclusion{
 	{regexp.MustCompile(`^keycloak\.realm\.clients\[\d+\]\.`), []string{domainBase, didValueID, hostDIDID},
 		"US-5.5", "realm clients belong to the realm; the list carries content no foundation owns"},
 	{regexp.MustCompile(`^fdsc-dashboard\.auth\.config\.providers\[\d+\]\.issuer$`), domainOnly,
-		"US-5.3", "the dashboard's feature page; the list carries content no foundation owns"},
+		"US-5.7", "no question covers it, so the dashboard page's Advanced section; the list carries content no foundation owns"},
 	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.tpp\.transfers\.host$`), domainOnly,
-		"US-5.3", "the DSP feature page; TPP's in-cluster back-channel to Rainbow, which local k3s reaches through nip.io"},
+		"US-5.7", "no question covers it, so the DSP page's Advanced section; TPP's in-cluster back-channel to Rainbow, which local k3s reaches through nip.io"},
 	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.deployment\.initContainers\[\d+\]\.args\[\d+\]$`), didOnly,
 		"US-3.3", "a k3s-local registration at the in-cluster TIR; no chart key, see ADR 0022"},
 	{regexp.MustCompile(`^registration\.issuer\[\d+\]\.did$`), didOnly,
@@ -107,9 +107,9 @@ var providerExclusions = []exclusion{
 	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.odrl-pap\.additionalEnvVars\[\d+\]\.value$`), didOnly,
 		"US-5.6", "an env list with other content"},
 	{regexp.MustCompile(`^marketplace\.bizEcosystemLogicProxy\.additionalEnvVars\[\d+\]\.value$`), didOnly,
-		"US-5.3", "an env list with other content"},
+		"US-5.6", "the BAE's SIOP client id at the verifier; an env list with other content"},
 	{regexp.MustCompile(`^fdsc-dashboard\.auth\.config\.providers\[\d+\]\.clientId$`), didOnly,
-		"US-5.3", "the dashboard's feature page; the list carries content no foundation owns"},
+		"US-5.7", "no question covers it, so the dashboard page's Advanced section; the list carries content no foundation owns"},
 	{regexp.MustCompile(`^keycloak\.signingKey\.did$`), didOnly,
 		"US-5.5", "alone it yields a java-keystore provider without store, password, alias or algorithm"},
 	{regexp.MustCompile(`^keycloak\.realm\.verifiableCredentials\..+\.protocolMappers\[\d+\]\.config\.staticValue$`), didOnly,
@@ -511,8 +511,8 @@ func TestProviderDIDMethod(t *testing.T) {
 	}
 }
 
-// TestChartOnlyTargetsUngated pins the accepted state that the fdsc-edc DID targets ignore the dsp.edc
-// feature; US-5.3 replaces it with a gated test.
+// TestChartOnlyTargetsUngated pins that, without a role, the fdsc-edc DID targets ignore the dsp.edc feature
+// (ADR 0034 § 4); TestFeatureGate in gating_test.go covers the gated case.
 func TestChartOnlyTargetsUngated(t *testing.T) {
 	p := profile.Profile{
 		Answers:  map[string]any{domainBase: referenceDomain, didValueID: referenceDID},

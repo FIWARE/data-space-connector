@@ -154,7 +154,8 @@ has no mode or whose source is `detected`, never a user's or a loaded choice.
   `market.local`) never gets a `set`, and a `detected` choice on it is reset, also when a feature change hides it.
   Render is not feature-gated until US-5.3, so a hidden `mongo` would otherwise render `mongo-operator.enabled` and
   `managedMongo.enabled` that the user never saw. A user's or loaded choice on it is untouched. Each Stage 4 visit
-  re-applies the stored scan, so turning the feature on later pre-selects without a new scan.
+  re-applies the stored scan, so turning the feature on later pre-selects without a new scan. Since [ADR 0034](0034-config-tool-feature-configuration.md)
+  a role's render drops a hidden dependency's targets too; the reset still covers profiles without a role.
 - **Another cluster.** A change of the kubeconfig or the context on Target, or a switch to a `file` target, resets every
   `detected` choice in the same reducer step that clears the session's scan. A release or namespace change on the same
   context keeps them until the re-scan replaces them. So every `detected` choice comes from the current context, and

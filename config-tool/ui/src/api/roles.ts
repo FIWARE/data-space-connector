@@ -65,7 +65,7 @@ export interface Feature {
   needs: string[]
   /** Repo path into the role guides, optionally with an #anchor; empty when none. */
   docs: string
-  /** How many questions the feature asks; 0 until US-5.3. */
+  /** How many Stage 6 questions the feature asks. */
   questions: number
 }
 

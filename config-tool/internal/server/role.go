@@ -59,7 +59,7 @@ type featureBody struct {
 	Renders []featureRenderBody `json:"renders"`
 	Needs   []string            `json:"needs"`
 	Docs    string              `json:"docs"`
-	// Questions counts the feature's own questions; 0 until US-5.3.
+	// Questions counts the feature's Stage 6 questions (ADR 0034).
 	Questions int `json:"questions"`
 }
 
