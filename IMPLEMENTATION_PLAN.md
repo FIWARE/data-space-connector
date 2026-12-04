@@ -23,8 +23,11 @@ link, *Override* and *Reset*. Review shows the pin report.
   rendering `statusListServer.env.serverDomain`. That target moves off `host.statusList`, so an unanswered profile
   renders the same bytes as today. Bump the bundle `revision` 36 → 37.
 - **Loading.** A recognized question value that equals its inherited value is not seeded as an answer, so loading a
-  generated file does not pin it. A value that differs is seeded and is reported as a pin. One Go function decides
-  this; the server flags the answer in the load report and the UI only reads the flag.
+  generated file does not pin it. A value that differs is seeded and is reported as a pin. Only values the seed
+  *adds* are judged: an answer already given (a saved override, a session edit) is never dropped, even when it equals
+  the derived value. The derived value is computed over the merged answers, given answers winning, exactly as
+  `load.SeedAnswers` merges them. One Go function decides this; the server flags the answer in the load report and
+  the UI only reads the flag, and only on a fresh load (see Step 4 for the root-change re-read).
 - **What counts as an answer pin stays US-3.4's `HandSet` rule, unchanged:** a given answer of a foundation that has
   a default with a non-empty `DefaultRefs()`, `infra.*` ids excluded. `DefaultRefs()` includes reserved refs and
   `defaultWhen`/`AskedWhen` condition ids, so an answered `resources.profile` (← `target.environment`) stays a pin,
@@ -82,17 +85,25 @@ a new `internal/render/seed.go`, `internal/load/load.go` (`Answer.Inherited` onl
   - `HandSet` lists the pinned question. `DerivedDiff` lists it as *pinned, not updated*, and as *re-derived* after
     a reset.
   - `provider_test.go` stays green against `k3s/provider.yaml` with the target moved.
-- Loading: add one core helper, `render.InheritedAnswers(b, answers) []string`. It returns the ids of the given
-  answers of `inheritsFrom` questions whose value equals the value derived over the other answers. It lives in
-  `render`, not `load`, because `render` already imports `load`. This is the only implementation of the rule; both
-  callers use it:
-  - `internal/server/profile.go`, right after `load.SeedAnswers`, deletes those ids from the opened profile's answers;
-  - the `POST /api/load` handler (and the re-read on a root change) runs it over the report's answers and sets a new
-    `load.Answer.Inherited bool` (`json:"inherited,omitempty"`) on each returned entry. `load` only declares the
-    field; the server fills it, so `load` still does not import `render`.
+- Loading: add one core helper, `render.InheritedAnswers(b, given map[string]any, r load.Report) []string`. It
+  returns the ids of report answers of `inheritsFrom` questions that are **absent from `given`** and whose value
+  equals the question's value derived over `load.SeedAnswers(r, given)` with that id removed. Given answers are
+  therefore never judged, and they win over the report's when the source is derived. It lives in `render`, not
+  `load`, because `render` already imports `load`. This is the only implementation of the rule; both callers use it:
+  - `internal/server/profile.go` calls it with the profile's answers *before* `load.SeedAnswers`, then seeds and
+    deletes the returned ids from the result. A saved override stays, whatever value it has.
+  - the `POST /api/load` handler (fresh load and root-change re-read alike) calls it with `given == nil` and sets a
+    new `load.Answer.Inherited bool` (`json:"inherited,omitempty"`) on each returned entry. That judges against the
+    file's own answers, which is exactly the session a fresh load starts (`fileLoaded` seeds into empty answers).
+    `load` only declares the field; the server fills it, so `load` still does not import `render`. The request
+    shape of `POST /api/load` does not change.
 
-  Test both callers with one shared table: a generated `serverDomain` reloads unpinned (dropped / flagged), and a
-  hand-edited one reloads pinned (kept / not flagged).
+  Test both callers with one shared table:
+  - a generated `serverDomain` reloads unpinned (dropped / flagged);
+  - a hand-edited one reloads pinned (kept / not flagged);
+  - profile open: a saved override equal to the current derived value survives (not judged, because it is given);
+  - profile open: a file value equal to the file-derived value but different from the value derived with the
+    profile's own `host.statusList` is kept, because the profile's answer wins in the merge.
 - `internal/configuration`: add `Inherited []string` (unanswered inherited questions whose value resolves) and
   `Overridden []string` (answered inherited questions) to `Page`. An inherited value satisfies `Required`, so the
   question is not *missing*. It does not make the page *configured*: only given answers and kept values do. Update
@@ -185,8 +196,16 @@ Files: `config-tool/ui/src/api/render.ts`, `ui/src/api/configuration.ts`, `ui/sr
   of `labelOf(state.foundations, id)`, and names the stage for an entry from another stage (*Stage 6 · Status list
   server domain*). The entry stays in the Stage 3 diff, because the edit that moved it was made there.
   `FeatureConfiguration` adds *inherited* / *overridden* lines per page.
-- `seedAnswers` in `reducer.ts` skips report answers flagged `inherited` (Step 2). It does not compare values itself,
-  so the rule has a single Go implementation.
+- `seedAnswers` in `reducer.ts` takes an option to skip report answers flagged `inherited` (Step 2). It does not
+  compare values itself, so the rule has a single Go implementation.
+  - `fileLoaded` (`loadedAnswers`) skips flagged entries. It seeds into empty answers, so the server judged against
+    exactly the answers the session gets.
+  - `rootChanged` ignores the flag and seeds every entry that is not given yet, as today. The session already holds
+    answers that win over the file's, so the flag, judged against the file's own answers, may be wrong there: the
+    file's `serverDomain` could differ from what the session derives. Seeding it keeps the file's value. At worst a
+    value equal to the derived one becomes a visible pin in Review, with *Reset*, and is never silently replaced.
+    Sending the session's answers with the re-read was rejected: it would change the `POST /api/load` request shape
+    for a rare action.
 - Vitest, table-driven where possible:
   - the field follows its source until overridden, then never again;
   - reset restores the inherited value;
@@ -197,7 +216,8 @@ Files: `config-tool/ui/src/api/render.ts`, `ui/src/api/configuration.ts`, `ui/sr
   - Review: a pin with two `Sources` shows two links, and a leaf pin with none shows no source link;
   - Review: an answered `resources.profile` links its source to the Stage 1 environment field;
   - Review: an answer pin's *Reset* removes the answer, and a leaf pin shows the reload hint and no *Reset*;
-  - `seedAnswers` skips an entry flagged `inherited` and seeds the same entry unflagged.
+  - `fileLoaded` skips an entry flagged `inherited` and seeds the same entry unflagged;
+  - `rootChanged` seeds a flagged entry that is not given, and never overwrites a given one.
 
 Acceptance: `make ui`, `npm test` and `make lint` green.
 
@@ -212,15 +232,16 @@ Files: `doc/adr/0035-config-tool-inherited-fields.md`, `doc/adr/README.md` (inde
   - pin = given answer, so there is no profile field (cite ADR 0023 §1);
   - the type limits;
   - the `serverDomain` choice and the moved target;
-  - load seeding that drops values equal to the inherited ones, decided by `render.InheritedAnswers` alone; the UI
-    reads the report's `inherited` flag;
+  - load seeding that drops values equal to the inherited ones, decided by `render.InheritedAnswers` alone. Only
+    newly seeded values are judged, against the merged answers, so a saved override always survives open. The UI
+    reads the report's `inherited` flag on a fresh load only, and a root-change re-read seeds without it;
   - the single `render.Pins` report replacing `HandSet`, with plural `Sources` and server-sent labels (also on the
     Stage 3 derived diff);
   - the answer-pin rule kept from US-3.4: `Sources` include reserved refs and condition ids, so an answered
     `resources.profile` stays a pin;
   - leaf pins are reported but not reset from the tool, and why (ADR 0015: the profile does not copy overrides).
   It also lists the alternatives: a profile `pins:` field, a profile list of released leaf paths, a client-side copy
-  of the seeding rule, and bool/number inheritance.
+  of the seeding rule, sending the session's answers with a root-change re-read, and bool/number inheritance.
 - Run `make test` and `make lint` from `config-tool/`, plus `.github/scripts/check-links.sh` if docker is available.
 
 Acceptance: all suites and lint green; docs index lists ADR 0035.
