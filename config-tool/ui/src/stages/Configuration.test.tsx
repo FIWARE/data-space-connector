@@ -8,12 +8,19 @@ import { STAGES } from '../stages'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { catalogueFeature, mockApi, pagesOf, refusedFoundations, type FoundationAnswer, type PagesBody } from '../test/api'
+import { catalogueFeature, FOUNDATIONS, mockApi, pagesOf, refusedFoundations, type FoundationAnswer, type PagesBody } from '../test/api'
 import {
   ADD_ENTRY,
   chartKeysText,
   CLEAR_LABEL,
   CONFIGURATION_HEADING,
+  INHERITED_BADGE,
+  inheritedFromText,
+  inheritedText,
+  OVERRIDE_LABEL,
+  overriddenText,
+  RESET_INHERITED_LABEL,
+  wouldInherit,
   defaultText,
   KEPT_NOTE,
   NEEDS_CONFIGURATION,
@@ -38,13 +45,14 @@ import {
   underivedText,
 } from './configurationText'
 import { NEED_CONFIGURATION_ID } from './Features'
+import { FOUNDATIONS_HEADING, PINNED_BADGE } from './Foundations'
 import { needConfigurationText, QUESTIONS_LEGEND, questionsMarker } from './featuresText'
 
 const ON: FeatureState = { enabled: true, source: 'preset' }
 const OFF: FeatureState = { enabled: false, source: 'user' }
 
 function question(feature: string, id: string, label: string, extra: Partial<Question> = {}): Question {
-  return { answerId: `${feature}.${id}`, id, label, help: '', type: 'string', options: [], default: null, minimum: null, required: false, docs: '', renders: [], ...extra }
+  return { answerId: `${feature}.${id}`, id, label, help: '', type: 'string', options: [], default: null, minimum: null, required: false, docs: '', renders: [], inheritsFrom: null, ...extra }
 }
 
 const ENDPOINT = question('obs.tracing', 'endpoint', 'Collector endpoint', { required: true, default: 'otel:4317' })
@@ -359,5 +367,90 @@ describe('Stage 5 counter and Review', () => {
     expect(within(item).getByText(line)).toBeInTheDocument()
     await userEvent.click(within(item).getByRole('button', { name: configureLabel(BROKER.title) }))
     expect(pageTitle()).toHaveTextContent(BROKER.title)
+  })
+})
+
+describe('an inherited question', () => {
+  const SOURCE = { id: 'host.keycloak', label: 'Keycloak host', stage: StageId.Foundations }
+  const DOMAIN = question('identity.statuslist', 'serverDomain', 'Status list server domain', { inheritsFrom: SOURCE })
+  const STATUS_LIST = feature('identity.statuslist', 'Status list', [DOMAIN])
+  const OWN = 'status.acme.org'
+  const onPage = (values: AppState['answers']['values'], stage: StageId = StageId.Configuration): AppState => ({
+    ...onConfiguration({ [STATUS_LIST.feature]: ON }),
+    stage,
+    foundations: FOUNDATIONS.foundations,
+    answers: { ...initialState.answers, role: 'provider', features: { [STATUS_LIST.feature]: ON }, values },
+  })
+  const renderPage = (state: AppState, pages: (body: PagesBody) => FoundationAnswer<PagesResult> = (body) => pagesOf(body.profile, [STATUS_LIST])) => {
+    const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, { questions: () => ({ features: [STATUS_LIST] }), pages })
+    render(
+      <StoreProvider initial={state}>
+        <Chrome stages={STAGES} />
+      </StoreProvider>,
+    )
+    return fetchMock
+  }
+  const shown = async () => screen.findByLabelText(DOMAIN.label)
+
+  it.each([
+    ['acme.org', 'keycloak.acme.org'],
+    ['other.org', 'keycloak.other.org'],
+  ])('follows its source while unanswered (domain %s)', async (base, want) => {
+    renderPage(onPage({ 'domain.base': base }))
+    expect(await shown()).toHaveTextContent(want)
+    expect(screen.getByText(INHERITED_BADGE)).toBeInTheDocument()
+    expect(screen.getByText(inheritedFromText(3))).toBeInTheDocument()
+  })
+
+  it('keeps an override when the source changes, and reset follows the source again', async () => {
+    const fetchMock = renderPage(onPage({ 'domain.base': 'other.org', [DOMAIN.answerId]: OWN }))
+    expect(await shown()).toHaveValue(OWN)
+    expect(screen.getByText(PINNED_BADGE)).toBeInTheDocument()
+    expect(screen.getByText(wouldInherit('keycloak.other.org'))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: RESET_INHERITED_LABEL }))
+    expect(await shown()).toHaveTextContent('keycloak.other.org')
+    await waitFor(() => expect(lastAnswers(fetchMock)).not.toHaveProperty(DOMAIN.answerId))
+  })
+
+  it('turns only a value that differs from the inherited one into an answer', async () => {
+    const fetchMock = renderPage(onPage({ 'domain.base': 'acme.org' }))
+    await userEvent.click(await screen.findByRole('button', { name: `${OVERRIDE_LABEL} ${DOMAIN.label}` }))
+    const input = screen.getByLabelText(DOMAIN.label)
+    expect(input).toHaveValue('keycloak.acme.org')
+    await userEvent.clear(input)
+    await userEvent.type(input, OWN)
+    await waitFor(() => expect(lastAnswers(fetchMock)).toHaveProperty(DOMAIN.answerId, OWN))
+    expect(screen.getByText(PINNED_BADGE)).toBeInTheDocument()
+  })
+
+  it('links its source to the field it is asked in', async () => {
+    renderPage(onPage({ 'domain.base': 'acme.org' }))
+    await userEvent.click(await screen.findByRole('button', { name: SOURCE.label }))
+    expect(await screen.findByRole('heading', { name: FOUNDATIONS_HEADING })).toBeInTheDocument()
+  })
+
+  it('shows a question the loaded file keeps as a plain field, not as inherited', async () => {
+    const pages = (body: PagesBody): PagesResult => {
+      const result = pagesOf(body.profile, [STATUS_LIST])
+      return { ...result, pages: result.pages.map((p) => ({ ...p, kept: [DOMAIN.answerId] })) }
+    }
+    renderPage(onPage({ 'domain.base': 'acme.org' }), pages)
+    expect(await screen.findByText(new RegExp(KEPT_NOTE.slice(0, 20)))).toBeInTheDocument()
+    expect(await shown()).toHaveValue('')
+    expect(screen.queryByText(INHERITED_BADGE)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: `${OVERRIDE_LABEL} ${DOMAIN.label}` })).not.toBeInTheDocument()
+  })
+
+  it.each<[string, AppState['answers']['values'], Partial<Page>, string]>([
+    ['inherited',{ 'domain.base': 'acme.org' }, { inherited: [DOMAIN.answerId] }, inheritedText([DOMAIN.label])],
+    ['overridden', { 'domain.base': 'acme.org', [DOMAIN.answerId]: OWN }, {}, overriddenText([DOMAIN.label])],
+  ])('names an %s question on Review', async (_, values, listed, line) => {
+    const pages = (body: PagesBody): PagesResult => {
+      const result = pagesOf(body.profile, [STATUS_LIST])
+      return { ...result, pages: result.pages.map((p) => ({ ...p, ...listed })) }
+    }
+    renderPage(onPage(values, StageId.Review), pages)
+    const panel = (await screen.findByRole('heading', { level: 3, name: REVIEW_HEADING })).closest('.panel') as HTMLElement
+    expect(await within(panel).findByText(line)).toBeInTheDocument()
   })
 })

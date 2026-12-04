@@ -82,10 +82,14 @@ export function currentPage(page: Page, features: readonly FeatureQuestions[] | 
   const kept = page.kept.filter((id) => page.questions.includes(id))
   const answered = page.questions.filter((id) => !kept.includes(id) && given(id))
   const underived = page.underived.filter((id) => !given(id))
+  const inheriting = new Set(declared.filter((q) => q.inheritsFrom).map((q) => q.answerId))
+  const overridden = answered.filter((id) => inheriting.has(id))
+  // Whether a source resolves is the server's call; a reset override counts as inherited until it answers again.
+  const inherited = page.questions.filter((id) => !kept.includes(id) && !given(id) && (page.inherited.includes(id) || page.overridden.includes(id)))
   const required = new Set(declared.filter((q) => q.required).map((q) => q.answerId))
-  const missing = page.questions.filter((id) => required.has(id) && !kept.includes(id) && !given(id))
+  const missing = page.questions.filter((id) => required.has(id) && !kept.includes(id) && !given(id) && !inherited.includes(id))
   const status = missing.length > 0 ? PageStatus.Incomplete : answered.length + kept.length === 0 ? PageStatus.Defaults : PageStatus.Configured
-  return { ...page, answered, kept, underived, missing, status }
+  return { ...page, answered, kept, underived, inherited, overridden, missing, status }
 }
 
 /** Every listed page reclassified over the current answers by `currentPage`; empty before the server listed them. */

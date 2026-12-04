@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { initialState } from '../state/reducer'
-import { mockApi, refusedFoundations, REPORT, type RenderBody } from '../test/api'
+import { labelOf, mockApi, refusedFoundations, REPORT, type RenderBody } from '../test/api'
 import type { AnswerValue } from '../state/answers'
 import { toProfile } from './profile'
 import { fetchRender, type AnswerDiff } from './render'
@@ -50,12 +50,12 @@ describe('api/render', () => {
     [
       'a domain change past a pinned host',
       { 'domain.base': OTHER_BASE, [PINNED_HOST]: `keycloak.${BASE}` },
-      { rederived: [], pinned: [{ id: PINNED_HOST, kept: `keycloak.${BASE}`, before: `keycloak.${BASE}`, after: `keycloak.${OTHER_BASE}` }] },
+      { rederived: [], pinned: [{ ...labelOf(PINNED_HOST), kept: `keycloak.${BASE}`, before: `keycloak.${BASE}`, after: `keycloak.${OTHER_BASE}` }] },
     ],
     [
       'a domain change re-deriving the host',
       { 'domain.base': OTHER_BASE },
-      { rederived: [{ id: PINNED_HOST, before: `keycloak.${BASE}`, after: `keycloak.${OTHER_BASE}` }], pinned: [] },
+      { rederived: [{ ...labelOf(PINNED_HOST), before: `keycloak.${BASE}`, after: `keycloak.${OTHER_BASE}` }], pinned: [] },
     ],
   ])('returns the derived diff after %s', async (_, values, want) => {
     mockApi()

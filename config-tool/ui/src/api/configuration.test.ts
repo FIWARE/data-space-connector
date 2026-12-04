@@ -38,7 +38,7 @@ describe('api/configuration', () => {
   })
 
   it('returns the pages the server lists', async () => {
-    const page = { feature: 'obs.tracing', questions: [], answered: [], kept: [], underived: [], missing: [], status: PageStatus.Defaults }
+    const page = { feature: 'obs.tracing', questions: [], answered: [], kept: [], underived: [], inherited: [], overridden: [], missing: [], status: PageStatus.Defaults }
     fakes({ pages: () => ({ pages: [page], needConfiguration: 0 }) })
     await expect(fetchPages(PROFILE)).resolves.toEqual({ pages: [page], needConfiguration: 0 })
   })

@@ -1,7 +1,7 @@
 /** Review's *Feature configuration* section: each Stage 6 page with its status, so an untouched feature reads *using defaults*. */
 import { currentPages, pageTitle } from '../state/configuration'
 import { useStore } from '../state/context'
-import { answeredText, configureLabel, keptFromFileText, missingText, REVIEW_HEADING, REVIEW_NO_PAGES, statusText, underivedText } from './configurationText'
+import { answeredText, configureLabel, inheritedText, keptFromFileText, missingText, overriddenText, REVIEW_HEADING, REVIEW_NO_PAGES, statusText, underivedText } from './configurationText'
 
 /** One line per page in dependency order, linking it; left out until the server listed the pages. */
 export function FeatureConfiguration() {
@@ -22,6 +22,8 @@ export function FeatureConfiguration() {
             const lines = [
               page.missing.length > 0 && missingText(named(page.missing)),
               page.answered.length > 0 && answeredText(named(page.answered)),
+              page.inherited.length > 0 && inheritedText(named(page.inherited)),
+              page.overridden.length > 0 && overriddenText(named(page.overridden)),
               page.kept.length > 0 && keptFromFileText(named(page.kept)),
               page.underived.length > 0 && underivedText(named(page.underived)),
             ].filter((line): line is string => typeof line === 'string')

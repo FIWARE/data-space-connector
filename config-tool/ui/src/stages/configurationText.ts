@@ -49,6 +49,35 @@ export function keptFromFileText(labels: readonly string[]): string {
   return `Kept from the loaded file: ${joinTitles(labels)}`
 }
 
+/** Review's line naming a page's unanswered questions that follow their source (ADR 0035). */
+export function inheritedText(labels: readonly string[]): string {
+  return `Inherited: ${joinTitles(labels)}`
+}
+
+/** Review's line naming a page's inherited questions given their own value. */
+export function overriddenText(labels: readonly string[]): string {
+  return `Overridden: ${joinTitles(labels)}`
+}
+
+/** Badge of an inherited question's value while it follows its source. */
+export const INHERITED_BADGE = 'inherited'
+/** The button that turns an inherited value into the question's own answer. */
+export const OVERRIDE_LABEL = 'Override'
+/** The button that drops the override so the question follows its source again. */
+export const RESET_INHERITED_LABEL = 'Reset to inherited'
+/** Shown instead of an inherited value while its source is unresolved. */
+export const INHERITED_PENDING = 'Inherited once the answer it comes from is given.'
+
+/** The note after an overridden value naming what *Reset to inherited* gives back. */
+export function wouldInherit(value: string): string {
+  return `would be ${value} if inherited`
+}
+
+/** The note before an inherited question's source link: *inherited from Stage 3 ·*. */
+export function inheritedFromText(stage: number): string {
+  return `inherited from Stage ${stage} ·`
+}
+
 /** Review's line naming a page's questions a loaded marker lists but the load could not read back (ADR 0034). */
 export function underivedText(labels: readonly string[]): string {
   return `${joinTitles(labels)}: set in the loaded file but not read back. Answer ${labels.length === 1 ? 'it' : 'them'} on this page, or the value is dropped from the generated file.`
