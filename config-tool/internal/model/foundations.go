@@ -306,6 +306,8 @@ type CompiledFoundation struct {
 	prefixRefs []string
 	// defaultGate is the union of every default's gate plus the AskedWhen ids; see DefaultRefs.
 	defaultGate []string
+	// inheritsFrom is a feature question's inherited source; see InheritsFrom.
+	inheritsFrom string
 }
 
 // CompiledDefault is one entry of a foundation's ordered defaults: a template, or a constant, applied while When holds.
@@ -366,6 +368,11 @@ func (f CompiledFoundation) PrefixTemplate() *template.Template {
 // sorted; nil without any. It is a union for reachability, not a gate: each entry is gated by its own Refs.
 func (f CompiledFoundation) DefaultRefs() []string {
 	return f.defaultGate
+}
+
+// InheritsFrom is the foundation a feature question inherits its default from; "" when it inherits nothing.
+func (f CompiledFoundation) InheritsFrom() string {
+	return f.inheritsFrom
 }
 
 // PrefixRefs are the answer ids Prefix references, sorted; nil without a prefix.
