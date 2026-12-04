@@ -21,6 +21,8 @@ import {
   NO_PAGES_LINK,
   NO_PAGES_TEXT,
   NO_QUESTIONS_TEXT,
+  OFF_LABEL,
+  ON_LABEL,
   PAGES_LABEL,
   removeEntryLabel,
   SECRET_HINT,
@@ -84,6 +86,7 @@ function lastAnswers(fetchMock: ReturnType<typeof mockApi>): Record<string, unkn
 }
 
 const pageEntries = () => screen.findByRole('list', { name: PAGES_LABEL })
+const boolOption = (q: Question, label: string) => within(screen.getByRole('radiogroup', { name: q.label })).getByRole<HTMLInputElement>('radio', { name: label })
 const pageTitle = () => screen.getByRole('heading', { level: 2 })
 const showPage = async (title: string) => userEvent.click(within(await pageEntries()).getByRole('button', { name: new RegExp(title) }))
 
@@ -118,10 +121,24 @@ describe('Configuration', () => {
     await waitFor(() => expect(lastAnswers(fetchMock)).toEqual({}))
   })
 
+  it.each<[string, boolean | undefined, boolean, boolean]>([
+    ['unanswered', undefined, false, false],
+    ['answered on', true, true, false],
+    ['answered off', false, false, true],
+  ])('shows a bool %s as its own state', async (_, value, on, off) => {
+    const state = { ...THREE_ON, answers: { ...THREE_ON.answers, values: value === undefined ? {} : { [CONSOLE.answerId]: value } } }
+    renderStage(state)
+    await screen.findByRole('radiogroup', { name: CONSOLE.label })
+    expect(boolOption(CONSOLE, ON_LABEL).checked).toBe(on)
+    expect(boolOption(CONSOLE, OFF_LABEL).checked).toBe(off)
+    expect(screen.getByText(defaultText(CONSOLE.default), { exact: false })).toBeInTheDocument()
+  })
+
   it.each<[string, string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, string, unknown]>([
     ['a string', TRACING.title, (u) => u.type(screen.getByLabelText(ENDPOINT.label), 'collector:4317'), ENDPOINT.answerId, 'collector:4317'],
     ['a number', TRACING.title, (u) => u.type(screen.getByLabelText(RATIO.label), '0.5'), RATIO.answerId, 0.5],
-    ['a bool', TRACING.title, (u) => u.click(screen.getByLabelText(CONSOLE.label)), CONSOLE.answerId, true],
+    ['a bool', TRACING.title, (u) => u.click(boolOption(CONSOLE, ON_LABEL)), CONSOLE.answerId, true],
+    ['a bool equal to the chart default', TRACING.title, (u) => u.click(boolOption(CONSOLE, OFF_LABEL)), CONSOLE.answerId, false],
     ['an enum', BROKER.title, (u) => u.click(screen.getByRole('radio', { name: 'Split services' })), MODE.answerId, 'split'],
     [
       'a string list',

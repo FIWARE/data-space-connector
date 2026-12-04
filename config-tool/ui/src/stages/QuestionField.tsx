@@ -16,6 +16,8 @@ import {
   entryLabel,
   KEPT_NOTE,
   newEntryLabel,
+  OFF_LABEL,
+  ON_LABEL,
   removeEntryLabel,
   SECRET_HINT,
   UNDERIVED_NOTE,
@@ -113,6 +115,25 @@ function EnumInput({ id, q, value, set }: { id: string; q: Question; value: Answ
   )
 }
 
+// Radios rather than a checkbox: unanswered selects neither, so answering with the chart default is one click.
+const BOOL_OPTIONS = [
+  { value: true, label: ON_LABEL, suffix: 'on' },
+  { value: false, label: OFF_LABEL, suffix: 'off' },
+] as const
+
+function BoolInput({ id, q, value, set }: { id: string; q: Question; value: AnswerValue | undefined; set: Set }) {
+  return (
+    <div id={id} tabIndex={-1} role="radiogroup" aria-label={q.label}>
+      {BOOL_OPTIONS.map((o) => (
+        <div key={o.suffix} className="choice">
+          <input type="radio" id={`${id}-${o.suffix}`} name={id} checked={value === o.value} onChange={() => set(o.value)} />
+          <label htmlFor={`${id}-${o.suffix}`}>{o.label}</label>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** One question's field: shows the chart default as a hint, never as an answer, and clearing gives back unanswered.
  *  `page` says whether the loaded file keeps the value or lost it. */
 export function QuestionField({ question: q, page }: { question: Question; page?: Page }) {
@@ -129,15 +150,7 @@ export function QuestionField({ question: q, page }: { question: Question; page?
 
   let input: ReactNode
   if (q.type === 'bool') {
-    input = (
-      <input
-        id={id}
-        type="checkbox"
-        checked={typeof value === 'boolean' ? value : q.default === true}
-        aria-describedby={describedBy}
-        onChange={(e) => set(e.target.checked)}
-      />
-    )
+    input = <BoolInput id={id} q={q} value={value} set={set} />
   } else if (q.type === 'number' || q.type === 'integer') {
     input = <NumberInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
   } else if (q.type === 'enum') {
@@ -147,7 +160,7 @@ export function QuestionField({ question: q, page }: { question: Question; page?
   } else {
     input = <TextInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
   }
-  const labelled = q.type === 'enum' || q.type === 'stringList'
+  const labelled = q.type === 'bool' || q.type === 'enum' || q.type === 'stringList'
   return (
     <div className="row">
       {labelled ? <span className="label">{q.label}</span> : <label htmlFor={id}>{q.label}</label>}
@@ -170,7 +183,7 @@ export function QuestionField({ question: q, page }: { question: Question; page?
       )}
       {underived && <p className="note">{UNDERIVED_NOTE}</p>}
       <p className="hint" id={`${id}-help`}>
-        {q.help} {(q.type === 'bool' || labelled) && hint}
+        {q.help} {labelled && hint}
         {q.type === 'secretRef' && ` ${SECRET_HINT}`}{' '}
         {q.docs && (
           <a href={repositoryDocUrl(q.docs)} target="_blank" rel="noreferrer">

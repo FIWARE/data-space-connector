@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { PageStatus, type FeatureQuestions, type Page } from '../api/configuration'
 import { emptyAnswers, Environment, TargetType, type Target } from './answers'
-import { FIELD_IDS, fieldStage, openQuestions, ROLE_QUESTION, roleIssues, targetIssues, type FieldId, type QuestionId } from './openQuestions'
+import { configurationIssues, FIELD_IDS, fieldStage, openQuestions, ROLE_QUESTION, roleIssues, targetIssues, type FieldId, type QuestionId } from './openQuestions'
 import { initialState, type AppState } from './reducer'
 import { StageId } from './stageIds'
 
@@ -79,5 +80,27 @@ describe('roleIssues', () => {
     ['a picked role', PICKED, 0],
   ])('counts %s as %i open questions', (_name, role, open) => {
     expect(roleIssues(withRole(stateOf({}), role))).toEqual({ warnings: 0, errors: 0, open })
+  })
+})
+
+describe('configurationIssues', () => {
+  const RATIO = 'obs.tracing.ratio'
+  const TRACING: FeatureQuestions = {
+    feature: 'obs.tracing',
+    title: 'Tracing',
+    summary: '',
+    docs: '',
+    keys: [],
+    questions: [{ answerId: RATIO, id: 'ratio', label: 'Ratio', help: '', type: 'number', options: [], default: null, minimum: null, required: false, docs: '', renders: [] }],
+  }
+  const PAGE: Page = { feature: TRACING.feature, questions: [RATIO], answered: [RATIO], kept: [], underived: [], missing: [], status: PageStatus.Configured }
+
+  it.each<[string, readonly Page[] | undefined, number]>([
+    ['on a page', [PAGE], 1],
+    ['of a feature without a page', [], 0],
+    ['before the pages are known', undefined, 0],
+  ])('counts a format error %s', (_, pages, errors) => {
+    const state: AppState = { ...stateOf({}), questions: [TRACING], pages }
+    expect(configurationIssues({ ...state, answers: { ...state.answers, values: { [RATIO]: 'many' } } }).errors).toBe(errors)
   })
 })

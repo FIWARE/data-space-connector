@@ -226,9 +226,11 @@ export function infrastructureIssues(state: AppState): Issues {
 }
 
 /** The Configuration stage's counters: its open questions (unanswered required, marked) and the question answers with a
- *  format error. */
+ *  format error on a shown page. */
 export function configurationIssues(state: AppState): Issues {
-  const errors = Object.keys(questionErrors(state.answers.values, state.questions)).length
+  // Only fields on a page count: a leftover answer of a feature that is off has no field to fix it in.
+  const shown = state.questions?.filter((f) => state.pages?.some((p) => p.feature === f.feature))
+  const errors = Object.keys(questionErrors(state.answers.values, shown)).length
   return { warnings: 0, errors, open: openCount(state, StageId.Configuration) }
 }
 
