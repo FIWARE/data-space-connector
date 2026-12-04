@@ -74,7 +74,7 @@ Acceptance: `go test ./internal/model/...` green; `make lint` green.
 ### Step 2: Bundle use, render behaviour and Stage 6 page status
 Files: `config-tool/model/10.16.0/bundle.yaml`, `internal/render/questions_test.go` (or a new
 `internal/render/inherit_test.go`), `internal/render/provider_test.go`, `internal/configuration/configuration.go` + test,
-a new `internal/render/seed.go`, `internal/load/load.go` (`Answer.Inherited` only), `internal/server/profile.go`,
+a new `internal/render/seed.go`, `internal/render/render.go` + `derived.go` + `handset.go` (`silenced` only), `internal/load/load.go` (`Answer.Inherited` only), `internal/server/profile.go`,
 `internal/server/api.go` (`handleLoad`).
 
 - Bundle: move `{path: 'statusListServer.env.serverDomain', fn: copy, ...}` off `host.statusList`. Add question
@@ -82,7 +82,8 @@ a new `internal/render/seed.go`, `internal/load/load.go` (`Answer.Inherited` onl
   `renders: [statusListServer.env.serverDomain]`) to `identity.statuslist`. Add its `value` recognize rule
   (`stage: configuration`, ADR 0034 §7) and bump `revision: 37`. `model.ChartKeys` and the catalogue tests must still
   pass.
-- Render (no new code expected; prove it with table-driven tests over a minimal profile):
+- Render (no new render code except `resolution.silenced` below; prove it with table-driven tests over a minimal
+  profile):
   - unanswered + source resolved → the key carries the source value;
   - the source changes → the key follows;
   - answered (pinned) → the key keeps the answer when the source changes;
