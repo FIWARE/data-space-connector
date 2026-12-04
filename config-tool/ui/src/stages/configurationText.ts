@@ -16,6 +16,11 @@ export const UNDERIVED_NOTE = 'The loaded file had a value the tool could not re
 export const NEEDS_CONFIGURATION = 'needs configuration'
 export const PAGES_LABEL = 'Features to configure'
 
+/** Why Stage 6 has no pages to show: the server refused to list them. */
+export function pagesErrorText(message: string): string {
+  return `The features to configure could not be listed: ${message}`
+}
+
 /** "Chart keys: a, b" naming the subtrees a feature owns. */
 export function chartKeysText(keys: readonly string[]): string {
   return `Chart keys: ${keys.join(', ')}`

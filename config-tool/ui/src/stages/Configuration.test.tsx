@@ -8,7 +8,7 @@ import { STAGES } from '../stages'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { mockApi, pagesOf, type PagesBody } from '../test/api'
+import { mockApi, pagesOf, refusedFoundations, type FoundationAnswer, type PagesBody } from '../test/api'
 import {
   ADD_ENTRY,
   chartKeysText,
@@ -21,9 +21,11 @@ import {
   NO_PAGES_LINK,
   NO_PAGES_TEXT,
   NO_QUESTIONS_TEXT,
+  LOADING_TEXT,
   OFF_LABEL,
   ON_LABEL,
   PAGES_LABEL,
+  pagesErrorText,
   removeEntryLabel,
   SECRET_HINT,
   UNDERIVED_NOTE,
@@ -68,7 +70,7 @@ function onConfiguration(features: Record<string, FeatureState>): AppState {
 
 const THREE_ON = onConfiguration({ [TRACING.feature]: ON, [BROKER.feature]: ON, [RAINBOW.feature]: ON, [METRICS.feature]: OFF })
 
-function renderStage(state: AppState = THREE_ON, pages: (body: PagesBody) => PagesResult = (body) => pagesOf(body.profile, QUESTIONS)) {
+function renderStage(state: AppState = THREE_ON, pages: (body: PagesBody) => FoundationAnswer<PagesResult> = (body) => pagesOf(body.profile, QUESTIONS)) {
   const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, { questions: () => ({ features: QUESTIONS }), pages })
   render(
     <StoreProvider initial={state}>
@@ -90,7 +92,15 @@ const boolOption = (q: Question, label: string) => within(screen.getByRole('radi
 const pageTitle = () => screen.getByRole('heading', { level: 2 })
 const showPage = async (title: string) => userEvent.click(within(await pageEntries()).getByRole('button', { name: new RegExp(title) }))
 
+const HTTP_UNPROCESSABLE = 422
+
 describe('Configuration', () => {
+  it('shows why the pages could not be listed instead of loading forever', async () => {
+    renderStage(THREE_ON, () => HTTP_UNPROCESSABLE)
+    expect(await screen.findByRole('alert')).toHaveTextContent(pagesErrorText(refusedFoundations(HTTP_UNPROCESSABLE)))
+    expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument()
+  })
+
   it('lists one rail entry and one page per enabled feature, in order, and none for a disabled one', async () => {
     renderStage()
     const entries = within(await pageEntries()).getAllByRole('button')

@@ -103,4 +103,14 @@ describe('configurationIssues', () => {
     const state: AppState = { ...stateOf({}), questions: [TRACING], pages }
     expect(configurationIssues({ ...state, answers: { ...state.answers, values: { [RATIO]: 'many' } } }).errors).toBe(errors)
   })
+
+  it.each<[string, readonly Page[] | undefined, number]>([
+    ['on a page', [PAGE], 1],
+    ['of a feature without a page', [], 0],
+    ['before the pages are known', undefined, 1],
+  ])('counts a marked question %s', (_, pages, open) => {
+    const state: AppState = { ...stateOf({}, [`answers.${RATIO}`]), questions: [TRACING], pages }
+    expect(configurationIssues(state).open).toBe(open)
+    expect(openQuestions(state).filter((q) => q.field === `answers.${RATIO}`)).toHaveLength(open)
+  })
 })

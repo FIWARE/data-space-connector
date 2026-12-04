@@ -59,6 +59,8 @@ export interface AppState {
   questions?: readonly FeatureQuestions[]
   /** The Stage 6 pages of the current profile in dependency order, as the server last listed them. */
   pages?: readonly Page[]
+  /** Why the last POST /api/configuration failed; cleared by the next success. */
+  pagesError?: string
   /** The feature whose page Stage 6 shows; the first page while unset or gone. */
   configurationPage?: string
   /** Stage 4's dependencies of the target chart once fetched; the rail counts their open questions. */
@@ -117,6 +119,7 @@ export type Action =
   // Without `questions` the loaded ones stay; Stage 3 re-fetches the foundations alone.
   | { type: 'foundationsLoaded'; foundations: readonly Foundation[]; questions?: readonly FeatureQuestions[] }
   | { type: 'pagesLoaded'; pages: readonly Page[] }
+  | { type: 'pagesFailed'; message: string }
   | { type: 'showPage'; feature: string }
   | { type: 'infrastructureLoaded'; dependencies: readonly Dependency[] }
   | { type: 'infrastructureFailed' }
@@ -229,6 +232,7 @@ function roleApplied(state: AppState, { profile, chartSwitch, change }: Extract<
     foundations: chartSwitch ? undefined : state.foundations,
     questions: chartSwitch ? undefined : state.questions,
     pages: chartSwitch ? undefined : state.pages,
+    pagesError: chartSwitch ? undefined : state.pagesError,
     dependencies: chartSwitch ? undefined : state.dependencies,
     profileModel: profile.model,
     profileCatalogue: profile.catalogue,
@@ -262,6 +266,7 @@ function targetSet(state: AppState, change: Partial<Target>): AppState {
     foundations: undefined,
     questions: undefined,
     pages: undefined,
+    pagesError: undefined,
     dependencies: undefined,
     profileCatalogue: undefined,
     versionOpen,
@@ -455,7 +460,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'foundationsLoaded':
       return foundationsLoaded(state, action.foundations, action.questions)
     case 'pagesLoaded':
-      return { ...state, pages: action.pages }
+      return { ...state, pages: action.pages, pagesError: undefined }
+    case 'pagesFailed':
+      return { ...state, pagesError: action.message }
     case 'showPage':
       return { ...goTo(state, StageId.Configuration), configurationPage: action.feature }
     case 'infrastructureLoaded':

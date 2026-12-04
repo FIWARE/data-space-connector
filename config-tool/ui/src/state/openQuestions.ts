@@ -179,9 +179,16 @@ export function openQuestions(state: AppState): OpenQuestion[] {
     marked: state.open.includes(id),
   })
   const role = state.answers.role === undefined ? [ROLE_OPEN] : []
-  const answers = state.open.filter((id) => id.startsWith(ANSWERS_PREFIX))
+  const answers = state.open.filter(isAnswerFieldId).filter((id) => onPage(state, id))
   const configuration = configurationOpen(state).filter((id) => !answers.includes(id))
   return [...targetFields.map(question), ...role, ...answers.map(question), ...infraOpen(state).map(question), ...configuration.map(question)]
+}
+
+// A marked question of a feature without a page has no field to answer it in; its marker is kept for a switch back on.
+// Until the pages are known, only the markers are.
+function onPage(state: AppState, id: AnswerFieldId): boolean {
+  const feature = questionFeature(state.questions, answerId(id))
+  return !feature || !state.pages || state.pages.some((p) => p.feature === feature.feature)
 }
 
 // An unanswered required question of a shown page is open; an optional one renders nothing and leaves the chart default.

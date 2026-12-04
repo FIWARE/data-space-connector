@@ -6,7 +6,8 @@ import { useStore } from '../state/context'
 import { RENDER_DEBOUNCE_MS } from '../stages/debounce'
 
 /** Re-fetches the pages (debounced) whenever the answers change once the questions are loaded. A response older than
- *  the latest request is dropped; a failed one keeps the last pages, which `currentPage` re-judges against each edit. */
+ *  the latest request is dropped; a failed one records its error and keeps the last pages, which `currentPage` re-judges
+ *  against each edit. */
 export function useConfigurationPages(): void {
   const { state, dispatch } = useStore()
   const latest = useRef(state)
@@ -31,7 +32,10 @@ export function useConfigurationPages(): void {
             started.current = true
             dispatch({ type: 'pagesLoaded', pages: result.pages })
           },
-          () => undefined,
+          (err: Error) => {
+            if (request !== sequence.current || controller.signal.aborted) return
+            dispatch({ type: 'pagesFailed', message: err.message })
+          },
         ),
       started.current ? RENDER_DEBOUNCE_MS : 0,
     )

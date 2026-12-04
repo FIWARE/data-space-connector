@@ -5,7 +5,16 @@ import { currentPage, shownPage } from '../state/configuration'
 import { useStore } from '../state/context'
 import { fieldElementId, fieldStage } from '../state/openQuestions'
 import { StageId } from '../state/stageIds'
-import { chartKeysText, CONFIGURATION_HEADING, GUIDE_LINK, LOADING_TEXT, NO_PAGES_LINK, NO_PAGES_TEXT, NO_QUESTIONS_TEXT } from './configurationText'
+import {
+  chartKeysText,
+  CONFIGURATION_HEADING,
+  GUIDE_LINK,
+  LOADING_TEXT,
+  NO_PAGES_LINK,
+  NO_PAGES_TEXT,
+  NO_QUESTIONS_TEXT,
+  pagesErrorText,
+} from './configurationText'
 import { QuestionField } from './QuestionField'
 
 /** The page of the feature the rail or footer picked, or the first. */
@@ -29,7 +38,13 @@ export function Configuration() {
     return (
       <section>
         <h1>{CONFIGURATION_HEADING}</h1>
-        <p className="lede">{LOADING_TEXT}</p>
+        {state.pagesError && !state.pages ? (
+          <p className="field-error" role="alert">
+            {pagesErrorText(state.pagesError)}
+          </p>
+        ) : (
+          <p className="lede">{LOADING_TEXT}</p>
+        )}
       </section>
     )
   }

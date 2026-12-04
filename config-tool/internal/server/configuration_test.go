@@ -20,6 +20,8 @@ const (
 	allInOneAnswer  = "contract.tmforum.allInOne"
 	allInOnePath    = "tm-forum-api.allInOne.enabled"
 	edcFeature      = "dsp.edc"
+	tracingFeature  = "obs.tracing"
+	tracingKey      = "tracing"
 	dsConfigFeature = "dsp.config"
 	modelsQuestion  = "supportedModels"
 	loadedModel     = "https://schemas.example.org/model.json"
@@ -110,7 +112,8 @@ func TestConfigurationQuestions(t *testing.T) {
 			}
 			var got struct {
 				Features []struct {
-					Feature   string `json:"feature"`
+					Feature   string          `json:"feature"`
+					Keys      json.RawMessage `json:"keys"`
 					Questions []struct {
 						AnswerID string             `json:"answerId"`
 						Type     model.QuestionType `json:"type"`
@@ -126,17 +129,31 @@ func TestConfigurationQuestions(t *testing.T) {
 			}
 			b := latestBundle(t, mustBundles(t, ps.srv), load.DefaultChart)
 			var want []string
+			wantKeys := map[string][]string{}
 			for _, f := range b.Features {
 				if f.Chart == b.Chart {
 					want = append(want, f.ID)
+					wantKeys[f.ID] = f.Keys
 				}
 			}
 			var ids []string
+			gotKeys := map[string][]string{}
 			for _, f := range got.Features {
 				ids = append(ids, f.Feature)
+				// The UI's "Chart keys" line reads them; a feature without keys sends [], never null.
+				var keys []string
+				if string(f.Keys) == "null" || json.Unmarshal(f.Keys, &keys) != nil || keys == nil {
+					t.Errorf("%s keys = %s, want a JSON list", f.Feature, f.Keys)
+				} else if !slices.Equal(keys, nonNil(wantKeys[f.Feature])) {
+					t.Errorf("%s keys = %v, want the catalogue's %v", f.Feature, keys, wantKeys[f.Feature])
+				}
+				gotKeys[f.Feature] = keys
 			}
 			if !slices.Equal(ids, want) {
 				t.Errorf("features = %v, want the chart's features in catalogue order %v", ids, want)
+			}
+			if !slices.Contains(gotKeys[tracingFeature], tracingKey) {
+				t.Errorf("%s keys = %v, want them to hold %s", tracingFeature, gotKeys[tracingFeature], tracingKey)
 			}
 			var found bool
 			for _, f := range got.Features {
