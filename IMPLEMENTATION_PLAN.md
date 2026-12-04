@@ -44,6 +44,12 @@ link, *Override* and *Reset*. Review shows the pin report.
   and the answer pins of `Pins` skip a silenced foundation. Its override stays in `profile.Answers` untouched and is
   listed again once the feature is back on. A foundation without targets (e.g. `dataspace.autoRegistration`) is never
   silenced, and one with a single surviving target stays listed, so nothing changes for today's hosts.
+  The role half of `resolution.dropped` (`r.gated`, `r.ownersOff`) is set today only inside `Render`, from
+  `opts.Catalogue`; `resolve()` leaves it nil. So the setup moves into one unexported helper,
+  `resolveGated(b, p, cat model.Bundle)` (`resolve` plus `p.FeatureGated(cat, b)` / `p.OwnersOff(cat, b)`), which
+  `Render`, `DerivedDiff` and `Pins` all call, and both of the latter take the role catalogue:
+  `DerivedDiff(b, prev, next, cat)` and `Pins(b, p, tree, cat)`. The server already holds `cat` in `handleRender`.
+  The zero bundle gates no feature, exactly as `Render` with a zero `Options.Catalogue` does today.
 
 ## Steps
 
@@ -74,7 +80,9 @@ Acceptance: `go test ./internal/model/...` green; `make lint` green.
 ### Step 2: Bundle use, render behaviour and Stage 6 page status
 Files: `config-tool/model/10.16.0/bundle.yaml`, `internal/render/questions_test.go` (or a new
 `internal/render/inherit_test.go`), `internal/render/provider_test.go`, `internal/configuration/configuration.go` + test,
-a new `internal/render/seed.go`, `internal/render/render.go` + `derived.go` + `handset.go` (`silenced` only), `internal/load/load.go` (`Answer.Inherited` only), `internal/server/profile.go`,
+a new `internal/render/seed.go`, `internal/render/render.go` (`resolveGated`, `silenced`) + `derived.go` + `handset.go`
+(catalogue parameter, `silenced`), their existing callers' tests, `internal/load/load.go` (`Answer.Inherited` only),
+`internal/server/profile.go`, `internal/server/render.go` (pass `cat` to `DerivedDiff`/`HandSet`),
 `internal/server/api.go` (`handleLoad`).
 
 - Bundle: move `{path: 'statusListServer.env.serverDomain', fn: copy, ...}` off `host.statusList`. Add question
@@ -94,21 +102,35 @@ a new `internal/render/seed.go`, `internal/render/render.go` + `derived.go` + `h
     a reset.
   - feature off with a role (and, separately, an exclusion that drops the feature): changing `domain.base` lists
     `serverDomain` in neither `DerivedDiff.Rederived` (unanswered) nor `DerivedDiff.Pinned` (answered). This needs the
-    silenced check from *Decisions*: add an unexported `resolution.silenced(f)` in `render.go`, built on
-    `resolution.dropped` (the render's own gate, not a second one), and call it from `DerivedDiff` and `HandSet`.
+    silenced check and the catalogue plumbing from *Decisions*: add `resolveGated(b, p, cat)` in `render.go` and make
+    `Render` use it instead of setting `r.gated`/`r.ownersOff` itself. Add an unexported `resolution.silenced(f)`
+    built on `resolution.dropped` (the render's own gate, not a second one). `DerivedDiff(b, prev, next, cat)` and
+    `HandSet(b, p, cat)` resolve through `resolveGated` and skip a silenced foundation; `DerivedDiff` judges it on
+    `next`. `handleRender` passes the `cat` it already computed. Without `cat` the feature-off rows would not
+    detect anything, so they are the test that the plumbing is in place.
+  - a zero catalogue: `DerivedDiff`/`HandSet` list exactly what they list today (existing tests, updated for the new
+    parameter only).
   - a host foundation with some targets dropped by an exclusion but one left is still diffed (no regression).
   - `provider_test.go` stays green against `k3s/provider.yaml` with the target moved.
-- Loading: add one core helper, `render.InheritedAnswers(b, given map[string]any, r load.Report) []string`. It
-  returns the ids of report answers of `inheritsFrom` questions that are **absent from `given`** and whose value
-  equals the question's value derived over `load.SeedAnswers(r, given)` with that id removed. Given answers are
-  therefore never judged, and they win over the report's when the source is derived. It lives in `render`, not
-  `load`, because `render` already imports `load`. This is the only implementation of the rule; both callers use it:
-  - `internal/server/profile.go` calls it with the profile's answers *before* `load.SeedAnswers`, then seeds and
-    deletes the returned ids from the result. A saved override stays, whatever value it has.
-  - the `POST /api/load` handler (fresh load and root-change re-read alike) calls it with `given == nil` and sets a
-    new `load.Answer.Inherited bool` (`json:"inherited,omitempty"`) on each returned entry. That judges against the
-    file's own answers, which is exactly the session a fresh load starts (`fileLoaded` seeds into empty answers).
-    `load` only declares the field; the server fills it, so `load` still does not import `render`. The request
+- Loading: add one core helper, `render.InheritedAnswers(b model.Bundle, p profile.Profile, r load.Report)
+  ([]string, error)`. It takes the profile, not a bare answer map, because `resolve` builds its namespace from the
+  profile: the reserved `target.*` refs from `p.Target` and the `infra.*` answers from `p.InfraAnswers()`. It returns
+  the ids of report answers of `inheritsFrom` questions that are **absent from `p.Answers`** and whose value equals
+  the question's value derived through `resolve` over a copy of `p` whose `Answers` are
+  `load.SeedAnswers(r, p.Answers)` with that id removed. Given answers are therefore never judged, and they win over
+  the report's when the source is derived. A source that does not resolve (e.g. an `infra.*` answer the profile does
+  not hold) yields no derived value (`resolution.resolved` already gates the default), so the report's value is not
+  equal and is seeded: the safe side, a visible pin. It lives in `render`, not `load`, because `render` already
+  imports `load`. This is the only implementation of the rule; both callers use it:
+  - `internal/server/profile.go` calls it with the opened profile (target and infrastructure included) *before*
+    `load.SeedAnswers`, then seeds and deletes the returned ids from the result. A saved override stays, whatever
+    value it has.
+  - the `POST /api/load` handler (fresh load and root-change re-read alike) calls it with a profile holding only the
+    report's chart (zero target, no answers, no infrastructure), because the request carries none, and sets a new
+    `load.Answer.Inherited bool` (`json:"inherited,omitempty"`) on each returned entry. That judges against the
+    file's own answers, which is the session a fresh load starts (`fileLoaded` seeds into empty answers). A question
+    whose source needs the target or infrastructure is then never flagged, so it is seeded and shows as a resettable
+    pin. `load` only declares the field; the server fills it, so `load` still does not import `render`. The request
     shape of `POST /api/load` does not change.
 
   Test both callers with one shared table:
@@ -116,7 +138,11 @@ a new `internal/render/seed.go`, `internal/render/render.go` + `derived.go` + `h
   - a hand-edited one reloads pinned (kept / not flagged);
   - profile open: a saved override equal to the current derived value survives (not judged, because it is given);
   - profile open: a file value equal to the file-derived value but different from the value derived with the
-    profile's own `host.statusList` is kept, because the profile's answer wins in the merge.
+    profile's own `host.statusList` is kept, because the profile's answer wins in the merge;
+  - a fixture question with `inheritsFrom: infra.<dep>.<q>`: on profile open with that infra answer set, a file value
+    equal to it is dropped; on `POST /api/load` (no infrastructure) the same value is not flagged and is seeded;
+  - a fixture source whose default reads `target.release`: judged against the profile's target on open, and not
+    flagged by `POST /api/load` with its zero target.
 - `internal/configuration`: add `Inherited []string` (unanswered inherited questions whose value resolves) and
   `Overridden []string` (answered inherited questions) to `Page`. An inherited value satisfies `Required`, so the
   question is not *missing*. It does not make the page *configured*: only given answers and kept values do. Update
@@ -129,7 +155,9 @@ Files: `config-tool/internal/render/handset.go` (→ `pins.go`), `internal/rende
 `internal/render/infrastructure_test.go`, `internal/profile/pinned_test.go` (both call `render.HandSet` today),
 `internal/model/` (label helper + test), `internal/server/render.go`, `internal/server/configuration.go`, server tests.
 
-- Replace `HandSet`/`HandSetAnswer` with `render.Pins(b, p, tree) ([]Pin, error)`. `Pin` has:
+- Replace `HandSet`/`HandSetAnswer` with `render.Pins(b, p, tree, cat model.Bundle) ([]Pin, error)`. `cat` is the
+  role catalogue, carried over from Step 2's `HandSet(b, p, cat)`, so the answer pins resolve through `resolveGated`
+  and see the role's feature gate. `Pin` has:
   - `Kind`: `answer` or `leaf`, as named constants;
   - `ID` (answer pins) or `Path` (leaf pins);
   - `Value`: the kept value (for a leaf, only when `Provenance.Kept`);
@@ -161,11 +189,11 @@ Files: `config-tool/internal/render/handset.go` (→ `pins.go`), `internal/rende
 
   Answer pins come first, in `FoundationOrder`, and leaf pins follow in tree order. The answer-pin condition is
   `HandSet`'s, moved over verbatim (an ungated constant default, i.e. empty `DefaultRefs()`, is a choice, not a pin).
-  Answer pins skip a silenced foundation (`resolution.silenced`, Step 2), so a disabled feature's override is not
-  listed, neither marked nor reset; it reappears when the feature is on again. Leaf pins need no extra gate, because a
-  dropped target renders no leaf. Leaf pins reuse `Provenance.Pinned` as `PinnedPaths` does; do not add a
-  second pin detection.
-- `renderResponse`: replace `handSet` with `pins`. `featureQuestionBody` gains `inheritsFrom`. `pagesResponse`
+  Answer pins skip a silenced foundation (`resolution.silenced` over `resolveGated(b, p, cat)`, Step 2), so a
+  disabled feature's override is not listed, neither marked nor reset; it reappears when the feature is on again.
+  Leaf pins need no extra gate, because a dropped target renders no leaf. Leaf pins reuse `Provenance.Pinned` as
+  `PinnedPaths` does; do not add a second pin detection.
+- `renderResponse`: replace `handSet` with `pins`; `handleRender` passes its `cat` to `Pins`. `featureQuestionBody` gains `inheritsFrom`. `pagesResponse`
   carries the new `Page` fields.
 - Table-driven tests:
   - a derived host, an inherited question and a loaded hand-edited leaf each produce a `Pin` of the same shape;
@@ -258,7 +286,10 @@ Files: `doc/adr/0035-config-tool-inherited-fields.md`, `doc/adr/README.md` (inde
     `resources.profile` stays a pin;
   - leaf pins are reported but not reset from the tool, and why (ADR 0015: the profile does not copy overrides);
   - a silenced foundation (every target dropped by the render's gate) is left out of `DerivedDiff` and of the
-    answer pins, while its override stays in the profile.
+    answer pins, while its override stays in the profile. The role gate is set up once in `resolveGated`, so
+    `DerivedDiff` and `Pins` take the role catalogue like `Render` does;
+  - `InheritedAnswers` takes the profile, so `target.*` and `infra.*` sources resolve on open; `POST /api/load`
+    judges with a zero target and no infrastructure, and an unresolved source leaves the value seeded as a pin.
   It also lists the alternatives: a profile `pins:` field, a profile list of released leaf paths, a client-side copy
   of the seeding rule, sending the session's answers with a root-change re-read, bool/number inheritance, and
   listing a disabled feature's override as a marked pin.
