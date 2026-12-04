@@ -323,6 +323,9 @@ In `internal/server` (new file `configuration.go`, routes registered in `server.
 - Vitest: the counter matches the fixture; answering the last question of a page decrements it; an untouched page
   appears on Review as *using defaults*; an answered page appears as configured; and a page with an underived list
   question names it on Review.
+  As built: the counter and dots count the store's pages reclassified by `currentPage` (as the rail does), not the
+  server's `needConfiguration`, so they follow an answer before the debounced re-list; a page whose feature was just
+  turned off loses its dot at once. Review links every page, and the section is `stages/FeatureConfiguration.tsx`.
 
 ### Step 8: ADR, docs and context file
 - `doc/adr/0034-config-tool-feature-configuration.md` (format of 0033) records Decisions 1–7, including the answer id

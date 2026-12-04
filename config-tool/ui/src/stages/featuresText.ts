@@ -52,12 +52,17 @@ export function counterText(on: number, total: number): string {
   return `${on} of ${total} features on`
 }
 
-/** The marker of a feature with open questions on step 6. */
-export function questionsMarker(open: number): string {
-  return `⚙ ${open}`
+/** The footer counter of the on features whose Stage 6 page still needs configuration. */
+export function needConfigurationText(n: number): string {
+  return n === 1 ? '1 feature needs configuration' : `${n} features need configuration`
 }
 
-/** The footer legend of the ⚙ marker, shown only while a feature has open questions. */
+/** The marker of an on feature whose step 6 page has questions; bare when none of them is open. */
+export function questionsMarker(open: number): string {
+  return open > 0 ? `⚙ ${open}` : '⚙'
+}
+
+/** The footer legend of the ⚙ marker, shown only while an on feature has open questions. */
 export const QUESTIONS_LEGEND = '⚙ n = n questions still open on step 6'
 
 /** Titles as prose: "A", "A and B", "A, B and C". */

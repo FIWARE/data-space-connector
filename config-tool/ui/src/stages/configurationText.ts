@@ -1,4 +1,6 @@
-/** Stage 6 copy: page headings, field hints and the notes on values a loaded file keeps or loses (ADR 0034). */
+/** Stage 6 copy: page headings, field hints, the notes on values a loaded file keeps or loses and Review's page summary (ADR 0034). */
+import { PageStatus } from '../api/configuration'
+import { joinTitles } from './featuresText'
 
 export const CONFIGURATION_HEADING = 'Configuration'
 export const NO_PAGES_TEXT = 'No feature is on, so there is nothing to configure.'
@@ -15,6 +17,45 @@ export const KEPT_NOTE = "The loaded file's value stays: it renders as written, 
 export const UNDERIVED_NOTE = 'The loaded file had a value the tool could not read back. It is dropped unless you answer it here.'
 export const NEEDS_CONFIGURATION = 'needs configuration'
 export const PAGES_LABEL = 'Features to configure'
+export const REVIEW_HEADING = 'Feature configuration'
+export const REVIEW_NO_PAGES = 'None: no feature is on.'
+
+// How Review names a page's status (USER_JOURNEY.md Stage 6).
+const STATUS_TEXT: Record<PageStatus, string> = {
+  [PageStatus.Defaults]: 'using defaults',
+  [PageStatus.Incomplete]: 'incomplete',
+  [PageStatus.Configured]: 'configured',
+}
+
+/** How Review names a page's status. */
+export function statusText(status: PageStatus): string {
+  return STATUS_TEXT[status]
+}
+
+/** Review's line naming a page's required questions that are still unanswered. */
+export function missingText(labels: readonly string[]): string {
+  return `Missing: ${joinTitles(labels)}`
+}
+
+/** Review's line naming a page's answered questions. */
+export function answeredText(labels: readonly string[]): string {
+  return `Answered: ${joinTitles(labels)}`
+}
+
+/** Review's line naming a page's questions whose loaded values render as written. */
+export function keptFromFileText(labels: readonly string[]): string {
+  return `Kept from the loaded file: ${joinTitles(labels)}`
+}
+
+/** Review's line naming a page's questions a loaded marker lists but the load could not read back (ADR 0034). */
+export function underivedText(labels: readonly string[]): string {
+  return `${joinTitles(labels)}: in the loaded file, not read back: answer or it is dropped`
+}
+
+/** The accessible name of Review's link to a page. */
+export function configureLabel(title: string): string {
+  return `Configure ${title}`
+}
 
 /** Why Stage 6 has no pages to show: the server refused to list them. */
 export function pagesErrorText(message: string): string {
