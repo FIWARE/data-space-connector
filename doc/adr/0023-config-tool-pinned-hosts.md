@@ -63,6 +63,8 @@ Render gating stays US-5.3 (ADR 0020, consequences): every host renders whatever
 `features` too, and a profile with no role or a sparse `custom` set is still checked. US-5.3 gates render and checks
 together.
 
+Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) § 4: with a role, render and rules drop a host whose features are off.
+
 ### 5. Two more hosts, without their certificates
 
 `host.verifier` (`verifier.<base>`) reaches the verifier's ingress host, its `deployment.server.host` and the

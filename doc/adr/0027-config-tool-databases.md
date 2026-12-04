@@ -73,6 +73,9 @@ question is not open. Render and rules stay ungated until US-5.3, as for the hos
 [ADR 0023](0023-config-tool-pinned-hosts.md). MongoDB is `features: [market.local]`; the PostGIS questions are
 `features: [data.scorpio]`.
 
+Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) § 4: with a role, render and rules drop a gated item while one of
+its features is off.
+
 ### 6. The managed cluster's databases and PostGIS
 
 **`bundled` and `cluster`** keep the Zalando `postgresql` CR that the `vc-authentication` subchart renders from
@@ -217,6 +220,7 @@ Verified against the umbrella `values.yaml` and its subcharts at the versions `C
 - In `shared`, Scorpio and IdentityHub still need databases of their own. The DBA has to create them, which the help
   and the README say.
 - Until US-5.3 the managed cluster gets Scorpio's and the status list server's databases even when those are off.
+  Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) for profiles with a role.
 - The chart's `managedPostgres.config.users` still declares `til`, `ccs`, `pap` and `keycloak` while the components
   connect as `postgres`. The tool leaves this as it is, because `bundled`/`cluster` reproduce `k3s/provider.yaml`.
 

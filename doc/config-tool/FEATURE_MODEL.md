@@ -51,7 +51,7 @@ A feature declares:
 | `keys` | The chart subtrees it owns |
 | `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0032](../adr/0032-config-tool-feature-catalogue.md)) |
 | `secrets` | The Secrets it needs: name, keys, class (bootstrap / external / identity) and the chart switch that owns them, see [Secret handling](SECRETS.md#what-a-connector-needs) |
-| `questions` | The ordered question list of its configuration page |
+| `questions` | The ordered fields of its Stage 6 page; each answer is `<feature>.<question>` ([Configuring a feature](#configuring-a-feature)) |
 | `docs` | Deep link into the guide that explains the feature |
 | `since` / `removedIn` | Chart versions it exists in |
 
@@ -166,6 +166,33 @@ Examples from the 10.16.0 catalogue:
 Presets settle through the same resolver: user and loaded choices are never moved, and a contradiction between them
 stays as recorded and is reported as `feature-unsatisfied`. Toggles never touch answers or Stage 4 choices, so a
 feature turned on again finds its configuration where it left it.
+
+### Configuring a feature
+
+Each feature that is on gets one Stage 6 page, in dependency order over `requires`
+([ADR 0034](../adr/0034-config-tool-feature-configuration.md)). Its `questions:` are typed fields (`string`, `bool`,
+`number`, `integer`, `enum`, `stringList`, `secretRef`), each copied to the `renders` paths under the feature's
+`keys`. The answer id is `<feature>.<question>`, e.g. `obs.tracing.sampler`. A question's `default` is the chart's own
+value and only shown: an unanswered question writes no key, so a feature nobody configured keeps the chart defaults and
+Review lists it as *using defaults*. A page with an unanswered `required` question is *incomplete*; Stage 5's counter
+counts the pages with questions that are not *configured*.
+
+With a role, a feature that is off contributes no key: every foundation, infrastructure, row, list-element and
+question target gated on it is dropped from the render and the rules, except its own `whenDisabled: render` switch.
+Without a role nothing is gated.
+
+| Feature | Questions |
+|---|---|
+| `identity.statuslist` | signing on/off, the signing key's Secret |
+| `contract.tmforum` | all-in-one deployment, the NGSI-LD broker URL |
+| `dsp.edc` | EDC and IdentityHub replicas |
+| `dsp.config` | supported models, protocols and authentication protocols (lists) |
+| `obs.tracing` | sampler, its argument, propagators |
+| `obs.traceStore` | trace retention |
+| `identity.did`, `data.scorpio`, `dsp.rainbow`, `obs.metrics` | none: their settings are Stages 3 and 4 or not in this chart's values |
+
+Trust-anchor features (`ta.*`) have no questions yet; issuance (US-5.5), policies and protected services (US-5.6), the
+inherited affordance (US-5.4) and *Advanced* (US-5.7) come later.
 
 ## Role presets
 

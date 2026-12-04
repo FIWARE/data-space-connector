@@ -274,7 +274,7 @@ pom.xml                       # drives local-deploy + integration tests
   `dependency`; `ToggleFeature` returns p unchanged plus the resolution until a change that turns features off is
   confirmed; `ApplyPreset` settles through the same resolver. Toggles never touch `answers`/`infrastructure`. A `needs`
   rule kind in `internal/check` reports an unmet dependency (no mode, no chart default) and links Stage 4; never switches a mode.
-- US-5.3 (#139, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0034): feature `questions:` compile into synthetic answers
+- US-5.3 (#139, shipped, ADR 0034): feature `questions:` compile into synthetic answers
   `<feature>.<question>` (`copy` targets, `default` display-only, so an unanswered question writes no key). With a role,
   a target whose `features` holds an off feature is dropped from render and rules (only the `whenDisabled: render` switch
   stays). Core `internal/configuration` orders one Stage 6 page per enabled feature (`resolve.Graph.Order`) with status

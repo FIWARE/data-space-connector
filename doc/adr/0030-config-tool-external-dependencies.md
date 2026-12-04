@@ -160,7 +160,7 @@ writes `vault.enabled: true` (the chart default is `false`).
 - After a switch to `external`, keys the tool does not own may still point at the old component. The user sees a
   warning per location and edits them by hand; `generate` is not blocked.
 - With `dsp.edc` off, Vault `bundled` still deploys an idle Vault until US-5.3 gates dependency targets on their
-  `features`, the same gap every Stage 4 dependency has.
+  `features`, the same gap every Stage 4 dependency has. Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) § 4 for profiles with a role.
 
 ## Alternatives
 
