@@ -3,12 +3,16 @@ package model
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
 
-const validQuestions = "testdata/questions/valid.yaml"
+const (
+	validQuestions    = "testdata/questions/valid.yaml"
+	inheritsQuestions = "testdata/questions/inherits.yaml"
+)
 
 // Lines of validQuestions the invalid cases replace.
 const (
@@ -19,6 +23,8 @@ const (
 	ratioRule        = "  - {path: tracing.ratio, answer: obs.tracing.ratio, stage: configuration, kind: value}\n"
 	insecureRule     = "  - {path: tracing.insecure, answer: obs.tracing.insecure, stage: configuration, kind: toggle}\n"
 	tracingRenders   = "renders: [{path: tracing.enabled, value: true, whenDisabled: render, off: false}]"
+	inheritsHost     = "inheritsFrom: host.scorpio"
+	plainQuestion    = "{id: plain, label: Plain, type: string, renders: [scorpio.plain]}"
 )
 
 // scorpioWith is scorpioFeature with id and one stringList question q rendering path.
@@ -182,6 +188,113 @@ func TestQuestionsInvalid(t *testing.T) {
 			_, err := Versions(fstest.MapFS{fixtureFile: {Data: []byte(s)}})
 			if err == nil || !strings.Contains(err.Error(), tc.err) {
 				t.Errorf("Versions error = %v, want it to contain %q", err, tc.err)
+			}
+		})
+	}
+}
+
+func TestQuestionsInherit(t *testing.T) {
+	b := loadFixture(t, inheritsQuestions)
+	order := b.FoundationOrder()
+	tests := []struct {
+		id, source string
+	}{
+		{"data.scorpio.serverDomain", "host.scorpio"},
+		{"data.scorpio.secret", "infra.database.credentials"},
+		{"data.scorpio.plain", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.id, func(t *testing.T) {
+			q, ok := b.Foundation(tc.id)
+			if !ok {
+				t.Fatalf("Foundation(%s) not found", tc.id)
+			}
+			if got := q.InheritsFrom(); got != tc.source {
+				t.Errorf("InheritsFrom = %q, want %q", got, tc.source)
+			}
+			if tc.source == "" {
+				if q.HasDefault() {
+					t.Errorf("%s has a default without inheritsFrom", tc.id)
+				}
+				return
+			}
+			if !reflect.DeepEqual(q.DefaultRefs(), []string{tc.source}) || !reflect.DeepEqual(q.Refs, []string{tc.source}) {
+				t.Errorf("DefaultRefs = %v, Refs = %v, want [%s]", q.DefaultRefs(), q.Refs, tc.source)
+			}
+			if d := q.Defaults(); len(d) != 1 || d[0].Source() != "{{ ."+tc.source+" }}" {
+				t.Errorf("Defaults = %v, want one {{ .%s }}", d, tc.source)
+			}
+			if src, at := slices.Index(order, tc.source), slices.Index(order, tc.id); src < 0 || at < src {
+				t.Errorf("FoundationOrder places %s at %d, its source %s at %d", tc.id, at, tc.source, src)
+			}
+		})
+	}
+}
+
+func TestQuestionsInheritInvalid(t *testing.T) {
+	src, err := os.ReadFile(inheritsQuestions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const where = "features[0] (data.scorpio): questions[0] (serverDomain): "
+	tests := []struct {
+		name string
+		// replace holds old, new pairs applied to inheritsQuestions in order.
+		replace []string
+		err     string
+	}{
+		{"source unknown", []string{inheritsHost, "inheritsFrom: host.nowhere"}, where + `inheritsFrom "host.nowhere" is not a foundation`},
+		{"source reserved", []string{inheritsHost, "inheritsFrom: target.environment"}, where + `inheritsFrom "target.environment" is not a foundation`},
+		{"source not an id", []string{inheritsHost, "inheritsFrom: 'host scorpio'"}, where + `inheritsFrom: id "host scorpio"`},
+		{"source a later question", []string{inheritsHost, "inheritsFrom: data.scorpio.plain"},
+			where + `inheritsFrom "data.scorpio.plain" is a question; only a foundation may be inherited`},
+		{"source an earlier question", []string{plainQuestion, "{id: plain, label: Plain, type: string, inheritsFrom: data.scorpio.serverDomain, renders: [scorpio.plain]}"},
+			`questions[2] (plain): inheritsFrom "data.scorpio.serverDomain" is a question`},
+		{"source not a string", []string{inheritsHost, "inheritsFrom: org.public"}, where + `inheritsFrom "org.public" is a bool, not a string`},
+		{"with a default", []string{inheritsHost, inheritsHost + ", default: scorpio.local"}, where + "inheritsFrom and default are mutually exclusive"},
+		{"on a bool", []string{"type: string, " + inheritsHost, "type: bool, " + inheritsHost},
+			where + "inheritsFrom is not allowed on a bool, only on string, url, enum, secretRef"},
+		{"on a stringList", []string{"type: string, " + inheritsHost, "type: stringList, " + inheritsHost},
+			where + "inheritsFrom is not allowed on a stringList"},
+		{"on a number", []string{"type: string, " + inheritsHost, "type: number, " + inheritsHost},
+			where + "inheritsFrom is not allowed on a number"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := string(src)
+			for i := 0; i < len(tc.replace); i += 2 {
+				if !strings.Contains(s, tc.replace[i]) {
+					t.Fatalf("fixture does not contain %q", tc.replace[i])
+				}
+				s = strings.Replace(s, tc.replace[i], tc.replace[i+1], 1)
+			}
+			_, err := Versions(fstest.MapFS{fixtureFile: {Data: []byte(s)}})
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("Versions error = %v, want it to contain %q", err, tc.err)
+			}
+		})
+	}
+}
+
+// TestQuestionsInheritAllowedTypes accepts inheritsFrom on every allowed type; an enum's options must offer the value.
+func TestQuestionsInheritAllowedTypes(t *testing.T) {
+	src, err := os.ReadFile(inheritsQuestions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range inheritingQuestionTypes {
+		t.Run(string(typ), func(t *testing.T) {
+			q := "type: " + string(typ) + ", "
+			if typ == QuestionEnum {
+				q += "options: [{value: scorpio.example.org, label: Example}], "
+			}
+			s := strings.Replace(string(src), "type: string, "+inheritsHost, q+inheritsHost, 1)
+			got, err := Versions(fstest.MapFS{fixtureFile: {Data: []byte(s)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f, _ := got[0].Foundation("data.scorpio.serverDomain"); f.InheritsFrom() != "host.scorpio" {
+				t.Errorf("InheritsFrom = %q, want host.scorpio", f.InheritsFrom())
 			}
 		})
 	}
