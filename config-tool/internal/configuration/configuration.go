@@ -43,7 +43,8 @@ type Page struct {
 
 // Loaded is what a loaded values file tells the pages; the zero value when nothing is loaded.
 type Loaded struct {
-	// Pinned are the chart paths, in roundtrip.ParsePath syntax, of the render leaves with Provenance.Pinned.
+	// Pinned are the chart paths, in roundtrip.ParsePath syntax, the loaded file keeps: the render leaves with
+	// Provenance.Pinned and the unknown or skipped leaves nothing renders.
 	Pinned []string
 	// Underived is the union of the load report markers' Underived answer ids.
 	Underived []string
