@@ -20,7 +20,9 @@ const (
 	verificationID   = "access.verification"
 
 	// inheritFixture's questions inherit a host, an infra answer and a release-derived name.
-	inheritFixture  = "testdata/inherit.yaml"
+	inheritFixture = "testdata/inherit.yaml"
+	// mismatchFixture's url and enum questions inherit a hostname their types refuse.
+	mismatchFixture = "testdata/inherit-mismatch.yaml"
 	fixtureVersion  = "1.0.0"
 	fixtureDomain   = "fixture.example.org"
 	fixtureRelease  = "rel"
@@ -87,6 +89,27 @@ func TestInheritedRender(t *testing.T) {
 				t.Errorf("%s = %v (written %t), want %v", serverDomainPath, l.Value, ok, tc.want)
 			}
 		})
+	}
+}
+
+// TestInheritedTypeMismatch: an inherited value the question's type refuses writes no key and fails nothing.
+func TestInheritedTypeMismatch(t *testing.T) {
+	b := modelFixture(t, mismatchFixture)
+	p := onModel(b.Chart, fixtureVersion, map[string]any{domainBase: fixtureDomain})
+	tree, err := Render(b, p, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"scorpio.endpoint", "scorpio.mode"} {
+		if l, ok := leafAt(tree, path); ok {
+			t.Errorf("%s = %v, want no key", path, l.Value)
+		}
+	}
+	if _, err := DerivedDiff(b, p, withAnswers(p, map[string]any{domainBase: otherDomain}), model.Bundle{}); err != nil {
+		t.Errorf("DerivedDiff: %v", err)
+	}
+	if _, err := HandSet(b, p, model.Bundle{}); err != nil {
+		t.Errorf("HandSet: %v", err)
 	}
 }
 

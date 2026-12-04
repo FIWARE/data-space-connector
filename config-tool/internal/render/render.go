@@ -230,6 +230,10 @@ func resolve(b model.Bundle, p profile.Profile) (resolution, error) {
 				return resolution{}, fmt.Errorf("render: default of %s: %w", id, err)
 			}
 			if err := f.Check(s); err != nil {
+				// An inherited value its question's type refuses stays unresolved, so the question writes nothing.
+				if f.InheritsFrom() != "" {
+					continue
+				}
 				return resolution{}, fmt.Errorf("render: derived %s %w", id, err)
 			}
 			v = s

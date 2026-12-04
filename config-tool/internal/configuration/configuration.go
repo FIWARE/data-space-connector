@@ -122,8 +122,8 @@ func page(b model.Bundle, feature string, given, answers map[string]any, pinned 
 			inherited := false
 			// An inherited question resolves from its source; only a given answer overrides it.
 			if q.InheritsFrom != "" {
-				_, given := given[id]
-				inherited, answered = answered && !given, given
+				_, isGiven := given[id]
+				inherited, answered = answered && !isGiven, isGiven
 			}
 			pg.Questions = append(pg.Questions, id)
 			switch {
