@@ -32,13 +32,14 @@ describe('api/profile', () => {
     expect(fromProfile(profile)).toEqual({ answers: { infrastructure: {}, values: {}, features: {}, target: { ...emptyAnswers().target, namespace: 'x' } }, open: ['target.namespace'] })
   })
 
-  it('restores string, bool and list answers and drops other shapes', () => {
+  it('restores string, bool, number and list answers and drops other shapes', () => {
     const types = [{ type: 'UserCredential', description: 'Employees' }, { type: 'LegalPersonCredential' }]
-    const answers = { 'dataspace.tirAddress': 'https://tir.example.org/', 'dataspace.autoRegistration': false, 'dataspace.credentialTypes': types, n: 1, o: {} }
+    const answers = { 'dataspace.tirAddress': 'https://tir.example.org/', 'dataspace.autoRegistration': false, 'dataspace.credentialTypes': types, n: 1, o: {}, z: null }
     expect(fromProfile({ ...toProfile(ENTERED), answers }).answers.values).toEqual({
       'dataspace.tirAddress': 'https://tir.example.org/',
       'dataspace.autoRegistration': false,
       'dataspace.credentialTypes': types,
+      n: 1,
     })
   })
 

@@ -1,0 +1,251 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import type { FeatureQuestions, Page, PagesResult, Question } from '../api/configuration'
+import type { FeatureState } from '../api/profile'
+import { Chrome } from '../chrome/Chrome'
+import { STAGES } from '../stages'
+import { initialState, type AppState } from '../state/reducer'
+import { StageId } from '../state/stageIds'
+import { StoreProvider } from '../state/store'
+import { mockApi, pagesOf, refusedFoundations, type FoundationAnswer, type PagesBody } from '../test/api'
+import {
+  ADD_ENTRY,
+  chartKeysText,
+  CLEAR_LABEL,
+  CONFIGURATION_HEADING,
+  defaultText,
+  KEPT_NOTE,
+  NEEDS_CONFIGURATION,
+  newEntryLabel,
+  NO_PAGES_LINK,
+  NO_PAGES_TEXT,
+  NO_QUESTIONS_TEXT,
+  LOADING_TEXT,
+  OFF_LABEL,
+  ON_LABEL,
+  PAGES_LABEL,
+  pagesErrorText,
+  removeEntryLabel,
+  SECRET_HINT,
+  UNDERIVED_NOTE,
+} from './configurationText'
+
+const ON: FeatureState = { enabled: true, source: 'preset' }
+const OFF: FeatureState = { enabled: false, source: 'user' }
+
+function question(feature: string, id: string, label: string, extra: Partial<Question> = {}): Question {
+  return { answerId: `${feature}.${id}`, id, label, help: '', type: 'string', options: [], default: null, minimum: null, required: false, docs: '', renders: [], ...extra }
+}
+
+const ENDPOINT = question('obs.tracing', 'endpoint', 'Collector endpoint', { required: true, default: 'otel:4317' })
+const RATIO = question('obs.tracing', 'ratio', 'Sampling ratio', { type: 'number', default: 1 })
+const CONSOLE = question('obs.tracing', 'console', 'Log spans', { type: 'bool', default: false })
+const MODE = question('data.scorpio', 'mode', 'Broker mode', {
+  type: 'enum',
+  options: [
+    { value: 'single', label: 'Single pod', note: '' },
+    { value: 'split', label: 'Split services', note: '' },
+  ],
+})
+const MODELS = question('data.scorpio', 'models', 'Data models', { type: 'stringList' })
+const SECRET = question('dsp.rainbow', 'secret', 'Database Secret', { type: 'secretRef' })
+
+const feature = (id: string, title: string, questions: Question[]): FeatureQuestions => ({ feature: id, title, summary: `${title}.`, docs: '', keys: [id], questions })
+const TRACING = feature('obs.tracing', 'Tracing', [ENDPOINT, RATIO, CONSOLE])
+const BROKER = feature('data.scorpio', 'Context broker', [MODE, MODELS])
+const RAINBOW = feature('dsp.rainbow', 'Rainbow DSP', [SECRET])
+const METRICS = feature('obs.metrics', 'Metrics', [])
+const QUESTIONS = [TRACING, BROKER, RAINBOW, METRICS]
+
+function onConfiguration(features: Record<string, FeatureState>): AppState {
+  return {
+    ...initialState,
+    entered: true,
+    stage: StageId.Configuration,
+    visited: [StageId.Target, StageId.Role, StageId.Features, StageId.Configuration],
+    answers: { ...initialState.answers, role: 'provider', features },
+  }
+}
+
+const THREE_ON = onConfiguration({ [TRACING.feature]: ON, [BROKER.feature]: ON, [RAINBOW.feature]: ON, [METRICS.feature]: OFF })
+
+function renderStage(state: AppState = THREE_ON, pages: (body: PagesBody) => FoundationAnswer<PagesResult> = (body) => pagesOf(body.profile, QUESTIONS)) {
+  const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, { questions: () => ({ features: QUESTIONS }), pages })
+  render(
+    <StoreProvider initial={state}>
+      <Chrome stages={STAGES} />
+    </StoreProvider>,
+  )
+  return fetchMock
+}
+
+/** The answers of the last POST /api/configuration. */
+function lastAnswers(fetchMock: ReturnType<typeof mockApi>): Record<string, unknown> {
+  const posts = fetchMock.mock.calls.filter(([url, init]) => url === '/api/configuration' && (init as RequestInit | undefined)?.method === 'POST')
+  const [, init] = posts.at(-1) as [string, RequestInit]
+  return (JSON.parse(String(init.body)) as PagesBody).profile.answers ?? {}
+}
+
+const pageEntries = () => screen.findByRole('list', { name: PAGES_LABEL })
+const boolOption = (q: Question, label: string) => within(screen.getByRole('radiogroup', { name: q.label })).getByRole<HTMLInputElement>('radio', { name: label })
+const pageTitle = () => screen.getByRole('heading', { level: 2 })
+const showPage = async (title: string) => userEvent.click(within(await pageEntries()).getByRole('button', { name: new RegExp(title) }))
+
+const HTTP_UNPROCESSABLE = 422
+
+describe('Configuration', () => {
+  it('shows why the pages could not be listed instead of loading forever', async () => {
+    renderStage(THREE_ON, () => HTTP_UNPROCESSABLE)
+    expect(await screen.findByRole('alert')).toHaveTextContent(pagesErrorText(refusedFoundations(HTTP_UNPROCESSABLE)))
+    expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument()
+  })
+
+  it('lists one rail entry and one page per enabled feature, in order, and none for a disabled one', async () => {
+    renderStage()
+    const entries = within(await pageEntries()).getAllByRole('button')
+    expect(entries.map((e) => e.textContent)).toEqual([TRACING, BROKER, RAINBOW].map((f) => `●${f.title}`))
+    expect(screen.queryByRole('button', { name: METRICS.title })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(CONFIGURATION_HEADING)
+    expect(pageTitle()).toHaveTextContent(TRACING.title)
+    expect(screen.getByText(chartKeysText(TRACING.keys))).toBeInTheDocument()
+    for (const title of [BROKER.title, RAINBOW.title]) {
+      await showPage(title)
+      expect(pageTitle()).toHaveTextContent(title)
+    }
+  })
+
+  it('marks only the pages that need configuration', async () => {
+    renderStage()
+    const entries = await pageEntries()
+    expect(within(entries).getAllByLabelText(NEEDS_CONFIGURATION)).toHaveLength(3)
+    await userEvent.type(screen.getByLabelText(ENDPOINT.label), 'collector:4317')
+    await waitFor(() => expect(within(entries).getAllByLabelText(NEEDS_CONFIGURATION)).toHaveLength(2))
+  })
+
+  it('shows the chart default as a hint and never as the answer', async () => {
+    const fetchMock = renderStage()
+    const endpoint = await screen.findByLabelText(ENDPOINT.label)
+    expect(endpoint).toHaveValue('')
+    expect(endpoint).toHaveAttribute('placeholder', defaultText(ENDPOINT.default))
+    await waitFor(() => expect(lastAnswers(fetchMock)).toEqual({}))
+  })
+
+  it.each<[string, boolean | undefined, boolean, boolean]>([
+    ['unanswered', undefined, false, false],
+    ['answered on', true, true, false],
+    ['answered off', false, false, true],
+  ])('shows a bool %s as its own state', async (_, value, on, off) => {
+    const state = { ...THREE_ON, answers: { ...THREE_ON.answers, values: value === undefined ? {} : { [CONSOLE.answerId]: value } } }
+    renderStage(state)
+    await screen.findByRole('radiogroup', { name: CONSOLE.label })
+    expect(boolOption(CONSOLE, ON_LABEL).checked).toBe(on)
+    expect(boolOption(CONSOLE, OFF_LABEL).checked).toBe(off)
+    expect(screen.getByText(defaultText(CONSOLE.default), { exact: false })).toBeInTheDocument()
+  })
+
+  it.each<[string, string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, string, unknown]>([
+    ['a string', TRACING.title, (u) => u.type(screen.getByLabelText(ENDPOINT.label), 'collector:4317'), ENDPOINT.answerId, 'collector:4317'],
+    ['a number', TRACING.title, (u) => u.type(screen.getByLabelText(RATIO.label), '0.5'), RATIO.answerId, 0.5],
+    ['a bool', TRACING.title, (u) => u.click(boolOption(CONSOLE, ON_LABEL)), CONSOLE.answerId, true],
+    ['a bool equal to the chart default', TRACING.title, (u) => u.click(boolOption(CONSOLE, OFF_LABEL)), CONSOLE.answerId, false],
+    ['an enum', BROKER.title, (u) => u.click(screen.getByRole('radio', { name: 'Split services' })), MODE.answerId, 'split'],
+    [
+      'a string list',
+      BROKER.title,
+      async (u) => {
+        await u.type(screen.getByLabelText(newEntryLabel(MODELS.label)), 'smart-data{Enter}')
+        await u.type(screen.getByLabelText(newEntryLabel(MODELS.label)), 'fiware')
+        await u.click(screen.getByRole('button', { name: ADD_ENTRY }))
+      },
+      MODELS.answerId,
+      ['smart-data', 'fiware'],
+    ],
+    ['a Secret name', RAINBOW.title, (u) => u.type(screen.getByLabelText(SECRET.label), 'rainbow-db'), SECRET.answerId, 'rainbow-db'],
+  ])('edits %s answer', async (_, title, edit, id, want) => {
+    const user = userEvent.setup()
+    const fetchMock = renderStage()
+    await showPage(title)
+    await edit(user)
+    await waitFor(() => expect(lastAnswers(fetchMock)[id]).toEqual(want))
+  })
+
+  it('removes a list entry and keeps the rest in order', async () => {
+    const state = { ...THREE_ON, configurationPage: BROKER.feature }
+    const fetchMock = renderStage({ ...state, answers: { ...state.answers, values: { [MODELS.answerId]: ['a', 'b', 'c'] } } })
+    await userEvent.click(await screen.findByRole('button', { name: removeEntryLabel(MODELS.label, 1) }))
+    await waitFor(() => expect(lastAnswers(fetchMock)[MODELS.answerId]).toEqual(['a', 'c']))
+  })
+
+  it('says a Secret answer is a name only', async () => {
+    renderStage({ ...THREE_ON, configurationPage: RAINBOW.feature })
+    expect(await screen.findByText(new RegExp(SECRET_HINT))).toBeInTheDocument()
+  })
+
+  it('removes the answer when the field is cleared', async () => {
+    const fetchMock = renderStage({ ...THREE_ON, answers: { ...THREE_ON.answers, values: { [ENDPOINT.answerId]: 'collector:4317' } } })
+    expect(await screen.findByLabelText(ENDPOINT.label)).toHaveValue('collector:4317')
+    await userEvent.click(screen.getByRole('button', { name: `${CLEAR_LABEL}: ${ENDPOINT.label}` }))
+    expect(screen.getByLabelText(ENDPOINT.label)).toHaveValue('')
+    await waitFor(() => expect(lastAnswers(fetchMock)).not.toHaveProperty(ENDPOINT.answerId))
+  })
+
+  it('marks a field to ask later and lists it by its label among the open questions', async () => {
+    renderStage()
+    const ask = await screen.findByRole('button', { name: `Ask ${TRACING.title}: ${RATIO.label} later` })
+    await userEvent.click(ask)
+    expect(ask).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: /Review/ }))
+    const open = await screen.findByRole('heading', { name: /Open questions/ })
+    const list = within(open.parentElement as HTMLElement)
+    expect(list.getByText(`${TRACING.title}: ${RATIO.label}`)).toBeInTheDocument()
+    expect(list.getByText(`${TRACING.title}: ${ENDPOINT.label}`)).toBeInTheDocument()
+  })
+
+  it('walks the pages with Back and Next before leaving the stage', async () => {
+    renderStage()
+    await pageEntries()
+    const next = () => screen.getByRole('button', { name: /^Next/ })
+    expect(next()).toHaveTextContent(`Next: ${BROKER.title}`)
+    await userEvent.click(next())
+    expect(pageTitle()).toHaveTextContent(BROKER.title)
+    await userEvent.click(next())
+    expect(pageTitle()).toHaveTextContent(RAINBOW.title)
+    expect(next()).toHaveTextContent('Next: Review')
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(pageTitle()).toHaveTextContent(BROKER.title)
+  })
+
+  it('enters the stage on its last page when walking back from Review', async () => {
+    renderStage({ ...THREE_ON, stage: StageId.Review })
+    await pageEntries()
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(pageTitle()).toHaveTextContent(RAINBOW.title)
+  })
+
+  it('says a feature without questions uses the chart defaults', async () => {
+    renderStage(onConfiguration({ [METRICS.feature]: ON }))
+    expect(await screen.findByText(NO_QUESTIONS_TEXT)).toBeInTheDocument()
+    expect(within(await pageEntries()).queryByLabelText(NEEDS_CONFIGURATION)).not.toBeInTheDocument()
+  })
+
+  it('says so without an enabled feature and links Stage 5', async () => {
+    renderStage(onConfiguration({ [METRICS.feature]: OFF }))
+    expect(await screen.findByText(NO_PAGES_TEXT)).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: PAGES_LABEL })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: NO_PAGES_LINK }))
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent(CONFIGURATION_HEADING)
+  })
+
+  it.each<[string, Partial<Page>, string]>([
+    ['kept from the loaded file', { kept: [MODELS.answerId] }, KEPT_NOTE],
+    ['lost by the loaded file', { underived: [MODELS.answerId] }, UNDERIVED_NOTE],
+  ])('notes a question %s', async (_, loaded, note) => {
+    const pages = (body: PagesBody): PagesResult => {
+      const result = pagesOf(body.profile, QUESTIONS)
+      return { ...result, pages: result.pages.map((p) => (p.feature === BROKER.feature ? { ...p, ...loaded } : p)) }
+    }
+    renderStage({ ...THREE_ON, configurationPage: BROKER.feature }, pages)
+    expect(await screen.findByText(new RegExp(note.slice(0, 20)))).toBeInTheDocument()
+  })
+})

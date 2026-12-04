@@ -351,10 +351,15 @@ describe('reducer: foundation answers', () => {
     expect(next.foundations).toBe(ANSWERED.foundations)
   })
 
-  it('drops the answers and markers the loaded foundations do not declare', () => {
-    const next = reducer(ANSWERED, { type: 'foundationsLoaded', foundations: FOUNDATIONS.foundations })
+  it('drops the answers and markers neither the loaded foundations nor the questions declare', () => {
+    const next = reducer(ANSWERED, { type: 'foundationsLoaded', foundations: FOUNDATIONS.foundations, questions: [] })
     expect(next.answers.values).toEqual({ 'domain.base': 'example.org' })
     expect(next.open).toEqual(['target.namespace'])
+  })
+
+  it('keeps every answer while the questions are unknown, since any may be a question answer', () => {
+    const next = reducer(ANSWERED, { type: 'foundationsLoaded', foundations: FOUNDATIONS.foundations })
+    expect(next.answers.values).toBe(ANSWERED.answers.values)
   })
 
   it('keeps the answers object when the loaded foundations declare every answer, so the saved profile stays current', () => {
@@ -624,5 +629,17 @@ describe('reducer: participants lookup and reconfigure', () => {
     const shared = reducer(BOTH, { type: 'setTarget', target: { sharedCluster: true } })
     expect(toProfile(shared).target.sharedCluster).toBe(true)
     expect(reducer(shared, { type: 'setTarget', target: { sharedCluster: false } }).answers.target.sharedCluster).toBe(false)
+  })
+})
+
+describe('reducer: configuration pages', () => {
+  it.each<[string, Action]>([
+    ['a new configuration', { type: 'newConfiguration' }],
+    ['a loaded file', { type: 'fileLoaded', report: REPORT, file: FILE }],
+    ['an opened profile', { type: 'profileOpened', path: PROFILE_PATH, profile: SAVED_PROFILE, notes: [] }],
+  ])('drops a failed pages request on %s', (_name, action) => {
+    const failed = reducer(BUSY, { type: 'pagesFailed', message: 'unknown chart version' })
+    expect(failed.pagesError).toBe('unknown chart version')
+    expect(reducer(failed, action)).toMatchObject({ pages: undefined, pagesError: undefined })
   })
 })

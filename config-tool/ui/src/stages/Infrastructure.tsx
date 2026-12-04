@@ -585,13 +585,13 @@ export function Infrastructure() {
 
   // A Review link may arrive before the dependencies, so the field is focused once its input exists.
   useEffect(() => {
-    if (!state.focus || fieldStage(state.focus) !== StageId.Infrastructure) return
+    if (!state.focus || fieldStage(state.focus, state.questions) !== StageId.Infrastructure) return
     const input = document.getElementById(fieldElementId(state.focus))
     if (!input) return
     input.scrollIntoView({ block: 'center' })
     input.focus({ preventScroll: true })
     dispatch({ type: 'focusDone' })
-  }, [state.focus, state.dependencies, state.answers.infrastructure, dispatch])
+  }, [state.focus, state.questions, state.dependencies, state.answers.infrastructure, dispatch])
 
   const { target } = state.answers
   const { catalogue } = useRoles(target.chart, target.chartVersion)
