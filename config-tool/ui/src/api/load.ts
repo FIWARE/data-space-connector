@@ -44,6 +44,8 @@ export interface DerivedAnswer {
   value: boolean | string | number
   paths: string[]
   from: Origin
+  /** The value equals the one its question inherits (ADR 0035); a fresh load does not seed it, so it stays unpinned. */
+  inherited?: boolean
 }
 
 /** An owned marker; `underived` lists the answer ids no owned leaf derived. */

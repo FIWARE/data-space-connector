@@ -46,6 +46,10 @@ func TestQuestionDefaultsMatchChart(t *testing.T) {
 		}
 		for _, f := range b.Features {
 			for _, q := range f.Questions {
+				// An inherited question displays its source's value, not a default of its own (ADR 0035).
+				if q.InheritsFrom != "" {
+					continue
+				}
 				vs, ok := values[f.Chart]
 				if !ok {
 					raw, err := os.ReadFile(chartsDir + f.Chart + "/" + chartValuesFile)

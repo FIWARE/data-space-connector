@@ -120,7 +120,7 @@ function renderStage({
   const seen = { ownership: [] as OwnershipBody[], renders: [] as RenderBody[] }
   const render_ = (body: RenderBody): RenderResult => {
     seen.renders.push(body)
-    return { tree: { leaves: [], withheld: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, handSet: [], findings: [], secrets: [] }
+    return { tree: { leaves: [], withheld: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets: [] }
   }
   const record: OwnershipFake = (body) => {
     seen.ownership.push(body)

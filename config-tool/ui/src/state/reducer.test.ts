@@ -79,6 +79,27 @@ describe('reducer', () => {
     expect(next.loaded).toBe(rerooted)
   })
 
+  const SERVER_DOMAIN = 'identity.statuslist.serverDomain'
+  const inheritedReport = (inherited: boolean) => ({
+    ...REPORT,
+    answers: [{ id: SERVER_DOMAIN, stage: StageId.Configuration, value: 'status.example.org', paths: [], from: 'owned' as const, inherited }],
+  })
+
+  it.each([
+    ['skips an entry flagged inherited', true, {}],
+    ['seeds the same entry unflagged', false, { [SERVER_DOMAIN]: 'status.example.org' }],
+  ])('on a fresh load %s', (_, inherited, expected) => {
+    expect(reducer(BUSY, { type: 'fileLoaded', report: inheritedReport(inherited), file: FILE }).answers.values).toEqual(expected)
+  })
+
+  it.each([
+    ['seeds a flagged entry that is not given', {}, { [SERVER_DOMAIN]: 'status.example.org' }],
+    ['never overwrites a given one', { [SERVER_DOMAIN]: 'pinned.example.org' }, { [SERVER_DOMAIN]: 'pinned.example.org' }],
+  ])('on a re-read under another root %s', (_, values: Record<string, string>, expected) => {
+    const loaded = { ...BUSY, stage: StageId.Review, loaded: { ...REPORT, answers: [] }, loadedFile: FILE, answers: { ...BUSY.answers, values } }
+    expect(reducer(loaded, { type: 'rootChanged', report: inheritedReport(true), file: FILE }).answers.values).toEqual(expected)
+  })
+
   it.each([
     ['another file was opened since', new File(['did: {}\n'], FILE.name)],
     ['the configuration was started over', undefined],

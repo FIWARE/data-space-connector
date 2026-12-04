@@ -4,6 +4,7 @@ import { fetchFoundations, type Foundation, type ResourceTable } from '../api/fo
 import { toProfile } from '../api/profile'
 import { fetchRender, type AnswerDiff, type Change, type ChangeGroup, type Finding } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
+import { PinnableField, type PinCopy } from '../chrome/PinnableField'
 import { PUBLIC_NAMES_URL } from '../links'
 import { useStore } from '../state/context'
 import { answerErrors, defaultApplies, defaultValue, featureAnswers, featureOff, reservedRefs, textAnswer, validAnswers } from '../state/foundations'
@@ -12,13 +13,13 @@ import { answerFieldId, fieldElementId, fieldStage } from '../state/openQuestion
 import { renderCluster } from '../state/scan'
 import { StageId } from '../state/stageIds'
 import type { AppState } from '../state/reducer'
-import { AnswerField, ChoiceField, FieldNotes } from './AnswerField'
+import { AnswerField, ChoiceField, FieldNotes, RESET_LABEL } from './AnswerField'
 import { DataSpacePanel } from './DataSpacePanel'
 import { DerivedAnswers } from './DerivedAnswers'
 import { EgressPanel, type EgressRender } from './EgressPanel'
 import { PlatformPanel } from './PlatformPanel'
 import { describedBy } from './foundationText'
-import { PINNED_LABEL, wouldDerive } from './handSetText'
+import { answerLabelText, PINNED_LABEL, wouldDerive } from './pinsText'
 import { RENDER_DEBOUNCE_MS } from './debounce'
 
 export const FOUNDATIONS_HEADING = 'Foundations — asked once, used everywhere'
@@ -46,13 +47,13 @@ function shown(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
+// Stage 3's words for a pinnable field.
+const DERIVED_COPY: PinCopy = { badge: DERIVED_BADGE, edit: EDIT_LABEL, reset: RESET_LABEL, pinned: PINNED_BADGE, returnsTo: wouldDerive }
+
 /** An answer with a default: the derived value with "Edit" while none is given, else the input with "Reset to derived";
  *  a given answer is pinned. Where the default does not apply (e.g. its condition fails) the input is asked for directly. */
 function DerivedField({ foundation, findings, pending = DERIVED_PENDING }: { foundation: Foundation; findings: readonly Finding[]; pending?: string }) {
   const { state, dispatch } = useStore()
-  const [editing, setEditing] = useState(false)
-  // Text typed while editing that is not an answer (yet): empty. Undefined shows the derived value.
-  const [draft, setDraft] = useState<string | undefined>(undefined)
   const field = answerFieldId(foundation.id)
   const id = fieldElementId(field)
   const foundations = state.foundations ?? []
@@ -60,61 +61,32 @@ function DerivedField({ foundation, findings, pending = DERIVED_PENDING }: { fou
   // Only what the render is sent, so an invalid answer it comes from shows it as pending rather than a value never written.
   const reserved = reservedRefs(state.answers.target)
   const values = validAnswers(state.answers.values, foundations, reserved)
-  const applies = defaultApplies(foundation, values, foundations, reserved)
+  // A switch away from the default unmounts the pinnable field, so switching back shows the derived value again.
+  if (!defaultApplies(foundation, values, foundations, reserved)) return <AnswerField foundation={foundation} findings={findings} />
   const derived = defaultValue(foundation, values, foundations, reserved)
-
-  useEffect(() => {
-    if (editing) document.getElementById(id)?.focus()
-  }, [editing, id])
-  // A switch away from the default ends the edit, so switching back shows the derived value again.
-  const [appliedBefore, setAppliedBefore] = useState(applies)
-  if (applies !== appliedBefore) {
-    setAppliedBefore(applies)
-    if (!applies) {
-      setEditing(false)
-      setDraft(undefined)
-    }
-  }
-
-  if (!applies) return <AnswerField foundation={foundation} findings={findings} />
-  if (given !== undefined || editing) {
-    const reset = () => {
-      setEditing(false)
-      setDraft(undefined)
-      dispatch({ type: 'setAnswer', id: foundation.id, value: '' })
-    }
-    // Only text that differs from the derived value is an edit, so opening the input or typing the derived value back
-    // leaves the answer derived and it keeps following the answers it comes from.
-    const change = (value: string) => {
-      const same = value === derived
-      setEditing(true)
-      setDraft(same ? undefined : value)
-      dispatch({ type: 'setAnswer', id: foundation.id, value: same ? '' : value })
-    }
-    const text = given ?? draft ?? derived ?? ''
-    return (
-      <AnswerField foundation={foundation} findings={findings} reset={reset} value={text} onChange={change}>
-        {given !== undefined && <span className="deliberate">{PINNED_BADGE}</span>}
-        {given !== undefined && derived !== undefined && derived !== given && <span className="hint">{wouldDerive(derived)}</span>}
-      </AnswerField>
-    )
-  }
-  const edit = () => setEditing(true)
   const own = findings.filter((f) => f.field === field)
   return (
-    <div className="row">
-      <label htmlFor={id}>{foundation.label}</label>
-      {/* tabIndex lets a Review link focus the value while it is derived. */}
-      <output id={id} tabIndex={-1} aria-describedby={describedBy(id, undefined, own)}>
-        {derived ?? <span className="hint">{pending}</span>}
-      </output>
-      {derived !== undefined && <span className="deliberate">{DERIVED_BADGE}</span>}
-      <button type="button" className="link" aria-label={`${EDIT_LABEL} ${foundation.label}`} onClick={edit}>
-        {EDIT_LABEL}
-      </button>
-      <AskLater field={field} />
-      <FieldNotes foundation={foundation} id={id} own={own} />
-    </div>
+    <PinnableField
+      id={id}
+      label={foundation.label}
+      derived={derived}
+      given={given}
+      set={(value) => dispatch({ type: 'setAnswer', id: foundation.id, value })}
+      copy={DERIVED_COPY}
+      pending={pending}
+      describedBy={describedBy(id, undefined, own)}
+      notes={
+        <>
+          <AskLater field={field} />
+          <FieldNotes foundation={foundation} id={id} own={own} />
+        </>
+      }
+      editor={({ value, change, controls }) => (
+        <AnswerField foundation={foundation} findings={findings} value={value} onChange={change}>
+          {controls}
+        </AnswerField>
+      )}
+    />
   )
 }
 
@@ -184,8 +156,9 @@ function labelOf(foundations: readonly Foundation[], id: string): string {
   return foundations.find((f) => f.id === id)?.label ?? id
 }
 
-/** The derived answers the last edit moved, then the given ones it left: *pinned, not updated*. */
-function DerivedDiff({ derived, foundations }: { derived: AnswerDiff; foundations: readonly Foundation[] }) {
+/** The derived answers the last edit moved, then the given ones it left: *pinned, not updated*. Inherited Stage 6
+ *  questions are listed here too, as the edit that moved them was made on this stage. */
+function DerivedDiff({ derived }: { derived: AnswerDiff }) {
   return (
     <>
       {derived.rederived.length > 0 && (
@@ -194,7 +167,7 @@ function DerivedDiff({ derived, foundations }: { derived: AnswerDiff; foundation
           <ul>
             {derived.rederived.map((c) => (
               <li key={c.id}>
-                {labelOf(foundations, c.id)}: {shown(c.before)} → {shown(c.after)}
+                {answerLabelText(c)}: {shown(c.before)} → {shown(c.after)}
               </li>
             ))}
           </ul>
@@ -206,7 +179,7 @@ function DerivedDiff({ derived, foundations }: { derived: AnswerDiff; foundation
           <ul>
             {derived.pinned.map((p) => (
               <li key={p.id} className="pinned">
-                {labelOf(foundations, p.id)}: keeps {shown(p.kept)}, would have become {shown(p.after)}
+                {answerLabelText(p)}: keeps {shown(p.kept)}, would have become {shown(p.after)}
               </li>
             ))}
           </ul>
@@ -222,7 +195,7 @@ function RenderDiff({ groups, derived, foundations }: { groups: readonly ChangeG
   return (
     <div className="panel" role="group" aria-labelledby="foundations-diff">
       <h3 id="foundations-diff">{DIFF_HEADING}</h3>
-      <DerivedDiff derived={derived} foundations={foundations} />
+      <DerivedDiff derived={derived} />
       {groups.map((g) => (
         <div key={g.foundation} role="group" aria-label={labelOf(foundations, g.foundation)}>
           <h4>{labelOf(foundations, g.foundation)}</h4>

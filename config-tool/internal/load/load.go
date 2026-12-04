@@ -122,6 +122,8 @@ type Answer struct {
 	Value any      `json:"value"`
 	Paths []string `json:"paths"`
 	From  Origin   `json:"from"`
+	// Inherited marks a value equal to the one its question inherits; the server sets it so it is not seeded as a pin.
+	Inherited bool `json:"inherited,omitempty"`
 }
 
 // Marker is an owned marker; Underived lists its answer ids that no owned leaf derived.

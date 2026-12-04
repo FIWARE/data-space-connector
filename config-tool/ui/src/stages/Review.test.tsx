@@ -6,21 +6,23 @@ import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { Environment, TargetType, type Target } from '../state/answers'
 import type { FeatureState } from '../api/profile'
+import { NO_STAGE, PinKind, type Pin, type RenderResult } from '../api/render'
 import type { FieldId } from '../state/openQuestions'
 import { initialState, type AppliedRoleChange, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { catalogueFeature, CERT_MANAGER, DOMAIN_WARNING, FOUNDATIONS, lateLoad, mockApi, recordToggle, refusedRole, REPORT, refusedUpload, renderWithFindings } from '../test/api'
+import { catalogueFeature, CERT_MANAGER, DOMAIN_WARNING, FOUNDATIONS, labelOf, lateLoad, mockApi, recordToggle, refusedRole, REPORT, refusedUpload, renderWithFindings } from '../test/api'
 import { repositoryDocUrl } from '../links'
 import { FINDINGS_HEADING, FINDINGS_HINT, READ_MORE, stageName } from './findingsText'
 import { DELIBERATE_HEADING } from './DeliberateChoices'
 import { FEATURES_HEADING } from './Features'
 import { FOUNDATIONS_HEADING } from './Foundations'
-import { HAND_SET_HEADING, HAND_SET_HINT, PINNED_LABEL, wouldDerive } from './handSetText'
+import { LEAF_PIN_HINT, PINNED_LABEL, PINS_HEADING, PINS_HINT, RESET_PIN_LABEL, SOURCES_LABEL, stageLabelText, wouldDerive } from './pinsText'
 import { ROOT_LABEL, WHOLE_FILE } from './Review'
 import { ROLE_CHANGES_HEADING, roleChanged, summaryToggleLabel, TURNS_OFF } from './roleChangeText'
 
 const HTTP_UNPROCESSABLE = 422
+const TARGET_HEADING = 'Where is this going?'
 /** A picked role, so only the Target questions are open. */
 const PICKED = 'provider'
 const FILE = new File(['dsc:\n  did:\n    enabled: true\n'], 'wrapped.yaml')
@@ -298,29 +300,127 @@ describe('Review', () => {
   describe('set by hand', () => {
     const BASE = 'acme.org'
     const HAND_HOST = 'sso.acme.com'
-    const handSetList = () => within(screen.getByRole('heading', { level: 3, name: HAND_SET_HEADING }).closest('.panel') as HTMLElement)
+    const FROM_DOMAIN = `${SOURCES_LABEL} Base domain`
+    const pinsList = () => within(screen.getByRole('heading', { level: 3, name: PINS_HEADING }).closest('.panel') as HTMLElement)
     const withValues = (values: Record<string, string>): Partial<AppState> => ({
       answers: { infrastructure: {}, values, role: PICKED, features: {}, target: ANSWERED },
       foundations: FOUNDATIONS.foundations,
     })
 
     it.each<[string, Record<string, string>, string]>([
-      ['names the value it would derive to', { 'domain.base': BASE, 'host.keycloak': HAND_HOST }, `Keycloak host${HAND_HOST}${PINNED_LABEL}${wouldDerive(`keycloak.${BASE}`)}go ↗`],
-      ['leaves the note out when nothing would derive', { 'host.keycloak': HAND_HOST }, `Keycloak host${HAND_HOST}${PINNED_LABEL}go ↗`],
-      ['leaves the note out when the derived value is the same', { 'domain.base': BASE, 'host.keycloak': `keycloak.${BASE}` }, `Keycloak hostkeycloak.${BASE}${PINNED_LABEL}go ↗`],
+      ['names the value it would derive to', { 'domain.base': BASE, 'host.keycloak': HAND_HOST }, `Keycloak host${HAND_HOST}${PINNED_LABEL}${wouldDerive(`keycloak.${BASE}`)}${FROM_DOMAIN}go ↗${RESET_PIN_LABEL}`],
+      ['leaves the note out when nothing would derive', { 'host.keycloak': HAND_HOST }, `Keycloak host${HAND_HOST}${PINNED_LABEL}${FROM_DOMAIN}go ↗${RESET_PIN_LABEL}`],
+      ['leaves the note out when the derived value is the same', { 'domain.base': BASE, 'host.keycloak': `keycloak.${BASE}` }, `Keycloak hostkeycloak.${BASE}${PINNED_LABEL}${FROM_DOMAIN}go ↗${RESET_PIN_LABEL}`],
     ])('lists a hand-set answer and %s', async (_name, values, row) => {
       mockApi()
       renderReview(undefined, undefined, withValues(values))
-      expect(await screen.findByRole('heading', { level: 3, name: HAND_SET_HEADING })).toBeInTheDocument()
-      expect(handSetList().getByText(HAND_SET_HINT)).toBeInTheDocument()
-      expect(handSetList().getAllByRole('listitem').map((li) => li.textContent)).toEqual([row])
+      expect(await screen.findByRole('heading', { level: 3, name: PINS_HEADING })).toBeInTheDocument()
+      expect(pinsList().getByText(PINS_HINT)).toBeInTheDocument()
+      expect(pinsList().getAllByRole('listitem').map((li) => li.textContent)).toEqual([row])
+    })
+
+    const SERVER_DOMAIN = 'identity.statuslist.serverDomain'
+    const STATUS_HOST = 'status.acme.org'
+    const STATUS_SOURCE = { id: 'host.statusList', label: 'Status list host', stage: StageId.Foundations }
+    const OVERRIDDEN: Pin = {
+      kind: PinKind.Answer,
+      id: SERVER_DOMAIN,
+      value: 'status.other.org',
+      inherited: STATUS_HOST,
+      sources: [STATUS_SOURCE],
+      foundation: SERVER_DOMAIN,
+      label: 'Status list server domain',
+      stage: StageId.Configuration,
+    }
+    const TWO_SOURCES: Pin = { ...OVERRIDDEN, sources: [labelOf('domain.base'), STATUS_SOURCE] }
+    const LEAF: Pin = { kind: PinKind.Leaf, path: 'did.port', value: '3001', inherited: '3000', sources: [], foundation: '', label: '', stage: NO_STAGE }
+    // A hand-edited feature switch: neither its foundation nor its source is an id the bundle labels.
+    const FEATURE_LEAF: Pin = {
+      kind: PinKind.Leaf,
+      path: 'keycloak.enabled',
+      value: false,
+      inherited: true,
+      sources: [{ id: 'identity.issuer', label: '', stage: NO_STAGE }],
+      foundation: 'feature.identity.issuer',
+      label: '',
+      stage: NO_STAGE,
+    }
+    const PROFILE_PIN: Pin = {
+      kind: PinKind.Answer,
+      id: 'resources.profile',
+      value: 'small',
+      inherited: 'production',
+      sources: [{ id: 'target.environment', label: 'Environment', stage: StageId.Target }],
+      foundation: 'resources.profile',
+      label: 'Resource profile',
+      stage: StageId.Foundations,
+    }
+    const pinsRender = (pins: Pin[]) => (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins, findings: [], secrets: [] })
+    const renderPins = (pins: Pin[]) => {
+      mockApi(undefined, undefined, undefined, {}, {}, {}, { render: pinsRender(pins) })
+      renderReview(undefined, undefined, withValues({ 'domain.base': BASE }))
+    }
+    const sourceLinks = (row: HTMLElement) => within(row).queryAllByRole('button').filter((b) => !b.hasAttribute('aria-label'))
+
+    it('lists an overridden inherited field with its stage, pinned value and source', async () => {
+      renderPins([OVERRIDDEN])
+      const row = (await screen.findByText(stageLabelText(6, OVERRIDDEN.label))).closest('li') as HTMLElement
+      expect(row).toHaveTextContent('status.other.org')
+      expect(row).toHaveTextContent(wouldDerive(STATUS_HOST))
+      expect(sourceLinks(row).map((b) => b.textContent)).toEqual([STATUS_SOURCE.label])
+    })
+
+    it.each<[string, Pin, number]>([
+      ['a link per source', TWO_SOURCES, 2],
+      ['no source link for a leaf without sources', LEAF, 0],
+    ])('shows %s', async (_name, pin, links) => {
+      renderPins([pin])
+      await screen.findByRole('heading', { level: 3, name: PINS_HEADING })
+      expect(sourceLinks(pinsList().getByRole('listitem'))).toHaveLength(links)
+    })
+
+    it.each<[string, Pin, boolean]>([
+      ['an answer pin offers a reset', OVERRIDDEN, true],
+      ['a leaf pin shows the reload hint instead', LEAF, false],
+    ])('%s', async (_name, pin, resettable) => {
+      renderPins([pin])
+      await screen.findByRole('heading', { level: 3, name: PINS_HEADING })
+      const row = pinsList().getByRole('listitem')
+      expect(within(row).queryByRole('button', { name: new RegExp(`^${RESET_PIN_LABEL}`) }) !== null).toBe(resettable)
+      expect(within(row).queryByText(LEAF_PIN_HINT) !== null).toBe(!resettable)
+      if (pin.kind === PinKind.Leaf) expect(row).toHaveTextContent(pin.path as string)
+    })
+
+    it('names an unlabelled leaf pin by its id, without a stage or a link', async () => {
+      renderPins([FEATURE_LEAF])
+      await screen.findByRole('heading', { level: 3, name: PINS_HEADING })
+      const row = pinsList().getByRole('listitem')
+      expect(row).toHaveTextContent(FEATURE_LEAF.foundation)
+      expect(row).toHaveTextContent(`${SOURCES_LABEL} identity.issuer`)
+      expect(row).not.toHaveTextContent('Stage')
+      expect(within(row).queryAllByRole('button')).toHaveLength(0)
+    })
+
+    it('links an answered resource profile to the Stage 1 environment field', async () => {
+      renderPins([PROFILE_PIN])
+      await screen.findByRole('heading', { level: 3, name: PINS_HEADING })
+      await userEvent.click(within(pinsList().getByRole('listitem')).getByRole('button', { name: stageLabelText(1, 'Environment') }))
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TARGET_HEADING)
+    })
+
+    it("removes the answer with an answer pin's reset", async () => {
+      mockApi()
+      renderReview(undefined, undefined, withValues({ 'domain.base': BASE, 'host.keycloak': HAND_HOST }))
+      await screen.findByRole('heading', { level: 3, name: PINS_HEADING })
+      await userEvent.click(pinsList().getByRole('button', { name: `${RESET_PIN_LABEL} Keycloak host` }))
+      await waitFor(() => expect(screen.queryByRole('heading', { name: PINS_HEADING })).not.toBeInTheDocument())
     })
 
     it('links a row to its field on Foundations', async () => {
       mockApi()
       renderReview(REPORT, undefined, withValues({ 'domain.base': BASE, 'host.keycloak': HAND_HOST }))
-      await screen.findByRole('heading', { level: 3, name: HAND_SET_HEADING })
-      await userEvent.click(handSetList().getByRole('button', { name: 'Go to Keycloak host' }))
+      await screen.findByRole('heading', { level: 3, name: PINS_HEADING })
+      await userEvent.click(pinsList().getByRole('button', { name: 'Go to Keycloak host' }))
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(FOUNDATIONS_HEADING)
     })
 
@@ -329,7 +429,7 @@ describe('Review', () => {
       renderReview(undefined, undefined, withValues({ 'domain.base': BASE, 'org.displayName': 'ACME' }))
       await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/api/render'))).toBe(true))
       await act(async () => {})
-      expect(screen.queryByRole('heading', { name: HAND_SET_HEADING })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: PINS_HEADING })).not.toBeInTheDocument()
     })
 
     it('shows a refused render', async () => {

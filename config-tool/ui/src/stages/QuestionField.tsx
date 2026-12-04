@@ -2,25 +2,37 @@
 import { useState, type ReactNode } from 'react'
 import type { Page, Question } from '../api/configuration'
 import type { LoadReport } from '../api/load'
+import type { KnownAnswerLabel } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
+import { PinnableField, type PinCopy } from '../chrome/PinnableField'
 import { repositoryDocUrl } from '../links'
 import type { AnswerValue } from '../state/answers'
 import { questionErrors } from '../state/configuration'
 import { useStore } from '../state/context'
-import { answerFieldId, fieldElementId } from '../state/openQuestions'
+import { featureAnswers, reservedRefs, textAnswer } from '../state/foundations'
+import { infraContext, sourceValue } from '../state/infrastructure'
+import { answerFieldId, fieldElementId, sourceFieldId } from '../state/openQuestions'
+import { stageNumber } from '../state/stageIds'
+import { PINNED_BADGE } from './Foundations'
 import {
   aboutText,
   ADD_ENTRY,
   CLEAR_LABEL,
   defaultText,
   entryLabel,
+  INHERITED_BADGE,
+  INHERITED_PENDING,
+  inheritedFromText,
   KEPT_NOTE,
   newEntryLabel,
   OFF_LABEL,
   ON_LABEL,
+  OVERRIDE_LABEL,
   removeEntryLabel,
+  RESET_INHERITED_LABEL,
   SECRET_HINT,
   UNDERIVED_NOTE,
+  wouldInherit,
 } from './configurationText'
 
 type Set = (value: AnswerValue) => void
@@ -134,6 +146,56 @@ function BoolInput({ id, q, value, set }: { id: string; q: Question; value: Answ
   )
 }
 
+/** The input of q's type, showing value. */
+function inputFor(q: Question, id: string, value: AnswerValue | undefined, set: Set, describedBy: string): ReactNode {
+  if (q.type === 'bool') return <BoolInput id={id} q={q} value={value} set={set} />
+  if (q.type === 'number' || q.type === 'integer') return <NumberInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
+  if (q.type === 'enum') return <EnumInput id={id} q={q} value={value} set={set} />
+  if (q.type === 'stringList') return <ListInput id={id} q={q} value={value} set={set} />
+  return <TextInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
+}
+
+// Stage 6's words for a pinnable field.
+const INHERITED_COPY: PinCopy = { badge: INHERITED_BADGE, edit: OVERRIDE_LABEL, reset: RESET_INHERITED_LABEL, pinned: PINNED_BADGE, returnsTo: wouldInherit }
+
+/** An inherited question (ADR 0035): its source's value with *Override* until answered, then the input with *Reset to
+ *  inherited*. The source link focuses the field the source is asked in. */
+function InheritedField({ q, source, id, describedBy, notes }: { q: Question; source: KnownAnswerLabel; id: string; describedBy: string; notes: ReactNode }) {
+  const { state, dispatch } = useStore()
+  const ctx = infraContext(featureAnswers(state), state.foundations, reservedRefs(state.answers.target), state.dependencies)
+  const set: Set = (v) => dispatch({ type: 'setAnswer', id: q.answerId, value: v })
+  const link = (
+    <span className="hint">
+      {inheritedFromText(stageNumber(source.stage))}{' '}
+      <button type="button" className="link" onClick={() => dispatch({ type: 'focusField', field: sourceFieldId(source.id) })}>
+        {source.label || source.id}
+      </button>
+    </span>
+  )
+  return (
+    <PinnableField
+      id={id}
+      label={q.label}
+      derived={sourceValue(source.id, ctx)}
+      given={textAnswer(state.answers.values[q.answerId])}
+      set={set}
+      copy={INHERITED_COPY}
+      pending={INHERITED_PENDING}
+      source={link}
+      describedBy={describedBy}
+      notes={notes}
+      editor={({ value, change, controls }) => (
+        <div className="row">
+          {q.type === 'enum' ? <span className="label">{q.label}</span> : <label htmlFor={id}>{q.label}</label>}
+          {inputFor(q, id, value, (v) => change(typeof v === 'string' ? v : ''), describedBy)}
+          {controls}
+          {notes}
+        </div>
+      )}
+    />
+  )
+}
+
 /** One question's field: shows the chart default as a hint, never as an answer, and clearing gives back unanswered.
  *  `page` says whether the loaded file keeps the value or lost it. */
 export function QuestionField({ question: q, page }: { question: Question; page?: Page }) {
@@ -148,28 +210,9 @@ export function QuestionField({ question: q, page }: { question: Question; page?
   const describedBy = [error && `${id}-error`, `${id}-help`].filter(Boolean).join(' ')
   const hint = defaultText(q.default)
 
-  let input: ReactNode
-  if (q.type === 'bool') {
-    input = <BoolInput id={id} q={q} value={value} set={set} />
-  } else if (q.type === 'number' || q.type === 'integer') {
-    input = <NumberInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
-  } else if (q.type === 'enum') {
-    input = <EnumInput id={id} q={q} value={value} set={set} />
-  } else if (q.type === 'stringList') {
-    input = <ListInput id={id} q={q} value={value} set={set} />
-  } else {
-    input = <TextInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
-  }
   const labelled = q.type === 'bool' || q.type === 'enum' || q.type === 'stringList'
-  return (
-    <div className="row">
-      {labelled ? <span className="label">{q.label}</span> : <label htmlFor={id}>{q.label}</label>}
-      {input}
-      {value !== undefined && (
-        <button type="button" className="link" aria-label={`${CLEAR_LABEL}: ${q.label}`} onClick={() => set(CLEAR)}>
-          {CLEAR_LABEL}
-        </button>
-      )}
+  const notes = (
+    <>
       <AskLater field={field} />
       {error && (
         <p className="field-error" id={`${id}-error`}>
@@ -191,6 +234,20 @@ export function QuestionField({ question: q, page }: { question: Question; page?
           </a>
         )}
       </p>
+    </>
+  )
+  // A kept question renders the loaded file's value, not its source's, so it shows as a plain field with KEPT_NOTE.
+  if (q.inheritsFrom && !kept) return <InheritedField q={q} source={q.inheritsFrom} id={id} describedBy={describedBy} notes={notes} />
+  return (
+    <div className="row">
+      {labelled ? <span className="label">{q.label}</span> : <label htmlFor={id}>{q.label}</label>}
+      {inputFor(q, id, value, set, describedBy)}
+      {value !== undefined && (
+        <button type="button" className="link" aria-label={`${CLEAR_LABEL}: ${q.label}`} onClick={() => set(CLEAR)}>
+          {CLEAR_LABEL}
+        </button>
+      )}
+      {notes}
     </div>
   )
 }

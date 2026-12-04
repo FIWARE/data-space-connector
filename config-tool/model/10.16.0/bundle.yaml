@@ -173,7 +173,10 @@
 #   label, help, docs (as the feature's docs)
 #   options  an enum's {value, label, note}; only an enum has them
 #   default  the chart's own default, shown in the field and checked against the type; it never becomes an answer,
-#            so an unanswered question writes nothing
+#            so an unanswered question without inheritsFrom writes nothing
+#   inheritsFrom  a string-typed Stage 3 or infra.* foundation (ADR 0035), only on a string, url, enum or secretRef
+#            question and never with default. Until the question is answered it writes its source's value, once that
+#            resolves; an answer is the override (a pin)
 #   required an unanswered required question leaves the page incomplete
 #   renders  chart paths under the feature's keys, each written by a copy of the answer; no other target, feature
 #            render or question writes them. A question that is not a stringList has exactly one recognize rule at
@@ -181,7 +184,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 36
+revision: 37
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -205,6 +208,8 @@ recognize:
   # Each scalar feature question is read back at its first renders path, so a loaded value re-renders (ADR 0034).
   - {path: 'statusListServer.signing.enabled', answer: identity.statuslist.signing, stage: configuration, kind: toggle}
   - {path: 'statusListServer.signing.secretName', answer: identity.statuslist.signingSecret, stage: configuration,
+     kind: value}
+  - {path: 'statusListServer.env.serverDomain', answer: identity.statuslist.serverDomain, stage: configuration,
      kind: value}
   - {path: 'tm-forum-api.allInOne.enabled', answer: contract.tmforum.allInOne, stage: configuration, kind: toggle}
   - {path: 'tm-forum-api.defaultConfig.ngsiLd.url', answer: contract.tmforum.brokerUrl, stage: configuration,
@@ -263,6 +268,13 @@ features:
         type: secretRef
         default: signing-key
         renders: [statusListServer.signing.secretName]
+      # Inherits the status list host until overridden (ADR 0035).
+      - id: serverDomain
+        label: Status list server domain
+        help: The domain the status list server writes into the status list URLs it issues.
+        type: string
+        inheritsFrom: host.statusList
+        renders: [statusListServer.env.serverDomain]
   # vcCredentials belongs to the operator alone: its template creates CRs whose CRDs only the operator installs.
   - id: identity.vcoperator
     title: Credentials as Kubernetes resources
@@ -2148,7 +2160,6 @@ foundations:
     help: The status list server that publishes which issued credentials are revoked.
     doc: doc/deployment-integration/roles/provider/README.md
     targets:
-      - {path: 'statusListServer.env.serverDomain', fn: copy, args: ["{{ .host.statusList }}"]}
       - {path: 'keycloak.tokenStatusList.serverUrl', fn: tpl, args: ["https://{{ .host.statusList }}"]}
       - {path: 'statusListServer.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.statusList }}"]}
       - {path: 'statusListServer.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.statusList }}"]}

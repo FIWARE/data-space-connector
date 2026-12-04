@@ -279,3 +279,8 @@ export function declaredInfrastructure(infrastructure: Record<string, InfraChoic
   }
   return pruned ? kept : infrastructure
 }
+
+/** The value an inherited question follows (ADR 0035): its source, a Stage 3 or `infra.*` foundation, as resolved in ctx. */
+export function sourceValue(id: string, ctx: InfraContext): string | undefined {
+  return id.startsWith(INFRA_ID_PREFIX) ? ctx.infra[id] : resolvedAnswer(id, ctx.values, ctx.foundations, ctx.reserved)
+}

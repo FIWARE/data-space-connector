@@ -25,3 +25,13 @@ export const STAGE_LABELS: Record<StageId, string> = {
   [StageId.Review]: 'Review',
   [StageId.Install]: 'Install',
 }
+
+/** The 1-based number the stage has in the journey, as copy names it (*Stage 3*). */
+export function stageNumber(stage: StageId): number {
+  return Object.values(StageId).indexOf(stage) + 1
+}
+
+/** Whether stage names a stage of the journey; the server sends `''` for an id the bundle does not know. */
+export function isStageId(stage: string): stage is StageId {
+  return (Object.values(StageId) as string[]).includes(stage)
+}

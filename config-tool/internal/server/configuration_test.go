@@ -212,6 +212,30 @@ func TestConfigurationPages(t *testing.T) {
 	}
 }
 
+// Every list of a page reaches the UI as [], never null, even when it is empty.
+func TestConfigurationPagesListsNeverNull(t *testing.T) {
+	ps := newProfileSession(t)
+	status, raw := ps.post("/api/configuration", pagesRequest{Profile: customProfile(t, tmforumFeature)})
+	if status != http.StatusOK {
+		t.Fatalf("configuration status = %d: %s", status, raw)
+	}
+	var got struct {
+		Pages []map[string]json.RawMessage `json:"pages"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil || len(got.Pages) == 0 {
+		t.Fatalf("body %q has no pages: %v", raw, err)
+	}
+	lists := []string{"questions", "answered", "kept", "underived", "inherited", "overridden", "missing"}
+	for _, pg := range got.Pages {
+		for _, key := range lists {
+			var v []string
+			if field, ok := pg[key]; !ok || json.Unmarshal(field, &v) != nil || v == nil {
+				t.Errorf("page %s: %s = %s, want a list", pg["feature"], key, pg[key])
+			}
+		}
+	}
+}
+
 func TestConfigurationPagesWithRole(t *testing.T) {
 	ps := newProfileSession(t)
 	p := customProfile(t, tmforumFeature)

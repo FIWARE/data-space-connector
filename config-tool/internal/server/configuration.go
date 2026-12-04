@@ -28,7 +28,7 @@ type featureQuestionsBody struct {
 }
 
 // featureQuestionBody is one Stage 6 field. Default is the chart default the field shows and never an answer; Minimum is
-// null without a bound.
+// null without a bound; InheritsFrom is the foundation whose answer the field follows until overridden, "" for none.
 type featureQuestionBody struct {
 	AnswerID string             `json:"answerId"`
 	ID       string             `json:"id"`
@@ -41,6 +41,8 @@ type featureQuestionBody struct {
 	Required bool               `json:"required"`
 	Docs     string             `json:"docs"`
 	Renders  []render.TargetRef `json:"renders"`
+	// InheritsFrom names its source with the source's label and stage, so the UI can link it.
+	InheritsFrom *answerLabel `json:"inheritsFrom"`
 }
 
 // pagesRequest is the body of POST /api/configuration; SourceSHA256 names the loaded slot as on save.
@@ -72,11 +74,21 @@ func (s *Server) handleQuestions(w http.ResponseWriter, r *http.Request) {
 			fb.Questions = append(fb.Questions, featureQuestionBody{
 				AnswerID: id, ID: q.ID, Label: q.Label, Help: q.Help, Type: q.Type, Options: nonNil(q.Options),
 				Default: q.Default, Minimum: q.Minimum, Required: q.Required, Docs: q.Docs, Renders: nonNil(render.Targets(b, id)),
+				InheritsFrom: inheritsFromBody(b, q.InheritsFrom),
 			})
 		}
 		body.Features = append(body.Features, fb)
 	}
 	writeJSON(w, body)
+}
+
+// inheritsFromBody labels source; nil when the question inherits nothing.
+func inheritsFromBody(b model.Bundle, source string) *answerLabel {
+	if source == "" {
+		return nil
+	}
+	l := newAnswerLabel(b, source)
+	return &l
 }
 
 // handlePages lays out the Stage 6 pages of the profile. It has no side effects: unlike POST /api/render it keeps no
@@ -120,6 +132,7 @@ func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
 		pg := &pages[i]
 		pg.Questions, pg.Answered, pg.Kept = nonNil(pg.Questions), nonNil(pg.Answered), nonNil(pg.Kept)
 		pg.Underived, pg.Missing = nonNil(pg.Underived), nonNil(pg.Missing)
+		pg.Inherited, pg.Overridden = nonNil(pg.Inherited), nonNil(pg.Overridden)
 	}
 	writeJSON(w, pagesResponse{Pages: nonNil(pages), NeedConfiguration: configuration.NeedConfiguration(pages)})
 }

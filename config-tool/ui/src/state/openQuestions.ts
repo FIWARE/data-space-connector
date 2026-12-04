@@ -4,8 +4,8 @@ import type { Foundation } from '../api/foundations'
 import type { Dependency } from '../api/infrastructure'
 import { TargetType, type Target } from './answers'
 import { currentPage, questionErrors, questionFeature } from './configuration'
-import { answerErrors, featureAnswers, reservedRefs } from './foundations'
-import { infraContext, shownFields, shownInfraErrors, unansweredInfra } from './infrastructure'
+import { answerErrors, featureAnswers, reservedRefs, TARGET_ENVIRONMENT_REF, TARGET_NAMESPACE_REF, TARGET_RELEASE_REF } from './foundations'
+import { INFRA_ID_PREFIX, infraContext, shownFields, shownInfraErrors, unansweredInfra } from './infrastructure'
 import type { Issues } from './issues'
 import type { AppState } from './reducer'
 import { StageId } from './stageIds'
@@ -51,6 +51,30 @@ export function isAnswerFieldId(field: QuestionId): field is AnswerFieldId {
 /** The answer id an answer's field id names. */
 export function answerId(field: AnswerFieldId): string {
   return field.slice(ANSWERS_PREFIX.length)
+}
+
+/** `model.ModeQuestion`: the local id of a dependency's mode among its infra ids. */
+const MODE_QUESTION = 'mode'
+
+// The Stage 1 field each reserved ref reads.
+const RESERVED_REF_FIELDS: Readonly<Record<string, TargetField>> = {
+  [TARGET_ENVIRONMENT_REF]: TargetField.Environment,
+  [TARGET_RELEASE_REF]: TargetField.ReleaseName,
+  [TARGET_NAMESPACE_REF]: TargetField.Namespace,
+}
+
+/** The field a pin's source is asked in: a reserved ref's Stage 1 field, an `infra.*` id's Stage 4 field, else the answer's. */
+export function sourceFieldId(id: string): FieldId {
+  const target = RESERVED_REF_FIELDS[id]
+  if (target) return targetFieldId(target)
+  if (id.startsWith(INFRA_ID_PREFIX)) {
+    const rest = id.slice(INFRA_ID_PREFIX.length)
+    const dot = rest.indexOf('.')
+    const dependency = rest.slice(0, dot)
+    const question = rest.slice(dot + 1)
+    return question === MODE_QUESTION ? infraModeFieldId(dependency) : infraQuestionFieldId(dependency, question)
+  }
+  return answerFieldId(id)
 }
 
 /** The field id of a dependency's mode. */

@@ -36,6 +36,9 @@ var questionTypes = map[QuestionType]FoundationType{
 	QuestionSecretRef:  TypeSecretName,
 }
 
+// inheritingQuestionTypes are the question types inheritsFrom is allowed on: a derived default is a string template.
+var inheritingQuestionTypes = []QuestionType{QuestionString, QuestionURL, QuestionEnum, QuestionSecretRef}
+
 // reservedQuestionID is the local id the feature's own toggle answer <feature>.enabled already takes.
 var reservedQuestionID = strings.TrimPrefix(ToggleSuffix, ".")
 
@@ -56,6 +59,8 @@ type FeatureQuestion struct {
 	Options []Option `yaml:"options"`
 	// Default is the chart's own default, shown in the field. Display only: it never becomes an answer or a key.
 	Default any `yaml:"default"`
+	// InheritsFrom is the string foundation whose answer derives this one until it is overridden (ADR 0035).
+	InheritsFrom string `yaml:"inheritsFrom"`
 	// Minimum bounds a number or integer answer from below; nil without a bound.
 	Minimum *float64 `yaml:"minimum"`
 	// Required leaves the page incomplete while the question is unanswered.
@@ -91,6 +96,8 @@ func (b Bundle) Questions(feature string) []CompiledFoundation {
 // them together with the declared and infra ones.
 func compileQuestions(b *Bundle) error {
 	var compiled []CompiledFoundation
+	// wheres names each compiled question for the inheritsFrom checks, which need every question compiled.
+	var wheres []string
 	for i, f := range b.Features {
 		if len(f.Questions) == 0 {
 			continue
@@ -126,12 +133,19 @@ func compileQuestions(b *Bundle) error {
 				return fmt.Errorf("%s: %w", where, err)
 			}
 			compiled = append(compiled, c)
+			wheres = append(wheres, where)
 		}
 	}
 	if len(compiled) == 0 {
 		return nil
 	}
 	all := slices.Concat(b.foundations, compiled)
+	// Before checkRefs, whose unknown-answer error would not name the question.
+	for i, c := range compiled {
+		if err := checkInheritsFrom(c, all, compiled); err != nil {
+			return fmt.Errorf("%s: %w", wheres[i], err)
+		}
+	}
 	for _, check := range []func([]CompiledFoundation) error{checkIDNesting, checkRefs, checkTargetPaths} {
 		if err := check(all); err != nil {
 			return err
@@ -146,7 +160,7 @@ func compileQuestions(b *Bundle) error {
 }
 
 // compileFeatureQuestion compiles q of feature, whose parsed keys are keys, into a foundation of stage configuration
-// with one copy target per render path and no default.
+// with one copy target per render path; its only default is the one inheritsFrom derives.
 func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQuestion, topLevelKeys []string) (CompiledFoundation, error) {
 	if q.Label == "" {
 		return CompiledFoundation{}, fmt.Errorf("label is missing")
@@ -168,7 +182,10 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 	if err := checkID(id); err != nil {
 		return CompiledFoundation{}, err
 	}
-	c := CompiledFoundation{ID: id, Stage: StageConfiguration, Type: t, Options: q.Options, Features: []string{feature}, Minimum: q.Minimum}
+	c := CompiledFoundation{ID: id, Stage: StageConfiguration, Type: t, Options: q.Options, Features: []string{feature}, Minimum: q.Minimum, label: q.Label}
+	if err := c.inherit(q); err != nil {
+		return CompiledFoundation{}, err
+	}
 	for i, r := range q.Renders {
 		p, err := roundtrip.ParsePath(r)
 		switch {
@@ -189,6 +206,54 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 		c.Targets = append(c.Targets, ct)
 	}
 	return c, nil
+}
+
+// inherit compiles q's inheritsFrom into c's one derived default {{ .<source> }}; checkInheritsFrom checks the source.
+func (c *CompiledFoundation) inherit(q FeatureQuestion) error {
+	if q.InheritsFrom == "" {
+		return nil
+	}
+	switch {
+	case !slices.Contains(inheritingQuestionTypes, q.Type):
+		return fmt.Errorf("inheritsFrom is not allowed on a %s, only on %s", q.Type, joinQuestionTypes(inheritingQuestionTypes))
+	case q.Default != nil:
+		return fmt.Errorf("inheritsFrom and default are mutually exclusive")
+	}
+	if err := checkID(q.InheritsFrom); err != nil {
+		return fmt.Errorf("inheritsFrom: %w", err)
+	}
+	if err := c.setDefaults([]defaultEntry{{name: "inheritsFrom", value: "{{ ." + q.InheritsFrom + " }}"}}, false); err != nil {
+		return err
+	}
+	c.inheritsFrom = q.InheritsFrom
+	return nil
+}
+
+// checkInheritsFrom requires c's inheritsFrom source, if any, to be a string foundation of all that is none of questions.
+func checkInheritsFrom(c CompiledFoundation, all, questions []CompiledFoundation) error {
+	src := c.inheritsFrom
+	if src == "" {
+		return nil
+	}
+	i := slices.IndexFunc(all, func(f CompiledFoundation) bool { return f.ID == src })
+	switch {
+	case i < 0:
+		return fmt.Errorf("inheritsFrom %q is not a foundation", src)
+	case slices.ContainsFunc(questions, func(q CompiledFoundation) bool { return q.ID == src }):
+		return fmt.Errorf("inheritsFrom %q is a question; only a foundation may be inherited", src)
+	case !all[i].Type.IsString():
+		return fmt.Errorf("inheritsFrom %q is a %s, not a string", src, all[i].Type)
+	}
+	return nil
+}
+
+// joinQuestionTypes lists ts for an error message.
+func joinQuestionTypes(ts []QuestionType) string {
+	s := make([]string, len(ts))
+	for i, t := range ts {
+		s[i] = string(t)
+	}
+	return strings.Join(s, ", ")
 }
 
 // checkQuestionOptions requires options on an enum only, a minimum that t accepts on a number or integer only, and
