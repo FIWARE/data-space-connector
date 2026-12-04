@@ -346,3 +346,38 @@ func TestRequiredBy(t *testing.T) {
 		})
 	}
 }
+
+func TestOrder(t *testing.T) {
+	fixture := fixtureGraph(t)
+	// diamond: top needs left and right, which both need base; declared dependants first.
+	diamond := NewGraph([]model.Feature{
+		{ID: "top", Requires: []string{"left", "right"}},
+		{ID: "right", Requires: []string{"base"}},
+		{ID: "left", Requires: []string{"base"}},
+		{ID: "base"},
+		{ID: "loner"},
+	})
+	cases := []struct {
+		name string
+		g    *Graph
+		ids  []string
+		want []string
+	}{
+		{name: "chain", g: fixture, ids: []string{"top", "mid", "base"}, want: []string{"base", "mid", "top"}},
+		{name: "chain through an absent feature", g: fixture, ids: []string{"top", "base"}, want: []string{"base", "top"}},
+		{name: "second requirer", g: fixture, ids: []string{"side", "top", "mid", "base"}, want: []string{"base", "mid", "top", "side"}},
+		{name: "unrelated keeps catalogue order", g: fixture, ids: []string{"rival", "base", "top"}, want: []string{"base", "top", "rival"}},
+		{name: "cycle in catalogue order", g: fixture, ids: []string{"cyc.c", "cyc.b", "cyc.a"}, want: []string{"cyc.a", "cyc.b", "cyc.c"}},
+		{name: "diamond", g: diamond, ids: []string{"top", "left", "right", "base"}, want: []string{"base", "right", "left", "top"}},
+		{name: "diamond with unrelated", g: diamond, ids: []string{"loner", "top", "base"}, want: []string{"base", "top", "loner"}},
+		{name: "duplicates and unknown ids", g: diamond, ids: []string{"zeta", "base", "alpha", "base"}, want: []string{"base", "alpha", "zeta"}},
+		{name: "empty", g: diamond},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.g.Order(tc.ids); !slices.Equal(got, tc.want) {
+				t.Errorf("Order(%v) = %v, want %v", tc.ids, got, tc.want)
+			}
+		})
+	}
+}

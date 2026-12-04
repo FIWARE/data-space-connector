@@ -141,6 +141,35 @@ func (g *Graph) RequiredBy(state map[string]bool, id string) []string {
 	return out
 }
 
+// Order returns ids, without duplicates, so every feature comes after the ones it transitively requires among them;
+// catalogue order breaks ties and cycles, and ids outside the catalogue come last, by name.
+func (g *Graph) Order(ids []string) []string {
+	pending := slices.Compact(g.sorted(ids))
+	in := map[string]bool{}
+	for _, id := range pending {
+		in[id] = true
+	}
+	needs := map[string][]string{}
+	for _, id := range pending {
+		needs[id] = slices.DeleteFunc(g.closure(id, g.requires), func(r string) bool { return !in[r] })
+	}
+	placed := map[string]bool{}
+	out := make([]string, 0, len(pending))
+	for len(pending) > 0 {
+		i := slices.IndexFunc(pending, func(id string) bool {
+			return !slices.ContainsFunc(needs[id], func(r string) bool { return !placed[r] })
+		})
+		if i < 0 {
+			// Every pending feature waits on another: a cycle, which catalogue order breaks.
+			i = 0
+		}
+		placed[pending[i]] = true
+		out = append(out, pending[i])
+		pending = slices.Delete(pending, i, i+1)
+	}
+	return out
+}
+
 // closure returns every feature reachable from id over edges, without id itself, in catalogue order.
 func (g *Graph) closure(id string, edges map[string][]string) []string {
 	seen := map[string]bool{id: true}

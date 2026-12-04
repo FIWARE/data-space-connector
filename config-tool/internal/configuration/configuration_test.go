@@ -1,0 +1,330 @@
+package configuration
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
+)
+
+const (
+	providerChart   = "data-space-connector"
+	providerVersion = "10.16.0"
+	taChart         = "trust-anchor"
+	roleProvider    = "provider"
+	roleCustom      = "custom"
+	roleOperator    = "operator"
+	release         = "dsc"
+	namespace       = "dsc"
+
+	tracing        = "obs.tracing"
+	sampler        = "obs.tracing.sampler"
+	samplerArg     = "obs.tracing.samplerArg"
+	propagators    = "obs.tracing.propagators"
+	samplerPath    = "tracing.sampler"
+	samplerArgPath = "tracing.samplerArg"
+	dsConfig       = "dsp.config"
+	models         = "dsp.config.supportedModels"
+	modelsItemPath = "dataSpaceConfig.supportedModels[0]"
+	issuer         = "identity.issuer"
+	keycloak       = "keycloak"
+	externalMode   = "external"
+)
+
+var (
+	samplerValue = "always_on"
+	modelsValue  = []any{"https://example.org/schemas/a.json"}
+	tracingAll   = []string{sampler, samplerArg, propagators}
+	modelsAll    = []string{models, "dsp.config.supportedProtocols", "dsp.config.authenticationProtocols"}
+)
+
+func shipped(t *testing.T) []model.Bundle {
+	t.Helper()
+	bs, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bs
+}
+
+// emptyProfile is a data-space-connector profile without a role.
+func emptyProfile() profile.Profile {
+	return profile.Profile{
+		Model:  profile.ModelRef{Chart: providerChart, Version: providerVersion},
+		Target: profile.Target{Chart: providerChart, ReleaseName: release, Namespace: namespace},
+	}
+}
+
+// preset applies role to emptyProfile and then the toggles of set, each as a confirmed user toggle.
+func preset(t *testing.T, bs []model.Bundle, role string, set map[string]bool) profile.Profile {
+	t.Helper()
+	p, _, _, err := emptyProfile().ApplyPreset(bs, role, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, on := range set {
+		if p, _, err = p.ToggleFeature(bs, id, on, true, nil); err != nil {
+			t.Fatalf("ToggleFeature(%s, %t): %v", id, on, err)
+		}
+	}
+	return p
+}
+
+// pagesOf runs Pages over p's catalogue and model bundle among bs, with b replacing the model bundle when given.
+func pagesOf(t *testing.T, bs []model.Bundle, p profile.Profile, loaded Loaded, b *model.Bundle) []Page {
+	t.Helper()
+	cat, err := p.FeatureCatalogue(bs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b == nil {
+		i := slices.IndexFunc(bs, func(b model.Bundle) bool { return b.Chart == p.Model.Chart && b.Version == p.Model.Version })
+		if i < 0 {
+			t.Fatalf("no bundle %s@%s", p.Model.Chart, p.Model.Version)
+		}
+		b = &bs[i]
+	}
+	pages, err := Pages(cat, *b, p, loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pages
+}
+
+func features(pages []Page) []string {
+	var out []string
+	for _, pg := range pages {
+		out = append(out, pg.Feature)
+	}
+	return out
+}
+
+func find(t *testing.T, pages []Page, feature string) Page {
+	t.Helper()
+	i := slices.IndexFunc(pages, func(pg Page) bool { return pg.Feature == feature })
+	if i < 0 {
+		t.Fatalf("no page %s among %v", feature, features(pages))
+	}
+	return pages[i]
+}
+
+// withRequired returns a copy of the shipped provider bundle where question id of feature is required; the shipped
+// data declares no required question.
+func withRequired(t *testing.T, bs []model.Bundle, feature, id string) *model.Bundle {
+	t.Helper()
+	i := slices.IndexFunc(bs, func(b model.Bundle) bool { return b.Chart == providerChart && b.Version == providerVersion })
+	if i < 0 {
+		t.Fatalf("no bundle %s@%s", providerChart, providerVersion)
+	}
+	b := bs[i]
+	b.Features = slices.Clone(b.Features)
+	f := slices.IndexFunc(b.Features, func(f model.Feature) bool { return f.ID == feature })
+	if f < 0 {
+		t.Fatalf("no feature %s", feature)
+	}
+	b.Features[f].Questions = slices.Clone(b.Features[f].Questions)
+	q := slices.IndexFunc(b.Features[f].Questions, func(q model.FeatureQuestion) bool { return model.QuestionID(feature, q.ID) == id })
+	if q < 0 {
+		t.Fatalf("no question %s", id)
+	}
+	b.Features[f].Questions[q].Required = true
+	return &b
+}
+
+// TestPagesOrder: the enabled features get exactly one page each, a feature after the ones it requires.
+func TestPagesOrder(t *testing.T) {
+	bs := shipped(t)
+	p := preset(t, bs, roleCustom, map[string]bool{"contract.management": true})
+	want := []string{"access.policies", "contract.tmforum", "contract.management"}
+	if got := features(pagesOf(t, bs, p, Loaded{}, nil)); !slices.Equal(got, want) {
+		t.Errorf("pages = %v, want %v", got, want)
+	}
+}
+
+// TestPagesOff: a feature switched off or excluded by a chosen mode has no page.
+func TestPagesOff(t *testing.T) {
+	bs := shipped(t)
+	cases := []struct {
+		name    string
+		feature string
+		set     map[string]bool
+		infra   map[string]profile.InfraChoice
+	}{
+		{name: "disabled", feature: tracing, set: map[string]bool{tracing: false}},
+		{name: "excluded", feature: issuer, set: map[string]bool{issuer: true}, infra: map[string]profile.InfraChoice{keycloak: {Mode: externalMode}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if on := features(pagesOf(t, bs, preset(t, bs, roleProvider, map[string]bool{tc.feature: true}), Loaded{}, nil)); !slices.Contains(on, tc.feature) {
+				t.Fatalf("control: pages %v lack %s while it is on", on, tc.feature)
+			}
+			p := preset(t, bs, roleProvider, tc.set)
+			p.Infrastructure = tc.infra
+			if got := features(pagesOf(t, bs, p, Loaded{}, nil)); slices.Contains(got, tc.feature) {
+				t.Errorf("pages %v hold %s", got, tc.feature)
+			}
+		})
+	}
+}
+
+// TestPageStatus classifies the questions of one page and derives its status (Decision 5 and 7).
+func TestPageStatus(t *testing.T) {
+	bs := shipped(t)
+	base := preset(t, bs, roleProvider, map[string]bool{tracing: true, dsConfig: true})
+	required := withRequired(t, bs, tracing, samplerArg)
+	cases := []struct {
+		name    string
+		feature string
+		answers map[string]any
+		loaded  Loaded
+		bundle  *model.Bundle
+		want    Page
+	}{
+		{
+			name: "untouched", feature: tracing,
+			want: Page{Questions: tracingAll, Status: StatusDefaults},
+		},
+		{
+			name: "one answered", feature: tracing, answers: map[string]any{sampler: samplerValue},
+			want: Page{Questions: tracingAll, Answered: []string{sampler}, Status: StatusConfigured},
+		},
+		{
+			name: "required untouched", feature: tracing, bundle: required,
+			want: Page{Questions: tracingAll, Missing: []string{samplerArg}, Status: StatusIncomplete},
+		},
+		{
+			name: "required unanswered", feature: tracing, bundle: required, answers: map[string]any{sampler: samplerValue},
+			want: Page{Questions: tracingAll, Answered: []string{sampler}, Missing: []string{samplerArg}, Status: StatusIncomplete},
+		},
+		{
+			name: "required answered", feature: tracing, bundle: required, answers: map[string]any{samplerArg: "0.5"},
+			want: Page{Questions: tracingAll, Answered: []string{samplerArg}, Status: StatusConfigured},
+		},
+		{
+			name: "required kept", feature: tracing, bundle: required, loaded: Loaded{Pinned: []string{samplerArgPath}},
+			want: Page{Questions: tracingAll, Kept: []string{samplerArg}, Status: StatusConfigured},
+		},
+		{
+			name: "kept", feature: tracing, loaded: Loaded{Pinned: []string{samplerPath}},
+			want: Page{Questions: tracingAll, Kept: []string{sampler}, Status: StatusConfigured},
+		},
+		{
+			name: "kept wins over an answer", feature: tracing, answers: map[string]any{sampler: samplerValue}, loaded: Loaded{Pinned: []string{samplerPath}},
+			want: Page{Questions: tracingAll, Kept: []string{sampler}, Status: StatusConfigured},
+		},
+		{
+			name: "list kept by a pinned item", feature: dsConfig, loaded: Loaded{Pinned: []string{modelsItemPath}},
+			want: Page{Questions: modelsAll, Kept: []string{models}, Status: StatusConfigured},
+		},
+		{
+			name: "list underived", feature: dsConfig, loaded: Loaded{Underived: []string{models}},
+			want: Page{Questions: modelsAll, Underived: []string{models}, Status: StatusDefaults},
+		},
+		{
+			name: "list underived then answered", feature: dsConfig, answers: map[string]any{models: modelsValue}, loaded: Loaded{Underived: []string{models}},
+			want: Page{Questions: modelsAll, Answered: []string{models}, Status: StatusConfigured},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := base
+			p.Answers = tc.answers
+			got := find(t, pagesOf(t, bs, p, tc.loaded, tc.bundle), tc.feature)
+			tc.want.Feature = tc.feature
+			if !equalPage(got, tc.want) {
+				t.Errorf("page = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// equalPage compares pages, a nil list equal to an empty one.
+func equalPage(a, b Page) bool {
+	return a.Feature == b.Feature && a.Status == b.Status && slices.Equal(a.Questions, b.Questions) &&
+		slices.Equal(a.Answered, b.Answered) && slices.Equal(a.Kept, b.Kept) &&
+		slices.Equal(a.Underived, b.Underived) && slices.Equal(a.Missing, b.Missing)
+}
+
+// TestPagesWithoutRole: nothing is gated, so a page is a recorded-on feature or one whose question renders.
+func TestPagesWithoutRole(t *testing.T) {
+	bs := shipped(t)
+	cases := []struct {
+		name     string
+		features map[string]profile.FeatureState
+		answers  map[string]any
+		loaded   Loaded
+		want     []string
+	}{
+		{name: "nothing recorded"},
+		{name: "recorded off", features: map[string]profile.FeatureState{tracing: {Enabled: false, Source: profile.SourceUser}}},
+		{name: "recorded on", features: map[string]profile.FeatureState{tracing: {Enabled: true, Source: profile.SourceUser}}, want: []string{tracing}},
+		{name: "answered question", answers: map[string]any{models: modelsValue}, want: []string{dsConfig}},
+		{name: "kept question", loaded: Loaded{Pinned: []string{samplerPath}}, want: []string{tracing}},
+		{name: "underived question", loaded: Loaded{Underived: []string{models}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := emptyProfile()
+			p.Features, p.Answers = tc.features, tc.answers
+			if got := features(pagesOf(t, bs, p, tc.loaded, nil)); !slices.Equal(got, tc.want) {
+				t.Errorf("pages = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPagesTrustAnchor: a trust-anchor profile gets pages for trust-anchor features only, without questions.
+func TestPagesTrustAnchor(t *testing.T) {
+	bs := shipped(t)
+	p := preset(t, bs, roleOperator, nil)
+	if p.Target.Chart != taChart {
+		t.Fatalf("role %s targets %s, want %s", roleOperator, p.Target.Chart, taChart)
+	}
+	cat, err := p.FeatureCatalogue(bs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := pagesOf(t, bs, p, Loaded{}, nil)
+	if len(pages) == 0 {
+		t.Fatal("no pages")
+	}
+	for _, pg := range pages {
+		i := slices.IndexFunc(cat.Features, func(f model.Feature) bool { return f.ID == pg.Feature })
+		if i < 0 || cat.Features[i].Chart != taChart {
+			t.Errorf("page %s is not a %s feature", pg.Feature, taChart)
+		}
+		if len(pg.Questions) > 0 || pg.Status != StatusDefaults {
+			t.Errorf("page %s = %+v, want no questions and %s", pg.Feature, pg, StatusDefaults)
+		}
+	}
+}
+
+func TestNeedConfiguration(t *testing.T) {
+	questions := []string{sampler}
+	cases := []struct {
+		name  string
+		pages []Page
+		want  int
+	}{
+		{name: "none"},
+		{name: "no questions", pages: []Page{{Status: StatusDefaults}}},
+		{name: "defaults", pages: []Page{{Questions: questions, Status: StatusDefaults}}, want: 1},
+		{name: "incomplete", pages: []Page{{Questions: questions, Status: StatusIncomplete}}, want: 1},
+		{name: "configured", pages: []Page{{Questions: questions, Status: StatusConfigured}}},
+		{name: "mixed", pages: []Page{
+			{Questions: questions, Status: StatusDefaults},
+			{Status: StatusDefaults},
+			{Questions: questions, Status: StatusConfigured},
+			{Questions: questions, Status: StatusIncomplete},
+		}, want: 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := NeedConfiguration(tc.pages); got != tc.want {
+				t.Errorf("NeedConfiguration = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
