@@ -173,7 +173,10 @@
 #   label, help, docs (as the feature's docs)
 #   options  an enum's {value, label, note}; only an enum has them
 #   default  the chart's own default, shown in the field and checked against the type; it never becomes an answer,
-#            so an unanswered question writes nothing
+#            so an unanswered question without inheritsFrom writes nothing
+#   inheritsFrom  a string-typed Stage 3 or infra.* foundation (ADR 0035), only on a string, url, enum or secretRef
+#            question and never with default. Until the question is answered it writes its source's value, once that
+#            resolves; an answer is the override (a pin)
 #   required an unanswered required question leaves the page incomplete
 #   renders  chart paths under the feature's keys, each written by a copy of the answer; no other target, feature
 #            render or question writes them. A question that is not a stringList has exactly one recognize rule at
