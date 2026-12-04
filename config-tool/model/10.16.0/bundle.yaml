@@ -166,8 +166,9 @@
 # answer <feature id>.<question id> (open field answers.<feature id>.<question id>); only a feature of this chart may
 # declare questions.
 #   id       one id segment, unique within the feature and never enabled (the feature's toggle answer)
-#   type     string | bool | number (a finite int or float) | enum (one of its options) | stringList (a list of
-#            non-empty strings) | secretRef (the name of an existing Secret, never its value)
+#   type     string | bool | number (a finite int or float) | integer (a whole number) | enum (one of its options) |
+#            stringList (a list of non-empty strings) | secretRef (the name of an existing Secret, never its value)
+#   minimum  the smallest answer a number or integer accepts
 #   label, help, docs (as the feature's docs)
 #   options  an enum's {value, label, note}; only an enum has them
 #   default  the chart's own default, shown in the field and checked against the type; it never becomes an answer,
@@ -179,7 +180,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 33
+revision: 35
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -200,6 +201,19 @@ recognize:
   # A loaded TIR address answers its foundation, so the leaf re-renders instead of being pinned (ADR 0022).
   - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress', answer: dataspace.tirAddress,
      stage: foundations, kind: value}
+  # Each scalar feature question is read back at its first renders path, so a loaded value re-renders (ADR 0034).
+  - {path: 'statusListServer.signing.enabled', answer: identity.statuslist.signing, stage: configuration, kind: toggle}
+  - {path: 'statusListServer.signing.secretName', answer: identity.statuslist.signingSecret, stage: configuration,
+     kind: value}
+  - {path: 'tm-forum-api.allInOne.enabled', answer: contract.tmforum.allInOne, stage: configuration, kind: toggle}
+  - {path: 'tm-forum-api.defaultConfig.ngsiLd.url', answer: contract.tmforum.brokerUrl, stage: configuration,
+     kind: value}
+  - {path: 'fdsc-edc.common.deployment.replicaCount', answer: dsp.edc.replicas, stage: configuration, kind: value}
+  - {path: 'identityhub.replicaCount', answer: dsp.edc.identityhubReplicas, stage: configuration, kind: value}
+  - {path: 'tracing.sampler', answer: obs.tracing.sampler, stage: configuration, kind: value}
+  - {path: 'tracing.samplerArg', answer: obs.tracing.samplerArg, stage: configuration, kind: value}
+  - {path: 'tracing.propagators', answer: obs.tracing.propagators, stage: configuration, kind: value}
+  - {path: 'tempo.tempo.retention', answer: obs.traceStore.retention, stage: configuration, kind: value}
 # since is set only where doc/release-notes names the release that introduced the feature (tracing 10.1.0,
 # Tempo/Grafana 10.2.0). Every other feature predates what the notes record, so its since stays empty (unbounded).
 features:
@@ -223,6 +237,8 @@ features:
     docs: doc/deployment-integration/roles/consumer/README.md#did
     renders:
       - {path: did.enabled, value: true}
+    # No questions: its host is Stage 3, and the did subchart's own settings are not in this chart's values.
+    questions: []
   - id: identity.statuslist
     title: Credential revocation
     group: identity
@@ -233,6 +249,19 @@ features:
     docs: doc/deployment-integration/roles/provider/README.md#databases
     renders:
       - {path: statusListServer.enabled, value: true}
+    questions:
+      - id: signing
+        label: Sign status lists
+        help: Mount a signing key from a Secret, so the status lists this connector serves are signed.
+        type: bool
+        default: false
+        renders: [statusListServer.signing.enabled]
+      - id: signingSecret
+        label: Signing key Secret
+        help: The Secret holding the signing key as tls.key and tls.crt, for example one cert-manager creates.
+        type: secretRef
+        default: signing-key
+        renders: [statusListServer.signing.secretName]
   # vcCredentials belongs to the operator alone: its template creates CRs whose CRDs only the operator installs.
   - id: identity.vcoperator
     title: Credentials as Kubernetes resources
@@ -307,7 +336,10 @@ features:
     docs: doc/deployment-integration/roles/provider/README.md#databases
     renders:
       - {path: scorpio.enabled, value: true, whenDisabled: render, off: false}
-  # Configured by its questions (US-5.3), so it renders no switch.
+    # No questions: its database, host and resources are Stages 3 and 4, and the broker's own settings are not in
+    # this chart's values.
+    questions: []
+  # Configured by its protected services (US-5.6), so it renders no switch.
   - id: data.external
     title: Your own data services
     group: data
@@ -325,6 +357,20 @@ features:
     docs: doc/deployment-integration/roles/provider/README.md#tmforum-api
     renders:
       - {path: tm-forum-api.enabled, value: true, whenDisabled: render, off: false}
+    questions:
+      - id: allInOne
+        label: All APIs in one deployment
+        help: Run every TMForum API in a single pod. Lighter, and meant for development and testing, not production.
+        type: bool
+        default: false
+        renders: [tm-forum-api.allInOne.enabled]
+      - id: brokerUrl
+        label: NGSI-LD broker
+        help: Where the TMForum APIs store their objects. The default is the bundled NGSI-LD data service.
+        type: string
+        default: http://data-service-scorpio:9090
+        docs: doc/deployment-integration/roles/provider/README.md#tmforum-api
+        renders: [tm-forum-api.defaultConfig.ngsiLd.url]
   # Shares contract-management.enabled with market.central: the subchart stays on while either is on.
   - id: contract.management
     title: Contract management
@@ -366,6 +412,21 @@ features:
     renders:
       - {path: fdsc-edc.enabled, value: true, whenDisabled: render, off: false}
       - {path: identityhub.enabled, value: true}
+    questions:
+      - id: replicas
+        label: Connector replicas
+        help: How many pods each fdsc-edc deployment runs.
+        type: integer
+        minimum: 1
+        default: 1
+        renders: [fdsc-edc.common.deployment.replicaCount]
+      - id: identityhubReplicas
+        label: IdentityHub replicas
+        help: How many pods the IdentityHub runs.
+        type: integer
+        minimum: 1
+        default: 1
+        renders: [identityhub.replicaCount]
   - id: dsp.rainbow
     title: Rainbow DSP
     group: interop
@@ -376,6 +437,8 @@ features:
     docs: doc/RAINBOW_INTEGRATION.md
     renders:
       - {path: rainbow.enabled, value: true}
+    # No questions: its database and host are Stages 3 and 4, and its Deployment runs one replica, fixed.
+    questions: []
   - id: dsp.config
     title: Data space configuration
     group: interop
@@ -384,6 +447,27 @@ features:
     docs: doc/DSP_INTEGRATION.md
     renders:
       - {path: dataSpaceConfig.enabled, value: true}
+    # Lists are not read back from a loaded file: a hand-written one is kept as it is (ADR 0034).
+    questions:
+      - id: supportedModels
+        label: Data models
+        help: Links to the JSON schemas of the data models your services offer.
+        type: stringList
+        default: []
+        docs: doc/DSP_INTEGRATION.md
+        renders: [dataSpaceConfig.supportedModels]
+      - id: supportedProtocols
+        label: Protocols
+        help: The protocols your services are reached over, for example http or https.
+        type: stringList
+        default: []
+        renders: [dataSpaceConfig.supportedProtocols]
+      - id: authenticationProtocols
+        label: Authentication protocols
+        help: How participants authenticate at your services, for example oid4vp.
+        type: stringList
+        default: []
+        renders: [dataSpaceConfig.authenticationProtocols]
   - id: consent.provider
     title: Consent enforcement
     group: consent
@@ -439,6 +523,35 @@ features:
     renders:
       - {path: tracing.enabled, value: true}
       - {path: opentelemetry-collector.enabled, value: true}
+    questions:
+      - id: sampler
+        label: Sampler
+        help: Which traces are recorded. A parent-based sampler follows the decision of the incoming request.
+        type: enum
+        options:
+          - {value: parentbased_traceidratio, label: "By ratio, following the caller"}
+          - {value: parentbased_always_on, label: "Always, following the caller"}
+          - {value: parentbased_always_off, label: "Never, following the caller"}
+          - {value: traceidratio, label: By ratio}
+          - {value: always_on, label: Always}
+          - {value: always_off, label: Never}
+        default: parentbased_traceidratio
+        docs: doc/deployment-integration/observability/README.md#global-tracing-values
+        renders: [tracing.sampler]
+      - id: samplerArg
+        label: Sampling ratio
+        help: For a ratio sampler, the share of traces recorded, from 0.0 to 1.0.
+        type: string
+        default: "1.0"
+        docs: doc/deployment-integration/observability/README.md#global-tracing-values
+        renders: [tracing.samplerArg]
+      - id: propagators
+        label: Propagators
+        help: How trace context is passed between services, as a comma-separated list.
+        type: string
+        default: tracecontext,baggage
+        docs: doc/deployment-integration/observability/README.md#global-tracing-values
+        renders: [tracing.propagators]
   - id: obs.traceStore
     title: Trace store
     group: observability
@@ -450,6 +563,14 @@ features:
     renders:
       - {path: tempo.enabled, value: true}
       - {path: grafana.enabled, value: true}
+    questions:
+      - id: retention
+        label: Retention
+        help: How long traces are kept before they are purged, for example 48h. Raise it for production.
+        type: string
+        default: 48h
+        docs: doc/deployment-integration/observability/README.md#production-considerations
+        renders: [tempo.tempo.retention]
   - id: obs.metrics
     title: Metrics
     group: observability
@@ -460,6 +581,8 @@ features:
       - {path: prometheus.enabled, value: true}
       - {path: grafana.enabled, value: true}
       - {path: fdsc-dashboard.enabled, value: true}
+    # No questions: Prometheus, Grafana and the dashboard declare only their switches in this chart's values.
+    questions: []
 # Floors: measured footprint without load, doc/deployment-integration/roles/PREREQUISITES.md#sizing.
 # consumer-provider has no row there and takes the provider's.
 roles:

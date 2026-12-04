@@ -16,6 +16,7 @@ const (
 	QuestionString     QuestionType = "string"
 	QuestionBool       QuestionType = "bool"
 	QuestionNumber     QuestionType = "number"
+	QuestionInteger    QuestionType = "integer"
 	QuestionEnum       QuestionType = "enum"
 	QuestionStringList QuestionType = "stringList"
 	// QuestionSecretRef holds the name of an existing Secret, never its value.
@@ -27,6 +28,7 @@ var questionTypes = map[QuestionType]FoundationType{
 	QuestionString:     TypeString,
 	QuestionBool:       TypeBool,
 	QuestionNumber:     TypeNumber,
+	QuestionInteger:    TypeInteger,
 	QuestionEnum:       TypeChoice,
 	QuestionStringList: TypeStringList,
 	QuestionSecretRef:  TypeSecretName,
@@ -52,6 +54,8 @@ type FeatureQuestion struct {
 	Options []Option `yaml:"options"`
 	// Default is the chart's own default, shown in the field. Display only: it never becomes an answer or a key.
 	Default any `yaml:"default"`
+	// Minimum bounds a number or integer answer from below; nil without a bound.
+	Minimum *float64 `yaml:"minimum"`
 	// Required leaves the page incomplete while the question is unanswered.
 	Required bool `yaml:"required"`
 	// Docs follows Feature.Docs.
@@ -162,7 +166,7 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 	if err := checkID(id); err != nil {
 		return CompiledFoundation{}, err
 	}
-	c := CompiledFoundation{ID: id, Stage: StageConfiguration, Type: t, Options: q.Options, Features: []string{feature}}
+	c := CompiledFoundation{ID: id, Stage: StageConfiguration, Type: t, Options: q.Options, Features: []string{feature}, Minimum: q.Minimum}
 	for i, r := range q.Renders {
 		p, err := roundtrip.ParsePath(r)
 		switch {
@@ -185,13 +189,20 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 	return c, nil
 }
 
-// checkQuestionOptions requires options on an enum only, and a default that t accepts and, for an enum, offers.
+// checkQuestionOptions requires options on an enum only, a minimum that t accepts on a number or integer only, and
+// a default that t accepts, reaches the minimum and, for an enum, is offered.
 func checkQuestionOptions(q FeatureQuestion, t FoundationType) error {
 	switch {
 	case q.Type != QuestionEnum && len(q.Options) > 0:
 		return fmt.Errorf("options are only allowed on an %s", QuestionEnum)
 	case q.Type == QuestionEnum && len(q.Options) == 0:
 		return fmt.Errorf("an %s needs options", QuestionEnum)
+	case q.Minimum != nil && !t.IsNumeric():
+		return fmt.Errorf("minimum is only allowed on a %s or an %s", QuestionNumber, QuestionInteger)
+	case q.Minimum != nil:
+		if err := t.Check(*q.Minimum); err != nil {
+			return fmt.Errorf("minimum %v: %w", *q.Minimum, err)
+		}
 	}
 	if err := checkOptions(Foundation{Type: t, Options: q.Options}); err != nil {
 		return err
@@ -206,7 +217,7 @@ func checkQuestionOptions(q FeatureQuestion, t FoundationType) error {
 		}
 		return nil
 	}
-	if err := t.Check(q.Default); err != nil {
+	if err := (CompiledFoundation{Type: t, Minimum: q.Minimum}).Check(q.Default); err != nil {
 		return fmt.Errorf("default %v: %w", q.Default, err)
 	}
 	return nil
@@ -261,7 +272,7 @@ func checkQuestionRules(f CompiledFoundation, rules []CompiledRule) error {
 	if !slices.Equal(r.Path, first) {
 		return fmt.Errorf("recognize[%d] reads %s, not the first render path %s", hits[0], r.Path, first)
 	}
-	if f.Type == TypeNumber && r.Pattern != nil {
+	if f.Type.IsNumeric() && r.Pattern != nil {
 		return fmt.Errorf("recognize[%d] has a pattern, whose capture is text, not a %s", hits[0], f.Type)
 	}
 	return nil
