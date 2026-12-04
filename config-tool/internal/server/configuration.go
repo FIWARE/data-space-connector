@@ -24,6 +24,7 @@ type featureQuestionsBody struct {
 	Title     string                `json:"title"`
 	Summary   string                `json:"summary"`
 	Docs      string                `json:"docs"`
+	Keys      []string              `json:"keys"`
 	Questions []featureQuestionBody `json:"questions"`
 }
 
@@ -66,7 +67,7 @@ func (s *Server) handleQuestions(w http.ResponseWriter, r *http.Request) {
 		if f.Chart != b.Chart {
 			continue
 		}
-		fb := featureQuestionsBody{Feature: f.ID, Title: f.Title, Summary: f.Summary, Docs: f.Docs, Questions: make([]featureQuestionBody, 0, len(f.Questions))}
+		fb := featureQuestionsBody{Feature: f.ID, Title: f.Title, Summary: f.Summary, Docs: f.Docs, Keys: nonNil(f.Keys), Questions: make([]featureQuestionBody, 0, len(f.Questions))}
 		for _, q := range f.Questions {
 			id := model.QuestionID(f.ID, q.ID)
 			fb.Questions = append(fb.Questions, featureQuestionBody{

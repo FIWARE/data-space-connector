@@ -1,7 +1,7 @@
 /** Fakes the dsc-config API for component tests by stubbing the global fetch. */
 import { vi } from 'vitest'
 import type { LoadReport } from '../api/load'
-import type { FeatureState, Profile, ProfileResponse, RecentProfiles } from '../api/profile'
+import { answerValues, type FeatureState, type Profile, type ProfileResponse, type RecentProfiles } from '../api/profile'
 import type { FeatureChoice, FeaturesResult, FeatureToggle } from '../api/features'
 import type { Foundation, FoundationList, ResourceTable } from '../api/foundations'
 import type { ImportPreview, ImportResult, TIRCheckResult } from '../api/dataspace'
@@ -14,6 +14,8 @@ import type { ClusterResult, ProbeResult, ScanReason, ScanResult } from '../api/
 import { Reason, type InstallSpec, type Prerequisite } from '../api/prerequisites'
 import type { Ownership } from '../api/ownership'
 import type { ProgressEvent } from '../api/client'
+import { PageStatus, type FeatureQuestions, type Page, type PagesResult, type QuestionList } from '../api/configuration'
+import { currentPage, needsConfiguration } from '../state/configuration'
 
 /** The model the real 10.16.0 bundle produces. */
 export const MODEL: ModelInfo = {
@@ -515,6 +517,27 @@ export type FoundationAnswer<T> = T | number
 export interface FoundationFakes {
   foundations?: (chart: string, version: string) => FoundationAnswer<FoundationList>
   render?: (body: RenderBody) => FoundationAnswer<RenderResult> | Promise<FoundationAnswer<RenderResult>>
+  questions?: (chart: string, version: string) => FoundationAnswer<QuestionList>
+  pages?: (body: PagesBody) => FoundationAnswer<PagesResult>
+}
+
+/** The body of POST /api/configuration. */
+export interface PagesBody {
+  profile: Profile
+  sourceSha256?: string
+}
+
+/** The pages the server lists for `profile` over `features`, as `configuration.Pages` does without a load: a recorded-on
+ *  feature, or one holding an answered question, in the order `features` declares them. */
+export function pagesOf(profile: Profile, features: readonly FeatureQuestions[]): PagesResult {
+  const values = answerValues(profile.answers)
+  const pages = features
+    .filter((f) => profile.features?.[f.feature]?.enabled === true || f.questions.some((q) => values[q.answerId] !== undefined))
+    .map((f): Page => {
+      const base: Page = { feature: f.feature, questions: f.questions.map((q) => q.answerId), answered: [], kept: [], underived: [], missing: [], status: PageStatus.Defaults }
+      return currentPage(base, features, values)
+    })
+  return { pages, needConfiguration: pages.filter(needsConfiguration).length }
 }
 
 /** The server's message for a refused foundations request. */
@@ -624,6 +647,8 @@ function foundationDefaults(): Required<FoundationFakes> {
   let lastProfile: Profile | undefined
   return {
     foundations: () => FOUNDATIONS,
+    questions: () => ({ features: [] }),
+    pages: (body) => pagesOf(body.profile, []),
     render: (body) => {
       const leaves = renderLeaves(body.profile)
       const groups = diffLeaves(last, leaves)
@@ -1252,6 +1277,12 @@ export function mockApi(
     const foundationAnswer = <T,>(value: FoundationAnswer<T>) => (typeof value === 'number' ? json({ error: refusedFoundations(value) }, value) : json(value))
     if (url.pathname === '/api/foundations') {
       return foundationAnswer(foundationFakes.foundations(url.searchParams.get('chart') ?? '', url.searchParams.get('version') ?? ''))
+    }
+    if (url.pathname === '/api/configuration' && init?.method === 'POST') {
+      return foundationAnswer(foundationFakes.pages(JSON.parse(String(init.body)) as PagesBody))
+    }
+    if (url.pathname === '/api/configuration') {
+      return foundationAnswer(foundationFakes.questions(url.searchParams.get('chart') ?? '', url.searchParams.get('version') ?? ''))
     }
     if (url.pathname === '/api/render' && init?.method === 'POST') {
       return foundationAnswer(await foundationFakes.render(JSON.parse(String(init.body)) as RenderBody))

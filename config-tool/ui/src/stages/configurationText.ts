@@ -1,0 +1,48 @@
+/** Stage 6 copy: page headings, field hints and the notes on values a loaded file keeps or loses (ADR 0034). */
+
+export const CONFIGURATION_HEADING = 'Configuration'
+export const NO_PAGES_TEXT = 'No feature is on, so there is nothing to configure.'
+export const NO_PAGES_LINK = 'Choose features ↗'
+export const NO_QUESTIONS_TEXT = 'This feature uses the chart defaults; there is nothing to configure yet.'
+export const LOADING_TEXT = 'Loading the features to configure…'
+export const GUIDE_LINK = 'Guide ↗'
+export const CLEAR_LABEL = 'Use the chart default'
+export const ADD_ENTRY = 'Add'
+export const SECRET_HINT = 'The name of an existing Secret only, never its value.'
+export const KEPT_NOTE = "The loaded file's value stays: it renders as written, and an answer here does not replace it."
+export const UNDERIVED_NOTE = 'The loaded file had a value the tool could not read back. It is dropped unless you answer it here.'
+export const NEEDS_CONFIGURATION = 'needs configuration'
+export const PAGES_LABEL = 'Features to configure'
+
+/** "Chart keys: a, b" naming the subtrees a feature owns. */
+export function chartKeysText(keys: readonly string[]): string {
+  return `Chart keys: ${keys.join(', ')}`
+}
+
+/** How a chart default reads in a hint; empty when the chart has none. */
+export function defaultText(value: unknown): string {
+  if (value === null || value === undefined || value === '') return ''
+  if (typeof value === 'boolean') return `chart default: ${value ? 'on' : 'off'}`
+  if (Array.isArray(value)) return value.length === 0 ? '' : `chart default: ${value.join(', ')}`
+  return `chart default: ${String(value)}`
+}
+
+/** The label of the button removing entry `index` of a list question. */
+export function removeEntryLabel(label: string, index: number): string {
+  return `Remove entry ${index + 1} of ${label}`
+}
+
+/** The label of the input of entry `index` of a list question. */
+export function entryLabel(label: string, index: number): string {
+  return `${label} entry ${index + 1}`
+}
+
+/** The label of the input that takes a new entry of a list question. */
+export function newEntryLabel(label: string): string {
+  return `New entry of ${label}`
+}
+
+/** The label of the doc link of a question. */
+export function aboutText(label: string): string {
+  return `About ${label} ↗`
+}

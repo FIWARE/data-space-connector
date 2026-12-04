@@ -1,6 +1,7 @@
 /** Loads the target chart's foundations and Stage 4 dependencies for every stage: the rail, footer and Review count
  *  Stage 4's open questions whether or not it was visited. */
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { fetchQuestions } from '../api/configuration'
 import { fetchFoundations } from '../api/foundations'
 import { fetchInfrastructure } from '../api/infrastructure'
 import { fetchRoles } from '../api/roles'
@@ -20,8 +21,13 @@ type Load = (chart: string, version: string, signal: AbortSignal) => Promise<Act
 const loadInfrastructure: Load = (chart, version, signal) =>
   fetchInfrastructure(chart, version, signal).then((list) => ({ type: 'infrastructureLoaded', dependencies: list.dependencies }))
 
+// The questions come along: an answer is pruned unless the foundations or the questions declare it.
 const loadFoundations: Load = (chart, version, signal) =>
-  fetchFoundations(chart, version, signal).then((list) => ({ type: 'foundationsLoaded', foundations: list.foundations }))
+  Promise.all([fetchFoundations(chart, version, signal), fetchQuestions(chart, version, signal)]).then(([list, questions]) => ({
+    type: 'foundationsLoaded',
+    foundations: list.foundations,
+    questions: questions.features,
+  }))
 
 const loadRoles: Load = (chart, version, signal) =>
   fetchRoles(chart, version, signal).then((c) => ({ type: 'rolesLoaded', presets: Object.fromEntries(c.roles.map((r) => [r.id, r.features])) }))

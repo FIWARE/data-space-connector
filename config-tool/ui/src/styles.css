@@ -37,6 +37,9 @@ button { font: inherit; }
 .rail button[aria-current] { background: var(--accent-weak); color: var(--fg); font-weight: 600; }
 .rail button:disabled { cursor: default; color: var(--fg-faint); }
 .rail hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.rail ol.pages { padding-left: 23px; }
+.rail ol.pages button { padding: 4px 9px; font-size: 12.5px; }
+.rail ol.pages .st { color: var(--warn); }
 .rail kbd { font: 11.5px var(--mono); }
 .st { width: 14px; flex: none; text-align: center; color: var(--fg-faint); }
 .st.current { color: var(--accent); }

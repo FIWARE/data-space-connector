@@ -351,10 +351,15 @@ describe('reducer: foundation answers', () => {
     expect(next.foundations).toBe(ANSWERED.foundations)
   })
 
-  it('drops the answers and markers the loaded foundations do not declare', () => {
-    const next = reducer(ANSWERED, { type: 'foundationsLoaded', foundations: FOUNDATIONS.foundations })
+  it('drops the answers and markers neither the loaded foundations nor the questions declare', () => {
+    const next = reducer(ANSWERED, { type: 'foundationsLoaded', foundations: FOUNDATIONS.foundations, questions: [] })
     expect(next.answers.values).toEqual({ 'domain.base': 'example.org' })
     expect(next.open).toEqual(['target.namespace'])
+  })
+
+  it('keeps every answer while the questions are unknown, since any may be a question answer', () => {
+    const next = reducer(ANSWERED, { type: 'foundationsLoaded', foundations: FOUNDATIONS.foundations })
+    expect(next.answers.values).toBe(ANSWERED.answers.values)
   })
 
   it('keeps the answers object when the loaded foundations declare every answer, so the saved profile stays current', () => {

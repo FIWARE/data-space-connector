@@ -262,12 +262,12 @@ export function Target() {
   const versions = model ? (chartVersions ?? []) : target.chartVersion ? [{ version: target.chartVersion, latest: false }] : []
 
   useEffect(() => {
-    if (!state.focus || fieldStage(state.focus) !== StageId.Target) return
+    if (!state.focus || fieldStage(state.focus, state.questions) !== StageId.Target) return
     const input = document.getElementById(fieldElementId(state.focus))
     input?.scrollIntoView({ block: 'center' })
     input?.focus({ preventScroll: true })
     dispatch({ type: 'focusDone' })
-  }, [state.focus, dispatch])
+  }, [state.focus, state.questions, dispatch])
 
   return (
     <section>

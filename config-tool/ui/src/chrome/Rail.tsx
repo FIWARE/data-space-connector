@@ -1,7 +1,10 @@
 /** The stage rail: jumpable at any time, with a status glyph per stage. */
 import type { StageDef } from '../stages'
+import { NEEDS_CONFIGURATION, PAGES_LABEL } from '../stages/configurationText'
+import { currentPage, needsConfiguration, pageTitle, shownPage } from '../state/configuration'
 import { STATUS_GLYPH, STATUS_LEGEND, stageStatus } from '../state/issues'
 import { useStore } from '../state/context'
+import { StageId } from '../state/stageIds'
 import { useSave } from './saveContext'
 
 /** Left rail of the chrome. */
@@ -27,6 +30,7 @@ export function Rail({ stages }: { stages: readonly StageDef[] }) {
                   {index + 1} {stage.label}
                 </span>
               </button>
+              {stage.id === StageId.Configuration && <PageEntries />}
             </li>
           )
         })}
@@ -56,5 +60,32 @@ export function Rail({ stages }: { stages: readonly StageDef[] }) {
         </p>
       )}
     </nav>
+  )
+}
+
+/** Stage 6's sub-entries, one per page, each marked while its feature needs configuration. */
+function PageEntries() {
+  const { state, dispatch } = useStore()
+  const pages = state.pages ?? []
+  if (pages.length === 0) return null
+  const shown = state.stage === StageId.Configuration && !state.expert ? shownPage(pages, state.configurationPage) : undefined
+  return (
+    <ol className="pages" aria-label={PAGES_LABEL}>
+      {pages.map((p) => {
+        const needs = needsConfiguration(currentPage(p, state.questions, state.answers.values))
+        return (
+          <li key={p.feature}>
+            <button type="button" aria-current={p === shown ? 'page' : undefined} onClick={() => dispatch({ type: 'showPage', feature: p.feature })}>
+              {needs && (
+                <span className="st open" title={NEEDS_CONFIGURATION} aria-label={NEEDS_CONFIGURATION}>
+                  ●
+                </span>
+              )}
+              <span>{pageTitle(state.questions, p.feature)}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ol>
   )
 }

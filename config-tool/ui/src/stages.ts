@@ -2,7 +2,8 @@
 import type { ComponentType } from 'react'
 import type { IssueSelector } from './state/issues'
 import { STAGE_LABELS, StageId } from './state/stageIds'
-import { foundationIssues, infrastructureIssues, roleIssues, targetIssues } from './state/openQuestions'
+import { configurationIssues, foundationIssues, infrastructureIssues, roleIssues, targetIssues } from './state/openQuestions'
+import { Configuration } from './stages/Configuration'
 import { Features } from './stages/Features'
 import { Foundations } from './stages/Foundations'
 import { Infrastructure } from './stages/Infrastructure'
@@ -26,7 +27,7 @@ export const STAGES: readonly StageDef[] = [
   { id: StageId.Foundations, label: STAGE_LABELS[StageId.Foundations], component: Foundations, selector: foundationIssues },
   { id: StageId.Infrastructure, label: STAGE_LABELS[StageId.Infrastructure], component: Infrastructure, selector: infrastructureIssues },
   { id: StageId.Features, label: STAGE_LABELS[StageId.Features], component: Features },
-  { id: StageId.Configuration, label: STAGE_LABELS[StageId.Configuration], comingIn: 'Epic 5 — Features and their configuration' },
+  { id: StageId.Configuration, label: STAGE_LABELS[StageId.Configuration], component: Configuration, selector: configurationIssues },
   { id: StageId.Review, label: STAGE_LABELS[StageId.Review], component: Review, comingIn: REVIEW_COMING_IN },
   { id: StageId.Install, label: STAGE_LABELS[StageId.Install], comingIn: 'Epic 10 — Installing into a cluster' },
 ]

@@ -311,13 +311,13 @@ export function Foundations() {
   // A Review link may arrive before the foundations, or before the findings that show a hidden host,
   // so the field is focused once its input exists.
   useEffect(() => {
-    if (!state.focus || fieldStage(state.focus) !== StageId.Foundations) return
+    if (!state.focus || fieldStage(state.focus, state.questions) !== StageId.Foundations) return
     const input = document.getElementById(fieldElementId(state.focus))
     if (!input) return
     input.scrollIntoView({ block: 'center' })
     input.focus({ preventScroll: true })
     dispatch({ type: 'focusDone' })
-  }, [state.focus, state.foundations, diff.findings, dispatch])
+  }, [state.focus, state.foundations, state.questions, diff.findings, dispatch])
 
   // A foundation a Stage 4 mode omits (host.vault under an external Vault) renders nothing, so it is asked only while
   // exposed; Hosts decides that for a host itself, so it can keep one shown for the visit.

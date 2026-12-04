@@ -1,11 +1,13 @@
 /** The store's state and its pure transition function. */
 import { VersionSource, type LoadReport } from '../api/load'
 import { answerValues, fromProfile, type ModelRef, type Profile } from '../api/profile'
+import type { FeatureQuestions, Page } from '../api/configuration'
 import type { Foundation } from '../api/foundations'
 import type { Dependency } from '../api/infrastructure'
 import type { ChartSwitch, RoleChange } from '../api/roles'
 import type { ProbeStatus, ScanResult, Suggestion } from '../api/scan'
 import type { Trial } from '../api/trial'
+import { questionFeature } from './configuration'
 import { TIR_ADDRESS_ID, type TirCheck } from './dataspace'
 import { dropMismatched, featureAnswers, reservedRefs, type RolePreset } from './foundations'
 import { declaredInfrastructure, setInfraAnswer, setInfraMode } from './infrastructure'
@@ -53,6 +55,12 @@ export interface AppState {
   roleChanges: readonly AppliedRoleChange[]
   /** The foundations of the target chart once fetched; Review names marked answers by their labels. */
   foundations?: readonly Foundation[]
+  /** Stage 6's question definitions per feature of the target chart, loaded with the foundations (ADR 0034). */
+  questions?: readonly FeatureQuestions[]
+  /** The Stage 6 pages of the current profile in dependency order, as the server last listed them. */
+  pages?: readonly Page[]
+  /** The feature whose page Stage 6 shows; the first page while unset or gone. */
+  configurationPage?: string
   /** Stage 4's dependencies of the target chart once fetched; the rail counts their open questions. */
   dependencies?: readonly Dependency[]
   /** The target chart's role presets by role id once fetched; they decide the features a profile has not recorded. */
@@ -106,7 +114,10 @@ export type Action =
   | { type: 'featuresChanged'; features: Record<string, FeatureState> }
   | { type: 'setAnswer'; id: string; value: AnswerValue }
   | { type: 'tirChecked'; check: TirCheck }
-  | { type: 'foundationsLoaded'; foundations: readonly Foundation[] }
+  // Without `questions` the loaded ones stay; Stage 3 re-fetches the foundations alone.
+  | { type: 'foundationsLoaded'; foundations: readonly Foundation[]; questions?: readonly FeatureQuestions[] }
+  | { type: 'pagesLoaded'; pages: readonly Page[] }
+  | { type: 'showPage'; feature: string }
   | { type: 'infrastructureLoaded'; dependencies: readonly Dependency[] }
   | { type: 'infrastructureFailed' }
   | { type: 'rolesLoaded'; presets: Readonly<Record<string, RolePreset>> }
@@ -172,6 +183,9 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     roleCleared: undefined,
     roleChanges: [],
     foundations: undefined,
+    questions: undefined,
+    pages: undefined,
+    configurationPage: undefined,
     dependencies: undefined,
     tirCheck: undefined,
     reconfigure: undefined,
@@ -213,6 +227,8 @@ function roleApplied(state: AppState, { profile, chartSwitch, change }: Extract<
     answers: { ...state.answers, target, role: profile.role, features: profile.features ?? {}, values, infrastructure },
     open: state.open.filter((field) => !dropped.has(field) && !(chartSwitch && isInfraFieldId(field))),
     foundations: chartSwitch ? undefined : state.foundations,
+    questions: chartSwitch ? undefined : state.questions,
+    pages: chartSwitch ? undefined : state.pages,
     dependencies: chartSwitch ? undefined : state.dependencies,
     profileModel: profile.model,
     profileCatalogue: profile.catalogue,
@@ -244,6 +260,8 @@ function targetSet(state: AppState, change: Partial<Target>): AppState {
     answers: { ...state.answers, target, role: undefined, features: {}, values: {}, infrastructure: {} },
     open: state.open.filter((field) => !isAnswerFieldId(field) && !isInfraFieldId(field)),
     foundations: undefined,
+    questions: undefined,
+    pages: undefined,
     dependencies: undefined,
     profileCatalogue: undefined,
     versionOpen,
@@ -316,16 +334,20 @@ function setAnswer(values: Record<string, AnswerValue>, id: string, value: Answe
   return Object.fromEntries(Object.entries(values).filter(([key]) => key !== id))
 }
 
-// A chart version that no longer declares an answer drops it and its marker; the server would refuse both.
-function foundationsLoaded(state: AppState, foundations: readonly Foundation[]): AppState {
-  const declared = new Set(foundations.map((f) => f.id))
-  const values = Object.fromEntries(Object.entries(state.answers.values).filter(([id]) => declared.has(id)))
-  const open = state.open.filter((field) => !isAnswerFieldId(field) || declared.has(answerId(field)))
+// A chart version that no longer declares an answer drops it and its marker; the server would refuse both. Until the
+// questions are known nothing is dropped, since a question answer is not among the foundations.
+function foundationsLoaded(state: AppState, foundations: readonly Foundation[], loaded?: readonly FeatureQuestions[]): AppState {
+  const questions = loaded ?? state.questions
+  const declared = new Set([...foundations.map((f) => f.id), ...(questions ?? []).flatMap((f) => f.questions.map((q) => q.answerId))])
+  const keep = (id: string) => questions === undefined || declared.has(id)
+  const values = Object.fromEntries(Object.entries(state.answers.values).filter(([id]) => keep(id)))
+  const open = state.open.filter((field) => !isAnswerFieldId(field) || keep(answerId(field)))
   const pruned = Object.keys(values).length !== Object.keys(state.answers.values).length
   // Unchanged answers and markers keep their objects, so loading the foundations does not make the saved profile stale.
   return {
     ...state,
     foundations,
+    questions,
     answers: pruned ? { ...state.answers, values } : state.answers,
     open: open.length === state.open.length ? state.open : open,
   }
@@ -359,19 +381,25 @@ function loadedAnswers(report: LoadReport): Answers {
 }
 
 /**
- * Adds the foundation answers a report derives to values, as the server seeds an opened profile (ADR 0022).
+ * Adds the foundation and question answers a report derives to values, as the server seeds an opened profile (ADR 0022,
+ * 0034).
  * A given answer wins; values is returned unchanged when nothing is added, so the saved profile does not go stale.
  */
 function seedAnswers(values: Answers['values'], report: LoadReport): Answers['values'] {
   const seeded = { ...values }
   let added = false
   for (const a of report.answers) {
-    if (a.stage === StageId.Foundations && typeof a.value !== 'number' && !(a.id in seeded)) {
+    if (seeds(a) && !(a.id in seeded)) {
       seeded[a.id] = a.value
       added = true
     }
   }
   return added ? seeded : values
+}
+
+// Only a question takes a number; a foundation answer is a string or a bool.
+function seeds(a: LoadReport['answers'][number]): boolean {
+  return a.stage === StageId.Configuration || (a.stage === StageId.Foundations && typeof a.value !== 'number')
 }
 
 /** Takes the report of the same file read under another root and seeds the foundation answers it now derives. */
@@ -383,6 +411,13 @@ function rootChanged(state: AppState, report: LoadReport, file: File): AppState 
   const values = seedAnswers(state.answers.values, report)
   const answers = values === state.answers.values ? state.answers : { ...state.answers, values }
   return { ...state, rereading: false, loaded: report, answers }
+}
+
+// A question's field sits on its feature's page, so that page is shown.
+function focusField(state: AppState, field: QuestionId): AppState {
+  const next = { ...goTo(state, fieldStage(field, state.questions)), focus: field }
+  const feature = isAnswerFieldId(field) ? questionFeature(state.questions, answerId(field)) : undefined
+  return feature ? { ...next, configurationPage: feature.feature } : next
 }
 
 /** Pure transition function of the store. */
@@ -418,7 +453,11 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'tirChecked':
       return { ...state, tirCheck: action.check }
     case 'foundationsLoaded':
-      return foundationsLoaded(state, action.foundations)
+      return foundationsLoaded(state, action.foundations, action.questions)
+    case 'pagesLoaded':
+      return { ...state, pages: action.pages }
+    case 'showPage':
+      return { ...goTo(state, StageId.Configuration), configurationPage: action.feature }
     case 'infrastructureLoaded':
       return infrastructureLoaded(state, action.dependencies)
     // Another version's list would count the wrong questions; the answers stay until a list is loaded.
@@ -468,7 +507,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'goTo':
       return goTo(state, action.stage)
     case 'focusField':
-      return { ...goTo(state, fieldStage(action.field)), focus: action.field }
+      return focusField(state, action.field)
     case 'focusDone':
       return { ...state, focus: undefined }
     case 'toggleOpen':
