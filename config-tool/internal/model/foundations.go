@@ -618,8 +618,9 @@ func checkStringList(v any) error {
 		return fmt.Errorf("must list at most %d entries", maxStringListItems)
 	}
 	for i, e := range list {
-		if s, ok := e.(string); !ok || s == "" {
-			return fmt.Errorf("[%d] must be a non-empty string", i)
+		// Entries meet the string answer's check, so a byte-patching writer never meets a line break.
+		if s, ok := e.(string); !ok || !plainLine.MatchString(s) {
+			return fmt.Errorf(`[%d] must be a single non-empty line without leading or trailing spaces, control characters, '"', '\', '<' or '>'`, i)
 		}
 	}
 	return nil

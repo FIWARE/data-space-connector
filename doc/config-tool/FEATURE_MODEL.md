@@ -170,7 +170,7 @@ feature turned on again finds its configuration where it left it.
 ### Configuring a feature
 
 Each feature that is on gets one Stage 6 page, in dependency order over `requires`
-([ADR 0034](../adr/0034-config-tool-feature-configuration.md)). Its `questions:` are typed fields (`string`, `bool`,
+([ADR 0034](../adr/0034-config-tool-feature-configuration.md)). Its `questions:` are typed fields (`string`, `url`, `bool`,
 `number`, `integer`, `enum`, `stringList`, `secretRef`), each copied to the `renders` paths under the feature's
 `keys`. The answer id is `<feature>.<question>`, e.g. `obs.tracing.sampler`. A question's `default` is the chart's own
 value and only shown: an unanswered question writes no key, so a feature nobody configured keeps the chart defaults and

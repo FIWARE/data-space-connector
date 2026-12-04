@@ -16,6 +16,7 @@ import {
   shownPage,
   withoutInvalidQuestions,
 } from './configuration'
+import { MSG_URL } from './foundations'
 
 const MINIMUM = 1
 
@@ -63,10 +64,13 @@ describe('state/configuration', () => {
     ['a list of strings', question('stringList'), ['a', 'b'], undefined],
     ['a string as a list', question('stringList'), 'a', MSG_STRING_LIST],
     ['an empty entry', question('stringList'), ['a', ''], msgEntry(1)],
+    ['an entry with a line break', question('stringList'), ['a', 'b\nc'], msgEntry(1)],
     ['too many entries', question('stringList'), Array.from({ length: MAX_STRING_LIST_ITEMS + 1 }, () => 'a'), MSG_STRING_LIST_LENGTH],
     ['a bool', question('bool'), true, undefined],
     ['an offered option', question('enum', { options: [{ value: 'a', label: 'A', note: '' }] }), 'a', undefined],
     ['a Secret name', question('secretRef'), 'otlp-headers', undefined],
+    ['a URL', question('url'), 'http://data-service-scorpio:9090', undefined],
+    ['a URL with user info', question('url'), 'http://user:password@broker:9090', MSG_URL],
   ])('checks %s', (_, q, value, want) => {
     expect(checkQuestion(q, value)).toBe(want)
   })

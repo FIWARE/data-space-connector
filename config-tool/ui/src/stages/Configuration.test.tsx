@@ -110,6 +110,14 @@ describe('Configuration', () => {
     expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument()
   })
 
+  it('shows a later refusal above the pages it keeps', async () => {
+    let calls = 0
+    renderStage(THREE_ON, (body) => (calls++ === 0 ? pagesOf(body.profile, QUESTIONS) : HTTP_UNPROCESSABLE))
+    await userEvent.type(await screen.findByLabelText(ENDPOINT.label), 'x')
+    expect(await screen.findByRole('alert')).toHaveTextContent(pagesErrorText(refusedFoundations(HTTP_UNPROCESSABLE)))
+    expect(pageTitle()).toHaveTextContent(TRACING.title)
+  })
+
   it('lists one rail entry and one page per enabled feature, in order, and none for a disabled one', async () => {
     renderStage()
     const entries = within(await pageEntries()).getAllByRole('button')

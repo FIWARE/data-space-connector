@@ -4,7 +4,7 @@ import type { FoundationOption, TargetRef } from './foundations'
 import type { Profile } from './profile'
 
 /** A question's declared type, mirroring `model.QuestionType`. */
-export type QuestionType = 'string' | 'bool' | 'number' | 'integer' | 'enum' | 'stringList' | 'secretRef'
+export type QuestionType = 'string' | 'url' | 'bool' | 'number' | 'integer' | 'enum' | 'stringList' | 'secretRef'
 
 /** One Stage 6 field, mirroring the server's `featureQuestionBody`; `default` is the chart default, never an answer. */
 export interface Question {

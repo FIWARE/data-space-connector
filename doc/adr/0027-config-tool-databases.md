@@ -94,7 +94,9 @@ or the status list server. The tool writes what `k3s/provider.yaml` writes, all 
 IdentityHub already defaults to `ih.postgres.credentials…`. Scorpio stays on the chart's `postgres` superuser Secret, as in
 `k3s/provider.yaml`: its `ngb` role only has `createdb`, and it could not create PostGIS in the tenant databases Scorpio
 creates (decision 10). These targets are gated on the mode only, so until US-5.3 they are also written while Scorpio or
-the status list server is off, leaving an empty, unused database.
+the status list server is off, leaving an empty, unused database. Resolved by
+[ADR 0034](0034-config-tool-feature-configuration.md) § 4 for profiles with a role: those targets now carry
+`features: [data.scorpio]` / `[identity.statuslist]`.
 
 **The PostGIS confirmation.** `bundled` installs the operator, whose Spilo image ships PostGIS, so it asks nothing. Every
 other mode asks, because the tool cannot see the image (`cluster`, a `docker_image` the tool cannot see) or the server
@@ -162,7 +164,9 @@ Each row's `purpose` names the role and the privileges beyond owning its schema 
 `user.<row>` answers that resolve to the same value, and names both rows. It reuses the `distinct` kind of
 [ADR 0023](0023-config-tool-pinned-hosts.md), widened to `dbName` foundations (all matched foundations of one type),
 with `when` as a precondition and the message key `value` beside `host`. Until US-5.3 it also compares rows whose
-feature is off, which only collide after a manual override.
+feature is off, which only collide after a manual override. Resolved by
+[ADR 0034](0034-config-tool-feature-configuration.md) § 4 for profiles with a role: those targets now carry
+`features: [data.scorpio]` / `[identity.statuslist]`.
 
 ### 11. Unanswered servers are errors
 

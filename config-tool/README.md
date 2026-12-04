@@ -1198,8 +1198,10 @@ the chart defaults apply and links the guide. With no feature on, Stage 6 says s
 - **Status.** `defaults` (no question answered or kept, or no questions), `incomplete` (a `required` question is
   neither answered nor kept) or `configured`. Review's *Feature configuration* section lists each page with its status,
   so an untouched feature reads *using defaults*, and names the missing, answered, kept and underived questions.
-- **Counter.** Stage 5's `⚙` marks, the rail entries and the footer's *n features need configuration* count the pages
-  that have questions and are not `configured`. An unanswered `required` question is also an open question.
+- **Counter.** A page *needs configuration* while it has questions and is not `configured`. Stage 5 puts a ● before
+  the title of each such feature, the Stage 6 rail entry carries the same ●, and the line under the feature list reads
+  *n features need configuration*. The `⚙ n` marker is separate: it counts the page's open questions. An unanswered
+  `required` question is also an open question.
 - **Loaded values.** A scalar question has a `recognize:` rule at its first render path, so a hand-written value
   becomes its answer and re-renders. A `stringList` is not read back: a hand-written list is pinned and renders as
   written (the field says *kept*, and an answer does not replace it), while a generated list reloaded without its
@@ -1246,7 +1248,7 @@ its type.
 | Field | Meaning |
 |---|---|
 | `id`, `label`, `help` | `id` is unique in the feature; `enabled` is reserved for the feature's toggle answer |
-| `type` | `string`, `bool`, `number`, `integer`, `enum` (with `options`), `stringList` or `secretRef` (a Secret name) |
+| `type` | `string`, `url` (http or https, no user info), `bool`, `number`, `integer`, `enum` (with `options`), `stringList` or `secretRef` (a Secret name) |
 | `default` | The chart default, display only: an unanswered question writes no key; a test checks it against `values.yaml` |
 | `minimum` | For `number` and `integer`; checked on the answer and by the loader |
 | `required` | Unanswered, the page is `incomplete` and the question is open |
@@ -1260,6 +1262,12 @@ without its `stage: configuration` recognize rule. Shipped: `identity.statuslist
 models, protocols and authentication protocols), `obs.tracing` (sampler, its argument, propagators) and
 `obs.traceStore` (retention). `identity.did`, `data.scorpio`, `dsp.rainbow` and `obs.metrics` have none, because
 nothing they decide is in this chart's values or outside Stages 3 and 4.
+
+**Bundle.** Revision 35 adds the `questions:` above and their `stage: configuration` recognize rules, narrows
+`access.verification`'s `keys` to its own components (so the shared `managedPostgres` stays unowned), and gates the
+operator cluster's Scorpio and status-list database targets on `data.scorpio` and `identity.statuslist`. Revision 36
+adds the `url` question type and declares `contract.tmforum`'s broker URL with it, so an answer with user info is
+refused.
 
 ## Try it locally
 

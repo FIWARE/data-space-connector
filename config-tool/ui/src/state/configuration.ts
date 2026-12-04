@@ -2,7 +2,7 @@
 import { PageStatus, type FeatureQuestions, type Page, type Question, type QuestionType } from '../api/configuration'
 import type { AnswerValue } from './answers'
 import type { FoundationType } from '../api/foundations'
-import { checkAnswer, MSG_STRING } from './foundations'
+import { checkAnswer, MSG_PLAIN_LINE, MSG_STRING, PLAIN_LINE } from './foundations'
 
 /** Most entries a stringList answer takes, `maxStringListItems` in Go. */
 export const MAX_STRING_LIST_ITEMS = 256
@@ -14,9 +14,9 @@ export const MSG_INTEGER = `must be a whole number between -${MAX_EXACT_INTEGER}
 export const MSG_STRING_LIST = 'must be a list of strings'
 export const MSG_STRING_LIST_LENGTH = `must list at most ${MAX_STRING_LIST_ITEMS} entries`
 
-/** `msgEntry(i)` names the empty entry of a stringList answer. */
+/** `msgEntry(i)` names the stringList entry that is not a plain line, as a string answer must be. */
 export function msgEntry(index: number): string {
-  return `[${index}] must be a non-empty string`
+  return `[${index}] ${MSG_PLAIN_LINE}`
 }
 
 /** `msgMinimum(m)` names a number or integer answer below its bound. */
@@ -25,7 +25,7 @@ export function msgMinimum(minimum: number): string {
 }
 
 // The pattern types the question types share with the foundations, as `model.QuestionType.FoundationType` maps them.
-const PATTERN_TYPES: Partial<Record<QuestionType, FoundationType>> = { string: 'string', bool: 'bool', enum: 'choice', secretRef: 'secretName' }
+const PATTERN_TYPES: Partial<Record<QuestionType, FoundationType>> = { string: 'string', url: 'url', bool: 'bool', enum: 'choice', secretRef: 'secretName' }
 
 /** Why `value` is not a valid answer of `q`; undefined when it is. */
 export function checkQuestion(q: Question, value: AnswerValue): string | undefined {
@@ -40,7 +40,7 @@ export function checkQuestion(q: Question, value: AnswerValue): string | undefin
 function checkStringList(value: AnswerValue): string | undefined {
   if (!Array.isArray(value)) return MSG_STRING_LIST
   if (value.length > MAX_STRING_LIST_ITEMS) return MSG_STRING_LIST_LENGTH
-  const bad = value.findIndex((e) => typeof e !== 'string' || e === '')
+  const bad = value.findIndex((e) => typeof e !== 'string' || !PLAIN_LINE.test(e))
   if (bad >= 0) return typeof value[bad] === 'string' ? msgEntry(bad) : MSG_STRING
   return undefined
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
-	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
 // questionsResponse is GET /api/configuration: every feature of the bundle's chart, in catalogue order (ADR 0034).
@@ -125,9 +124,8 @@ func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, pagesResponse{Pages: nonNil(pages), NeedConfiguration: configuration.NeedConfiguration(pages)})
 }
 
-// loadedFor is what the loaded overrides of opts tell the pages: the leaves a render with them pins, the hand-written
-// leaves the file keeps though nothing renders them, and the answer ids the markers could not derive. Zero without
-// overrides.
+// loadedFor is what the loaded overrides of opts tell the pages: the paths a render with them keeps as loaded, and the
+// answer ids the markers could not derive. Zero without overrides.
 func loadedFor(b model.Bundle, p profile.Profile, opts render.Options) (configuration.Loaded, error) {
 	res := opts.Overrides
 	if res == nil {
@@ -137,22 +135,7 @@ func loadedFor(b model.Bundle, p profile.Profile, opts render.Options) (configur
 	if err != nil {
 		return configuration.Loaded{}, err
 	}
-	var loaded configuration.Loaded
-	for _, l := range tree.Leaves {
-		if l.Provenance.Pinned {
-			loaded.Pinned = append(loaded.Pinned, l.Path.String())
-		}
-	}
-	// render.pin keeps exactly these entries; their paths carry the file's root, the pages want chart paths.
-	for _, e := range slices.Concat(res.Report.Unknown, res.Report.Skipped) {
-		path, err := roundtrip.ParsePath(e.Path)
-		if err != nil || len(path) < len(res.Root) || !slices.Equal(path[:len(res.Root)], res.Root) {
-			continue
-		}
-		loaded.Pinned = append(loaded.Pinned, path[len(res.Root):].String())
-	}
-	loaded.Underived = underivedOf(res.Report.Markers)
-	return loaded, nil
+	return configuration.Loaded{Pinned: render.PinnedPaths(tree, res), Underived: underivedOf(res.Report.Markers)}, nil
 }
 
 // underivedOf is the union of the markers' underived answer ids, sorted.

@@ -38,10 +38,11 @@ recognize answer that may equal a question's id is that question's own `stage: c
 | Question type | Answer (`FoundationType`) | Field |
 |---|---|---|
 | `string` | `string` | text |
-| `bool` | `bool` | checkbox |
+| `url` | `url`: http or https, no user info or fragment | text |
+| `bool` | `bool` | On / Off radios: unanswered selects neither, so answering with the chart default is one click |
 | `number` | `number`: a YAML int or float | numeric |
 | `integer` | `integer`: a whole number, a whole JSON float included | numeric |
-| `enum` | `choice`, from `options` | radio or select |
+| `enum` | `choice`, from `options` | radios, one per option |
 | `stringList` | `stringList`: non-empty strings, in order, capped | add/remove list |
 | `secretRef` | `secretName` | Secret name, never its value |
 
@@ -118,7 +119,7 @@ questions would need the trust-anchor render bundle, which the connector bundle'
 
 `internal/load` back-derives answers only through `recognize:` rules.
 
-- **Scalar questions** (`string`, `bool`, `number`, `integer`, `enum`, `secretRef`) have exactly one rule at their
+- **Scalar questions** (`string`, `url`, `bool`, `number`, `integer`, `enum`, `secretRef`) have exactly one rule at their
   first `renders` path, with `answer: <answer id>` and `stage: configuration`: `toggle` for `bool`, `value` otherwise.
   The loader refuses a scalar question without it. A hand-written value is recognized and becomes the answer, so the
   leaf re-renders instead of being pinned, and a generated file reloads to its answers.

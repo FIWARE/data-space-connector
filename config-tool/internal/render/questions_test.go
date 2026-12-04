@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
@@ -24,6 +25,9 @@ const (
 	sampleNumber         = 3
 	sampleString         = "sample"
 	sampleSecret         = "sample-secret"
+	sampleURL            = "https://sample.example.org"
+	// umbrellaKey nests a values file under a parent chart's dependency key.
+	umbrellaKey = "dsc"
 )
 
 var (
@@ -42,6 +46,8 @@ func sampleAnswer(t *testing.T, q model.FeatureQuestion) any {
 		return sampleNumber
 	case model.QuestionString:
 		return sampleString
+	case model.QuestionURL:
+		return sampleURL
 	case model.QuestionSecretRef:
 		return sampleSecret
 	case model.QuestionStringList:
@@ -168,5 +174,56 @@ func TestQuestionsLoadedHandWritten(t *testing.T) {
 				t.Errorf("%s keeps %v, want the loaded %v", modelsPath, got, loadedModels)
 			}
 		})
+	}
+}
+
+// TestPinnedPaths checks that the paths a render keeps as loaded are chart paths, whatever root the file nests the
+// chart's values under, and that the hand-written list counts whether or not it is answered.
+func TestPinnedPaths(t *testing.T) {
+	if got := PinnedPaths(Tree{}, nil); got != nil {
+		t.Errorf("PinnedPaths without overrides = %v, want nil", got)
+	}
+	bs := shippedBundles(t)
+	b := providerBundle(t)
+	src, err := os.ReadFile(handWrittenQuestions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := toggled(t, bs, presetProfile(t, bs, roleProvider), map[string]bool{"obs.tracing": true, "dsp.config": true})
+	cat, err := p.FeatureCatalogue(bs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := []byte(umbrellaKey + ":\n")
+	for line := range strings.Lines(string(src)) {
+		nested = append(nested, "  "+line...)
+	}
+	tests := []struct {
+		name string
+		src  []byte
+		root roundtrip.Path
+	}{
+		{name: "at the top", src: src, root: roundtrip.Path{}},
+		{name: "nested", src: nested, root: roundtrip.Path{roundtrip.Key(umbrellaKey)}},
+	}
+	for _, tc := range tests {
+		for _, answers := range []map[string]any{nil, {modelsQuestion: sampleList}} {
+			res, err := load.Load(tc.src, "values.yaml", []model.Bundle{b}, load.Options{Root: &tc.root, Bundle: &b})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Answers = answers
+			tree, err := Render(b, p, Options{Catalogue: cat, Overrides: res})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := PinnedPaths(tree, res)
+			if !slices.ContainsFunc(got, func(s string) bool { return s == modelsPath || strings.HasPrefix(s, modelsPath+"[") }) {
+				t.Errorf("%s, answers %v: PinnedPaths = %v, want %s", tc.name, answers, got, modelsPath)
+			}
+			if slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, umbrellaKey) }) {
+				t.Errorf("%s, answers %v: PinnedPaths = %v, want chart paths without the file's root", tc.name, answers, got)
+			}
+		}
 	}
 }

@@ -286,7 +286,7 @@ another needs asks, and offers to turn both off; so does a change that overrides
 values file. A feature whose Stage 4 dependency has no mode says so and links Stage 4
 ([ADR 0033](../adr/0033-config-tool-feature-resolution.md), [Resolving toggles](FEATURE_MODEL.md#resolving-toggles)).
 
-Features that are enabled but not yet configured carry a mark; the counter in the footer reads
+Features that are enabled but not yet configured carry a ● mark; the line under the feature list reads
 `3 features need configuration`. It counts the Stage 6 pages that have questions and are not *configured*
 ([ADR 0034](../adr/0034-config-tool-feature-configuration.md)).
 

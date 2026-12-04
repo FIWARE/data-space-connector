@@ -14,6 +14,7 @@ type QuestionType string
 // Question types (ADR 0034).
 const (
 	QuestionString     QuestionType = "string"
+	QuestionURL        QuestionType = "url"
 	QuestionBool       QuestionType = "bool"
 	QuestionNumber     QuestionType = "number"
 	QuestionInteger    QuestionType = "integer"
@@ -26,6 +27,7 @@ const (
 // questionTypes maps each question type onto the foundation type its answer is checked and rendered as.
 var questionTypes = map[QuestionType]FoundationType{
 	QuestionString:     TypeString,
+	QuestionURL:        TypeURL,
 	QuestionBool:       TypeBool,
 	QuestionNumber:     TypeNumber,
 	QuestionInteger:    TypeInteger,

@@ -34,17 +34,17 @@ export function Configuration() {
     dispatch({ type: 'focusDone' })
   }, [state.focus, state.questions, page?.feature, dispatch])
 
+  // A later refusal keeps the last pages on screen, so its message shows above them.
+  const error = state.pagesError && (
+    <p className="field-error" role="alert">
+      {pagesErrorText(state.pagesError)}
+    </p>
+  )
   if (!state.pages || !state.questions) {
     return (
       <section>
         <h1>{CONFIGURATION_HEADING}</h1>
-        {state.pagesError && !state.pages ? (
-          <p className="field-error" role="alert">
-            {pagesErrorText(state.pagesError)}
-          </p>
-        ) : (
-          <p className="lede">{LOADING_TEXT}</p>
-        )}
+        {error || <p className="lede">{LOADING_TEXT}</p>}
       </section>
     )
   }
@@ -52,6 +52,7 @@ export function Configuration() {
     return (
       <section>
         <h1>{CONFIGURATION_HEADING}</h1>
+        {error}
         <p className="lede">
           {NO_PAGES_TEXT}{' '}
           <button type="button" className="link" onClick={() => dispatch({ type: 'goTo', stage: StageId.Features })}>
@@ -65,6 +66,7 @@ export function Configuration() {
   return (
     <section>
       <h1>{CONFIGURATION_HEADING}</h1>
+      {error}
       <h2>{title}</h2>
       <p className="hint">
         {feature?.docs && (

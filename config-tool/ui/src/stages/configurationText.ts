@@ -15,7 +15,8 @@ export const OFF_LABEL = 'Off'
 export const SECRET_HINT = 'The name of an existing Secret only, never its value.'
 export const KEPT_NOTE =
   'The loaded file sets this value, so it renders exactly as written and an answer here has no effect. To change it, edit or delete it in the values file and open the file again.'
-export const UNDERIVED_NOTE = 'The loaded file had a value the tool could not read back. It is dropped unless you answer it here.'
+export const UNDERIVED_NOTE =
+  "The loaded file had a value the tool could not read back. Answer it here, or open the file's .dscprofile.yaml to restore your earlier answer; otherwise it is dropped from the generated file."
 export const NEEDS_CONFIGURATION = 'needs configuration'
 export const PAGES_LABEL = 'Features to configure'
 export const REVIEW_HEADING = 'Feature configuration'
@@ -60,7 +61,7 @@ export function configureLabel(title: string): string {
 
 /** Why Stage 6 has no pages to show: the server refused to list them. */
 export function pagesErrorText(message: string): string {
-  return `The features to configure could not be listed: ${message}`
+  return `The features to configure could not be listed: ${message}. Fix the errors listed on Review, or open the values file again if the message names it.`
 }
 
 /** "Chart keys: a, b" naming the subtrees a feature owns. */

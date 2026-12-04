@@ -372,16 +372,7 @@ func (e edit) conflicts(key string) bool {
 // (blocks, by leaf path) pins the whole block with kept values, so the file's block stays as written
 // and a rendered request never meets a hand-set limit below it.
 func pin(leaves []Leaf, blocks map[string]roundtrip.Path, r *load.Result) {
-	var edits []edit
-	for _, e := range r.Report.Unknown {
-		p, err := roundtrip.ParsePath(e.Path)
-		n, lerr := r.Doc.Lookup(p)
-		empty := err == nil && lerr == nil && n.Kind == yaml.MappingNode && len(n.Content) == 0
-		edits = append(edits, edit{path: e.Path, emptyMap: empty})
-	}
-	for _, e := range r.Report.Skipped {
-		edits = append(edits, edit{path: e.Path})
-	}
+	edits := handEdits(r)
 	hit := func(p roundtrip.Path) bool {
 		key := slices.Concat(r.Root, p).String()
 		return slices.ContainsFunc(edits, func(e edit) bool { return e.conflicts(key) })
@@ -409,6 +400,43 @@ func pin(leaves []Leaf, blocks map[string]roundtrip.Path, r *load.Result) {
 			l.Value, l.Provenance.Kept = kept(r.Doc, slices.Concat(r.Root, l.Path))
 		}
 	}
+}
+
+// handEdits are the loaded entries a render keeps as written: every unknown and every skipped entry of r's report.
+func handEdits(r *load.Result) []edit {
+	var edits []edit
+	for _, e := range r.Report.Unknown {
+		p, err := roundtrip.ParsePath(e.Path)
+		n, lerr := r.Doc.Lookup(p)
+		empty := err == nil && lerr == nil && n.Kind == yaml.MappingNode && len(n.Content) == 0
+		edits = append(edits, edit{path: e.Path, emptyMap: empty})
+	}
+	for _, e := range r.Report.Skipped {
+		edits = append(edits, edit{path: e.Path})
+	}
+	return edits
+}
+
+// PinnedPaths are the chart paths a render of tree with the overrides r keeps as loaded: its pinned leaves, then the
+// file's hand edits below r's root, whether or not anything renders them. Nil when r is nil.
+func PinnedPaths(tree Tree, r *load.Result) []string {
+	if r == nil {
+		return nil
+	}
+	var paths []string
+	for _, l := range tree.Leaves {
+		if l.Provenance.Pinned {
+			paths = append(paths, l.Path.String())
+		}
+	}
+	for _, e := range handEdits(r) {
+		p, err := roundtrip.ParsePath(e.path)
+		if err != nil || len(p) < len(r.Root) || !slices.Equal(p[:len(r.Root)], r.Root) {
+			continue
+		}
+		paths = append(paths, p[len(r.Root):].String())
+	}
+	return paths
 }
 
 // kept decodes the loaded scalar at p with its YAML type. Report values are capped previews, so

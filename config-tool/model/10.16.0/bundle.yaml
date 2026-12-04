@@ -166,8 +166,9 @@
 # answer <feature id>.<question id> (open field answers.<feature id>.<question id>); only a feature of this chart may
 # declare questions.
 #   id       one id segment, unique within the feature and never enabled (the feature's toggle answer)
-#   type     string | bool | number (a finite int or float) | integer (a whole number) | enum (one of its options) |
-#            stringList (a list of non-empty strings) | secretRef (the name of an existing Secret, never its value)
+#   type     string | url (an http or https URL without user info) | bool | number (a finite int or float) |
+#            integer (a whole number) | enum (one of its options) | stringList (a list of non-empty strings) |
+#            secretRef (the name of an existing Secret, never its value)
 #   minimum  the smallest answer a number or integer accepts
 #   label, help, docs (as the feature's docs)
 #   options  an enum's {value, label, note}; only an enum has them
@@ -180,7 +181,7 @@
 #            has none
 chart: data-space-connector
 version: 10.16.0
-revision: 35
+revision: 36
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
@@ -298,8 +299,8 @@ features:
   - id: access.verification
     title: Credential verification
     group: access
-    # registration fills this connector's own trusted-issuers list. Its Job needs `til` and `issuer`, which questions
-    # set (US-5.3), so the feature renders no registration switch.
+    # registration fills this connector's own trusted-issuers list. Its Job needs `til` and `issuer`, which no question
+    # sets yet, so the feature renders no registration switch.
     keys: [decentralizedIam.vcAuthentication.vcverifier, decentralizedIam.vcAuthentication.trusted-issuers-list,
            decentralizedIam.vcAuthentication.credentials-config-service, decentralizedIam.vcAuthentication.dss,
            registration]
@@ -367,7 +368,7 @@ features:
       - id: brokerUrl
         label: NGSI-LD broker
         help: Where the TMForum APIs store their objects. The default is the bundled NGSI-LD data service.
-        type: string
+        type: url
         default: http://data-service-scorpio:9090
         docs: doc/deployment-integration/roles/provider/README.md#tmforum-api
         renders: [tm-forum-api.defaultConfig.ngsiLd.url]
@@ -501,7 +502,7 @@ features:
     docs: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
     renders:
       - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
-  # Configured by its questions (US-5.3), so it renders no switch.
+  # Configured by questions once trust-anchor features can have them (ADR 0034 § 6), so it renders no switch.
   - id: ta.onboarding
     title: Participant onboarding
     group: operator
@@ -2105,7 +2106,8 @@ foundations:
     #     clients, credentials, clientRoles and users)
     #   identityhub.bootstrap.did and fdsc-edc's oid4vp.holder.kid: the kid must be <bootstrap.did>#<keyAlias> once
     #     the bootstrap DID is set (dsc.identityhub.assertHolderKid), and keyAlias is not owned, US-8.11
-    #   the ODRL-PAP and marketplace env lists and the dashboard providers: lists with other content, US-5.6, US-5.3
+    #   the ODRL-PAP and marketplace env lists and the dashboard providers: lists with other content, US-5.6 (env lists), US-5.7 (dashboard
+    #     providers)
     #   dataSpaceConfig and APISIX: chart 10.16.0 has no DID key there
     # The fdsc-edc keys sit under common, never under deployment.<name>: the subchart creates one controlplane per
     # deployment entry, and their names are the user's. Each target renders only while a feature owning it is on.
