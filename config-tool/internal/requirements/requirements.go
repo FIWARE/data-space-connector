@@ -24,17 +24,17 @@ type Secret struct {
 
 // Secrets returns the Secrets p's given and derived answers name, each once, in bundle order. A requirement whose name
 // or keys read an unanswered question, or whose When does not hold, is left out; rows naming the same Secret merge their keys
-// and keep the first purpose. A requirement of a component a chosen mode removes is left out (ADR 0030). The error is
-// render.Answers'.
-func Secrets(b model.Bundle, p profile.Profile) ([]Secret, error) {
+// and keep the first purpose. A requirement of a component a chosen mode removes, or, with p's role in catalogue cat,
+// gated on a feature that is off, is left out (ADR 0030, ADR 0034). The error is render.Answers'.
+func Secrets(b, cat model.Bundle, p profile.Profile) ([]Secret, error) {
 	answers, err := render.Answers(b, p)
 	if err != nil {
 		return nil, err
 	}
-	ex := p.Exclusion(b)
+	ex, gated := p.Exclusion(b), p.FeatureGated(cat, b)
 	var secrets []Secret
 	for _, r := range b.Requirements() {
-		if ex.Drops(r.Features, slices.Concat(r.Refs, r.Requires)...) {
+		if ex.Drops(r.Features, slices.Concat(r.Refs, r.Requires)...) || gated(r.Features) {
 			continue
 		}
 		name, keys, ok, err := r.Resolve(answers)

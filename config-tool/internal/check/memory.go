@@ -25,7 +25,7 @@ const labelSeparator = ", "
 
 // memoryLimit returns one finding naming every deployed component of r without a memory limit, in table order
 // (components, then unsized); none when every one has a limit. Deployment is read from enabledKeys, never from
-// features: the tool renders no enabled key until US-5.3, so the chart default decides (ADR 0024).
+// features: the rendered key, or the chart default when none is written, decides (ADR 0024).
 func memoryLimit(b model.Bundle, r model.CheckRule, v chartValues) ([]Finding, error) {
 	var labels []string
 	for _, c := range slices.Concat(b.Resources.Components, b.Resources.Unsized) {

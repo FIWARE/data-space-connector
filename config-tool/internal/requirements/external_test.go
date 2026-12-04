@@ -49,7 +49,7 @@ func TestExternalSecrets(t *testing.T) {
 				Target:         profile.Target{Namespace: namespace, ReleaseName: "dsc"},
 				Infrastructure: map[string]profile.InfraChoice{tc.dep: {Mode: tc.mode, Answers: tc.answers}},
 			}
-			secrets, err := Secrets(shippedBundle(t), p)
+			secrets, err := Secrets(shippedBundle(t), model.Bundle{}, p)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +112,7 @@ func TestExclusionSecrets(t *testing.T) {
 				Answers:        map[string]any{domainBase: exampleDomain},
 				Infrastructure: tc.infra,
 			}
-			secrets, err := Secrets(shippedBundle(t), p)
+			secrets, err := Secrets(shippedBundle(t), model.Bundle{}, p)
 			if err != nil {
 				t.Fatal(err)
 			}

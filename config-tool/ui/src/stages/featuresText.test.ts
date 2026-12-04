@@ -10,9 +10,11 @@ import {
   joinTitles,
   keptText,
   knockOnText,
+  needConfigurationText,
   needsText,
   onBecauseText,
   overrideText,
+  questionsMarker,
   turnOffAllLabel,
   unmetNeedText,
 } from './featuresText'
@@ -124,5 +126,23 @@ describe('unmetNeedText', () => {
     ['excluded', 'needs MongoDB — its chosen mode cannot run this feature'],
   ])('words reason %s', (reason, text) => {
     expect(unmetNeedText('MongoDB', reason)).toBe(text)
+  })
+})
+
+describe('needConfigurationText', () => {
+  it.each<[number, string]>([
+    [1, '1 feature needs configuration'],
+    [3, '3 features need configuration'],
+  ])('counts %i', (n, want) => {
+    expect(needConfigurationText(n)).toBe(want)
+  })
+})
+
+describe('questionsMarker', () => {
+  it.each<[number, string]>([
+    [0, '⚙'],
+    [2, '⚙ 2'],
+  ])('marks %i open questions', (n, want) => {
+    expect(questionsMarker(n)).toBe(want)
   })
 })

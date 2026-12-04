@@ -1,0 +1,45 @@
+# Feature questions (ADR 0034): one of each type on tracing, one recognize rule at the first render path of every
+# scalar question, none for the stringList; host.scorpio is a declared foundation the invalid cases collide with.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [tracing, opentelemetry-collector, scorpio]
+recognize:
+  - {path: tracing.enabled, answer: obs.tracing.enabled, stage: features, kind: toggle}
+  - {path: tracing.endpoint, answer: obs.tracing.endpoint, stage: configuration, kind: value}
+  - {path: tracing.insecure, answer: obs.tracing.insecure, stage: configuration, kind: toggle}
+  - {path: tracing.ratio, answer: obs.tracing.ratio, stage: configuration, kind: value}
+  - {path: tracing.sampler, answer: obs.tracing.sampler, stage: configuration, kind: value}
+  - {path: tracing.headersSecret, answer: obs.tracing.headersSecret, stage: configuration, kind: value}
+features:
+  - id: obs.tracing
+    title: Tracing
+    summary: Traces.
+    group: observability
+    keys: [tracing, opentelemetry-collector]
+    renders: [{path: tracing.enabled, value: true, whenDisabled: render, off: false}]
+    questions:
+      - {id: endpoint, label: Endpoint, type: string, required: true, renders: [tracing.endpoint]}
+      - {id: insecure, label: Insecure, type: bool, default: false, renders: [tracing.insecure]}
+      - {id: ratio, label: Ratio, type: number, default: 0.5, renders: [tracing.ratio, opentelemetry-collector.ratio]}
+      - id: sampler
+        label: Sampler
+        help: How spans are sampled.
+        type: enum
+        default: always
+        options: [{value: always, label: Always}, {value: ratio, label: By ratio}]
+        docs: doc/deployment-integration/observability/README.md
+        renders: [tracing.sampler]
+      - {id: headersSecret, label: Headers Secret, type: secretRef, renders: [tracing.headersSecret]}
+      - {id: services, label: Services, type: stringList, default: [scorpio, tmforum], renders: [tracing.services]}
+  - id: data.scorpio
+    title: Scorpio
+    summary: Context broker.
+    group: data
+    keys: [scorpio]
+foundations:
+  - id: host.scorpio
+    stage: foundations
+    type: hostname
+    label: Scorpio host
+    targets: [{path: scorpio.ingress.host, fn: copy, args: ["{{ .host.scorpio }}"]}]

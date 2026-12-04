@@ -269,11 +269,16 @@ pom.xml                       # drives local-deploy + integration tests
   owned subtrees, and `renders` are the leaves written. A disabled feature writes nothing unless `whenDisabled: render`, and an excluded
   one never writes. New offer `required` (= matrix *Required*), always checked via `Offer.Recommends()`. `model.ChartKeys` checks every
   key against the schema, falling back to `values.yaml`/Chart.yaml conditions below open subcharts and for trust-anchor.
-- US-5.2 (#138, planned, see `IMPLEMENTATION_PLAN.md`, ADR 0033): pure core package `internal/resolve` (imports only
+- US-5.2 (#138, shipped, ADR 0033): pure core package `internal/resolve` (imports only
   `model`) closes a toggle over `requires` (transitive, cycle-safe) and `conflicts` and explains each change. Profile source
   `dependency`; `ToggleFeature` returns p unchanged plus the resolution until a change that turns features off is
   confirmed; `ApplyPreset` settles through the same resolver. Toggles never touch `answers`/`infrastructure`. A `needs`
   rule kind in `internal/check` reports an unmet dependency (no mode, no chart default) and links Stage 4; never switches a mode.
+- US-5.3 (#139, shipped, ADR 0034): feature `questions:` compile into synthetic answers
+  `<feature>.<question>` (`copy` targets, `default` display-only, so an unanswered question writes no key). With a role,
+  a target whose `features` holds an off feature is dropped from render and rules (only the `whenDisabled: render` switch
+  stays). Core `internal/configuration` orders one Stage 6 page per enabled feature (`resolve.Graph.Order`) with status
+  `defaults`/`incomplete`/`configured`.
 
 ## Documentation
 

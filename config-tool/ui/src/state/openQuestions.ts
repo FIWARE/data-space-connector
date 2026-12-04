@@ -1,7 +1,9 @@
 /** Open questions: fields left unanswered or deliberately marked "ask later", each counted once. */
+import type { FeatureQuestions, Page } from '../api/configuration'
 import type { Foundation } from '../api/foundations'
 import type { Dependency } from '../api/infrastructure'
 import { TargetType, type Target } from './answers'
+import { currentPage, questionErrors, questionFeature } from './configuration'
 import { answerErrors, featureAnswers, reservedRefs } from './foundations'
 import { infraContext, shownFields, shownInfraErrors, unansweredInfra } from './infrastructure'
 import type { Issues } from './issues'
@@ -23,7 +25,8 @@ export type FieldId = TargetFieldId | AnswerFieldId | InfraFieldId
 
 type Section = FieldId extends `${infer S}.${string}` ? S : never
 
-// Every foundation the shipped bundles declare is asked on Foundations (`stage: foundations`).
+// Every foundation the shipped bundles declare is asked on Foundations (`stage: foundations`); a feature question's
+// answer on Configuration, which `fieldStage` tells from the question definitions.
 const SECTION_STAGES: Record<Section, StageId> = { target: StageId.Target, answers: StageId.Foundations, infrastructure: StageId.Infrastructure }
 
 const ANSWERS_PREFIX = 'answers.'
@@ -102,17 +105,27 @@ export const ROLE_QUESTION = 'role'
 /** Anything Review can list as open: a markable field or the role. */
 export type QuestionId = FieldId | typeof ROLE_QUESTION
 
-/** The stage that asks the question. */
-export function fieldStage(id: QuestionId): StageId {
-  return id === ROLE_QUESTION ? StageId.Role : SECTION_STAGES[id.split('.')[0] as Section]
+/** The stage that asks the question; an answer is a foundation's unless `questions` declares it. */
+export function fieldStage(id: QuestionId, questions?: readonly FeatureQuestions[]): StageId {
+  if (id === ROLE_QUESTION) return StageId.Role
+  if (isAnswerFieldId(id) && questionFeature(questions, answerId(id))) return StageId.Configuration
+  return SECTION_STAGES[id.split('.')[0] as Section]
 }
 
-/** How Review names a field; an answer takes its foundation's label, an infrastructure field its dependency's title
- *  and question's label, each its id until the labels are loaded. */
-export function fieldLabel(id: FieldId, foundations: readonly Foundation[] = [], dependencies: readonly Dependency[] = []): string {
+/** How Review names a field; an answer takes its foundation's label or its feature's title and question's label, an
+ *  infrastructure field its dependency's title and question's label, each its id until the labels are loaded. */
+export function fieldLabel(
+  id: FieldId,
+  foundations: readonly Foundation[] = [],
+  dependencies: readonly Dependency[] = [],
+  questions: readonly FeatureQuestions[] = [],
+): string {
   if (isInfraFieldId(id)) return infraFieldLabel(id, dependencies)
   if (!id.startsWith(ANSWERS_PREFIX)) return FIELD_LABELS[id as TargetFieldId]
   const answer = id.slice(ANSWERS_PREFIX.length)
+  const feature = questionFeature(questions, answer)
+  const question = feature?.questions.find((q) => q.answerId === answer)
+  if (feature && question) return `${feature.title}: ${question.label}`
   return foundations.find((f) => f.id === answer)?.label ?? answer
 }
 
@@ -149,8 +162,9 @@ export interface OpenQuestion {
 
 const ROLE_OPEN: OpenQuestion = { field: ROLE_QUESTION, stage: StageId.Role, label: 'Role', marked: false }
 
-/** The union of unanswered and marked fields, an unpicked role, then marked answers: stage order. An answer is open
- *  only when marked; unanswered, it renders nothing and the chart default stays. */
+/** The union of unanswered and marked fields, an unpicked role, then marked answers: stage order, Stage 6 by page. An
+ *  answer is open only when marked or a required Stage 6 question; unanswered, it renders nothing and the chart default
+ *  stays. */
 export function openQuestions(state: AppState): OpenQuestion[] {
   const target = state.answers.target
   const unanswered = new Set(
@@ -161,13 +175,36 @@ export function openQuestions(state: AppState): OpenQuestion[] {
   const targetFields = FIELD_IDS.filter((id) => unanswered.has(id) || (state.open.includes(id) && applies(id, target)))
   const question = (id: FieldId): OpenQuestion => ({
     field: id,
-    stage: fieldStage(id),
-    label: fieldLabel(id, state.foundations, state.dependencies),
+    stage: fieldStage(id, state.questions),
+    label: fieldLabel(id, state.foundations, state.dependencies, state.questions),
     marked: state.open.includes(id),
   })
   const role = state.answers.role === undefined ? [ROLE_OPEN] : []
-  const answers = state.open.filter((id) => id.startsWith(ANSWERS_PREFIX))
-  return [...targetFields.map(question), ...role, ...answers.map(question), ...infraOpen(state).map(question)]
+  const foundations = state.open.filter(isAnswerFieldId).filter((id) => fieldStage(id, state.questions) !== StageId.Configuration)
+  return [
+    ...targetFields.map(question),
+    ...role,
+    ...foundations.map(question),
+    ...infraOpen(state).map(question),
+    ...configurationOpen(state).map(question),
+  ]
+}
+
+// Per page in page order, each question in declared order: an unanswered required one, or a marked one. An optional
+// one renders nothing and leaves the chart default. A marked question of a feature without a page has no field to
+// answer it in; its marker is kept for a switch back on. Until the pages are known, only the markers are.
+function configurationOpen(state: AppState): AnswerFieldId[] {
+  const marked = state.open.filter(isAnswerFieldId).filter((id) => fieldStage(id, state.questions) === StageId.Configuration)
+  if (!state.pages) return marked
+  return state.pages.flatMap((p) => {
+    const missing = currentPage(p, state.questions, state.answers.values).missing
+    return p.questions.map(answerFieldId).filter((id) => marked.includes(id) || missing.includes(answerId(id)))
+  })
+}
+
+/** The open Stage 6 questions of one page, counted as `openQuestions` lists them; Stage 5's `⚙ n` marker shows it. */
+export function pageOpenCount(state: AppState, page: Page): number {
+  return configurationOpen(state).filter((id) => page.questions.includes(answerId(id))).length
 }
 
 // Only what Stage 4 asks right now counts: an inactive mode's or a hidden question's answer and marker are kept for a
@@ -204,6 +241,15 @@ export function infrastructureIssues(state: AppState): Issues {
   const ctx = infraContext(featureAnswers(state), state.foundations, reservedRefs(target), state.dependencies)
   const errors = Object.keys(shownInfraErrors(infrastructure, state.dependencies, ctx)).length
   return { warnings: 0, errors, open: openCount(state, StageId.Infrastructure) }
+}
+
+/** The Configuration stage's counters: its open questions (unanswered required, marked) and the question answers with a
+ *  format error on a shown page. */
+export function configurationIssues(state: AppState): Issues {
+  // Only fields on a page count: a leftover answer of a feature that is off has no field to fix it in.
+  const shown = state.questions?.filter((f) => state.pages?.some((p) => p.feature === f.feature))
+  const errors = Object.keys(questionErrors(state.answers.values, shown)).length
+  return { warnings: 0, errors, open: openCount(state, StageId.Configuration) }
 }
 
 function openCount(state: AppState, stage: StageId): number {

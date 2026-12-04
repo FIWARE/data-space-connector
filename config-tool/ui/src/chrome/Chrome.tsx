@@ -6,6 +6,7 @@ import { Skipped } from '../stages/Skipped'
 import { useStore } from '../state/context'
 import { isSkipped } from '../state/issues'
 import { BundleDataError, useBundleData } from './bundleData'
+import { useConfigurationPages } from './configurationPages'
 import { Footer } from './Footer'
 import { Rail } from './Rail'
 import { SaveProvider } from './SaveDialog'
@@ -18,6 +19,7 @@ export function Chrome({ stages }: { stages: readonly StageDef[] }) {
   const Stage = current?.component
   const label = current?.label ?? state.stage
   const loadError = useBundleData()
+  useConfigurationPages()
   return (
     <BundleDataError.Provider value={loadError}>
       <SaveProvider>

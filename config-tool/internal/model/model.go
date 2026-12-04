@@ -63,8 +63,8 @@ type Bundle struct {
 	Latest bool `yaml:"-"`
 	// rules is Recognize compiled; readBundle sets it after validating every rule.
 	rules []CompiledRule
-	// foundations is Foundations compiled, followed by the synthetic infra.* foundations, and order their
-	// topological order; both nil without either.
+	// foundations is Foundations compiled, followed by the synthetic infra.* and feature question foundations, and
+	// order their topological order; both nil without any.
 	foundations []CompiledFoundation
 	order       []string
 	// lists is Lists compiled.
@@ -321,6 +321,9 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 	if err := compileInfrastructure(&b); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
+	if err := compileQuestions(&b); err != nil {
+		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	}
 	rs, err := compileRequirements(b.RequirementsTable, b.foundations)
 	if err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
@@ -333,6 +336,7 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 	if err := checkFoundationFeatures(b.foundations, b.Features, b.Chart); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
+	setOwners(&b)
 	if err := checkRecognizedFoundations(b.rules, b.foundations); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
@@ -371,7 +375,7 @@ func checkRuleRoots(rules []CompiledRule, keys []string) error {
 }
 
 // checkRecognizedFoundations refuses a rule that answers a foundation with another stage, or with a kind that
-// cannot read its type: toggle for a bool, value for a string type, nothing for a list. infra.* answers are never
+// cannot read its type: toggle for a bool, value for a string type or a number, nothing for a list. infra.* answers are never
 // back-derived (ADR 0026), so no rule may answer one.
 func checkRecognizedFoundations(rules []CompiledRule, fs []CompiledFoundation) error {
 	for i, r := range rules {
@@ -390,6 +394,7 @@ func checkRecognizedFoundations(rules []CompiledRule, fs []CompiledFoundation) e
 		switch {
 		case f.Type == TypeBool:
 			want = KindToggle
+		case f.Type.IsNumeric():
 		case !f.Type.IsString():
 			return fmt.Errorf("recognize[%d]: answer %q is a %s, which a single leaf cannot answer", i, r.Answer, f.Type)
 		}

@@ -51,7 +51,7 @@ A feature declares:
 | `keys` | The chart subtrees it owns |
 | `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0032](../adr/0032-config-tool-feature-catalogue.md)) |
 | `secrets` | The Secrets it needs: name, keys, class (bootstrap / external / identity) and the chart switch that owns them, see [Secret handling](SECRETS.md#what-a-connector-needs) |
-| `questions` | The ordered question list of its configuration page |
+| `questions` | The ordered fields of its Stage 6 page; each answer is `<feature>.<question>` ([Configuring a feature](#configuring-a-feature)) |
 | `docs` | Deep link into the guide that explains the feature |
 | `since` / `removedIn` | Chart versions it exists in |
 
@@ -167,6 +167,36 @@ Presets settle through the same resolver: user and loaded choices are never move
 stays as recorded and is reported as `feature-unsatisfied`. Toggles never touch answers or Stage 4 choices, so a
 feature turned on again finds its configuration where it left it.
 
+### Configuring a feature
+
+Each feature that is on gets one Stage 6 page, in dependency order over `requires`
+([ADR 0034](../adr/0034-config-tool-feature-configuration.md)). Its `questions:` are typed fields (`string`, `url`, `bool`,
+`number`, `integer`, `enum`, `stringList`, `secretRef`), each copied to the `renders` paths under the feature's
+`keys`. The answer id is `<feature>.<question>`, e.g. `obs.tracing.sampler`. A question's `default` is the chart's own
+value and only shown: an unanswered question writes no key, so a feature nobody configured keeps the chart defaults and
+Review lists it as *using defaults*. A page with an unanswered `required` question is *incomplete*; Stage 5's counter
+counts the pages with questions that are not *configured*.
+
+With a role, a feature that is off contributes no key, except its own `whenDisabled: render` switch. The render drops
+a target in two cases: its `features` hold a feature that is off (foundation, infrastructure, row, mode, list-element,
+`each` and question targets), or its path lies under the `keys` of one or more features of the chart and every one
+of them is off. So `did.value` stops writing `contract-management.did` once both `contract.management` and
+`market.central` are off; a feature a chosen mode excludes is no owner, because that mode writes its paths. The rules
+and the Secrets list skip what the `features` gate drops. Without a role nothing is gated.
+
+| Feature | Questions |
+|---|---|
+| `identity.statuslist` | signing on/off, the signing key's Secret |
+| `contract.tmforum` | all-in-one deployment, the NGSI-LD broker URL |
+| `dsp.edc` | EDC and IdentityHub replicas |
+| `dsp.config` | supported models, protocols and authentication protocols (lists) |
+| `obs.tracing` | sampler, its argument, propagators |
+| `obs.traceStore` | trace retention |
+| `identity.did`, `data.scorpio`, `dsp.rainbow`, `obs.metrics` | none: their settings are Stages 3 and 4 or not in this chart's values |
+
+Trust-anchor features (`ta.*`) have no questions yet; issuance (US-5.5), policies and protected services (US-5.6), the
+inherited affordance (US-5.4) and *Advanced* (US-5.7) come later.
+
 ## Role presets
 
 `Req` required on, `R` recommended on, `o` available off, `–` not offered (off, but the user may turn it on when the
@@ -224,7 +254,8 @@ carries the domain: it is either a target or a row of an exclusion table naming 
 the `dataspace.tirAddress` target, which carries the domain without deriving from it. The excluded rows are the
 verifier's trusted participant lists (8, US-5.6, [ADR 0022](../adr/0022-config-tool-data-space-parameters.md#1-only-the-tir-address-renders)),
 the APISIX `routes[*].host` (18, US-5.6), the realm clients (2, US-5.5), the dashboard's provider issuer and TPP's
-in-cluster transfer host (1 each, US-5.3). The other rows are design.
+in-cluster transfer host (1 each, US-5.7: no question covers them, so they stay chart keys for the Advanced section).
+The other rows are design.
 
 | Value | Example | Fans out to |
 |---|---|---|
@@ -253,8 +284,8 @@ in-cluster transfer host (1 each, US-5.3). The other rows are design.
 - `keycloak.signingKey.did`: US-5.5, the keystore block; emitted alone it breaks the realm key provider;
 - `identityhub.bootstrap.did` and `fdsc-edc.*.config.oid4vp.holder.kid`: US-8.11, because the chart's
   `assertHolderKid` ties the kid to the bootstrap DID and its `keyAlias`;
-- the realm's clients, users, client roles and credential mappers, and the env lists of the ODRL-PAP, the BAE proxy and
-  the dashboard's providers: US-5.3, US-5.5 and US-5.6.
+- the realm's clients, users, client roles and credential mappers: US-5.5; the env lists of the ODRL-PAP and the BAE
+  proxy: US-5.6; the dashboard's providers: US-5.7.
 
 Each one renders through a declared function, so a change at stage 3 re-renders every
 dependent key and the review diff shows all of them. A key the user pinned by hand (an

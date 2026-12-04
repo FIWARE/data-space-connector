@@ -9,13 +9,15 @@ import (
 
 func TestSeedAnswers(t *testing.T) {
 	const (
-		tir      = "dataspace.tirAddress"
-		derived  = "https://tir.example.org/"
-		given    = "https://tir.given.org/"
-		toggleID = "dsp.rainbow.enabled"
+		tir        = "dataspace.tirAddress"
+		derived    = "https://tir.example.org/"
+		given      = "https://tir.given.org/"
+		toggleID   = "dsp.rainbow.enabled"
+		questionID = "contract.tmforum.allInOne"
 	)
 	foundation := Answer{ID: tir, Stage: string(model.StageFoundations), Value: derived}
 	toggle := Answer{ID: toggleID, Stage: string(model.StageFeatures), Value: true}
+	question := Answer{ID: questionID, Stage: string(model.StageConfiguration), Value: true}
 	tests := []struct {
 		name    string
 		derived []Answer
@@ -25,6 +27,7 @@ func TestSeedAnswers(t *testing.T) {
 		{"fills an empty slot", []Answer{foundation}, map[string]any{}, map[string]any{tir: derived}},
 		{"nil answers", []Answer{foundation}, nil, map[string]any{tir: derived}},
 		{"keeps a given answer", []Answer{foundation}, map[string]any{tir: given}, map[string]any{tir: given}},
+		{"fills a question answer", []Answer{question}, map[string]any{}, map[string]any{questionID: true}},
 		{"ignores a feature toggle", []Answer{toggle}, map[string]any{}, map[string]any{}},
 		{"nothing derived from an invalid value", nil, map[string]any{"domain.base": "x"}, map[string]any{"domain.base": "x"}},
 	}

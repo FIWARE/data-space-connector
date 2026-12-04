@@ -1,5 +1,6 @@
 /** Save, open and list `.dscprofile.yaml` profiles through the loopback API (ADR 0015). */
 import { emptyAnswers, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type InfraSource, type Target } from '../state/answers'
+import { withoutInvalidQuestions } from '../state/configuration'
 import { reservedRefs, validAnswers } from '../state/foundations'
 import { validInfrastructure } from '../state/infrastructure'
 import { isFieldId, type FieldId } from '../state/openQuestions'
@@ -86,20 +87,20 @@ export function toProfile(state: AppState): Profile {
     target,
     role,
     features,
-    answers: validAnswers(values, state.foundations, reservedRefs(target)),
+    answers: withoutInvalidQuestions(validAnswers(values, state.foundations, reservedRefs(target)), state.questions),
     infrastructure: validInfrastructure(infrastructure, state.dependencies),
     open: state.open.map((field) => ({ field })),
     secrets: {},
   }
 }
 
-/** A profile's foundation answers as the UI keeps them: strings, bools and lists; the server has checked each type. */
+/** A profile's answers as the UI keeps them: strings, bools, numbers and lists; the server has checked each type. */
 export function answerValues(answers: Profile['answers']): Record<string, AnswerValue> {
   return Object.fromEntries(Object.entries(answers ?? {}).filter((e): e is [string, AnswerValue] => isAnswerValue(e[1])))
 }
 
 function isAnswerValue(v: unknown): v is AnswerValue {
-  return typeof v === 'string' || typeof v === 'boolean' || Array.isArray(v)
+  return typeof v === 'string' || typeof v === 'boolean' || typeof v === 'number' || Array.isArray(v)
 }
 
 // The source must survive: a dropped one would turn a detected choice into a sticky user choice.

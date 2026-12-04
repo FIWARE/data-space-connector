@@ -49,7 +49,8 @@ type Feature struct {
 	// Chart is the chart whose values the feature sets; readBundle defaults it to the bundle's chart.
 	Chart    string   `yaml:"chart"`
 	Requires []string `yaml:"requires"`
-	// Keys are roundtrip paths, each naming its whole subtree; features may share keys.
+	// Keys are roundtrip paths, each naming its whole subtree; features may share keys. With a role, a target below
+	// them renders only while one of its owners is on (CompiledTarget.Owners, ADR 0034).
 	Keys []string `yaml:"keys"`
 	// Consequence is shown when the user turns off a feature the role recommends; optional, Summary stands in.
 	Consequence string `yaml:"consequence"`
@@ -66,9 +67,10 @@ type Feature struct {
 	RemovedIn string `yaml:"removedIn"`
 	// Renders are the leaves the feature writes, each under one of Keys (ADR 0032).
 	Renders []Render `yaml:"renders"`
-	// Questions and Secrets are reserved for US-5.3/5.5/5.6 and Epic 8: decoded, not yet used.
-	Questions []string `yaml:"questions"`
-	Secrets   []string `yaml:"secrets"`
+	// Questions are the feature's Stage 6 page, in order, each compiled into the answer <id>.<question id> (ADR 0034).
+	Questions []FeatureQuestion `yaml:"questions"`
+	// Secrets is reserved for US-5.5/5.6 and Epic 8: decoded, not yet used.
+	Secrets []string `yaml:"secrets"`
 }
 
 // Render is one leaf a feature writes: Value while it is on, Off while it is off and WhenDisabled is render.

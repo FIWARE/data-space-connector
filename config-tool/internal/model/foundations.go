@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"regexp"
 	"slices"
@@ -62,6 +63,13 @@ const (
 	TypeSecretKey FoundationType = "secretKey"
 	// TypeRealm is a Keycloak realm name.
 	TypeRealm FoundationType = "realm"
+	// TypeNumber is a finite YAML int or float; only feature questions use it, and only a copy target writes it.
+	TypeNumber FoundationType = "number"
+	// TypeInteger is a whole TypeNumber, such as a replica count; only feature questions use it.
+	TypeInteger FoundationType = "integer"
+	// TypeStringList is an ordered list of non-empty strings; only feature questions use it, and only a copy target
+	// writes it.
+	TypeStringList FoundationType = "stringList"
 )
 
 // FoundationGroup is the Stage 3 panel a foundation is asked in.
@@ -128,6 +136,10 @@ const (
 	maxURLLength = 2048
 	// maxCredentialTypes caps a credentialTypes answer; a data space announces a handful.
 	maxCredentialTypes = 64
+	// maxStringListItems caps a stringList answer; a chart list a user types by hand stays short.
+	maxStringListItems = 256
+	// maxExactInteger is the largest whole number a float64, which encoding/json decodes every number to, holds exactly.
+	maxExactInteger = 1 << 53
 	// CredentialTypeKey is the required key of one credentialTypes element.
 	CredentialTypeKey = "type"
 	// CredentialDescriptionKey is the optional key of one credentialTypes element.
@@ -199,8 +211,8 @@ type Foundation struct {
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc     string   `yaml:"doc"`
 	Targets []Target `yaml:"targets"`
-	// Features are feature ids; Stage 3 hides the foundation while any is off. Display only: neither the
-	// render nor the rules read them (US-5.3).
+	// Features are feature ids; while any is off, Stage 3 hides the foundation and, with a role, render and rules
+	// drop it (ADR 0034).
 	Features []string `yaml:"features"`
 }
 
@@ -282,8 +294,11 @@ type CompiledFoundation struct {
 	AskedWhen []TargetCondition
 	Options   []Option
 	Targets   []CompiledTarget
-	// Features gate the foundation's display only; nil when it is always shown.
+	// Features gate the foundation's display and, with a role, its render and rules (ADR 0034); nil when it is
+	// always shown. A feature question's is its own feature.
 	Features []string
+	// Minimum is the smallest answer a number or integer accepts; nil without a bound.
+	Minimum *float64
 	// defaults are tried in order: the first whose When holds and whose refs resolve gives the default.
 	defaults []CompiledDefault
 	prefix   *template.Template
@@ -361,7 +376,13 @@ func (f CompiledFoundation) PrefixRefs() []string {
 // Check returns why v is not a valid answer of f, without echoing v; nil when it is valid.
 func (f CompiledFoundation) Check(v any) error {
 	if f.Type != TypeChoice {
-		return f.Type.Check(v)
+		if err := f.Type.Check(v); err != nil {
+			return err
+		}
+		if n, ok := numberValue(v); ok && f.Minimum != nil && n < *f.Minimum {
+			return fmt.Errorf("must be at least %v", *f.Minimum)
+		}
+		return nil
 	}
 	if s, ok := v.(string); ok && slices.Contains(f.optionValues(), s) {
 		return nil
@@ -406,8 +427,11 @@ type CompiledTarget struct {
 	Replaces bool
 	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
 	Features []string
-	tpls     []*template.Template
-	argRefs  [][]string
+	// Owners are the chart's features whose keys hold the target's path; with a role the target renders only while one
+	// is on (ADR 0034). Nil when no feature owns the path.
+	Owners  []string
+	tpls    []*template.Template
+	argRefs [][]string
 }
 
 // Templates are the parsed args of a tpl, join or copy target, in order; nil for const.
@@ -434,7 +458,8 @@ func (t CompiledTarget) conditions(owner string) []TargetCondition {
 	return cs
 }
 
-// CompiledFoundations returns the declared foundations and the synthetic infra.* ones, compiled, in bundle order.
+// CompiledFoundations returns the declared foundations, the synthetic infra.* ones and the feature questions,
+// compiled, in bundle order.
 func (b Bundle) CompiledFoundations() []CompiledFoundation {
 	return slices.Clone(b.foundations)
 }
@@ -465,6 +490,12 @@ func (t FoundationType) Check(v any) error {
 		return nil
 	case TypeCredentialTypes:
 		return checkCredentialTypes(v)
+	case TypeNumber:
+		return checkNumber(v)
+	case TypeInteger:
+		return checkInteger(v)
+	case TypeStringList:
+		return checkStringList(v)
 	}
 	s, ok := v.(string)
 	if !ok {
@@ -532,7 +563,67 @@ func (t FoundationType) Check(v any) error {
 
 // IsString reports whether answers of t are strings, which a template may interpolate.
 func (t FoundationType) IsString() bool {
-	return t != TypeBool && t != TypeCredentialTypes
+	return t != TypeBool && t != TypeCredentialTypes && !t.IsNumeric() && t != TypeStringList
+}
+
+// IsNumeric reports whether answers of t are numbers, which a value rule reads and a minimum bounds.
+func (t FoundationType) IsNumeric() bool {
+	return t == TypeNumber || t == TypeInteger
+}
+
+// checkNumber accepts the finite numbers yaml.v3, encoding/json and the loader decode a scalar to.
+func checkNumber(v any) error {
+	switch n := v.(type) {
+	case int, int64, uint64:
+		return nil
+	case float64:
+		if !math.IsInf(n, 0) && !math.IsNaN(n) {
+			return nil
+		}
+	}
+	return fmt.Errorf("must be a finite number")
+}
+
+// checkInteger accepts a whole number within ±maxExactInteger; encoding/json decodes one to a float64.
+func checkInteger(v any) error {
+	n, ok := numberValue(v)
+	if checkNumber(v) != nil || !ok || n != math.Trunc(n) || math.Abs(n) > maxExactInteger {
+		return fmt.Errorf("must be a whole number between -%d and %d", int64(maxExactInteger), int64(maxExactInteger))
+	}
+	return nil
+}
+
+// numberValue is v as a float64 when it is one of the numbers checkNumber accepts.
+func numberValue(v any) (float64, bool) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case float64:
+		return n, true
+	}
+	return 0, false
+}
+
+// checkStringList accepts what yaml.v3 and encoding/json decode a list of strings to: []any of non-empty strings.
+func checkStringList(v any) error {
+	list, ok := v.([]any)
+	if !ok {
+		return fmt.Errorf("must be a list of strings")
+	}
+	if len(list) > maxStringListItems {
+		return fmt.Errorf("must list at most %d entries", maxStringListItems)
+	}
+	for i, e := range list {
+		// Entries meet the string answer's check, so a byte-patching writer never meets a line break.
+		if s, ok := e.(string); !ok || !plainLine.MatchString(s) {
+			return fmt.Errorf(`[%d] must be a single non-empty line without leading or trailing spaces, control characters, '"', '\', '<' or '>'`, i)
+		}
+	}
+	return nil
 }
 
 func checkURL(s string) error {
@@ -794,20 +885,80 @@ func (f *CompiledFoundation) updateRefs() {
 	f.Refs = sortedSet(refs)
 }
 
-// checkFoundationFeatures refuses a feature id that is repeated or names no catalogue feature of chart.
+// setOwners records on each compiled target (declared, infrastructure and question) the features of b's chart whose
+// keys hold its path, so a target writing into a feature's subtree stops when that feature is off. A feature the
+// target's mode excludes is no owner: that mode takes the feature's paths over (ADR 0030).
+func setOwners(b *Bundle) {
+	excluded := map[TargetCondition][]string{}
+	for _, d := range b.Infrastructure {
+		for _, m := range d.Modes {
+			excluded[TargetCondition{ID: InfraModeID(d.ID), Equals: m.ID}] = m.Excluded
+		}
+	}
+	type owned struct {
+		id   string
+		keys []roundtrip.Path
+	}
+	var features []owned
+	for _, f := range b.Features {
+		if f.Chart != b.Chart {
+			continue
+		}
+		o := owned{id: f.ID}
+		for _, k := range f.Keys {
+			// checkKeys has parsed every key already.
+			p, _ := roundtrip.ParsePath(k)
+			o.keys = append(o.keys, p)
+		}
+		features = append(features, o)
+	}
+	for i := range b.foundations {
+		for j := range b.foundations[i].Targets {
+			t := &b.foundations[i].Targets[j]
+			for _, f := range features {
+				if slices.ContainsFunc(t.When, func(c TargetCondition) bool { return slices.Contains(excluded[c], f.id) }) {
+					continue
+				}
+				if slices.ContainsFunc(f.keys, func(k roundtrip.Path) bool { return slices.Equal(t.Path, k) || isUnder(t.Path, k) }) {
+					t.Owners = append(t.Owners, f.id)
+				}
+			}
+		}
+	}
+}
+
+// checkFoundationFeatures refuses a foundation feature id that is repeated, and any foundation or target feature id
+// that names no catalogue feature of chart.
 func checkFoundationFeatures(fs []CompiledFoundation, features []Feature, chart string) error {
+	known := func(id string) error { return checkFeatureID(features, chart, id) }
 	for i, f := range fs {
 		for j, id := range f.Features {
-			k := slices.IndexFunc(features, func(c Feature) bool { return c.ID == id })
-			switch {
-			case k < 0:
-				return fmt.Errorf("foundations[%d] (%s): features[%d]: %q names no feature of the catalogue", i, f.ID, j, id)
-			case features[k].Chart != chart:
-				return fmt.Errorf("foundations[%d] (%s): features[%d]: %s is a feature of chart %s, not %s", i, f.ID, j, id, features[k].Chart, chart)
-			case slices.Index(f.Features, id) < j:
+			if err := known(id); err != nil {
+				return fmt.Errorf("foundations[%d] (%s): features[%d]: %w", i, f.ID, j, err)
+			}
+			if slices.Index(f.Features, id) < j {
 				return fmt.Errorf("foundations[%d] (%s): features[%d]: %s is already listed", i, f.ID, j, id)
 			}
 		}
+		for j, t := range f.Targets {
+			for k, id := range t.Features {
+				if err := known(id); err != nil {
+					return fmt.Errorf("foundations[%d] (%s): targets[%d]: features[%d]: %w", i, f.ID, j, k, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkFeatureID refuses an id that names no catalogue feature of chart.
+func checkFeatureID(catalogue []Feature, chart, id string) error {
+	k := slices.IndexFunc(catalogue, func(c Feature) bool { return c.ID == id })
+	switch {
+	case k < 0:
+		return fmt.Errorf("%q names no feature of the catalogue", id)
+	case catalogue[k].Chart != chart:
+		return fmt.Errorf("%s is a feature of chart %s, not %s", id, catalogue[k].Chart, chart)
 	}
 	return nil
 }

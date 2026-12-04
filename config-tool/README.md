@@ -304,7 +304,7 @@ is refused. Features may share a key. The trust-anchor bundle declares no roles,
 latest `data-space-connector` release bundle that declares them.
 
 `GET /api/roles?chart=&version=` lists the roles, the features (`id`, `title`, `summary`, `group`, `consequence`,
-`chart`, `keys`, `renders`, `needs`, `docs` and `questions`, a count that stays 0 until US-5.3) and `groups`, the
+`chart`, `keys`, `renders`, `needs`, `docs` and `questions`, the number of its Stage 6 questions) and `groups`, the
 group ids in display order, for a target. `POST /api/preset` takes `profile`,
 `role` and `sourceSha256`, and returns the profile with the preset applied:
 
@@ -695,8 +695,8 @@ fields plus `when`, `readOnly`, `features` and the gated `defaults: [{when, valu
 wins. A `components:` row is `{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose,
 targets}`. Each `perComponent` question it asks expands to `infra.<dep>.<question>.<row>`. The row's `defaults` apply
 after the question's gated ones, and `fixedDefaults` skips those. A `secretName` question's `requirement` becomes one
-Secret per row with its `secretKeys` and `purpose`. `features` hide an item in Stage 4 only, and render ignores them
-until US-5.3. Infrastructure questions may have a constant default, because the mode gates every target.
+Secret per row with its `secretKeys` and `purpose`. `features` hide an item in Stage 4, and with a role the render
+and the rules drop it while one of them is off ([Feature gating](#feature-gating)). Infrastructure questions may have a constant default, because the mode gates every target.
 `when: {question, equals}` names another question of the same mode, holds only while that answer resolves to
 `equals`, and does not chain.
 
@@ -1077,8 +1077,9 @@ Contracts, Marketplace, Interoperability, Consent, Trust anchor, Observability) 
 ([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md)). Each row has a checkbox, the title, the one-line
 `summary` (which names no component) and a badge: *required*, *recommended*, *optional* or *not offered for <Role>*,
 followed by one *needs …* hint naming the `needs` dependencies by their Stage 4 titles (their ids until Stage 4 has
-loaded), e.g. *needs PostgreSQL and Vault*. `⚙ n` appears only for a feature with open
-questions on step 6. A *Values keys* disclosure, closed by default, lists the owned `keys` under *Owns*, the
+loaded), e.g. *needs PostgreSQL and Vault*. An on feature whose step 6 page has questions shows `⚙ n`, where n
+counts that page's open questions (required and unanswered, or marked *ask later*), or a bare `⚙` when none is open; a
+feature that is off shows none. A *Values keys* disclosure, closed by default, lists the owned `keys` under *Owns*, the
 `renders` as `path: value` under *Writes while on* and, for `whenDisabled: render`, `path: off` under *Writes while
 off*. The footer counts *n of m features on* for the target chart.
 
@@ -1130,12 +1131,13 @@ and every sentence shown is UI copy or bundle data. A catalogue feature may set 
 | `chart` | The chart the feature belongs to; only that chart's roles offer it and only its render writes it |
 | `requires`, `suggests`, `conflicts` | Other feature ids, never the feature itself, and never one id in both `requires` and `conflicts`. A toggle resolves `requires` and `conflicts` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)); a closure holding a conflict, or a role preset not closed under `requires` or not free of conflicts, fails the bundle |
 | `needs` | `infrastructure:` dependency ids of the feature's chart, shown as *needs …* |
-| `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them |
+| `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them, and with a role a target below them renders only while one of its owning features is on ([Feature gating](#feature-gating)) |
 | `renders` | The leaves the feature writes: `{path, value, whenDisabled, off}` |
 | `consequence` | What turning it off costs, shown in the confirmation dialog |
 | `docs` | A repository path, with an optional `#anchor`, to the guide that explains the feature; a test checks the file exists |
 | `since`, `removedIn` | Chart versions (semver), `since` before `removedIn` |
-| `questions`, `secrets` | Reserved for US-5.3/5.5/5.6 and Epic 8: decoded, not yet used |
+| `questions` | The ordered fields of its Stage 6 page ([Questions in the bundle](#questions-in-the-bundle)) |
+| `secrets` | Reserved for US-5.5/5.6 and Epic 8: decoded, not yet used |
 
 A render `path` sits under one of the feature's own `keys`, is a scalar leaf, and does not nest within another render
 path of the same chart. `whenDisabled` is `omit` (the default) or `render`, and `off` is set exactly when it is
@@ -1179,6 +1181,93 @@ against and its default, which the preset reference test reads; re-check the row
 
 **Bundle.** Revision 27 fills every feature's new fields and `renders`, rewrites the summaries without component
 names and moves the matrix's *Required* cells to `required`.
+
+## Feature configuration (Stage 6)
+
+Stage 6 has one page per enabled feature of the target chart
+([ADR 0034](../doc/adr/0034-config-tool-feature-configuration.md)), in dependency order over `requires` with catalogue
+order as the tie-break (`resolve.Graph.Order`). Each page is an entry under *Configuration* in the rail, and the
+footer steps through the pages. A page lists the feature's questions in declared order, each with *Ask later*, the
+chart default as a hint (never pre-filled), and *Use the chart default*, which clears the answer. A `secretRef` field
+takes the name of an existing Secret, never its value. A feature with no questions yet still gets its page, which says
+the chart defaults apply and links the guide. With no feature on, Stage 6 says so and links Stage 5.
+
+- **Which pages.** With a role, every feature that is on. Without one nothing is gated (below), so every recorded-on
+  feature plus every feature holding an answered question, e.g. one recognized from a loaded file. No answer that
+  renders lacks a page.
+- **Status.** `defaults` (no question answered or kept, or no questions), `incomplete` (a `required` question is
+  neither answered nor kept) or `configured`. Review's *Feature configuration* section lists each page with its status,
+  so an untouched feature reads *using defaults*, and names the missing, answered, kept and underived questions.
+- **Counter.** A page *needs configuration* while it has questions and is not `configured`. Stage 5 puts a ● before
+  the title of each such feature, the Stage 6 rail entry carries the same ●, and the line under the feature list reads
+  *n features need configuration*. The `⚙ n` marker is separate: it counts the page's open questions. An unanswered
+  `required` question is also an open question.
+- **Loaded values.** A scalar question has a `recognize:` rule at its first render path, so a hand-written value
+  becomes its answer and re-renders. A `stringList` is not read back: a hand-written list is pinned and renders as
+  written (the field says *kept*, and an answer does not replace it), while a generated list reloaded without its
+  profile is *underived*: the field and Review say it is dropped unless answered again. Reopening the
+  `.dscprofile.yaml` restores the answer.
+
+`GET /api/configuration?chart=&version=` lists, per feature of the bundle's chart in catalogue order, `feature`,
+`title`, `summary`, `docs`, `keys` and `questions` (`answerId`, `id`, `label`, `help`, `type`, `options`, `default`,
+`minimum`, `required`, `docs`, `renders`). `POST /api/configuration` takes `profile` and `sourceSha256` and returns
+`pages` (`feature`, `questions`, `answered`, `kept`, `underived`, `missing`, `status`, all answer ids in question order)
+and `needConfiguration`. It has no side effects; a profile the render refuses is 422. Core package
+`internal/configuration` computes the pages.
+
+### Feature gating
+
+**Behaviour change for profiles with a role.** When the profile has a role of the catalogue, a feature that is off
+contributes no key. The render drops a target in two cases:
+
+- its `features` hold a feature that is off. This covers foundation targets, infrastructure questions, database rows,
+  mode targets that carry their own `features:` (Scorpio's and the status list server's databases in the shared
+  operator cluster), keyed list elements, `each` targets and questions. A Consumer no longer gets the provider's
+  hosts;
+- its path lies under the `keys` of one or more features of the chart, and every one of them is off
+  (`model.CompiledTarget.Owners`, `profile.Profile.OwnersOff`). A Stage 3 answer such as `did.value` therefore stops
+  writing `contract-management.did` once both `contract.management` and `market.central` are off. A feature that a
+  chosen mode excludes does not count as an owner, because that mode writes its paths.
+
+The rules skip the answers of gated-off foundations, and the Secrets list leaves out their Secrets. Both judge by
+`features` only, not by owners: an answer such as `did.value` still renders at its other paths, so its rules keep
+applying. The one key a disabled feature still writes is its own `whenDisabled: render` off switch. A profile without
+a role renders as before: nothing is gated, question targets included. Turning a feature back on restores its keys,
+because toggles never touch answers.
+
+When you add a `keys` entry to a feature, every target below it is now gated on that feature. That is why
+`access.verification` owns its components only, which leaves the shared `managedPostgres` unowned.
+
+### Questions in the bundle
+
+A feature's `questions:` compile into synthetic foundations with answer id `<feature>.<question>`
+(`model.QuestionID`, e.g. `obs.tracing.sampler`), stored in `profile.Answers` with the open field
+`answers.<feature>.<question>`. Each `renders` path becomes a `copy` target gated on the feature, so the value keeps
+its type.
+
+| Field | Meaning |
+|---|---|
+| `id`, `label`, `help` | `id` is unique in the feature; `enabled` is reserved for the feature's toggle answer |
+| `type` | `string`, `url` (http or https, no user info), `bool`, `number`, `integer`, `enum` (with `options`), `stringList` or `secretRef` (a Secret name) |
+| `default` | The chart default, display only: an unanswered question writes no key; a test checks it against `values.yaml` |
+| `minimum` | For `number` and `integer`; checked on the answer and by the loader |
+| `required` | Unanswered, the page is `incomplete` and the question is open |
+| `docs` | Optional deep link for the field |
+| `renders` | Paths under one of the feature's `keys`, without `*`, written by no other target, and present in the chart |
+
+The loader refuses a question on a feature of another chart (trust-anchor questions are a follow-up), an answer id
+that equals or prefixes a foundation id, a synthetic id, a reserved ref or another question's, and a scalar question
+without its `stage: configuration` recognize rule. Shipped: `identity.statuslist` (signing and its Secret),
+`contract.tmforum` (all-in-one, broker URL), `dsp.edc` (EDC and IdentityHub replicas), `dsp.config` (supported
+models, protocols and authentication protocols), `obs.tracing` (sampler, its argument, propagators) and
+`obs.traceStore` (retention). `identity.did`, `data.scorpio`, `dsp.rainbow` and `obs.metrics` have none, because
+nothing they decide is in this chart's values or outside Stages 3 and 4.
+
+**Bundle.** Revision 35 adds the `questions:` above and their `stage: configuration` recognize rules, narrows
+`access.verification`'s `keys` to its own components (so the shared `managedPostgres` stays unowned), and gates the
+operator cluster's Scorpio and status-list database targets on `data.scorpio` and `identity.statuslist`. Revision 36
+adds the `url` question type and declares `contract.tmforum`'s broker URL with it, so an answer with user info is
+refused.
 
 ## Try it locally
 

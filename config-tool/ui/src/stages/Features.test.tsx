@@ -26,7 +26,6 @@ import {
   onBecauseText,
   overrideText,
   QUESTIONS_LEGEND,
-  questionsMarker,
   turnOffAllLabel,
   turnOffTitle,
   turnOnLabel,
@@ -240,14 +239,11 @@ describe('Features', () => {
     expect(rowOf(TRACING.title)).not.toHaveTextContent('needs')
   })
 
-  it.each([
-    ['hides', 0, false],
-    ['shows', 4, true],
-  ])('%s the open-questions marker and its legend for %i questions', async (_name, questions, shown) => {
-    renderFeatures(onFeatures('consumer'), { roles: withIssuer({ questions }) })
+  it('shows no open-questions marker from the declared question count alone', async () => {
+    renderFeatures(onFeatures('consumer'), { roles: withIssuer({ questions: 4 }) })
     await findBox(ISSUER.title)
-    expect(within(rowOf(ISSUER.title)).queryByText(questionsMarker(questions)) !== null).toBe(shown)
-    expect(screen.queryByText(QUESTIONS_LEGEND) !== null).toBe(shown)
+    expect(within(rowOf(ISSUER.title)).queryByText(/⚙/)).not.toBeInTheDocument()
+    expect(screen.queryByText(QUESTIONS_LEGEND)).not.toBeInTheDocument()
   })
 
   it.each([

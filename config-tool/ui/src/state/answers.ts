@@ -67,8 +67,8 @@ export const INFRA_SOURCE_DETECTED = 'detected'
 export const INFRA_SOURCE_REFUSED = 'refused'
 export type InfraSource = typeof INFRA_SOURCE_DETECTED | typeof INFRA_SOURCE_REFUSED
 
-/** A foundation answer's value: a string, a `bool` answer or a `credentialTypes` list. */
-export type AnswerValue = string | boolean | CredentialType[]
+/** An answer's value: a string, a `bool` answer, a `credentialTypes` list, or a Stage 6 `number`/`stringList` answer. */
+export type AnswerValue = string | boolean | number | CredentialType[] | string[]
 
 /** A fresh answer set, as "New configuration" starts it. */
 export function emptyAnswers(): Answers {

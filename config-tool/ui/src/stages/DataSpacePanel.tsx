@@ -184,7 +184,8 @@ function CredentialTypesField({ foundation, findings }: { foundation: Foundation
   const field = answerFieldId(foundation.id)
   const id = fieldElementId(field)
   const given = state.answers.values[foundation.id]
-  const rows: CredentialType[] = Array.isArray(given) ? given : []
+  // A credentialTypes answer only ever holds rows; a string list belongs to a Stage 6 question.
+  const rows: CredentialType[] = Array.isArray(given) ? given.filter((r): r is CredentialType => typeof r === 'object') : []
   const raw = answerErrors(state.answers.values, state.foundations, reservedRefs(state.answers.target))[foundation.id]
   const located = raw === undefined ? undefined : rowError(raw)
   const error = located?.text

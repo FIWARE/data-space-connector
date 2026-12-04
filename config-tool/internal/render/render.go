@@ -1,4 +1,5 @@
-// Package render turns profile answers into a values tree whose leaves carry provenance (ADR 0020).
+// Package render turns profile answers into a values tree whose leaves carry provenance (ADR 0020); with a role, a
+// target gated on a feature that is off, or whose owning features are all off, writes nothing (ADR 0034).
 package render
 
 import (
@@ -31,14 +32,15 @@ type Options struct {
 }
 
 // Render evaluates b's foundation targets, synthetic ones included, over p's answers, then the switches of the
-// features opts.Catalogue holds. It errors on an answer b does not declare, on a derived answer its type refuses and
-// on a role the catalogue lacks; an unanswered target, one whose requires are, or one whose When does not hold writes
-// nothing.
+// features opts.Catalogue holds. With p's role a target gated on a feature that is off, or whose owners are all off,
+// writes nothing. It errors on an answer b does not declare, on a derived answer its type refuses and on a role the
+// catalogue lacks; an unanswered target, one whose requires are, or one whose When does not hold writes nothing.
 func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	r, err := resolve(b, p)
 	if err != nil {
 		return Tree{}, err
 	}
+	r.gated, r.ownersOff = p.FeatureGated(opts.Catalogue, b), p.OwnersOff(opts.Catalogue, b)
 	leaves := []Leaf{}
 	incomplete := map[string]bool{}
 	// replaced holds the paths a rendered replacing target writes; the replaced foundation leaf there is dropped.
@@ -56,6 +58,11 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 			}
 			// Before the refs: an inactive mode's unresolved target must not drop a list the active render writes.
 			if !holdAll(t.When, r.answers) {
+				continue
+			}
+			// Before active: a gated-off mode target leaves its path to the feature's own switch.
+			if r.gatedOff(t) {
+				markRemoved(removed, t.Path)
 				continue
 			}
 			active[t.Path.String()] = true
@@ -137,11 +144,21 @@ type resolution struct {
 	reserved map[string]bool
 	// exclusion is what the profile's chosen Stage 4 modes remove from the output.
 	exclusion profile.Exclusion
+	// gated reports whether an item gated on features has one off (profile.Profile.FeatureGated); nil gates nothing.
+	gated func(features []string) bool
+	// ownersOff reports whether a target's owners are all off (profile.Profile.OwnersOff); nil drops nothing.
+	ownersOff func(owners []string) bool
 }
 
-// dropped reports whether target t of foundation f configures a component a chosen mode removes (ADR 0030).
+// dropped reports whether target t of foundation f configures a component a chosen mode removes (ADR 0030) or is
+// gated on a feature that is off (ADR 0034).
 func (r resolution) dropped(f model.CompiledFoundation, t model.CompiledTarget) bool {
-	return r.exclusion.Drops(t.Features, f.ID)
+	return r.exclusion.Drops(t.Features, f.ID) || r.gatedOff(t)
+}
+
+// gatedOff reports whether, while the profile's role gates the render, one of t's features is off or all its owners are.
+func (r resolution) gatedOff(t model.CompiledTarget) bool {
+	return r.gated != nil && r.gated(t.Features) || r.ownersOff != nil && r.ownersOff(t.Owners)
 }
 
 // liveArg reports whether a target arg referencing refs is rendered: some ref is not an omitted foundation.
@@ -355,16 +372,7 @@ func (e edit) conflicts(key string) bool {
 // (blocks, by leaf path) pins the whole block with kept values, so the file's block stays as written
 // and a rendered request never meets a hand-set limit below it.
 func pin(leaves []Leaf, blocks map[string]roundtrip.Path, r *load.Result) {
-	var edits []edit
-	for _, e := range r.Report.Unknown {
-		p, err := roundtrip.ParsePath(e.Path)
-		n, lerr := r.Doc.Lookup(p)
-		empty := err == nil && lerr == nil && n.Kind == yaml.MappingNode && len(n.Content) == 0
-		edits = append(edits, edit{path: e.Path, emptyMap: empty})
-	}
-	for _, e := range r.Report.Skipped {
-		edits = append(edits, edit{path: e.Path})
-	}
+	edits := handEdits(r)
 	hit := func(p roundtrip.Path) bool {
 		key := slices.Concat(r.Root, p).String()
 		return slices.ContainsFunc(edits, func(e edit) bool { return e.conflicts(key) })
@@ -392,6 +400,43 @@ func pin(leaves []Leaf, blocks map[string]roundtrip.Path, r *load.Result) {
 			l.Value, l.Provenance.Kept = kept(r.Doc, slices.Concat(r.Root, l.Path))
 		}
 	}
+}
+
+// handEdits are the loaded entries a render keeps as written: every unknown and every skipped entry of r's report.
+func handEdits(r *load.Result) []edit {
+	var edits []edit
+	for _, e := range r.Report.Unknown {
+		p, err := roundtrip.ParsePath(e.Path)
+		n, lerr := r.Doc.Lookup(p)
+		empty := err == nil && lerr == nil && n.Kind == yaml.MappingNode && len(n.Content) == 0
+		edits = append(edits, edit{path: e.Path, emptyMap: empty})
+	}
+	for _, e := range r.Report.Skipped {
+		edits = append(edits, edit{path: e.Path})
+	}
+	return edits
+}
+
+// PinnedPaths are the chart paths a render of tree with the overrides r keeps as loaded: its pinned leaves, then the
+// file's hand edits below r's root, whether or not anything renders them. Nil when r is nil.
+func PinnedPaths(tree Tree, r *load.Result) []string {
+	if r == nil {
+		return nil
+	}
+	var paths []string
+	for _, l := range tree.Leaves {
+		if l.Provenance.Pinned {
+			paths = append(paths, l.Path.String())
+		}
+	}
+	for _, e := range handEdits(r) {
+		p, err := roundtrip.ParsePath(e.path)
+		if err != nil || len(p) < len(r.Root) || !slices.Equal(p[:len(r.Root)], r.Root) {
+			continue
+		}
+		paths = append(paths, p[len(r.Root):].String())
+	}
+	return paths
 }
 
 // kept decodes the loaded scalar at p with its YAML type. Report values are capped previews, so

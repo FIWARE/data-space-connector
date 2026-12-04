@@ -425,7 +425,8 @@ func TestOwnExclusionFeatures(t *testing.T) {
 		{"question excluding its own feature", features("infra.keycloak.realm"), tracing},
 		{"question", features("infra.keycloak.tokenSecret"), tracing},
 		{"declared foundation's targets", targets("host.keycloak"), [][]string{{"issuer"}, {"issuer"}}},
-		{"ungated dependency's targets", targets(InfraModeID("vault")), [][]string{{"wallets"}, {"wallets"}}},
+		{"ungated dependency's targets, one with its own feature", targets(InfraModeID("vault")),
+			[][]string{{"wallets"}, {"wallets", "tracing"}, {"wallets"}}},
 		{"question's targets", targets("infra.vault.tokenKey"), [][]string(nil)},
 		{"requirement", b.Requirements()[0].Features, tracing},
 		{"per-ingress target carries the owner's features", targets(InfraModeID("certs"))[0], tracingIssuer},
@@ -520,7 +521,7 @@ func TestCheckImpliedBy(t *testing.T) {
 		{ID: tracer, Needs: []string{dep}, Renders: []Render{{Path: collector, Value: true}}},
 		{ID: other},
 	}
-	modes := []Mode{{ID: ModeBundled}, {ID: ModeExternal, Targets: []Target{{Path: collector, Fn: FnConst, Args: []any{false}}}}}
+	modes := []Mode{{ID: ModeBundled}, {ID: ModeExternal, Targets: []ModeTarget{{Target: Target{Path: collector, Fn: FnConst, Args: []any{false}}}}}}
 	tests := []struct {
 		name        string
 		clusterWide bool

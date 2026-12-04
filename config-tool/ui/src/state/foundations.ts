@@ -57,7 +57,7 @@ export function msgChoice(options: readonly FoundationOption[]): string {
 
 // Go's \s is ASCII-only, so it is spelled out rather than taking JavaScript's Unicode \s.
 // eslint-disable-next-line no-control-regex -- mirrors model.plainLine in Go
-const PLAIN_LINE = /^[^\t\n\f\r \x00-\x1f\x7f"\\<>]([^\x00-\x1f\x7f"\\<>]*[^\t\n\f\r \x00-\x1f\x7f"\\<>])?$/u
+export const PLAIN_LINE = /^[^\t\n\f\r \x00-\x1f\x7f"\\<>]([^\x00-\x1f\x7f"\\<>]*[^\t\n\f\r \x00-\x1f\x7f"\\<>])?$/u
 const PORT = /^[1-9][0-9]{0,4}$/
 const DB_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/
 // eslint-disable-next-line no-control-regex -- mirrors model.mongoDatabasePattern in Go

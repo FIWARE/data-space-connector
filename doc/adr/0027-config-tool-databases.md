@@ -73,6 +73,9 @@ question is not open. Render and rules stay ungated until US-5.3, as for the hos
 [ADR 0023](0023-config-tool-pinned-hosts.md). MongoDB is `features: [market.local]`; the PostGIS questions are
 `features: [data.scorpio]`.
 
+Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) § 4: with a role, render and rules drop a gated item while one of
+its features is off.
+
 ### 6. The managed cluster's databases and PostGIS
 
 **`bundled` and `cluster`** keep the Zalando `postgresql` CR that the `vc-authentication` subchart renders from
@@ -91,7 +94,9 @@ or the status list server. The tool writes what `k3s/provider.yaml` writes, all 
 IdentityHub already defaults to `ih.postgres.credentials…`. Scorpio stays on the chart's `postgres` superuser Secret, as in
 `k3s/provider.yaml`: its `ngb` role only has `createdb`, and it could not create PostGIS in the tenant databases Scorpio
 creates (decision 10). These targets are gated on the mode only, so until US-5.3 they are also written while Scorpio or
-the status list server is off, leaving an empty, unused database.
+the status list server is off, leaving an empty, unused database. Resolved by
+[ADR 0034](0034-config-tool-feature-configuration.md) § 4 for profiles with a role: those targets now carry
+`features: [data.scorpio]` / `[identity.statuslist]`.
 
 **The PostGIS confirmation.** `bundled` installs the operator, whose Spilo image ships PostGIS, so it asks nothing. Every
 other mode asks, because the tool cannot see the image (`cluster`, a `docker_image` the tool cannot see) or the server
@@ -159,7 +164,9 @@ Each row's `purpose` names the role and the privileges beyond owning its schema 
 `user.<row>` answers that resolve to the same value, and names both rows. It reuses the `distinct` kind of
 [ADR 0023](0023-config-tool-pinned-hosts.md), widened to `dbName` foundations (all matched foundations of one type),
 with `when` as a precondition and the message key `value` beside `host`. Until US-5.3 it also compares rows whose
-feature is off, which only collide after a manual override.
+feature is off, which only collide after a manual override. Resolved by
+[ADR 0034](0034-config-tool-feature-configuration.md) § 4 for profiles with a role: those targets now carry
+`features: [data.scorpio]` / `[identity.statuslist]`.
 
 ### 11. Unanswered servers are errors
 
@@ -217,6 +224,7 @@ Verified against the umbrella `values.yaml` and its subcharts at the versions `C
 - In `shared`, Scorpio and IdentityHub still need databases of their own. The DBA has to create them, which the help
   and the README say.
 - Until US-5.3 the managed cluster gets Scorpio's and the status list server's databases even when those are off.
+  Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) for profiles with a role.
 - The chart's `managedPostgres.config.users` still declares `til`, `ccs`, `pap` and `keycloak` while the components
   connect as `postgres`. The tool leaves this as it is, because `bundled`/`cluster` reproduce `k3s/provider.yaml`.
 
