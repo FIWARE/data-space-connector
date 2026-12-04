@@ -84,24 +84,49 @@ Files: `config-tool/model/10.16.0/bundle.yaml`, `internal/render/questions_test.
 Acceptance: `go test ./...` green; an existing profile without the new answer renders byte-identical keys.
 
 ### Step 3: One pin report for derived hosts, inherited fields and loaded hand edits — server API
-Files: `config-tool/internal/render/handset.go` (→ `pins.go`), `internal/render/*_test.go`,
-`internal/server/render.go`, `internal/server/configuration.go`, server tests.
+Files: `config-tool/internal/render/handset.go` (→ `pins.go`), `internal/render/handset_test.go` (→ `pins_test.go`),
+`internal/render/infrastructure_test.go`, `internal/profile/pinned_test.go` (both call `render.HandSet` today),
+`internal/model/` (label helper + test), `internal/server/render.go`, `internal/server/configuration.go`, server tests.
 
 - Replace `HandSet`/`HandSetAnswer` with `render.Pins(b, p, tree) ([]Pin, error)`. `Pin` has:
   - `Kind`: `answer` or `leaf`, as named constants;
   - `ID` (answer pins) or `Path` (leaf pins);
   - `Value`: the kept value (for a leaf, only when `Provenance.Kept`);
   - `Inherited`: the derived value for an answer pin, `Provenance.Rendered` for a leaf pin;
-  - `Source`: the answer it follows. For an answer pin this is `InheritsFrom()` when set, otherwise the
-    non-reserved `DefaultRefs()`. For a leaf pin it is `Provenance.Foundation` / `Answers`.
+  - `Sources []string`: every answer the pinned value would otherwise follow, sorted, never a reserved ref. For an
+    answer pin it is `[InheritsFrom()]` when set, otherwise `DefaultRefs()` (which already leaves out reserved refs).
+    It is never empty for an answer pin: a foundation whose default reads only reserved refs (e.g.
+    `resources.profile` ← `target.environment`) has empty `DefaultRefs()`, so answering it is a choice, not a pin.
+    That is US-3.4's existing `HandSet` rule, kept as is. For a leaf pin it is `Provenance.Answers`, which is empty
+    for a `const` target.
+  - `Foundation`: the owning answer id for a leaf pin (`Provenance.Foundation`); for an answer pin, its own `ID`.
+  - `Label` and `Stage`: the bundle label and stage of `ID` (answer pin) or `Foundation` (leaf pin), from the helper
+    below. Labels are bundle data, so the core may carry them (ADR 0018).
+
+  No single "primary" source is picked anywhere: the server sends all `Sources`, and the UI shows each one as its
+  own link (Step 4).
+- Label helper: `model.Bundle.AnswerLabel(id) (label string, stage Stage, ok bool)`. It covers declared Stage 3
+  foundations, Stage 4 synthetic `infra.*` questions and Stage 6 feature questions, because `CompiledFoundation` has
+  no label and `/api/foundations` serves only `b.Foundations`. A table-driven test asserts that every id in
+  `CompiledFoundations()` yields `ok` and a non-empty label.
+- `DerivedDiff` labels: the render response wraps each `rederived` and `pinned` entry with `label` and `stage` from
+  `AnswerLabel`. `DerivedChange`/`PinnedAnswer` stay unchanged in the core, and the server adds the labels. Without
+  this, Stage 3 shows the raw id `identity.statuslist.serverDomain` once that question has a derived default.
 
   Answer pins come first, in `FoundationOrder`, and leaf pins follow in tree order. Keep US-3.4's rule that a
   constant default (a choice) is not a pin. Leaf pins reuse `Provenance.Pinned` as `PinnedPaths` does; do not add a
   second pin detection.
 - `renderResponse`: replace `handSet` with `pins`. `featureQuestionBody` gains `inheritsFrom`. `pagesResponse`
   carries the new `Page` fields.
-- Table-driven tests: a derived host, an inherited question and a loaded hand-edited leaf each produce a `Pin` of the
-  same shape. Reset removes the pin. Pins survive a profile save/open round trip through the server handlers.
+- Table-driven tests:
+  - a derived host, an inherited question and a loaded hand-edited leaf each produce a `Pin` of the same shape;
+  - a host whose template reads two answers lists both in `Sources`;
+  - an answered `resources.profile` is not a pin;
+  - reset removes the pin;
+  - pins survive a profile save/open round trip through the server handlers;
+  - the render response labels a re-derived `identity.statuslist.serverDomain` with its question label and stage 6.
+- Between this step and Step 4 the Review pin list is empty, because `Review.tsx` still reads `result?.handSet`.
+  That is accepted on the work branch, and Step 4 switches it to `pins`.
 
 Acceptance: `go test ./...` green; `internal/layering_test.go` still passes (no HTTP in core).
 
@@ -120,15 +145,22 @@ Files: `config-tool/ui/src/api/render.ts`, `ui/src/api/configuration.ts`, `ui/sr
   stage title comes from the source's stage). The source label is a link that dispatches `focusField` on
   `answerFieldId(source)`. Wire *Override* and *Reset to inherited*. A pinned field shows `pinned [reset]`
   (MOCKUPS.md *Recurring elements*).
-- Review: `Pins.tsx` replaces `HandSet.tsx`. It lists every pin with its label (foundation/question label, or the
-  path for a leaf), the pinned value, the source and the value it would inherit, plus a *go ↗* link.
+- Review: `Pins.tsx` replaces `HandSet.tsx`. It lists every pin with its server-sent `label` (plus the path for a
+  leaf), the pinned value, the value it would inherit and every entry of `Sources` as its own link (label from the
+  same lookup, `focusField` on `answerFieldId(source)`; no link when `Sources` is empty), plus a *go ↗* link.
+- Stage 3 `DerivedDiff` in `Foundations.tsx` uses the server-sent `label` on each `rederived`/`pinned` entry instead
+  of `labelOf(state.foundations, id)`, and names the stage for an entry from another stage (*Stage 6 · Status list
+  server domain*). The entry stays in the Stage 3 diff, because the edit that moved it was made there.
   `FeatureConfiguration` adds *inherited* / *overridden* lines per page.
 - `seedAnswers` in `reducer.ts` mirrors the server: it does not seed a question answer equal to its inherited value.
 - Vitest, table-driven where possible:
   - the field follows its source until overridden, then never again;
   - reset restores the inherited value;
   - Review lists the overridden field with its source and pinned value;
-  - a derived host still pins and resets as before.
+  - a derived host still pins and resets as before;
+  - Stage 3: changing the domain lists the unanswered inherited field by its label under *re-derived*, and after an
+    override under *pinned, not updated*;
+  - Review: a pin with two `Sources` shows two links, and a leaf pin with none shows no source link.
 
 Acceptance: `make ui`, `npm test` and `make lint` green.
 
@@ -144,7 +176,8 @@ Files: `doc/adr/0035-config-tool-inherited-fields.md`, `doc/adr/README.md` (inde
   - the type limits;
   - the `serverDomain` choice and the moved target;
   - load seeding that drops values equal to the inherited ones;
-  - the single `render.Pins` report replacing `HandSet`.
+  - the single `render.Pins` report replacing `HandSet`, with plural `Sources` and server-sent labels (also on the
+    Stage 3 derived diff).
   It also lists the alternatives: a profile `pins:` field, and bool/number inheritance.
 - Run `make test` and `make lint` from `config-tool/`, plus `.github/scripts/check-links.sh` if docker is available.
 
