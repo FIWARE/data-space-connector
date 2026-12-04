@@ -37,6 +37,13 @@ link, *Override* and *Reset*. Review shows the pin report.
   profile field listing released paths. That field would also go stale as soon as the file changes. Review therefore
   shows a leaf pin with its rendered value and says how to reset it: remove or change the key in the file and load it
   again. *Overrides can be reset* applies to answer pins: derived hosts and inherited fields.
+- **A silenced answer is neither diffed nor pinned.** `DerivedDiff` and `HandSet` loop over `FoundationOrder` with
+  no feature gate, which was harmless while no configuration-stage question had a default. A foundation is
+  *silenced* in a resolution when it has at least one target and the render drops every one of them
+  (`resolution.dropped`: an off feature under a role, or an exclusion). `DerivedDiff` (judged on `next`'s resolution)
+  and the answer pins of `Pins` skip a silenced foundation. Its override stays in `profile.Answers` untouched and is
+  listed again once the feature is back on. A foundation without targets (e.g. `dataspace.autoRegistration`) is never
+  silenced, and one with a single surviving target stays listed, so nothing changes for today's hosts.
 
 ## Steps
 
@@ -84,6 +91,11 @@ a new `internal/render/seed.go`, `internal/load/load.go` (`Answer.Inherited` onl
   - feature off with a role → no key.
   - `HandSet` lists the pinned question. `DerivedDiff` lists it as *pinned, not updated*, and as *re-derived* after
     a reset.
+  - feature off with a role (and, separately, an exclusion that drops the feature): changing `domain.base` lists
+    `serverDomain` in neither `DerivedDiff.Rederived` (unanswered) nor `DerivedDiff.Pinned` (answered). This needs the
+    silenced check from *Decisions*: add an unexported `resolution.silenced(f)` in `render.go`, built on
+    `resolution.dropped` (the render's own gate, not a second one), and call it from `DerivedDiff` and `HandSet`.
+  - a host foundation with some targets dropped by an exclusion but one left is still diffed (no regression).
   - `provider_test.go` stays green against `k3s/provider.yaml` with the target moved.
 - Loading: add one core helper, `render.InheritedAnswers(b, given map[string]any, r load.Report) []string`. It
   returns the ids of report answers of `inheritsFrom` questions that are **absent from `given`** and whose value
@@ -148,7 +160,9 @@ Files: `config-tool/internal/render/handset.go` (→ `pins.go`), `internal/rende
 
   Answer pins come first, in `FoundationOrder`, and leaf pins follow in tree order. The answer-pin condition is
   `HandSet`'s, moved over verbatim (an ungated constant default, i.e. empty `DefaultRefs()`, is a choice, not a pin).
-  Leaf pins reuse `Provenance.Pinned` as `PinnedPaths` does; do not add a
+  Answer pins skip a silenced foundation (`resolution.silenced`, Step 2), so a disabled feature's override is not
+  listed, neither marked nor reset; it reappears when the feature is on again. Leaf pins need no extra gate, because a
+  dropped target renders no leaf. Leaf pins reuse `Provenance.Pinned` as `PinnedPaths` does; do not add a
   second pin detection.
 - `renderResponse`: replace `handSet` with `pins`. `featureQuestionBody` gains `inheritsFrom`. `pagesResponse`
   carries the new `Page` fields.
@@ -159,6 +173,8 @@ Files: `config-tool/internal/render/handset.go` (→ `pins.go`), `internal/rende
     stays: a given `resources.profile` is a pin whose `Inherited` is the environment's profile. It now also asserts
     `Sources == [target.environment]`. The un-given case still lists nothing;
   - a foundation with a `defaultWhen` lists the condition id in `Sources`;
+  - an answered `serverDomain` with `identity.statuslist` off under a role is absent from `Pins`, and present again
+    after the feature is turned back on, with the same value;
   - reset removes the pin;
   - a loaded hand-edited leaf is still a pin after a profile save/open, and it is gone after a load of the same
     file with that key set to its rendered value;
@@ -239,9 +255,12 @@ Files: `doc/adr/0035-config-tool-inherited-fields.md`, `doc/adr/README.md` (inde
     Stage 3 derived diff);
   - the answer-pin rule kept from US-3.4: `Sources` include reserved refs and condition ids, so an answered
     `resources.profile` stays a pin;
-  - leaf pins are reported but not reset from the tool, and why (ADR 0015: the profile does not copy overrides).
+  - leaf pins are reported but not reset from the tool, and why (ADR 0015: the profile does not copy overrides);
+  - a silenced foundation (every target dropped by the render's gate) is left out of `DerivedDiff` and of the
+    answer pins, while its override stays in the profile.
   It also lists the alternatives: a profile `pins:` field, a profile list of released leaf paths, a client-side copy
-  of the seeding rule, sending the session's answers with a root-change re-read, and bool/number inheritance.
+  of the seeding rule, sending the session's answers with a root-change re-read, bool/number inheritance, and
+  listing a disabled feature's override as a marked pin.
 - Run `make test` and `make lint` from `config-tool/`, plus `.github/scripts/check-links.sh` if docker is available.
 
 Acceptance: all suites and lint green; docs index lists ADR 0035.
