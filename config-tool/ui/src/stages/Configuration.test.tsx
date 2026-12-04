@@ -1,14 +1,14 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import type { FeatureQuestions, Page, PagesResult, Question } from '../api/configuration'
+import { PageStatus, type FeatureQuestions, type Page, type PagesResult, type Question } from '../api/configuration'
 import type { FeatureState } from '../api/profile'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { mockApi, pagesOf, refusedFoundations, type FoundationAnswer, type PagesBody } from '../test/api'
+import { catalogueFeature, mockApi, pagesOf, refusedFoundations, type FoundationAnswer, type PagesBody } from '../test/api'
 import {
   ADD_ENTRY,
   chartKeysText,
@@ -29,7 +29,16 @@ import {
   removeEntryLabel,
   SECRET_HINT,
   UNDERIVED_NOTE,
+  answeredText,
+  configureLabel,
+  keptFromFileText,
+  missingText,
+  REVIEW_HEADING,
+  statusText,
+  underivedText,
 } from './configurationText'
+import { NEED_CONFIGURATION_ID } from './Features'
+import { needConfigurationText } from './featuresText'
 
 const ON: FeatureState = { enabled: true, source: 'preset' }
 const OFF: FeatureState = { enabled: false, source: 'user' }
@@ -247,5 +256,71 @@ describe('Configuration', () => {
     }
     renderStage({ ...THREE_ON, configurationPage: BROKER.feature }, pages)
     expect(await screen.findByText(new RegExp(note.slice(0, 20)))).toBeInTheDocument()
+  })
+})
+
+describe('Stage 5 counter and Review', () => {
+  // Rows on Stage 5 carry the catalogue's titles, not the question list's.
+  const CATALOGUE_TRACING = catalogueFeature(TRACING.feature)
+  const CATALOGUE_BROKER = catalogueFeature(BROKER.feature)
+  const onStage = (stage: StageId, values: AppState['answers']['values'] = {}): AppState => ({ ...THREE_ON, stage, answers: { ...THREE_ON.answers, values } })
+  const railStage = (label: RegExp) => within(screen.getByRole('navigation', { name: 'Stages' })).getByRole('button', { name: label })
+  const needCounter = () => document.getElementById(NEED_CONFIGURATION_ID)
+  const featureRow = (title: string) => screen.getByRole('checkbox', { name: title }).closest('.feature') as HTMLElement
+  const reviewItem = async (title: string) => {
+    const panel = (await screen.findByRole('heading', { level: 3, name: REVIEW_HEADING })).closest('.panel') as HTMLElement
+    return within(panel).getByRole('button', { name: configureLabel(title) }).closest('li') as HTMLElement
+  }
+
+  it('counts and dots the enabled features whose page needs configuration', async () => {
+    renderStage(onStage(StageId.Features))
+    await waitFor(() => expect(needCounter()).toHaveTextContent(needConfigurationText(2)))
+    expect(within(featureRow(CATALOGUE_TRACING.title)).getByLabelText(NEEDS_CONFIGURATION)).toBeInTheDocument()
+    expect(within(featureRow(CATALOGUE_BROKER.title)).getByLabelText(NEEDS_CONFIGURATION)).toBeInTheDocument()
+  })
+
+  it('decrements the counter once the last open question of a page is answered', async () => {
+    renderStage(onStage(StageId.Features))
+    await waitFor(() => expect(needCounter()).toHaveTextContent(needConfigurationText(2)))
+    await showPage(TRACING.title)
+    await userEvent.type(screen.getByLabelText(ENDPOINT.label), 'collector:4317')
+    await userEvent.click(railStage(/\d Features/))
+    await waitFor(() => expect(needCounter()).toHaveTextContent(needConfigurationText(1)))
+    expect(within(featureRow(CATALOGUE_TRACING.title)).queryByLabelText(NEEDS_CONFIGURATION)).not.toBeInTheDocument()
+  })
+
+  it('hides the counter when no page needs configuration', async () => {
+    const answered = { [ENDPOINT.answerId]: 'collector:4317', [MODE.answerId]: 'single', [SECRET.answerId]: 'rainbow-db' }
+    renderStage(onStage(StageId.Features, answered))
+    await within(await pageEntries()).findAllByRole('button')
+    await screen.findByRole('checkbox', { name: CATALOGUE_TRACING.title })
+    expect(needCounter()).toBeEmptyDOMElement()
+    expect(screen.queryByLabelText(NEEDS_CONFIGURATION)).not.toBeInTheDocument()
+  })
+
+  it.each<[string, AppState['answers']['values'], string, string, string[]]>([
+    ['an untouched page as using defaults', {}, BROKER.title, statusText(PageStatus.Defaults), []],
+    ['an answered page as configured', { [MODE.answerId]: 'split' }, BROKER.title, statusText(PageStatus.Configured), [answeredText([MODE.label])]],
+    ['a page missing a required answer as incomplete', {}, TRACING.title, statusText(PageStatus.Incomplete), [missingText([ENDPOINT.label])]],
+  ])('lists %s on Review', async (_, values, title, status, lines) => {
+    renderStage(onStage(StageId.Review, values))
+    const item = await reviewItem(title)
+    expect(within(item).getByText(status)).toBeInTheDocument()
+    expect(Array.from(item.querySelectorAll('p'), (p) => p.textContent)).toEqual(lines)
+  })
+
+  it.each<[string, Partial<Page>, string]>([
+    ['kept from the loaded file', { kept: [MODELS.answerId] }, keptFromFileText([MODELS.label])],
+    ['in the loaded file but not read back', { underived: [MODELS.answerId] }, underivedText([MODELS.label])],
+  ])('names a list question %s on Review and links its page', async (_, loaded, line) => {
+    const pages = (body: PagesBody): PagesResult => {
+      const result = pagesOf(body.profile, QUESTIONS)
+      return { ...result, pages: result.pages.map((p) => (p.feature === BROKER.feature ? { ...p, ...loaded } : p)) }
+    }
+    renderStage(onStage(StageId.Review), pages)
+    const item = await reviewItem(BROKER.title)
+    expect(within(item).getByText(line)).toBeInTheDocument()
+    await userEvent.click(within(item).getByRole('button', { name: configureLabel(BROKER.title) }))
+    expect(pageTitle()).toHaveTextContent(BROKER.title)
   })
 })

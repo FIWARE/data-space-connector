@@ -1,4 +1,4 @@
-/** S7 Review: open questions, findings, hand-set answers, deliberate feature choices and the load report of an opened values.yaml; the validation and generate panes come with Epic 6. */
+/** S7 Review: open questions, findings, hand-set answers, deliberate feature choices, each feature's configuration and the load report of an opened values.yaml; the validation and generate panes come with Epic 6. */
 import { useState } from 'react'
 import { useSave } from '../chrome/saveContext'
 import { loadValues, RootSource, VersionSource, type DerivedAnswer, type LoadReport } from '../api/load'
@@ -9,6 +9,7 @@ import { STAGE_LABELS, StageId } from '../state/stageIds'
 import { DeliberateChoices } from './DeliberateChoices'
 import { AnswerList } from './DerivedAnswers'
 import { EntryTable, Overrides } from './Overrides'
+import { FeatureConfiguration } from './FeatureConfiguration'
 import { Findings } from './Findings'
 import { HandSet } from './HandSet'
 import { Placeholder } from './Placeholder'
@@ -216,6 +217,7 @@ function Report({ report, file }: { report: LoadReport; file?: File }) {
       <OpenQuestions />
       <Rendered />
       <DeliberateChoices />
+      <FeatureConfiguration />
       <RoleChanges />
       <TirCheckSummary />
       <RootPicker report={report} file={file} />
@@ -263,6 +265,7 @@ export function Review() {
       <OpenQuestions />
       <Rendered />
       <DeliberateChoices />
+      <FeatureConfiguration />
       <RoleChanges />
       <TirCheckSummary />
       <Actions />

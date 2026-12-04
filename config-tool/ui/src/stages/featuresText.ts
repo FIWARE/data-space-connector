@@ -52,6 +52,11 @@ export function counterText(on: number, total: number): string {
   return `${on} of ${total} features on`
 }
 
+/** The footer counter of the on features whose Stage 6 page still needs configuration. */
+export function needConfigurationText(n: number): string {
+  return n === 1 ? '1 feature needs configuration' : `${n} features need configuration`
+}
+
 /** The marker of a feature with open questions on step 6. */
 export function questionsMarker(open: number): string {
   return `⚙ ${open}`

@@ -5,11 +5,13 @@ import { fetchFeatures, type FeatureChoice, type FeatureToggle } from '../api/fe
 import { toProfile, type FeatureState, type Profile } from '../api/profile'
 import { recommends, type Feature, type FeatureChange, type Role as RoleDef } from '../api/roles'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
+import { currentPages, needsConfiguration } from '../state/configuration'
 import { repositoryDocUrl } from '../links'
 import { useStore } from '../state/context'
 import { deliberateLabel } from '../state/deliberate'
 import type { AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
+import { NEEDS_CONFIGURATION } from './configurationText'
 import { DerivedAnswers } from './DerivedAnswers'
 import {
   badgeText,
@@ -21,6 +23,7 @@ import {
   groupTitle,
   keptText,
   knockOnText,
+  needConfigurationText,
   needsText,
   onBecauseText,
   overrideText,
@@ -36,6 +39,8 @@ import { useRoles } from './useRoles'
 
 /** Id of the features-on counter, a live region of its own next to the per-row explanation regions. */
 export const COUNTER_ID = 'features-counter'
+/** Id of the counter of on features whose Stage 6 page needs configuration. */
+export const NEED_CONFIGURATION_ID = 'features-need-configuration'
 
 /** Heading of the stage. */
 export const FEATURES_HEADING = 'Which features should this connector run?'
@@ -156,6 +161,7 @@ function FeatureRow({
   requiredBy,
   explanation,
   error,
+  needsConfiguration,
   onToggle,
   onStage4,
 }: {
@@ -171,6 +177,8 @@ function FeatureRow({
   /** What the last toggle of this feature changed and why; absent when it changed nothing else. */
   explanation?: string
   error?: string
+  /** Whether the feature is on and its Stage 6 page still needs configuration. */
+  needsConfiguration: boolean
   onToggle: () => void
   onStage4: () => void
 }) {
@@ -201,6 +209,11 @@ function FeatureRow({
         />
         <span className="txt">
           <span className="feature-head">
+            {needsConfiguration && (
+              <span className="st open" title={NEEDS_CONFIGURATION} aria-label={NEEDS_CONFIGURATION}>
+                ●
+              </span>
+            )}
             <strong id={`${id}-title`}>{feature.title}</strong>
             <span className="badge" id={`${id}-badge`}>
               {[badgeText(choice.offer, role.title), needs.length > 0 && needsText(needs)].filter(Boolean).join(' · ')}
@@ -408,6 +421,13 @@ function FeatureList({ roleId }: { roleId: string }) {
   const featureTitle = (id: string) => catalogue.features.find((f) => f.id === id)?.title ?? id
   const on = choices.filter((choice) => choice.enabled).length
   const anyQuestions = titled.some(({ feature }) => feature.questions > 0)
+  // The pages lag a toggle until they are re-listed, so a feature just turned off must not keep its dot.
+  const enabled = new Set(choices.filter((choice) => choice.enabled).map((choice) => choice.id))
+  const pending = new Set(
+    currentPages(state.pages, state.questions, state.answers.values)
+      .filter((p) => enabled.has(p.feature) && needsConfiguration(p))
+      .map((p) => p.feature),
+  )
 
   return (
     <div role="group" aria-label="Features" aria-busy={queued > 0}>
@@ -430,6 +450,7 @@ function FeatureList({ roleId }: { roleId: string }) {
                   requiredBy={(choice.requiredBy ?? []).map(featureTitle)}
                   explanation={explained?.feature === feature.id ? explanationText(explained.changes, featureTitle) : undefined}
                   error={refused[feature.id]}
+                  needsConfiguration={pending.has(feature.id)}
                   onToggle={() => toggle(feature, choice)}
                   onStage4={() => dispatch({ type: 'goTo', stage: StageId.Infrastructure })}
                 />
@@ -440,6 +461,9 @@ function FeatureList({ roleId }: { roleId: string }) {
       })}
       <p className="hint" role="status" id={COUNTER_ID}>
         {counterText(on, choices.length)}
+      </p>
+      <p className="hint" role="status" id={NEED_CONFIGURATION_ID}>
+        {pending.size > 0 && needConfigurationText(pending.size)}
       </p>
       {anyQuestions && <p className="hint">{QUESTIONS_LEGEND}</p>}
       {asking && (

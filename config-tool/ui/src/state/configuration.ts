@@ -88,6 +88,11 @@ export function currentPage(page: Page, features: readonly FeatureQuestions[] | 
   return { ...page, answered, kept, underived, missing, status }
 }
 
+/** Every listed page reclassified over the current answers by `currentPage`; empty before the server listed them. */
+export function currentPages(pages: readonly Page[] | undefined, features: readonly FeatureQuestions[] | undefined, values: Record<string, AnswerValue>): Page[] {
+  return (pages ?? []).map((p) => currentPage(p, features, values))
+}
+
 /** Whether a page counts as needing configuration: it has questions and is not configured. */
 export function needsConfiguration(page: Page): boolean {
   return page.questions.length > 0 && page.status !== PageStatus.Configured

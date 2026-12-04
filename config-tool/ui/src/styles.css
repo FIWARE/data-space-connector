@@ -79,6 +79,7 @@ a { color: var(--accent); }
 .feature .mode .txt { flex: 1; }
 .mode .feature-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .mode .feature-head .badge { color: var(--accent); }
+.mode .feature-head .st.open { color: var(--warn); }
 .mode .feature-head .questions { margin-left: auto; color: var(--fg-dim); }
 .feature .keys { margin: 4px 0 0 34px; font-size: 12.5px; }
 .feature .keys ul { margin: 2px 0; padding-left: 18px; }
@@ -117,6 +118,8 @@ button.ask[aria-pressed="true"] { background: var(--accent-weak); border-color: 
 .open-questions li { display: flex; gap: 10px; align-items: baseline; }
 .open-questions .stage { color: var(--fg-dim); font-size: 12.5px; }
 .open-questions .deliberate { color: var(--accent); font-size: 12.5px; }
+.pages-review { margin: 0; padding-left: 18px; }
+.pages-review .hint { margin: 2px 0 6px; }
 details { margin: 6px 0; }
 summary { cursor: pointer; }
 table.entries { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 12.5px; }
