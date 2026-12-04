@@ -70,6 +70,16 @@ questions, database rows, keyed list elements (a gated element counts as removed
 rules skip the answers and fields of gated-off foundations the same way, the `distinct` host collision included. The
 mode question of a dependency is never dropped.
 
+A target whose path lies under the `keys` of one or more features of the chart is also dropped while all of them are
+off (`CompiledTarget.Owners`, `profile.OwnersOff`). That is how a Stage 3 foundation without `features:`, such as
+`did.value` at `contract-management.did`, stops writing into a disabled component. A feature that the target's mode
+excludes is no owner, because that mode takes its paths over ([ADR 0030](0030-config-tool-external-dependencies.md)).
+A mode target may carry its own `features:` for a key only those features use, so the shared operator cluster declares
+Scorpio's and the status list server's databases only while those features are on. `access.verification` therefore
+owns its components only, which leaves the shared `managedPostgres` unowned. The owner gate is per path, so the rules
+and the Secrets list do not apply it: an answer such as `did.value` still renders at its other paths and its rules
+keep applying; they skip only what the `features` gate drops.
+
 Two exceptions:
 
 - **The off switch.** A feature's `whenDisabled: render` leaf ([ADR 0032](0032-config-tool-feature-catalogue.md)) is

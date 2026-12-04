@@ -177,9 +177,12 @@ value and only shown: an unanswered question writes no key, so a feature nobody 
 Review lists it as *using defaults*. A page with an unanswered `required` question is *incomplete*; Stage 5's counter
 counts the pages with questions that are not *configured*.
 
-With a role, a feature that is off contributes no key: every foundation, infrastructure, row, list-element and
-question target gated on it is dropped from the render and the rules, except its own `whenDisabled: render` switch.
-Without a role nothing is gated.
+With a role, a feature that is off contributes no key, except its own `whenDisabled: render` switch. The render drops
+a target in two cases: its `features` hold a feature that is off (foundation, infrastructure, row, mode, list-element,
+`each` and question targets), or its path lies under the `keys` of one or more features of the chart and every one
+of them is off. So `did.value` stops writing `contract-management.did` once both `contract.management` and
+`market.central` are off; a feature a chosen mode excludes is no owner, because that mode writes its paths. The rules
+and the Secrets list skip what the `features` gate drops. Without a role nothing is gated.
 
 | Feature | Questions |
 |---|---|

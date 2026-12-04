@@ -13,7 +13,8 @@ export const ADD_ENTRY = 'Add'
 export const ON_LABEL = 'On'
 export const OFF_LABEL = 'Off'
 export const SECRET_HINT = 'The name of an existing Secret only, never its value.'
-export const KEPT_NOTE = "The loaded file's value stays: it renders as written, and an answer here does not replace it."
+export const KEPT_NOTE =
+  'The loaded file sets this value, so it renders exactly as written and an answer here has no effect. To change it, edit or delete it in the values file and open the file again.'
 export const UNDERIVED_NOTE = 'The loaded file had a value the tool could not read back. It is dropped unless you answer it here.'
 export const NEEDS_CONFIGURATION = 'needs configuration'
 export const PAGES_LABEL = 'Features to configure'
@@ -49,7 +50,7 @@ export function keptFromFileText(labels: readonly string[]): string {
 
 /** Review's line naming a page's questions a loaded marker lists but the load could not read back (ADR 0034). */
 export function underivedText(labels: readonly string[]): string {
-  return `${joinTitles(labels)}: in the loaded file, not read back: answer or it is dropped`
+  return `${joinTitles(labels)}: set in the loaded file but not read back. Answer ${labels.length === 1 ? 'it' : 'them'} on this page, or the value is dropped from the generated file.`
 }
 
 /** The accessible name of Review's link to a page. */

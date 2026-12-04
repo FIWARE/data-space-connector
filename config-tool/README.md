@@ -1131,7 +1131,7 @@ and every sentence shown is UI copy or bundle data. A catalogue feature may set 
 | `chart` | The chart the feature belongs to; only that chart's roles offer it and only its render writes it |
 | `requires`, `suggests`, `conflicts` | Other feature ids, never the feature itself, and never one id in both `requires` and `conflicts`. A toggle resolves `requires` and `conflicts` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)); a closure holding a conflict, or a role preset not closed under `requires` or not free of conflicts, fails the bundle |
 | `needs` | `infrastructure:` dependency ids of the feature's chart, shown as *needs …* |
-| `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them |
+| `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them, and with a role a target below them renders only while one of its owning features is on ([Feature gating](#feature-gating)) |
 | `renders` | The leaves the feature writes: `{path, value, whenDisabled, off}` |
 | `consequence` | What turning it off costs, shown in the confirmation dialog |
 | `docs` | A repository path, with an optional `#anchor`, to the guide that explains the feature; a test checks the file exists |
@@ -1215,14 +1215,26 @@ and `needConfiguration`. It has no side effects; a profile the render refuses is
 
 ### Feature gating
 
-**Behaviour change for profiles with a role.** Until US-5.3 the `features:` gate on foundations, infrastructure
-questions and database rows was display only. Now, when the profile has a role of the catalogue, the render drops
-every target whose `features` holds a feature that is off: foundation targets, infrastructure questions, database
-rows, keyed list elements, `each` targets and questions. A Consumer no longer gets the provider's hosts, and the
-managed cluster no longer gets Scorpio's database with `data.scorpio` off. The rules skip the answers of gated-off
-foundations the same way. The one key a disabled feature still writes is its own `whenDisabled: render` off switch.
-A profile without a role renders as before: nothing is gated, question targets included. Turning a feature back on
-restores its keys, because toggles never touch answers.
+**Behaviour change for profiles with a role.** When the profile has a role of the catalogue, a feature that is off
+contributes no key. The render drops a target in two cases:
+
+- its `features` hold a feature that is off. This covers foundation targets, infrastructure questions, database rows,
+  mode targets that carry their own `features:` (Scorpio's and the status list server's databases in the shared
+  operator cluster), keyed list elements, `each` targets and questions. A Consumer no longer gets the provider's
+  hosts;
+- its path lies under the `keys` of one or more features of the chart, and every one of them is off
+  (`model.CompiledTarget.Owners`, `profile.Profile.OwnersOff`). A Stage 3 answer such as `did.value` therefore stops
+  writing `contract-management.did` once both `contract.management` and `market.central` are off. A feature that a
+  chosen mode excludes does not count as an owner, because that mode writes its paths.
+
+The rules skip the answers of gated-off foundations, and the Secrets list leaves out their Secrets. Both judge by
+`features` only, not by owners: an answer such as `did.value` still renders at its other paths, so its rules keep
+applying. The one key a disabled feature still writes is its own `whenDisabled: render` off switch. A profile without
+a role renders as before: nothing is gated, question targets included. Turning a feature back on restores its keys,
+because toggles never touch answers.
+
+When you add a `keys` entry to a feature, every target below it is now gated on that feature. That is why
+`access.verification` owns its components only, which leaves the shared `managedPostgres` unowned.
 
 ### Questions in the bundle
 

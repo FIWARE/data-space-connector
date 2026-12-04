@@ -49,7 +49,8 @@ type Feature struct {
 	// Chart is the chart whose values the feature sets; readBundle defaults it to the bundle's chart.
 	Chart    string   `yaml:"chart"`
 	Requires []string `yaml:"requires"`
-	// Keys are roundtrip paths, each naming its whole subtree; features may share keys.
+	// Keys are roundtrip paths, each naming its whole subtree; features may share keys. With a role, a target below
+	// them renders only while one of its owners is on (CompiledTarget.Owners, ADR 0034).
 	Keys []string `yaml:"keys"`
 	// Consequence is shown when the user turns off a feature the role recommends; optional, Summary stands in.
 	Consequence string `yaml:"consequence"`
