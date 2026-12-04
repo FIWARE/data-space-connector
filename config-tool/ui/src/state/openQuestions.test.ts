@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PageStatus, type FeatureQuestions, type Page } from '../api/configuration'
+import { PageStatus, type FeatureQuestions, type Page, type Question } from '../api/configuration'
 import { emptyAnswers, Environment, TargetType, type Target } from './answers'
 import { configurationIssues, FIELD_IDS, fieldStage, openQuestions, ROLE_QUESTION, roleIssues, targetIssues, type FieldId, type QuestionId } from './openQuestions'
 import { initialState, type AppState } from './reducer'
@@ -85,13 +85,14 @@ describe('roleIssues', () => {
 
 describe('configurationIssues', () => {
   const RATIO = 'obs.tracing.ratio'
+  const RATIO_QUESTION: Question = { answerId: RATIO, id: 'ratio', label: 'Ratio', help: '', type: 'number', options: [], default: null, minimum: null, required: false, docs: '', renders: [] }
   const TRACING: FeatureQuestions = {
     feature: 'obs.tracing',
     title: 'Tracing',
     summary: '',
     docs: '',
     keys: [],
-    questions: [{ answerId: RATIO, id: 'ratio', label: 'Ratio', help: '', type: 'number', options: [], default: null, minimum: null, required: false, docs: '', renders: [] }],
+    questions: [RATIO_QUESTION],
   }
   const PAGE: Page = { feature: TRACING.feature, questions: [RATIO], answered: [RATIO], kept: [], underived: [], missing: [], status: PageStatus.Configured }
 
@@ -112,5 +113,23 @@ describe('configurationIssues', () => {
     const state: AppState = { ...stateOf({}, [`answers.${RATIO}`]), questions: [TRACING], pages }
     expect(configurationIssues(state).open).toBe(open)
     expect(openQuestions(state).filter((q) => q.field === `answers.${RATIO}`)).toHaveLength(open)
+  })
+
+  it('lists Stage 6 after Stage 4, by page and declared question order', () => {
+    const SAMPLER = 'obs.tracing.sampler'
+    const STORE = 'obs.traceStore.retention'
+    const ask = (answerId: string, required: boolean): Question => ({ ...RATIO_QUESTION, answerId, id: answerId, label: answerId, type: 'string', required })
+    const tracing: FeatureQuestions = { ...TRACING, questions: [ask(SAMPLER, true), ask(RATIO, false)] }
+    const store: FeatureQuestions = { ...TRACING, feature: 'obs.traceStore', questions: [ask(STORE, false)] }
+    const page = (f: FeatureQuestions): Page => ({ ...PAGE, feature: f.feature, questions: f.questions.map((q) => q.answerId), answered: [] })
+    const open: FieldId[] = [`answers.${STORE}`, `answers.${RATIO}`, 'answers.domain.base', 'infrastructure.postgres.host']
+    const state: AppState = { ...stateOf({}, open), questions: [tracing, store], pages: [page(tracing), page(store)] }
+    expect(openQuestions(state).map((q) => [q.field, q.stage])).toEqual([
+      ['answers.domain.base', StageId.Foundations],
+      ['infrastructure.postgres.host', StageId.Infrastructure],
+      [`answers.${SAMPLER}`, StageId.Configuration],
+      [`answers.${RATIO}`, StageId.Configuration],
+      [`answers.${STORE}`, StageId.Configuration],
+    ])
   })
 })

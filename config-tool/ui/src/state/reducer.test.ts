@@ -631,3 +631,15 @@ describe('reducer: participants lookup and reconfigure', () => {
     expect(reducer(shared, { type: 'setTarget', target: { sharedCluster: false } }).answers.target.sharedCluster).toBe(false)
   })
 })
+
+describe('reducer: configuration pages', () => {
+  it.each<[string, Action]>([
+    ['a new configuration', { type: 'newConfiguration' }],
+    ['a loaded file', { type: 'fileLoaded', report: REPORT, file: FILE }],
+    ['an opened profile', { type: 'profileOpened', path: PROFILE_PATH, profile: SAVED_PROFILE, notes: [] }],
+  ])('drops a failed pages request on %s', (_name, action) => {
+    const failed = reducer(BUSY, { type: 'pagesFailed', message: 'unknown chart version' })
+    expect(failed.pagesError).toBe('unknown chart version')
+    expect(reducer(failed, action)).toMatchObject({ pages: undefined, pagesError: undefined })
+  })
+})

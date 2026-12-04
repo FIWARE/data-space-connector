@@ -162,8 +162,9 @@ export interface OpenQuestion {
 
 const ROLE_OPEN: OpenQuestion = { field: ROLE_QUESTION, stage: StageId.Role, label: 'Role', marked: false }
 
-/** The union of unanswered and marked fields, an unpicked role, then marked answers: stage order. An answer is open
- *  only when marked or a required Stage 6 question; unanswered, it renders nothing and the chart default stays. */
+/** The union of unanswered and marked fields, an unpicked role, then marked answers: stage order, Stage 6 by page. An
+ *  answer is open only when marked or a required Stage 6 question; unanswered, it renders nothing and the chart default
+ *  stays. */
 export function openQuestions(state: AppState): OpenQuestion[] {
   const target = state.answers.target
   const unanswered = new Set(
@@ -179,21 +180,26 @@ export function openQuestions(state: AppState): OpenQuestion[] {
     marked: state.open.includes(id),
   })
   const role = state.answers.role === undefined ? [ROLE_OPEN] : []
-  const answers = state.open.filter(isAnswerFieldId).filter((id) => onPage(state, id))
-  const configuration = configurationOpen(state).filter((id) => !answers.includes(id))
-  return [...targetFields.map(question), ...role, ...answers.map(question), ...infraOpen(state).map(question), ...configuration.map(question)]
+  const foundations = state.open.filter(isAnswerFieldId).filter((id) => fieldStage(id, state.questions) !== StageId.Configuration)
+  return [
+    ...targetFields.map(question),
+    ...role,
+    ...foundations.map(question),
+    ...infraOpen(state).map(question),
+    ...configurationOpen(state).map(question),
+  ]
 }
 
-// A marked question of a feature without a page has no field to answer it in; its marker is kept for a switch back on.
-// Until the pages are known, only the markers are.
-function onPage(state: AppState, id: AnswerFieldId): boolean {
-  const feature = questionFeature(state.questions, answerId(id))
-  return !feature || !state.pages || state.pages.some((p) => p.feature === feature.feature)
-}
-
-// An unanswered required question of a shown page is open; an optional one renders nothing and leaves the chart default.
+// Per page in page order, each question in declared order: an unanswered required one, or a marked one. An optional
+// one renders nothing and leaves the chart default. A marked question of a feature without a page has no field to
+// answer it in; its marker is kept for a switch back on. Until the pages are known, only the markers are.
 function configurationOpen(state: AppState): AnswerFieldId[] {
-  return (state.pages ?? []).flatMap((p) => currentPage(p, state.questions, state.answers.values).missing.map(answerFieldId))
+  const marked = state.open.filter(isAnswerFieldId).filter((id) => fieldStage(id, state.questions) === StageId.Configuration)
+  if (!state.pages) return marked
+  return state.pages.flatMap((p) => {
+    const missing = currentPage(p, state.questions, state.answers.values).missing
+    return p.questions.map(answerFieldId).filter((id) => marked.includes(id) || missing.includes(answerId(id)))
+  })
 }
 
 // Only what Stage 4 asks right now counts: an inactive mode's or a hidden question's answer and marker are kept for a

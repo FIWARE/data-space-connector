@@ -188,6 +188,7 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     foundations: undefined,
     questions: undefined,
     pages: undefined,
+    pagesError: undefined,
     configurationPage: undefined,
     dependencies: undefined,
     tirCheck: undefined,
