@@ -383,19 +383,21 @@ function loadedAnswers(report: LoadReport): Answers {
   if (report.chartVersionFrom === VersionSource.Header) {
     answers.target.chartVersion = report.chartVersion
   }
-  return { ...answers, values: seedAnswers(answers.values, report) }
+  return { ...answers, values: seedAnswers(answers.values, report, { skipInherited: true }) }
 }
 
 /**
  * Adds the foundation and question answers a report derives to values, as the server seeds an opened profile (ADR 0022,
  * 0034).
  * A given answer wins; values is returned unchanged when nothing is added, so the saved profile does not go stale.
+ * `skipInherited` leaves out the answers the server flagged as equal to their inherited value, which it judged
+ * against the file's own answers only.
  */
-function seedAnswers(values: Answers['values'], report: LoadReport): Answers['values'] {
+function seedAnswers(values: Answers['values'], report: LoadReport, { skipInherited = false } = {}): Answers['values'] {
   const seeded = { ...values }
   let added = false
   for (const a of report.answers) {
-    if (seeds(a) && !(a.id in seeded)) {
+    if (seeds(a) && !(a.id in seeded) && !(skipInherited && a.inherited)) {
       seeded[a.id] = a.value
       added = true
     }
@@ -414,6 +416,7 @@ function rootChanged(state: AppState, report: LoadReport, file: File): AppState 
   if (state.loadedFile !== file) {
     return { ...state, rereading: false }
   }
+  // The flag was judged against the file's answers, not the session's, so every entry not given yet is seeded.
   const values = seedAnswers(state.answers.values, report)
   const answers = values === state.answers.values ? state.answers : { ...state.answers, values }
   return { ...state, rereading: false, loaded: report, answers }

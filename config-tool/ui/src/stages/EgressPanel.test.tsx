@@ -100,7 +100,7 @@ function egressRender({ routes = false, pinnedRoute = false, withheld = [], find
       tree: { leaves: leaves.sort((x, y) => x.path.localeCompare(y.path)), withheld },
       diff: { groups: [] },
       derived: { rederived: [], pinned: [] },
-      handSet: [],
+      pins: [],
       findings,
       secrets: typeof a['ca.privateSecret'] === 'string' ? [CA_SECRET] : [],
     }

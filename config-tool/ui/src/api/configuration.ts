@@ -2,6 +2,7 @@
 import { api } from './client'
 import type { FoundationOption, TargetRef } from './foundations'
 import type { Profile } from './profile'
+import type { AnswerLabel } from './render'
 
 /** A question's declared type, mirroring `model.QuestionType`. */
 export type QuestionType = 'string' | 'url' | 'bool' | 'number' | 'integer' | 'enum' | 'stringList' | 'secretRef'
@@ -20,6 +21,8 @@ export interface Question {
   required: boolean
   docs: string
   renders: TargetRef[]
+  /** The foundation the field follows until overridden (ADR 0035); null for none. */
+  inheritsFrom: AnswerLabel | null
 }
 
 /** One feature's page definition in catalogue order; `questions` is empty while it has nothing to configure yet. */
@@ -51,6 +54,10 @@ export interface Page {
   kept: string[]
   /** Listed by a loaded marker but not read back; dropped unless answered. */
   underived: string[]
+  /** Unanswered inherited questions whose source resolves; they satisfy Required but do not configure the page. */
+  inherited: string[]
+  /** Answered inherited questions, a subset of `answered`. */
+  overridden: string[]
   missing: string[]
   status: PageStatus
 }

@@ -11,7 +11,7 @@ import { AnswerList } from './DerivedAnswers'
 import { EntryTable, Overrides } from './Overrides'
 import { FeatureConfiguration } from './FeatureConfiguration'
 import { Findings } from './Findings'
-import { HandSet } from './HandSet'
+import { Pins } from './Pins'
 import { Placeholder } from './Placeholder'
 import { RoleChanges } from './RoleChanges'
 import { TirCheckSummary } from './TirCheck'
@@ -197,7 +197,7 @@ function Rendered() {
   return (
     <>
       <Findings findings={result?.findings ?? []} />
-      <HandSet entries={result?.handSet ?? []} error={error} />
+      <Pins pins={result?.pins ?? []} error={error} />
     </>
   )
 }

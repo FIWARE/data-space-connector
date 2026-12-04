@@ -6,7 +6,7 @@ import type { FeatureChoice, FeaturesResult, FeatureToggle } from '../api/featur
 import type { Foundation, FoundationList, ResourceTable } from '../api/foundations'
 import type { ImportPreview, ImportResult, TIRCheckResult } from '../api/dataspace'
 import type { Dependency, InfraQuestion, InfrastructureList, QuestionComponent } from '../api/infrastructure'
-import type { AnswerDiff, Change, ChangeGroup, Finding, HandSetAnswer, Leaf, RenderResult } from '../api/render'
+import { PinKind, type AnswerDiff, type AnswerLabel, type Change, type ChangeGroup, type Finding, type Leaf, type Pin, type RenderResult } from '../api/render'
 import { recommends, type Feature, type Offer, type PresetResult, type RoleCatalogue, type RoleChange } from '../api/roles'
 import type { Kubeconfig, ModelInfo } from '../api/target'
 import type { Trial, TrialWritten } from '../api/trial'
@@ -16,6 +16,7 @@ import type { Ownership } from '../api/ownership'
 import type { ProgressEvent } from '../api/client'
 import { PageStatus, type FeatureQuestions, type Page, type PagesResult, type QuestionList } from '../api/configuration'
 import { currentPage, needsConfiguration } from '../state/configuration'
+import { StageId } from '../state/stageIds'
 
 /** The model the real 10.16.0 bundle produces. */
 export const MODEL: ModelInfo = {
@@ -534,7 +535,7 @@ export function pagesOf(profile: Profile, features: readonly FeatureQuestions[])
   const pages = features
     .filter((f) => profile.features?.[f.feature]?.enabled === true || f.questions.some((q) => values[q.answerId] !== undefined))
     .map((f): Page => {
-      const base: Page = { feature: f.feature, questions: f.questions.map((q) => q.answerId), answered: [], kept: [], underived: [], missing: [], status: PageStatus.Defaults }
+      const base: Page = { feature: f.feature, questions: f.questions.map((q) => q.answerId), answered: [], kept: [], underived: [], inherited: [], overridden: [], missing: [], status: PageStatus.Defaults }
       return currentPage(base, features, values)
     })
   return { pages, needConfiguration: pages.filter(needsConfiguration).length }
@@ -575,12 +576,29 @@ function deriveOf(f: Foundation, profile: Profile): string {
   return typeof base === 'string' ? f.default.replace('{{ .domain.base }}', base) : ''
 }
 
-/** The given answers of `profile` that FOUNDATIONS derives from the domain, as render.HandSet lists them. */
-export function handSetOf(profile: Profile): HandSetAnswer[] {
+/** `id` with its FOUNDATIONS label and stage, as the server labels an answer id. */
+export function labelOf(id: string): AnswerLabel {
+  const f = FOUNDATIONS.foundations.find((o) => o.id === id)
+  return { id, label: f?.label ?? '', stage: (f?.stage ?? StageId.Foundations) as StageId }
+}
+
+const DOMAIN_ID = 'domain.base'
+
+/** The given answers of `profile` that FOUNDATIONS derives from the domain, as render.Pins lists the answer pins. */
+export function pinsOf(profile: Profile): Pin[] {
   const answers = profile.answers ?? {}
   return derivedFoundations()
     .filter((f) => answers[f.id] !== undefined)
-    .map((f) => ({ id: f.id, value: answers[f.id], derived: deriveOf(f, profile) }))
+    .map((f) => ({
+      kind: PinKind.Answer,
+      id: f.id,
+      value: answers[f.id],
+      inherited: deriveOf(f, profile),
+      sources: [labelOf(DOMAIN_ID)],
+      foundation: f.id,
+      label: f.label,
+      stage: f.stage as StageId,
+    }))
 }
 
 /** `next`'s derived answers against `prev` as render.DerivedDiff reports them; empty without a previous render. */
@@ -594,9 +612,9 @@ export function derivedOf(prev: Profile | undefined, next: Profile): AnswerDiff 
     if (kept === undefined) {
       const before = prev.answers?.[f.id] ?? (was || null)
       const after = now || null
-      if (before !== after) diff.rederived.push({ id: f.id, before, after })
+      if (before !== after) diff.rederived.push({ ...labelOf(f.id), before, after })
     } else if (was !== now) {
-      diff.pinned.push({ id: f.id, kept, before: was, after: now })
+      diff.pinned.push({ ...labelOf(f.id), kept, before: was, after: now })
     }
   }
   return diff
@@ -618,7 +636,7 @@ export function renderWithFindings(findings: Finding[]): (body: RenderBody) => R
     tree: { leaves: renderLeaves(body.profile) },
     diff: { groups: [] },
     derived: { rederived: [], pinned: [] },
-    handSet: handSetOf(body.profile),
+    pins: pinsOf(body.profile),
     findings: body.profile.answers?.['domain.base'] === undefined ? [] : findings,
     secrets: [],
   })
@@ -655,7 +673,7 @@ function foundationDefaults(): Required<FoundationFakes> {
       const derived = derivedOf(lastProfile, body.profile)
       last = leaves
       lastProfile = body.profile
-      return { tree: { leaves }, diff: { groups }, derived, handSet: handSetOf(body.profile), findings: [], secrets: [] }
+      return { tree: { leaves }, diff: { groups }, derived, pins: pinsOf(body.profile), findings: [], secrets: [] }
     },
   }
 }

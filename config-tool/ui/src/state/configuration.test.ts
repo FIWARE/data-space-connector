@@ -17,6 +17,7 @@ import {
   withoutInvalidQuestions,
 } from './configuration'
 import { MSG_URL } from './foundations'
+import { StageId } from './stageIds'
 
 const MINIMUM = 1
 
@@ -33,6 +34,7 @@ function question(type: QuestionType, extra: Partial<Question> = {}): Question {
     required: false,
     docs: '',
     renders: [],
+    inheritsFrom: null,
     ...extra,
   }
 }
@@ -46,6 +48,8 @@ const PAGE: Page = {
   answered: [],
   kept: [],
   underived: [],
+  inherited: [],
+  overridden: [],
   missing: [REQUIRED.answerId],
   status: PageStatus.Incomplete,
 }
@@ -91,6 +95,21 @@ describe('state/configuration', () => {
     const got = currentPage(base, FEATURES, values)
     expect(got).toMatchObject(want)
     expect(needsConfiguration(got)).toBe(needs)
+  })
+
+  describe('an inherited question', () => {
+    const INHERITING = question('string', { answerId: 'obs.tracing.host', required: true, inheritsFrom: { id: 'host.statusList', label: 'Status list host', stage: StageId.Foundations } })
+    const INHERITING_FEATURES: FeatureQuestions[] = FEATURES.map((f) => ({ ...f, questions: [INHERITING] }))
+    const INHERITING_PAGE: Page = { ...PAGE, questions: [INHERITING.answerId], inherited: [INHERITING.answerId], missing: [] }
+
+    it.each<[string, Page, Record<string, AnswerValue>, Partial<Page>]>([
+      ['that follows its source', INHERITING_PAGE, {}, { inherited: [INHERITING.answerId], overridden: [], missing: [] }],
+      ['once overridden', INHERITING_PAGE, { [INHERITING.answerId]: 'own.example.org' }, { inherited: [], overridden: [INHERITING.answerId], answered: [INHERITING.answerId] }],
+      ['after a reset of an override the server listed', { ...INHERITING_PAGE, inherited: [], overridden: [INHERITING.answerId] }, {}, { inherited: [INHERITING.answerId], overridden: [] }],
+      ['whose source does not resolve', { ...INHERITING_PAGE, inherited: [] }, {}, { inherited: [], missing: [INHERITING.answerId] }],
+    ])('re-judges a page %s', (_, base, values, want) => {
+      expect(currentPage(base, INHERITING_FEATURES, values)).toMatchObject(want)
+    })
   })
 
   it('never counts a page without questions as needing configuration', () => {

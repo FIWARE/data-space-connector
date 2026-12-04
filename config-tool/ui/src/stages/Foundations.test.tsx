@@ -9,7 +9,7 @@ import { PUBLIC_NAMES_URL, repositoryDocUrl } from '../links'
 import { STAGES } from '../stages'
 import { initialState, type AppState } from '../state/reducer'
 import { answerFieldId, fieldElementId, type FieldId } from '../state/openQuestions'
-import { StageId } from '../state/stageIds'
+import { StageId, stageNumber } from '../state/stageIds'
 import { MSG_DOMAIN, MSG_HOSTNAME, MSG_PLAIN_LINE } from '../state/foundations'
 import { StoreProvider } from '../state/store'
 import { DID_FOUNDATIONS, DID_METHOD, DID_VALUE, DOMAIN_WARNING, FOUNDATIONS, INFRASTRUCTURE, KEYCLOAK, mockApi, VAULT, renderWithFindings, type FoundationFakes, type RenderBody } from '../test/api'
@@ -29,7 +29,7 @@ import {
   RESOLVE_LINK,
 } from './Foundations'
 import { RENDER_DEBOUNCE_MS } from './debounce'
-import { PINNED_LABEL, wouldDerive } from './handSetText'
+import { PINNED_LABEL, stageLabelText, wouldDerive } from './pinsText'
 
 function foundation(id: string): Foundation {
   const found = FOUNDATIONS.foundations.find((f) => f.id === id)
@@ -191,11 +191,11 @@ describe('Foundations', () => {
         ],
       },
       derived: { rederived: [], pinned: [] },
-      handSet: [],
+      pins: [],
       findings: [],
       secrets: [],
     }
-    renderFoundations(ON_FOUNDATIONS, { render: (body) => (body.profile.answers?.['domain.base'] ? pinned : { tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, handSet: [], findings: [], secrets: [] }) })
+    renderFoundations(ON_FOUNDATIONS, { render: (body) => (body.profile.answers?.['domain.base'] ? pinned : { tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets: [] }) })
     await userEvent.type(await domainInput(), BASE)
     const item = (await screen.findByText(PINNED_LABEL)).closest('li')
     expect(item).toHaveTextContent(FRONTEND_URL)
@@ -252,6 +252,45 @@ describe('Foundations', () => {
       await userEvent.type(await domainInput(), BASE)
       const diff = within(await screen.findByRole('group', { name: DIFF_HEADING }))
       expect(diff.getByRole('group', { name: heading })).toHaveTextContent(line)
+    })
+
+    describe('an inherited Stage 6 question', () => {
+      const INHERITED = { id: 'identity.statuslist.serverDomain', label: 'Status list server domain', stage: StageId.Configuration }
+      const statusHost = (base: unknown) => `status.${String(base)}`
+      // The server's DerivedDiff entry for the question, which follows the domain unless `kept` overrides it on Stage 6.
+      const inheritingRender = (kept?: string) => {
+        let prev: RenderBody['profile'] | undefined
+        return (body: RenderBody): RenderResult => {
+          const was = prev?.answers?.['domain.base']
+          const now = body.profile.answers?.['domain.base']
+          prev = body.profile
+          const moved = was !== undefined && was !== now
+          return {
+            tree: { leaves: [] },
+            diff: { groups: [] },
+            derived: {
+              rederived: moved && kept === undefined ? [{ ...INHERITED, before: statusHost(was), after: statusHost(now) }] : [],
+              pinned: moved && kept !== undefined ? [{ ...INHERITED, kept, before: statusHost(was), after: statusHost(now) }] : [],
+            },
+            pins: [],
+            findings: [],
+            secrets: [],
+          }
+        }
+      }
+      const NAMED = stageLabelText(stageNumber(StageId.Configuration), INHERITED.label)
+
+      it.each<[string, string | undefined, string, string]>([
+        ['lists it by its label under re-derived while unanswered', undefined, REDERIVED_HEADING, `${NAMED}: ${statusHost(OLD_BASE)} → ${statusHost(BASE)}`],
+        ['lists it under pinned once overridden', HAND_HOST, PINNED_HEADING, `${NAMED}: keeps ${HAND_HOST}, would have become ${statusHost(BASE)}`],
+      ])('on a domain change %s', async (_name, kept, heading, line) => {
+        const fetchMock = renderFoundations(withValues({ 'domain.base': OLD_BASE }), { render: inheritingRender(kept) })
+        await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/api/render')).toHaveLength(1))
+        await userEvent.clear(await domainInput())
+        await userEvent.type(await domainInput(), BASE)
+        const diff = within(await screen.findByRole('group', { name: DIFF_HEADING }))
+        expect(await diff.findByRole('group', { name: heading })).toHaveTextContent(line)
+      })
     })
 
     const OFF = { 'identity.issuer': { enabled: false, source: 'user' as const } }

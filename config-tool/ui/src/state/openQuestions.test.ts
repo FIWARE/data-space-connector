@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PageStatus, type FeatureQuestions, type Page, type Question } from '../api/configuration'
 import { emptyAnswers, Environment, TargetType, type Target } from './answers'
-import { configurationIssues, FIELD_IDS, fieldStage, openQuestions, ROLE_QUESTION, roleIssues, targetIssues, type FieldId, type QuestionId } from './openQuestions'
+import { configurationIssues, FIELD_IDS, fieldStage, openQuestions, ROLE_QUESTION, roleIssues, sourceFieldId, targetIssues, type FieldId, type QuestionId } from './openQuestions'
 import { initialState, type AppState } from './reducer'
 import { StageId } from './stageIds'
 
@@ -62,6 +62,19 @@ describe('openQuestions', () => {
   })
 })
 
+describe('sourceFieldId', () => {
+  it.each([
+    ['target.environment', 'target.environment'],
+    ['target.release', 'target.releaseName'],
+    ['target.namespace', 'target.namespace'],
+    ['infra.postgres.mode', 'infrastructure.postgres'],
+    ['infra.postgres.host.scorpio', 'infrastructure.postgres.host.scorpio'],
+    ['host.statusList', 'answers.host.statusList'],
+  ])('maps %s to %s', (id, field) => {
+    expect(sourceFieldId(id)).toBe(field)
+  })
+})
+
 describe('targetIssues', () => {
   it.each<[string, Partial<Target>, FieldId[], number, number]>([
     ['complete', {}, [], 0, 0],
@@ -85,7 +98,7 @@ describe('roleIssues', () => {
 
 describe('configurationIssues', () => {
   const RATIO = 'obs.tracing.ratio'
-  const RATIO_QUESTION: Question = { answerId: RATIO, id: 'ratio', label: 'Ratio', help: '', type: 'number', options: [], default: null, minimum: null, required: false, docs: '', renders: [] }
+  const RATIO_QUESTION: Question = { answerId: RATIO, id: 'ratio', label: 'Ratio', help: '', type: 'number', options: [], default: null, minimum: null, required: false, docs: '', renders: [], inheritsFrom: null }
   const TRACING: FeatureQuestions = {
     feature: 'obs.tracing',
     title: 'Tracing',
@@ -94,7 +107,7 @@ describe('configurationIssues', () => {
     keys: [],
     questions: [RATIO_QUESTION],
   }
-  const PAGE: Page = { feature: TRACING.feature, questions: [RATIO], answered: [RATIO], kept: [], underived: [], missing: [], status: PageStatus.Configured }
+  const PAGE: Page = { feature: TRACING.feature, questions: [RATIO], answered: [RATIO], kept: [], underived: [], inherited: [], overridden: [], missing: [], status: PageStatus.Configured }
 
   it.each<[string, readonly Page[] | undefined, number]>([
     ['on a page', [PAGE], 1],

@@ -47,17 +47,38 @@ export interface ChangeGroup {
   changes: Change[]
 }
 
-/** A given answer that overrides a default derived from other answers, mirroring `render.HandSetAnswer`. */
-export interface HandSetAnswer {
+/** An answer id named for the UI with its bundle label and stage, mirroring the server's `answerLabel`; `label` is
+ *  empty for an id the bundle does not know. */
+export interface AnswerLabel {
   id: string
+  label: string
+  stage: StageId
+}
+
+/** Whether a pin is a given answer or a hand edit of the loaded file, mirroring `render.PinKind`. */
+export const PinKind = { Answer: 'answer', Leaf: 'leaf' } as const
+export type PinKind = (typeof PinKind)[keyof typeof PinKind]
+
+/** One value that no longer follows what it derives from, mirroring the server's `pinBody` (ADR 0035). `id` is set on
+ *  an answer pin, `path` on a leaf pin; `inherited` is what applies without the pin, "" when nothing derives. */
+export interface Pin {
+  kind: PinKind
+  id?: string
+  path?: string
+  /** The kept value; null for a leaf whose loaded node is no scalar. */
   value: unknown
-  /** What the default gives now; empty when it would derive nothing. */
-  derived: string
+  inherited: unknown
+  sources: AnswerLabel[]
+  foundation: string
+  label: string
+  stage: StageId
 }
 
 /** An unanswered derived answer whose resolved value changed, mirroring `render.DerivedChange`; null is unresolved. */
 export interface DerivedChange {
   id: string
+  label: string
+  stage: StageId
   before: unknown
   after: unknown
 }
@@ -66,6 +87,8 @@ export interface DerivedChange {
  *  empty when nothing derives. */
 export interface PinnedAnswer {
   id: string
+  label: string
+  stage: StageId
   kept: unknown
   before: string
   after: string
@@ -122,7 +145,7 @@ export interface RenderResult {
   tree: { leaves: Leaf[]; withheld?: Withheld[]; truncated?: Record<string, number> }
   diff: { groups: ChangeGroup[] }
   derived: AnswerDiff
-  handSet: HandSetAnswer[]
+  pins: Pin[]
   findings: Finding[]
   secrets: RequiredSecret[]
 }
