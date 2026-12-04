@@ -51,7 +51,7 @@ func TestPinnedHostsSurviveSaveAndOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := render.HandSet(b, opened)
+	got, err := render.HandSet(b, opened, model.Bundle{})
 	if err != nil {
 		t.Fatal(err)
 	}

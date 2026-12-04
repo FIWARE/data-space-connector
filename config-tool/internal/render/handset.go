@@ -17,9 +17,9 @@ type HandSetAnswer struct {
 // HandSet lists p's given answers whose foundation derives its default from other answers, in
 // FoundationOrder. A constant default (a choice's) is left out: picking it is not pinning. Unlike
 // Provenance.Pinned, which marks a hand edit of a loaded file, this is about answers. Synthetic infra.* answers
-// belong to Stage 4 and are left out.
-func HandSet(b model.Bundle, p profile.Profile) ([]HandSetAnswer, error) {
-	r, err := resolve(b, p)
+// belong to Stage 4 and are left out, and so is an answer p's role over catalogue cat silences (ADR 0035).
+func HandSet(b model.Bundle, p profile.Profile, cat model.Bundle) ([]HandSetAnswer, error) {
+	r, err := resolveGated(b, p, cat)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +27,7 @@ func HandSet(b model.Bundle, p profile.Profile) ([]HandSetAnswer, error) {
 	for _, id := range b.FoundationOrder() {
 		v, ok := p.Answers[id]
 		f, _ := b.Foundation(id)
-		if !ok || model.IsInfraID(id) || !f.HasDefault() || len(f.DefaultRefs()) == 0 {
+		if !ok || model.IsInfraID(id) || !f.HasDefault() || len(f.DefaultRefs()) == 0 || r.silenced(f) {
 			continue
 		}
 		d, err := derived(f, r)

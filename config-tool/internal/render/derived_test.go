@@ -125,6 +125,10 @@ func TestDerivedDiffPinsEachHost(t *testing.T) {
 				f, _ := b.Foundation(id)
 				switch {
 				case id == pin.ID:
+				case id == serverDomainID && pin.ID != hostStatusList:
+					src, _ := b.Foundation(hostStatusList)
+					want.Rederived = append(want.Rederived, DerivedChange{ID: id,
+						Before: hostOn(t, b, src, referenceDomain), After: hostOn(t, b, src, otherDomain)})
 				case id == didValueID && pin.ID != hostDIDID:
 					want.Rederived = append(want.Rederived, DerivedChange{ID: id,
 						Before: didWebMethod + ":" + referenceDomain, After: didWebMethod + ":" + otherDomain})
@@ -133,7 +137,7 @@ func TestDerivedDiffPinsEachHost(t *testing.T) {
 						Before: hostOn(t, b, f, referenceDomain), After: hostOn(t, b, f, otherDomain)})
 				}
 			}
-			got, err := DerivedDiff(b, onProvider(prev), onProvider(next))
+			got, err := DerivedDiff(b, onProvider(prev), onProvider(next), model.Bundle{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +188,7 @@ func TestDerivedDiff(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := DerivedDiff(tc.bundle, tc.prev, tc.next)
+			got, err := DerivedDiff(tc.bundle, tc.prev, tc.next, model.Bundle{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -220,7 +224,7 @@ func TestDerivedDiffDID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			prev := merge(map[string]any{domainBase: referenceDomain}, tc.pinned)
 			next := merge(map[string]any{domainBase: otherDomain}, tc.pinned)
-			got, err := DerivedDiff(b, onProvider(prev), onProvider(next))
+			got, err := DerivedDiff(b, onProvider(prev), onProvider(next), model.Bundle{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -252,7 +256,7 @@ func TestDerivedDiffErrors(t *testing.T) {
 		"prev": {undeclared, {domainBase: domain}},
 		"next": {{domainBase: domain}, undeclared},
 	} {
-		if _, err := DerivedDiff(b, onProvider(pair[0]), onProvider(pair[1])); err == nil {
+		if _, err := DerivedDiff(b, onProvider(pair[0]), onProvider(pair[1]), model.Bundle{}); err == nil {
 			t.Errorf("DerivedDiff accepted an undeclared answer in %s", name)
 		}
 	}
@@ -351,7 +355,7 @@ func TestDerivedDiffResourceProfile(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := DerivedDiff(b, on(profile.EnvDevelopment, tc.answers), on(profile.EnvProduction, tc.answers))
+			got, err := DerivedDiff(b, on(profile.EnvDevelopment, tc.answers), on(profile.EnvProduction, tc.answers), model.Bundle{})
 			if err != nil {
 				t.Fatal(err)
 			}

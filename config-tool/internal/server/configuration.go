@@ -120,6 +120,7 @@ func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
 		pg := &pages[i]
 		pg.Questions, pg.Answered, pg.Kept = nonNil(pg.Questions), nonNil(pg.Answered), nonNil(pg.Kept)
 		pg.Underived, pg.Missing = nonNil(pg.Underived), nonNil(pg.Missing)
+		pg.Inherited, pg.Overridden = nonNil(pg.Inherited), nonNil(pg.Overridden)
 	}
 	writeJSON(w, pagesResponse{Pages: nonNil(pages), NeedConfiguration: configuration.NeedConfiguration(pages)})
 }

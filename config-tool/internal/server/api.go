@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/version"
@@ -172,11 +174,31 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	default:
+		markInherited(bundles, &res.Report)
 		s.loadMu.Lock()
 		s.loaded = res
 		s.resetRender()
 		s.loadMu.Unlock()
 		writeJSON(w, res.Report)
+	}
+}
+
+// markInherited flags the answers of r that equal their inherited value over r's own answers alone, as a fresh load
+// seeds them into empty answers. An answer is left unflagged, so it is seeded as a pin, when the render cannot
+// resolve the file's answers; the render then reports why.
+func markInherited(bundles []model.Bundle, r *load.Report) {
+	b := findBundle(bundles, r.Chart, r.ChartVersion)
+	if b == nil {
+		return
+	}
+	p := profile.Profile{Model: profile.ModelRef{Chart: r.Chart, Version: r.ChartVersion}}
+	p.Target.Chart = r.Chart
+	ids, err := render.InheritedAnswers(*b, p, *r)
+	if err != nil {
+		return
+	}
+	for i := range r.Answers {
+		r.Answers[i].Inherited = slices.Contains(ids, r.Answers[i].ID)
 	}
 }
 

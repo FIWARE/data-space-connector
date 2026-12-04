@@ -46,7 +46,7 @@ func TestHandSet(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := HandSet(tc.bundle(t), profile.Profile{Answers: tc.answers})
+			got, err := HandSet(tc.bundle(t), profile.Profile{Answers: tc.answers}, model.Bundle{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +58,7 @@ func TestHandSet(t *testing.T) {
 }
 
 func TestHandSetErrors(t *testing.T) {
-	_, err := HandSet(modelFixture(t, didFixture), profile.Profile{Answers: map[string]any{"nope": "x"}})
+	_, err := HandSet(modelFixture(t, didFixture), profile.Profile{Answers: map[string]any{"nope": "x"}}, model.Bundle{})
 	if err == nil {
 		t.Error("HandSet accepted an answer the bundle does not declare")
 	}
@@ -92,7 +92,7 @@ func TestHandSetResourceProfile(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Target: profile.Target{Environment: profile.EnvProduction}, Answers: tc.answers}
-			got, err := HandSet(b, p)
+			got, err := HandSet(b, p, model.Bundle{})
 			if err != nil {
 				t.Fatal(err)
 			}
