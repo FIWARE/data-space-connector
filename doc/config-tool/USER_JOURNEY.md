@@ -310,8 +310,15 @@ Each page is an entry in the rail, and every field has *Ask later*. A question's
 pre-filled, so an unanswered question writes no key. A page is *using defaults*, *incomplete* (a required question is
 unanswered) or *configured*. With a role, a feature that is off contributes no key at all, its Stage 3 and Stage 4
 targets included ([ADR 0034](../adr/0034-config-tool-feature-configuration.md),
-[Configuring a feature](FEATURE_MODEL.md#configuring-a-feature)). Inherited fields and *Advanced* come with US-5.4
-and US-5.7.
+[Configuring a feature](FEATURE_MODEL.md#configuring-a-feature)). *Advanced* comes with US-5.7.
+
+An inherited field ([ADR 0035](../adr/0035-config-tool-inherited-fields.md),
+[Inherited fields](FEATURE_MODEL.md#inherited-fields)) shows its value with *inherited from Stage N · <source>*. The
+source label links to that field. While the field follows its source it is written with the source's value, so a
+required inherited question counts as answered. *Override* turns a different value into the field's own answer, which
+carries a `pinned` badge and no longer follows the source, and *Reset to inherited* gives the inherited value back.
+Changing the source in Stage 3 lists the field under *re-derived*, or under *pinned, not updated* once it is
+overridden. The shipped inherited field is the status list server domain, which follows `host.statusList`.
 
 The heaviest page is **credential issuance**: the Keycloak realm, its clients, the credential
 types the data space defined (from stage 3), the claims each one carries, and the users or
@@ -322,7 +329,9 @@ pre-seeded, not 40 scalar fields; see the [mockup](MOCKUPS.md#s6b--feature-confi
 
 Three panes ([mockup](MOCKUPS.md#s7--review-and-generate)):
 
-- **Summary** — role, features on/off, infrastructure modes, open questions.
+- **Summary** — role, features on/off, infrastructure modes, open questions, and every pin: overridden hosts and
+  inherited fields with *Reset*, plus the hand-edited keys of the loaded file, which are reset by editing the file
+  and loading it again ([ADR 0035](../adr/0035-config-tool-inherited-fields.md#8-leaf-pins-are-reported-not-reset)).
 - **Validation** — errors (block generation), warnings (do not), information. Four layers:
   schema, cross-field rules, a real `helm template` render, and — with a cluster target —
   cluster preflight. The rules are listed in

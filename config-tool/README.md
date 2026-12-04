@@ -186,6 +186,14 @@ The value then lives in the saved `.dscprofile.yaml`, so the CLI sees it too. A 
 it, and a CLI `generate` on it stops at the TIR rule (see [Rules and findings](#rules-and-findings)) until the profile
 is opened and saved once in the GUI.
 
+A seeded value of an [inherited question](#inherited-fields) that equals the value it inherits would pin nothing, so it
+is not seeded ([ADR 0035](../doc/adr/0035-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
+`render.InheritedAnswers` alone decides this. It judges only the answers the seed adds, against the merged answers, so
+a saved override always survives open. `POST /api/load` marks those report answers `inherited: true`, judged against
+the file's own answers, and the UI skips them on a fresh load only. A root-change re-read seeds every answer not given
+yet. `POST /api/profile/open` drops them after seeding, judged against the opened profile, so `target.*` and `infra.*`
+sources resolve.
+
 ## Profiles
 
 A `.dscprofile.yaml` is the tool's whole state: the answers, the open questions and a reference to
@@ -364,8 +372,9 @@ from the derived value pins the host: it becomes a given answer in the profile, 
 value when the base domain changes. *Reset to derived* drops the answer and shows the derived value again. Pinning
 needs no profile field, so it survives save and open. After a base change the diff lists the *Re-derived* answers
 (`before → after`) and the answers that are *pinned, not updated* (the kept value and what it would have become).
-Review lists every given answer that overrides a derived default with the label *pinned, not updated* and the value
-it would take if derived. A host whose `features` are off is hidden, unless it is pinned or a finding names it.
+Review lists every pin, each with its value, what it would take if derived, links to its sources and *Reset* (see
+[Inherited fields](#inherited-fields)). The diff and Review name each answer by the label and stage the server
+sends, so a Stage 6 field moved by a base change reads *Stage 6 · Status list server domain*. A host whose `features` are off is hidden, unless it is pinned or a finding names it.
 There is no path-prefix scheme: every host is a sub-domain of the base domain. Pinning `host.verifier` or `host.did`
 moves the ingress host and the URLs, but not the TLS certificate and its key, which stay with US-8.11.
 
@@ -507,12 +516,18 @@ fan-out (`targets`, `count`, sorted `components`), transitive through derived ho
 `{profile, sourceSha256, scan, reconfigure}` (`scan` and `reconfigure` optional; see
 [Cluster-wide ownership](#cluster-wide-ownership); 422 with field errors when the profile does not validate, or when the sha is not the
 loaded file's), renders it with the load the sha names as the overrides layer (none when it is empty, as on save) and
-returns `{tree, diff, derived, handSet, findings, secrets}`. `tree.withheld` lists the mechanisms that did not
+returns `{tree, diff, derived, pins, findings, secrets}`. `tree.withheld` lists the mechanisms that did not
 render, and `secrets` (`{namespace, name, keys, purpose}`, from `requirements.Secrets`) the Secrets the values reference; rows that name the same Secret merge their keys into one entry, which keeps the first row's purpose. `derived` (`render.DerivedDiff`) lists the answers whose default
 derives from other answers and whose value moved since the previous render: `rederived` (`{id, before, after}`, not
-given) and `pinned` (`{id, kept, before, after}`, given, so kept). Its baseline is dropped on a load, a profile open, a
-source change and a model change, which return empty lists. `handSet` lists the given answers that override a derived
-default, with the value they would derive. The diff groups `added`, `changed`, `removed` and `pinned` entries by foundation, against the
+given) and `pinned` (`{id, kept, before, after}`, given, so kept), each with its `label` and `stage`. Its baseline is
+dropped on a load, a profile open, a source change and a model change, which return empty lists. `pins`
+(`render.Pins`, ADR 0035) lists the answer pins in `FoundationOrder` and then the leaf pins in tree order, each
+`{kind: answer|leaf, id|path, value, inherited, sources, foundation, label, stage}`, with every source as
+`{id, label, stage}`. An answer pin is a given answer of a foundation whose default reads other answers (`infra.*`
+excluded); `sources` holds those refs, reserved ones and condition ids included, so an answered `resources.profile`
+is a pin of `target.environment`. A leaf pin's `sources` are the answers its target reads. `derived` and the answer
+pins skip a foundation the render silences (every one of its targets dropped by a feature gate); its answer stays
+given. The diff groups `added`, `changed`, `removed` and `pinned` entries by foundation, against the
 previous render of the same source. A load, a profile open or a render of another source resets that baseline. A
 pinned leaf is reported only when its rendered value changes (ADR 0020 §7-8).
 
@@ -1196,7 +1211,7 @@ the chart defaults apply and links the guide. With no feature on, Stage 6 says s
   feature plus every feature holding an answered question, e.g. one recognized from a loaded file. No answer that
   renders lacks a page.
 - **Status.** `defaults` (no question answered or kept, or no questions), `incomplete` (a `required` question is
-  neither answered nor kept) or `configured`. Review's *Feature configuration* section lists each page with its status,
+  neither answered, kept nor inherited) or `configured`. An inherited value satisfies `required` but configures nothing. Review's *Feature configuration* section lists each page with its status,
   so an untouched feature reads *using defaults*, and names the missing, answered, kept and underived questions.
 - **Counter.** A page *needs configuration* while it has questions and is not `configured`. Stage 5 puts a ● before
   the title of each such feature, the Stage 6 rail entry carries the same ●, and the line under the feature list reads
@@ -1210,10 +1225,31 @@ the chart defaults apply and links the guide. With no feature on, Stage 6 says s
 
 `GET /api/configuration?chart=&version=` lists, per feature of the bundle's chart in catalogue order, `feature`,
 `title`, `summary`, `docs`, `keys` and `questions` (`answerId`, `id`, `label`, `help`, `type`, `options`, `default`,
-`minimum`, `required`, `docs`, `renders`). `POST /api/configuration` takes `profile` and `sourceSha256` and returns
-`pages` (`feature`, `questions`, `answered`, `kept`, `underived`, `missing`, `status`, all answer ids in question order)
-and `needConfiguration`. It has no side effects; a profile the render refuses is 422. Core package
+`minimum`, `required`, `docs`, `renders`, and `inheritsFrom` as `{id, label, stage}` or `null`). `POST /api/configuration`
+takes `profile` and `sourceSha256` and returns `pages` (`feature`, `questions`, `answered`, `kept`, `underived`,
+`inherited`, `overridden`, `missing`, `status`, all answer ids in question order) and `needConfiguration`. It has no side effects; a profile the render refuses is 422. Core package
 `internal/configuration` computes the pages.
+
+### Inherited fields
+
+A question with `inheritsFrom` follows a Stage 3 or Stage 4 answer
+([ADR 0035](../doc/adr/0035-config-tool-inherited-fields.md)). The loader compiles it into the derived default
+`{{ .<source> }}`, so it renders, diffs and pins like a derived host (`ui/src/chrome/PinnableField.tsx` serves both).
+The field shows the value with *inherited from Stage N · <source>*, a link to the source field. *Override* makes a
+different value the question's answer (the pin, with a `pinned` badge and *would be … if inherited*), and
+*Reset to inherited* drops it. While the source is unanswered the field says it inherits once that answer is given.
+A kept loaded value shows as a plain *kept* field.
+
+- **Render.** An unanswered inherited question writes its key once the source resolves. It writes nothing while the
+  source is unresolved or its value fails the question's type.
+- **Pages and Review.** A page lists `inherited` and `overridden` questions, and Review's *Feature configuration*
+  section names them. Review's pin list (`Pins.tsx`) shows answer pins and the hand-edited leaves of the loaded file,
+  each with source links and *go ↗*. An answer pin has *Reset*. A leaf pin says *kept from the loaded file — change or
+  remove the key there and load it again*, because the profile never copies the file's overrides (ADR 0015).
+  A source maps to its field: a reserved ref to Stage 1 (`target.release` → the release name), `infra.*` to Stage 4,
+  any other id to its answer field.
+- **Gated.** While the question's feature is off, its override is neither diffed nor listed, but stays in the
+  profile.
 
 ### Feature gating
 
@@ -1250,6 +1286,7 @@ its type.
 | `id`, `label`, `help` | `id` is unique in the feature; `enabled` is reserved for the feature's toggle answer |
 | `type` | `string`, `url` (http or https, no user info), `bool`, `number`, `integer`, `enum` (with `options`), `stringList` or `secretRef` (a Secret name) |
 | `default` | The chart default, display only: an unanswered question writes no key; a test checks it against `values.yaml` |
+| `inheritsFrom` | A string-typed Stage 3 or `infra.*` foundation id. The question derives its value from it and an unanswered one writes it ([Inherited fields](#inherited-fields)). Only on `string`, `url`, `enum` and `secretRef`, never with `default` |
 | `minimum` | For `number` and `integer`; checked on the answer and by the loader |
 | `required` | Unanswered, the page is `incomplete` and the question is open |
 | `docs` | Optional deep link for the field |
@@ -1257,7 +1294,7 @@ its type.
 
 The loader refuses a question on a feature of another chart (trust-anchor questions are a follow-up), an answer id
 that equals or prefixes a foundation id, a synthetic id, a reserved ref or another question's, and a scalar question
-without its `stage: configuration` recognize rule. Shipped: `identity.statuslist` (signing and its Secret),
+without its `stage: configuration` recognize rule. Shipped: `identity.statuslist` (signing, its Secret and the server domain, which inherits `host.statusList`),
 `contract.tmforum` (all-in-one, broker URL), `dsp.edc` (EDC and IdentityHub replicas), `dsp.config` (supported
 models, protocols and authentication protocols), `obs.tracing` (sampler, its argument, propagators) and
 `obs.traceStore` (retention). `identity.did`, `data.scorpio`, `dsp.rainbow` and `obs.metrics` have none, because
@@ -1267,7 +1304,9 @@ nothing they decide is in this chart's values or outside Stages 3 and 4.
 `access.verification`'s `keys` to its own components (so the shared `managedPostgres` stays unowned), and gates the
 operator cluster's Scorpio and status-list database targets on `data.scorpio` and `identity.statuslist`. Revision 36
 adds the `url` question type and declares `contract.tmforum`'s broker URL with it, so an answer with user info is
-refused.
+refused. Revision 37 adds `identity.statuslist.serverDomain` with `inheritsFrom: host.statusList` and its recognize
+rule. The `statusListServer.env.serverDomain` target moves to it from `host.statusList`, so an unanswered profile
+renders the same file.
 
 ## Try it locally
 

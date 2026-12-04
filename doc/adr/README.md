@@ -38,6 +38,7 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0032](0032-config-tool-feature-catalogue.md) | Features write declared leaves, share Stage 5's state, defer to mode targets, and name only keys their chart declares | Accepted | |
 | [0033](0033-config-tool-feature-resolution.md) | Resolve feature toggles over requires and conflicts in a pure core, ask before turning off or overriding the file, and send unmet needs to Stage 4 | Accepted | |
 | [0034](0034-config-tool-feature-configuration.md) | Configure each enabled feature on its own Stage 6 page, render only what is on, and write no key for an unanswered question | Accepted | |
+| [0035](0035-config-tool-inherited-fields.md) | Compile an inherited field into a derived default, pin it with a given answer, and report every pin in one list | Accepted | |
 
 ADRs 0002 and 0003 constrain the consent-facade's own API, so they are **mirrored** in
 [consent-facade](https://github.com/SEAMWARE/consent-facade) under `doc/adr/` with the same numbers. This repository holds the
@@ -47,4 +48,4 @@ Design document ADRs 0001-0005 belong to:
 [`../CONSENT_MANAGEMENT.md`](../CONSENT_MANAGEMENT.md). ADR 0006 belongs to
 [`../deployment-integration/eidas/README.md`](../deployment-integration/eidas/README.md). ADR 0007 belongs to
 [`../deployment-integration/local-deployment/LOCAL.MD`](../deployment-integration/local-deployment/LOCAL.MD). ADRs 0009 to
-0034 belong to [`../config-tool/`](../config-tool/README.md).
+0035 belong to [`../config-tool/`](../config-tool/README.md).

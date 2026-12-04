@@ -186,7 +186,7 @@ and the Secrets list skip what the `features` gate drops. Without a role nothing
 
 | Feature | Questions |
 |---|---|
-| `identity.statuslist` | signing on/off, the signing key's Secret |
+| `identity.statuslist` | signing on/off, the signing key's Secret, the server domain (inherited from `host.statusList`) |
 | `contract.tmforum` | all-in-one deployment, the NGSI-LD broker URL |
 | `dsp.edc` | EDC and IdentityHub replicas |
 | `dsp.config` | supported models, protocols and authentication protocols (lists) |
@@ -194,8 +194,26 @@ and the Secrets list skip what the `features` gate drops. Without a role nothing
 | `obs.traceStore` | trace retention |
 | `identity.did`, `data.scorpio`, `dsp.rainbow`, `obs.metrics` | none: their settings are Stages 3 and 4 or not in this chart's values |
 
-Trust-anchor features (`ta.*`) have no questions yet; issuance (US-5.5), policies and protected services (US-5.6), the
-inherited affordance (US-5.4) and *Advanced* (US-5.7) come later.
+Trust-anchor features (`ta.*`) have no questions yet; issuance (US-5.5), policies and protected services (US-5.6) and
+*Advanced* (US-5.7) come later.
+
+### Inherited fields
+
+A question may declare `inheritsFrom: <foundation id>` ([ADR 0035](../adr/0035-config-tool-inherited-fields.md)). It
+then derives its value from that Stage 3 or Stage 4 answer, as a host derives from the base domain: unanswered, it
+writes the source's value, so the exception to "an unanswered question writes no key" is deliberate. The field shows
+the value as *inherited from Stage N · <source>* with a link to the source. *Override* turns a different value into
+the question's own answer, which is the pin, and *Reset to inherited* drops it. There is no profile field for a pin,
+so it survives save and open. Only `string`, `url`, `enum` and `secretRef` questions may inherit, and only from a
+string-typed foundation that is not a question; `inheritsFrom` excludes `default`. Loading a file whose value equals
+the inherited one pins nothing, while a different value loads as an override. The shipped use is
+`identity.statuslist.serverDomain` ← `host.statusList`.
+
+Review lists every pin in one list: derived hosts, inherited fields and the hand-edited leaves of the loaded file, each
+with its value, what it would be without the pin, and links to its sources. Answer pins have *Reset*. A leaf pin is
+reset by changing or removing the key in the file and loading it again, because the profile never copies the file's
+overrides ([ADR 0015](../adr/0015-config-tool-profile.md)). A pin whose feature is off is not listed, but its answer is
+kept and listed again once the feature is back on.
 
 ## Role presets
 
@@ -289,7 +307,8 @@ The other rows are design.
 
 Each one renders through a declared function, so a change at stage 3 re-renders every
 dependent key and the review diff shows all of them. A key the user pinned by hand (an
-override) is **not** re-rendered; it is listed as *pinned, not updated* so the user can decide.
+override) is **not** re-rendered; it is listed as *pinned, not updated* so the user can decide. The same holds for a
+Stage 6 field that inherits the value ([Inherited fields](#inherited-fields)).
 
 ## Integration modes
 
