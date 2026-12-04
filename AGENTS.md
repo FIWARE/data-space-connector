@@ -279,6 +279,10 @@ pom.xml                       # drives local-deploy + integration tests
   a target whose `features` holds an off feature is dropped from render and rules (only the `whenDisabled: render` switch
   stays). Core `internal/configuration` orders one Stage 6 page per enabled feature (`resolve.Graph.Order`) with status
   `defaults`/`incomplete`/`configured`.
+- US-5.4 (#140, planned, ADR 0035): question `inheritsFrom: <foundation id>` compiles to the derived default
+  `{{ .<id> }}`, so render/`HandSet`/`DerivedDiff` treat it like a US-3.4 host: a given answer is the pin (no profile
+  field), deleting it resets. An unanswered inherited question writes its key. `render.Pins` replaces `HandSet` as the
+  one pin report (answer pins + loaded leaf pins). Bundle use: `identity.statuslist.serverDomain` ← `host.statusList`.
 
 ## Documentation
 
