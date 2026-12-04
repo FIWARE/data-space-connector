@@ -219,6 +219,8 @@ func TestRequiresCredentials(t *testing.T) {
 		{method: http.MethodPost, path: "/api/profile/open"},
 		{method: http.MethodPost, path: "/api/render"},
 		{path: "/api/foundations"},
+		{path: "/api/configuration"},
+		{method: http.MethodPost, path: "/api/configuration"},
 		{method: http.MethodPost, path: "/api/validate"},
 		{method: http.MethodPost, path: "/api/load"},
 		{path: "/api/roles"},
