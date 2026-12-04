@@ -115,7 +115,8 @@ declare an id, so the switched profile always validates. The trust-anchor bundle
   list it means compacting the indices of the enabled elements, because a gap would emit nothing (§4).
   Resolved by [ADR 0034](0034-config-tool-feature-configuration.md) § 4 for profiles with a role.
 - A leaf that carries the domain only because local k3s resolves it through nip.io is not a public host and is
-  not a target: `tpp.transfers.host` is TPP's in-cluster back-channel to Rainbow, left to the DSP feature page.
+  not a target: `tpp.transfers.host` is TPP's in-cluster back-channel to Rainbow. No Stage 6 question covers it
+  ([ADR 0034](0034-config-tool-feature-configuration.md)), so it is left to the DSP page's Advanced section (US-5.7).
 
 ## Alternatives
 

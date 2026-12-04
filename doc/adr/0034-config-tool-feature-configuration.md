@@ -4,8 +4,9 @@
 **Date:** 2026-12-04
 **Applies to:** the configuration tool (`dsc-config`), `FIWARE/data-space-connector`
 **Context doc:** [`../config-tool/FEATURE_MODEL.md`](../config-tool/FEATURE_MODEL.md#configuring-a-feature)
-**Amends:** [ADR 0020](0020-config-tool-foundations-render.md) (consequences), [ADR 0023](0023-config-tool-pinned-hosts.md) (§ 4),
-[ADR 0027](0027-config-tool-databases.md) (§ 5)
+**Amends:** [ADR 0020](0020-config-tool-foundations-render.md) (consequences), [ADR 0021](0021-config-tool-l2-rules.md),
+[ADR 0023](0023-config-tool-pinned-hosts.md) (§ 4), [ADR 0027](0027-config-tool-databases.md) (§ 5),
+[ADR 0028](0028-config-tool-cluster-scan.md), [ADR 0030](0030-config-tool-external-dependencies.md)
 
 ## Context
 

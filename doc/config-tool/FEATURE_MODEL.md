@@ -251,7 +251,8 @@ carries the domain: it is either a target or a row of an exclusion table naming 
 the `dataspace.tirAddress` target, which carries the domain without deriving from it. The excluded rows are the
 verifier's trusted participant lists (8, US-5.6, [ADR 0022](../adr/0022-config-tool-data-space-parameters.md#1-only-the-tir-address-renders)),
 the APISIX `routes[*].host` (18, US-5.6), the realm clients (2, US-5.5), the dashboard's provider issuer and TPP's
-in-cluster transfer host (1 each, US-5.3). The other rows are design.
+in-cluster transfer host (1 each, US-5.7: no question covers them, so they stay chart keys for the Advanced section).
+The other rows are design.
 
 | Value | Example | Fans out to |
 |---|---|---|
@@ -280,8 +281,8 @@ in-cluster transfer host (1 each, US-5.3). The other rows are design.
 - `keycloak.signingKey.did`: US-5.5, the keystore block; emitted alone it breaks the realm key provider;
 - `identityhub.bootstrap.did` and `fdsc-edc.*.config.oid4vp.holder.kid`: US-8.11, because the chart's
   `assertHolderKid` ties the kid to the bootstrap DID and its `keyAlias`;
-- the realm's clients, users, client roles and credential mappers, and the env lists of the ODRL-PAP, the BAE proxy and
-  the dashboard's providers: US-5.3, US-5.5 and US-5.6.
+- the realm's clients, users, client roles and credential mappers: US-5.5; the env lists of the ODRL-PAP and the BAE
+  proxy: US-5.6; the dashboard's providers: US-5.7.
 
 Each one renders through a declared function, so a change at stage 3 re-renders every
 dependent key and the review diff shows all of them. A key the user pinned by hand (an
