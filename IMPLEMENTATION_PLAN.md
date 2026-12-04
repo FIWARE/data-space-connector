@@ -250,6 +250,9 @@ Add a pure core package `config-tool/internal/configuration`, importing `model`,
   answered question. They come in `Order`. The `Status` constants are `defaults`/`incomplete`/`configured`; kept
   counts as answered.
   `NeedConfiguration(pages) int` counts the pages that have questions and are not `configured`.
+  As built: a missing `required` question ranks first, so an untouched page holding one is `incomplete`, not
+  `defaults`. Without a role a kept question admits its page like an answered one (a pinned leaf renders), and a
+  feature a chosen mode excludes never gets a page. A question both kept and answered is listed only in `Kept`.
 - Tests:
   - three enabled features give exactly three pages, in dependency order (e.g. `contract.management` after
     `contract.tmforum`);
