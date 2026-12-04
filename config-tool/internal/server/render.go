@@ -143,7 +143,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	handSet, err := render.HandSet(*b, p)
+	handSet, err := render.HandSet(*b, p, cat)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
@@ -166,7 +166,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	if s.lastRenderSHA != req.SourceSHA256 || s.lastProfile.Model != p.Model {
 		s.resetRender()
 	}
-	derived, err := render.DerivedDiff(*b, s.lastProfile, p)
+	derived, err := render.DerivedDiff(*b, s.lastProfile, p, cat)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return

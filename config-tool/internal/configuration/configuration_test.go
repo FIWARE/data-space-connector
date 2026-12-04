@@ -31,6 +31,10 @@ const (
 	issuer         = "identity.issuer"
 	keycloak       = "keycloak"
 	externalMode   = "external"
+	statusList     = "identity.statuslist"
+	serverDomain   = "identity.statuslist.serverDomain"
+	serverPath     = "statusListServer.env.serverDomain"
+	domainBase     = "domain.base"
 )
 
 var (
@@ -38,6 +42,9 @@ var (
 	modelsValue  = []any{"https://example.org/schemas/a.json"}
 	tracingAll   = []string{sampler, samplerArg, propagators}
 	modelsAll    = []string{models, "dsp.config.supportedProtocols", "dsp.config.authenticationProtocols"}
+	statusAll    = []string{"identity.statuslist.signing", "identity.statuslist.signingSecret", serverDomain}
+	withDomain   = map[string]any{domainBase: "example.org"}
+	overridden   = map[string]any{domainBase: "example.org", serverDomain: "status.example.net"}
 )
 
 func shipped(t *testing.T) []model.Bundle {
@@ -207,8 +214,9 @@ func TestPagesOff(t *testing.T) {
 // TestPageStatus classifies the questions of one page and derives its status (Decision 5 and 7).
 func TestPageStatus(t *testing.T) {
 	bs := shipped(t)
-	base := preset(t, bs, roleProvider, map[string]bool{tracing: true, dsConfig: true})
+	base := preset(t, bs, roleProvider, map[string]bool{tracing: true, dsConfig: true, statusList: true})
 	required := withRequired(t, bs, tracing, samplerArg)
+	requiredInherited := withRequired(t, bs, statusList, serverDomain)
 	cases := []struct {
 		name    string
 		feature string
@@ -261,6 +269,30 @@ func TestPageStatus(t *testing.T) {
 			name: "list underived then answered", feature: dsConfig, answers: map[string]any{models: modelsValue}, loaded: Loaded{Underived: []string{models}},
 			want: Page{Questions: modelsAll, Answered: []string{models}, Status: StatusConfigured},
 		},
+		{
+			name: "inherited source unresolved", feature: statusList,
+			want: Page{Questions: statusAll, Status: StatusDefaults},
+		},
+		{
+			name: "inherited", feature: statusList, answers: withDomain,
+			want: Page{Questions: statusAll, Inherited: []string{serverDomain}, Status: StatusDefaults},
+		},
+		{
+			name: "required inherited", feature: statusList, bundle: requiredInherited, answers: withDomain,
+			want: Page{Questions: statusAll, Inherited: []string{serverDomain}, Status: StatusDefaults},
+		},
+		{
+			name: "required inherited source unresolved", feature: statusList, bundle: requiredInherited,
+			want: Page{Questions: statusAll, Missing: []string{serverDomain}, Status: StatusIncomplete},
+		},
+		{
+			name: "overridden", feature: statusList, answers: overridden,
+			want: Page{Questions: statusAll, Answered: []string{serverDomain}, Overridden: []string{serverDomain}, Status: StatusConfigured},
+		},
+		{
+			name: "kept wins over inherited", feature: statusList, answers: withDomain, loaded: Loaded{Pinned: []string{serverPath}},
+			want: Page{Questions: statusAll, Kept: []string{serverDomain}, Status: StatusConfigured},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -279,7 +311,8 @@ func TestPageStatus(t *testing.T) {
 func equalPage(a, b Page) bool {
 	return a.Feature == b.Feature && a.Status == b.Status && slices.Equal(a.Questions, b.Questions) &&
 		slices.Equal(a.Answered, b.Answered) && slices.Equal(a.Kept, b.Kept) &&
-		slices.Equal(a.Underived, b.Underived) && slices.Equal(a.Missing, b.Missing)
+		slices.Equal(a.Underived, b.Underived) && slices.Equal(a.Missing, b.Missing) &&
+		slices.Equal(a.Inherited, b.Inherited) && slices.Equal(a.Overridden, b.Overridden)
 }
 
 // TestPagesWithoutRole: nothing is gated, so a page is a recorded-on feature or one whose question renders.
@@ -298,6 +331,8 @@ func TestPagesWithoutRole(t *testing.T) {
 		{name: "answered question", answers: map[string]any{models: modelsValue}, want: []string{dsConfig}},
 		{name: "kept question", loaded: Loaded{Pinned: []string{samplerPath}}, want: []string{tracing}},
 		{name: "underived question", loaded: Loaded{Underived: []string{models}}},
+		{name: "inherited question", answers: withDomain},
+		{name: "overridden question", answers: overridden, want: []string{statusList}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

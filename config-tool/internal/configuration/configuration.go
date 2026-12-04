@@ -26,8 +26,8 @@ const (
 	StatusConfigured Status = "configured"
 )
 
-// Page is the Stage 6 page of one feature. Every list holds answer ids in declared question order; Answered, Kept
-// and Underived are disjoint, and a kept question is not answered because the loaded value renders over an answer.
+// Page is the Stage 6 page of one feature. Every list holds answer ids in declared question order; Answered, Kept,
+// Underived and Inherited are disjoint, and a kept question is not answered because the loaded value renders over an answer.
 type Page struct {
 	Feature   string   `json:"feature"`
 	Questions []string `json:"questions"`
@@ -36,7 +36,12 @@ type Page struct {
 	Kept []string `json:"kept"`
 	// Underived are the questions a loaded marker lists but no leaf derived; they count as unanswered.
 	Underived []string `json:"underived"`
-	// Missing are the required questions neither answered nor kept.
+	// Inherited are the unanswered inherited questions whose source resolves; they satisfy Required but do not
+	// configure the page (ADR 0035).
+	Inherited []string `json:"inherited"`
+	// Overridden are the answered inherited questions, a subset of Answered.
+	Overridden []string `json:"overridden"`
+	// Missing are the required questions neither answered, kept nor inherited.
 	Missing []string `json:"missing"`
 	Status  Status   `json:"status"`
 }
@@ -74,7 +79,7 @@ func Pages(cat, b model.Bundle, p profile.Profile, loaded Loaded) ([]Page, error
 		if f.Chart != p.Target.Chart {
 			continue
 		}
-		pg, err := page(b, f.ID, answers, pinned, loaded.Underived)
+		pg, err := page(b, f.ID, p.Answers, answers, pinned, loaded.Underived)
 		if err != nil {
 			return nil, err
 		}
@@ -102,8 +107,8 @@ func NeedConfiguration(pages []Page) int {
 	return n
 }
 
-// page classifies the questions b declares on feature against the resolved answers and the loaded file.
-func page(b model.Bundle, feature string, answers map[string]any, pinned []roundtrip.Path, underived []string) (Page, error) {
+// page classifies the questions b declares on feature against the given and resolved answers and the loaded file.
+func page(b model.Bundle, feature string, given, answers map[string]any, pinned []roundtrip.Path, underived []string) (Page, error) {
 	pg := Page{Feature: feature}
 	i := slices.IndexFunc(b.Features, func(f model.Feature) bool { return f.ID == feature })
 	if i >= 0 {
@@ -114,16 +119,27 @@ func page(b model.Bundle, feature string, answers map[string]any, pinned []round
 				return Page{}, fmt.Errorf("configuration: %s: %w", id, err)
 			}
 			_, answered := answers[id]
+			inherited := false
+			// An inherited question resolves from its source; only a given answer overrides it.
+			if q.InheritsFrom != "" {
+				_, given := given[id]
+				inherited, answered = answered && !given, given
+			}
 			pg.Questions = append(pg.Questions, id)
 			switch {
 			case kept:
 				pg.Kept = append(pg.Kept, id)
 			case answered:
 				pg.Answered = append(pg.Answered, id)
+				if q.InheritsFrom != "" {
+					pg.Overridden = append(pg.Overridden, id)
+				}
+			case inherited:
+				pg.Inherited = append(pg.Inherited, id)
 			case slices.Contains(underived, id):
 				pg.Underived = append(pg.Underived, id)
 			}
-			if q.Required && !kept && !answered {
+			if q.Required && !kept && !answered && !inherited {
 				pg.Missing = append(pg.Missing, id)
 			}
 		}

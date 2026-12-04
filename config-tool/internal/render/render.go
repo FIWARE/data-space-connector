@@ -36,11 +36,10 @@ type Options struct {
 // writes nothing. It errors on an answer b does not declare, on a derived answer its type refuses and on a role the
 // catalogue lacks; an unanswered target, one whose requires are, or one whose When does not hold writes nothing.
 func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
-	r, err := resolve(b, p)
+	r, err := resolveGated(b, p, opts.Catalogue)
 	if err != nil {
 		return Tree{}, err
 	}
-	r.gated, r.ownersOff = p.FeatureGated(opts.Catalogue, b), p.OwnersOff(opts.Catalogue, b)
 	leaves := []Leaf{}
 	incomplete := map[string]bool{}
 	// replaced holds the paths a rendered replacing target writes; the replaced foundation leaf there is dropped.
@@ -156,6 +155,11 @@ func (r resolution) dropped(f model.CompiledFoundation, t model.CompiledTarget) 
 	return r.exclusion.Drops(t.Features, f.ID) || r.gatedOff(t)
 }
 
+// silenced reports whether f has targets and the render drops every one of them, so its answer writes nothing.
+func (r resolution) silenced(f model.CompiledFoundation) bool {
+	return len(f.Targets) > 0 && !slices.ContainsFunc(f.Targets, func(t model.CompiledTarget) bool { return !r.dropped(f, t) })
+}
+
 // gatedOff reports whether, while the profile's role gates the render, one of t's features is off or all its owners are.
 func (r resolution) gatedOff(t model.CompiledTarget) bool {
 	return r.gated != nil && r.gated(t.Features) || r.ownersOff != nil && r.ownersOff(t.Owners)
@@ -236,6 +240,16 @@ func resolve(b model.Bundle, p profile.Profile) (resolution, error) {
 		r.answers[id] = v
 		model.SetNested(r.ns, id, v)
 	}
+	return r, nil
+}
+
+// resolveGated is resolve plus the feature gates of p's role over catalogue cat; the zero cat gates nothing.
+func resolveGated(b model.Bundle, p profile.Profile, cat model.Bundle) (resolution, error) {
+	r, err := resolve(b, p)
+	if err != nil {
+		return resolution{}, err
+	}
+	r.gated, r.ownersOff = p.FeatureGated(cat, b), p.OwnersOff(cat, b)
 	return r, nil
 }
 

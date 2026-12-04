@@ -1,0 +1,59 @@
+# Inherited questions (ADR 0035): data.scorpio's serverDomain inherits the Stage 3 host.scorpio, secret the Stage 4
+# infra.database.credentials and name the release-derived name.scorpio. host.scorpio is read
+# back from its ingress host. The broker's external mode excludes data.scorpio.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [scorpio, postgres, broker]
+recognize:
+  - {path: scorpio.ingress.host, answer: host.scorpio, stage: foundations, kind: value}
+  - {path: scorpio.serverDomain, answer: data.scorpio.serverDomain, stage: configuration, kind: value}
+  - {path: scorpio.db.secret, answer: data.scorpio.secret, stage: configuration, kind: value}
+  - {path: scorpio.name, answer: data.scorpio.name, stage: configuration, kind: value}
+features:
+  - id: data.scorpio
+    title: Scorpio
+    summary: Context broker.
+    group: data
+    keys: [scorpio]
+    questions:
+      - {id: serverDomain, label: Server domain, type: string, inheritsFrom: host.scorpio, renders: [scorpio.serverDomain]}
+      - {id: secret, label: Database Secret, type: secretRef, inheritsFrom: infra.database.credentials, renders: [scorpio.db.secret]}
+      - {id: name, label: Name, type: string, inheritsFrom: name.scorpio, renders: [scorpio.name]}
+foundations:
+  - id: domain.base
+    stage: foundations
+    type: domain
+    label: Base domain
+  - id: host.scorpio
+    stage: foundations
+    type: hostname
+    default: "scorpio.{{ .domain.base }}"
+    label: Scorpio host
+    targets:
+      - {path: scorpio.ingress.host, fn: copy, args: ["{{ .host.scorpio }}"]}
+  - id: name.scorpio
+    stage: foundations
+    type: string
+    default: "{{ .target.release }}-scorpio"
+    label: Scorpio name
+infrastructure:
+  - id: database
+    title: Database
+    modes:
+      - id: bundled
+        label: Install a database with the connector
+        targets: [{path: postgres.enabled, fn: const, args: [true]}]
+      - id: external
+        label: Use an external database
+        targets: [{path: postgres.enabled, fn: const, args: [false]}]
+        questions: [{id: credentials, type: secretName, label: Credentials Secret}]
+  - id: broker
+    title: Broker
+    modes:
+      - id: bundled
+        label: Deploy the broker
+      - id: external
+        label: Use an existing broker
+        excludes: [data.scorpio]
+        targets: [{path: broker.enabled, fn: const, args: [false]}]
