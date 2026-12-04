@@ -182,7 +182,7 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 	if err := checkID(id); err != nil {
 		return CompiledFoundation{}, err
 	}
-	c := CompiledFoundation{ID: id, Stage: StageConfiguration, Type: t, Options: q.Options, Features: []string{feature}, Minimum: q.Minimum}
+	c := CompiledFoundation{ID: id, Stage: StageConfiguration, Type: t, Options: q.Options, Features: []string{feature}, Minimum: q.Minimum, label: q.Label}
 	if err := c.inherit(q); err != nil {
 		return CompiledFoundation{}, err
 	}

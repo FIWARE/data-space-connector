@@ -74,10 +74,10 @@ type renderBody struct {
 			} `json:"changes"`
 		} `json:"groups"`
 	} `json:"diff"`
-	Derived  render.AnswerDiff      `json:"derived"`
-	HandSet  []render.HandSetAnswer `json:"handSet"`
-	Findings []check.Finding        `json:"findings"`
-	Secrets  []requirements.Secret  `json:"secrets"`
+	Derived  answerDiffBody        `json:"derived"`
+	Pins     []pinBody             `json:"pins"`
+	Findings []check.Finding       `json:"findings"`
+	Secrets  []requirements.Secret `json:"secrets"`
 }
 
 // changes counts the diff's changes per status.
@@ -185,19 +185,28 @@ func TestRenderDiffsAgainstPreviousRender(t *testing.T) {
 	}
 }
 
-func TestRenderListsHandSetAnswers(t *testing.T) {
+func TestRenderListsPins(t *testing.T) {
 	const handDID = "did:web:id.acme.com"
 	ps := newProfileSession(t)
-	if status, raw, _ := ps.render(domainProfile(renderDomain), ""); status != http.StatusOK || !strings.Contains(raw, `"handSet":[]`) {
-		t.Errorf("derived answers only: status %d, body %s, want an empty handSet", status, raw)
+	if status, raw, _ := ps.render(domainProfile(renderDomain), ""); status != http.StatusOK || !strings.Contains(raw, `"pins":[]`) {
+		t.Errorf("derived answers only: status %d, body %s, want no pins", status, raw)
 	}
 	for _, d := range []string{renderDomain, otherRenderDomain} {
 		p := domainProfile(d)
 		p.Answers["did.value"] = handDID
-		got := ps.mustRender(p, "")
-		want := []render.HandSetAnswer{{ID: "did.value", Value: handDID, Derived: "did:web:" + d}}
-		if !slices.Equal(got.HandSet, want) {
-			t.Errorf("domain %s: handSet = %+v, want %+v", d, got.HandSet, want)
+		got := ps.mustRender(p, "").Pins
+		if len(got) != 1 {
+			t.Fatalf("domain %s: pins = %+v, want one", d, got)
+		}
+		pin := got[0]
+		if pin.Kind != render.PinAnswer || pin.ID != "did.value" || pin.Value != handDID || pin.Inherited != "did:web:"+d ||
+			pin.Label == "" || pin.Stage != model.StageFoundations {
+			t.Errorf("domain %s: pin = %+v, want did.value pinned to %s", d, pin, handDID)
+		}
+		for _, src := range pin.Sources {
+			if src.Label == "" || src.Stage != model.StageFoundations {
+				t.Errorf("domain %s: source %+v is not labelled", d, src)
+			}
 		}
 	}
 }
@@ -454,7 +463,11 @@ func TestRenderDerivedDiff(t *testing.T) {
 			p.Answers[pinnedHost] = derivedHost(renderDomain)
 		}
 		got := ps.mustRender(p, "").Derived
-		if !slices.Equal(got.Pinned, tc.wantPinned) {
+		pinned := []render.PinnedAnswer{}
+		for _, c := range got.Pinned {
+			pinned = append(pinned, c.PinnedAnswer)
+		}
+		if !slices.Equal(pinned, tc.wantPinned) {
 			t.Errorf("%s: pinned = %+v, want %+v", tc.name, got.Pinned, tc.wantPinned)
 		}
 		hosts := []string{}

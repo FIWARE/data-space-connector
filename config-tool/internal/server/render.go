@@ -25,17 +25,83 @@ type renderRequest struct {
 	Reconfigure  bool            `json:"reconfigure,omitempty"`
 }
 
-// renderResponse is the tree of POST /api/render, its change against the previous render, the
-// answers given in place of their derived default, the L2 findings, which never fail the request, and the
-// Secrets the values reference but the tool never creates.
+// renderResponse is the tree of POST /api/render, its change against the previous render, the pins (ADR 0035),
+// the L2 findings, which never fail the request, and the Secrets the values reference but the tool never creates.
 type renderResponse struct {
 	Tree render.Tree     `json:"tree"`
 	Diff render.TreeDiff `json:"diff"`
 	// Derived is what the answer change did to the derived answers since the previous render.
-	Derived  render.AnswerDiff      `json:"derived"`
-	HandSet  []render.HandSetAnswer `json:"handSet"`
-	Findings []check.Finding        `json:"findings"`
-	Secrets  []requirements.Secret  `json:"secrets"`
+	Derived  answerDiffBody        `json:"derived"`
+	Pins     []pinBody             `json:"pins"`
+	Findings []check.Finding       `json:"findings"`
+	Secrets  []requirements.Secret `json:"secrets"`
+}
+
+// answerLabel names an answer id for the UI with its bundle label and stage; Label is "" for an id the bundle
+// does not know.
+type answerLabel struct {
+	ID    string      `json:"id"`
+	Label string      `json:"label"`
+	Stage model.Stage `json:"stage"`
+}
+
+// newAnswerLabel labels id from b.
+func newAnswerLabel(b model.Bundle, id string) answerLabel {
+	label, stage, _ := b.AnswerLabel(id)
+	return answerLabel{ID: id, Label: label, Stage: stage}
+}
+
+// pinBody is a render.Pin whose sources carry their labels, so the UI needs no lookup.
+type pinBody struct {
+	render.Pin
+	Sources []answerLabel `json:"sources"`
+}
+
+// answerDiffBody is render.AnswerDiff with each entry's label and stage.
+type answerDiffBody struct {
+	Rederived []rederivedBody `json:"rederived"`
+	Pinned    []pinnedBody    `json:"pinned"`
+}
+
+// rederivedBody is a render.DerivedChange with its answer's label and stage.
+type rederivedBody struct {
+	render.DerivedChange
+	Label string      `json:"label"`
+	Stage model.Stage `json:"stage"`
+}
+
+// pinnedBody is a render.PinnedAnswer with its answer's label and stage.
+type pinnedBody struct {
+	render.PinnedAnswer
+	Label string      `json:"label"`
+	Stage model.Stage `json:"stage"`
+}
+
+// newPinBodies labels the sources of pins.
+func newPinBodies(b model.Bundle, pins []render.Pin) []pinBody {
+	bodies := make([]pinBody, 0, len(pins))
+	for _, p := range pins {
+		sources := make([]answerLabel, 0, len(p.Sources))
+		for _, id := range p.Sources {
+			sources = append(sources, newAnswerLabel(b, id))
+		}
+		bodies = append(bodies, pinBody{Pin: p, Sources: sources})
+	}
+	return bodies
+}
+
+// newAnswerDiffBody labels every entry of d.
+func newAnswerDiffBody(b model.Bundle, d render.AnswerDiff) answerDiffBody {
+	body := answerDiffBody{Rederived: make([]rederivedBody, 0, len(d.Rederived)), Pinned: make([]pinnedBody, 0, len(d.Pinned))}
+	for _, c := range d.Rederived {
+		l := newAnswerLabel(b, c.ID)
+		body.Rederived = append(body.Rederived, rederivedBody{DerivedChange: c, Label: l.Label, Stage: l.Stage})
+	}
+	for _, c := range d.Pinned {
+		l := newAnswerLabel(b, c.ID)
+		body.Pinned = append(body.Pinned, pinnedBody{PinnedAnswer: c, Label: l.Label, Stage: l.Stage})
+	}
+	return body
 }
 
 // foundationsResponse lists a bundle's foundations in declaration order with their fan-out.
@@ -143,7 +209,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	handSet, err := render.HandSet(*b, p, cat)
+	pins, err := render.Pins(*b, p, tree, cat)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
@@ -173,7 +239,8 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	}
 	diff := render.Diff(*b, s.lastRender, tree)
 	s.lastRender, s.lastRenderSHA, s.lastProfile = tree, req.SourceSHA256, p
-	writeJSON(w, renderResponse{Tree: tree, Diff: diff, Derived: derived, HandSet: handSet, Findings: findings, Secrets: secrets})
+	writeJSON(w, renderResponse{Tree: tree, Diff: diff, Derived: newAnswerDiffBody(*b, derived), Pins: newPinBodies(*b, pins),
+		Findings: findings, Secrets: secrets})
 }
 
 // overridesFor is the loaded slot when it holds values of chart; paths of another chart would pin nonsense.

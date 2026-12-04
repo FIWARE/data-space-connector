@@ -206,7 +206,8 @@ Files: `config-tool/internal/render/handset.go` (→ `pins.go`), `internal/rende
     after the feature is turned back on, with the same value;
   - reset removes the pin;
   - a loaded hand-edited leaf is still a pin after a profile save/open, and it is gone after a load of the same
-    file with that key set to its rendered value;
+    file without that key. (An unrecognized key kept at its rendered value stays a pin: the render keeps every
+    unknown loaded leaf, and the kept value no longer follows its sources.);
   - pins survive a profile save/open round trip through the server handlers;
   - the render response labels a re-derived `identity.statuslist.serverDomain` with its question label and stage 6.
 - Between this step and Step 4 the Review pin list is empty, because `Review.tsx` still reads `result?.handSet`.

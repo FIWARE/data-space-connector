@@ -51,15 +51,19 @@ func TestPinnedHostsSurviveSaveAndOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := render.HandSet(b, opened, model.Bundle{})
+	got, err := render.Pins(b, opened, render.Tree{}, model.Bundle{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []render.HandSetAnswer{
-		{ID: keycloakID, Value: handKeycloak, Derived: "keycloak." + pinnedBase},
-		{ID: verifierID, Value: handVerifier, Derived: "verifier." + pinnedBase},
+	pin := func(id, label, host string) render.Pin {
+		return render.Pin{Kind: render.PinAnswer, ID: id, Value: host, Inherited: label + "." + pinnedBase,
+			Sources: []string{domainBaseID}, Foundation: id, Stage: model.StageFoundations}
+	}
+	want := []render.Pin{pin(keycloakID, "keycloak", handKeycloak), pin(verifierID, "verifier", handVerifier)}
+	for i := range got {
+		got[i].Label = ""
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("HandSet after save and open = %+v, want %+v", got, want)
+		t.Errorf("Pins after save and open = %+v, want %+v", got, want)
 	}
 }
