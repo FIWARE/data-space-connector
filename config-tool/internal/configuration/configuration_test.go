@@ -80,17 +80,23 @@ func pagesOf(t *testing.T, bs []model.Bundle, p profile.Profile, loaded Loaded, 
 		t.Fatal(err)
 	}
 	if b == nil {
-		i := slices.IndexFunc(bs, func(b model.Bundle) bool { return b.Chart == p.Model.Chart && b.Version == p.Model.Version })
-		if i < 0 {
-			t.Fatalf("no bundle %s@%s", p.Model.Chart, p.Model.Version)
-		}
-		b = &bs[i]
+		b = bundleOf(t, bs, p)
 	}
 	pages, err := Pages(cat, *b, p, loaded)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return pages
+}
+
+// bundleOf returns p's model bundle among bs.
+func bundleOf(t *testing.T, bs []model.Bundle, p profile.Profile) *model.Bundle {
+	t.Helper()
+	i := slices.IndexFunc(bs, func(b model.Bundle) bool { return b.Chart == p.Model.Chart && b.Version == p.Model.Version })
+	if i < 0 {
+		t.Fatalf("no bundle %s@%s", p.Model.Chart, p.Model.Version)
+	}
+	return &bs[i]
 }
 
 func features(pages []Page) []string {
@@ -133,13 +139,42 @@ func withRequired(t *testing.T, bs []model.Bundle, feature, id string) *model.Bu
 	return &b
 }
 
-// TestPagesOrder: the enabled features get exactly one page each, a feature after the ones it requires.
+// TestPagesOrder: the enabled features get exactly one page each, a feature after the ones it requires, also when
+// the catalogue lists a dependant before its requirements.
 func TestPagesOrder(t *testing.T) {
+	const management = "contract.management"
 	bs := shipped(t)
-	p := preset(t, bs, roleCustom, map[string]bool{"contract.management": true})
-	want := []string{"access.policies", "contract.tmforum", "contract.management"}
-	if got := features(pagesOf(t, bs, p, Loaded{}, nil)); !slices.Equal(got, want) {
-		t.Errorf("pages = %v, want %v", got, want)
+	p := preset(t, bs, roleCustom, map[string]bool{management: true})
+	want := []string{"access.policies", "contract.tmforum", management}
+	cases := []struct {
+		name  string
+		first string // moved to the front of the catalogue; empty keeps the shipped order
+	}{
+		{name: "shipped catalogue"},
+		{name: "dependant listed first", first: management},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cat, err := p.FeatureCatalogue(bs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.first != "" {
+				i := slices.IndexFunc(cat.Features, func(f model.Feature) bool { return f.ID == tc.first })
+				if i < 0 {
+					t.Fatalf("no feature %s", tc.first)
+				}
+				moved := cat.Features[i]
+				cat.Features = slices.Insert(slices.Delete(slices.Clone(cat.Features), i, i+1), 0, moved)
+			}
+			pages, err := Pages(cat, *bundleOf(t, bs, p), p, Loaded{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := features(pages); !slices.Equal(got, want) {
+				t.Errorf("pages = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
