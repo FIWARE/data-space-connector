@@ -1,0 +1,3886 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Documentation for deploying and integrating the FIWARE Data Space Connector">
+      
+      
+      
+        <link rel="canonical" href="https://fiware.github.io/data-space-connector/11.50.6/MULTI_DATASPACE/">
+      
+      
+        <link rel="prev" href="../DSP_INTEGRATION/">
+      
+      
+        <link rel="next" href="../MARKETPLACE_INTEGRATION/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Multi-dataspace Operation - FIWARE Data Space Connector</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#multi-dataspace-operation" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="FIWARE Data Space Connector" class="md-header__button md-logo" aria-label="FIWARE Data Space Connector" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FIWARE Data Space Connector
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Multi-dataspace Operation
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/FIWARE/data-space-connector" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    FIWARE/data-space-connector
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../deployment-integration/local-deployment/LOCAL/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../deployment-integration/roles/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Deploy by Role
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../flows/contract-management/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Concepts & Flows
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../deployment-integration/production/VAULT/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Operations & Production
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../glossary/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../adr/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Contribute
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="FIWARE Data Space Connector" class="md-nav__button md-logo" aria-label="FIWARE Data Space Connector" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    FIWARE Data Space Connector
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/FIWARE/data-space-connector" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    FIWARE/data-space-connector
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/local-deployment/LOCAL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start (Local Deployment)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../deployment-integration/roles/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy by Role
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Deploy by Role
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/PREREQUISITES/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cluster Prerequisites
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/KEYCLOAK/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keycloak Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/consumer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Consumer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/provider/LOCAL_MARKETPLACE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provider — Local Marketplace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/provider/COMPOSED_SPECIFICATIONS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provider — Composed Specifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/consumer-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Consumer + Provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/roles/operator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operator (Data Space Governance)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../flows/contract-management/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts & Flows
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts & Flows
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flows/contract-management/tmf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TMForum Contract Management Example
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flows/service-interaction-m2m/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    M2M Service Interaction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../CONSENT_MANAGEMENT/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Consent Management
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../CONTRACT_NEGOTIATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contract Negotiation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../DSP_INTEGRATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DSP Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-dataspace Operation
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-dataspace Operation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#participant-contexts-and-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Participant contexts and profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#demo-flows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Demo flows
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Demo flows">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#starting-the-scenario" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Starting the scenario
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#prerequisites-for-the-manual-flows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prerequisites for the manual flows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-1---which-dataspaces-does-a-context-serve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 1 - which dataspaces does a context serve?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-2---routing-happens-before-authentication" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 2 - routing happens before authentication
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-3---the-same-catalog-through-two-dataspaces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 3 - the same catalog through two dataspaces
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-4---a-full-consumer-flow-through-the-second-dataspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 4 - a full consumer flow through the second dataspace
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-5---a-second-identity-by-hand" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 5 - a second identity, by hand
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuring-contexts-and-profiles-in-the-dsc-chart" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuring contexts and profiles in the DSC chart
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#one-connector-two-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One connector, two profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#two-dataspaces-two-dids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two dataspaces, two DIDs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#management-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Management API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dsp-addresses-for-counterparties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DSP addresses for counterparties
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#migrating-from-10x" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating from 10.x
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../MARKETPLACE_INTEGRATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Marketplace Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../CENTRAL_MARKETPLACE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Central Marketplace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../RAINBOW_INTEGRATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rainbow Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_11" id="__nav_4_11_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data Space Eventing
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_11">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data Space Eventing
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../EVENTING/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview and Demo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eventing/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it Works
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eventing/specification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interoperability Specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eventing/participant-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Participant Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eventing/trust-anchor-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust Anchor Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../deployment-integration/observability/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations & Production
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operations & Production
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/production/VAULT/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Production (Vault & Identity)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/eidas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    eIDAS 2.0 Compliance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../keycloak/oid4vc-protocol-mappers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keycloak OID4VC Protocol Mappers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../GAIA_X/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gaia-X
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../deployment-integration/aws-garnet/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AWS Garnet Framework
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    AWS Garnet Framework
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/aws-garnet/scenario-1-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scenario 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment-integration/aws-garnet/scenario-2-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scenario 2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Release Notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/11-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/10-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/9-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/8-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contribute
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Contribute
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../adr/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Decisions
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_1" id="__nav_7_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-oid4vp-for-participant-authentication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0001: OID4VP for Participant Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0002-reuse-facade-oid4vp-client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0002: Reuse Facade OID4VP Client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0003-token-endpoint-not-consent-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0003: Token Endpoint, not Consent Proxy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0004-map-oid4vp-tokens-to-participants-by-did/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0004: Map OID4VP Tokens to Participants by DID
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0005-vc-based-participant-onboarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0005: VC-based Participant Onboarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0006-eidas-validation-in-vcverifier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0006: eIDAS Validation in VCVerifier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0007-test-both-deployment-paths/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0007: Test Both Deployment Paths
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0008-dsc-consent-manager/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0008: DSC Consent Manager
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0009-fdsc-edc-multi-dataspace-via-additional-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0009: fdsc-edc Multi-dataspace via Additional Properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0010-events-routes-as-validated-operator-snippet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0010: Events Routes as a Validated Operator Snippet
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0011-cloudevents-over-oid4vp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0011: CloudEvents over OID4VP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0012-detect-removal-by-diffing-the-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0012: Detect Removal by Diffing the Registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0013-authorize-events-per-publisher-and-type/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0013: Authorize Events per Publisher and Type
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0014-attribute-local-trust-to-the-dataspace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0014: Attribute Local Trust to the Data Space
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0015-cloudevents-webhook-handshake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0015: CloudEvents Webhook Handshake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0016-publisher-in-the-authority-release/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0016: Publisher in the Authority Release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0017-best-effort-stateless-event-delivery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0017: Best-effort Stateless Event Delivery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0018-no-event-payload-signature/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0018: No Event Payload Signature
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ONGOING_WORK/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ongoing Work
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#participant-contexts-and-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Participant contexts and profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#demo-flows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Demo flows
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Demo flows">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#starting-the-scenario" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Starting the scenario
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#prerequisites-for-the-manual-flows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prerequisites for the manual flows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-1---which-dataspaces-does-a-context-serve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 1 - which dataspaces does a context serve?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-2---routing-happens-before-authentication" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 2 - routing happens before authentication
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-3---the-same-catalog-through-two-dataspaces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 3 - the same catalog through two dataspaces
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-4---a-full-consumer-flow-through-the-second-dataspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 4 - a full consumer flow through the second dataspace
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flow-5---a-second-identity-by-hand" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flow 5 - a second identity, by hand
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuring-contexts-and-profiles-in-the-dsc-chart" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuring contexts and profiles in the DSC chart
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#one-connector-two-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One connector, two profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#two-dataspaces-two-dids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two dataspaces, two DIDs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#management-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Management API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dsp-addresses-for-counterparties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DSP addresses for counterparties
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#migrating-from-10x" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating from 10.x
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/FIWARE/data-space-connector/edit/main/doc/MULTI_DATASPACE.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="multi-dataspace-operation">Multi-dataspace operation<a class="headerlink" href="#multi-dataspace-operation" title="Permanent link">&para;</a></h1>
+<p>Since chart 10.23.0 the DCP controlplane runs <a href="https://github.com/SEAMWARE/fdsc-edc">fdsc-edc</a> 2.x.
+One connector can then take part in several dataspaces, each through its own DSP profiles and with
+its own identity if needed. This guide describes what that is for, how to see it work in the local
+demo, and how to configure it with the DSC chart. The full key reference is upstream in
+<a href="https://github.com/SEAMWARE/fdsc-edc/blob/2.1.1/docs/multi-dataspace.md"><code>docs/multi-dataspace.md</code></a>.
+The OID4VC controlplane is not affected by any of this.</p>
+<!-- TOC -->
+<ul>
+<li><a href="#multi-dataspace-operation">Multi-dataspace operation</a></li>
+<li><a href="#participant-contexts-and-profiles">Participant contexts and profiles</a></li>
+<li><a href="#use-cases">Use cases</a></li>
+<li><a href="#demo-flows">Demo flows</a><ul>
+<li><a href="#starting-the-scenario">Starting the scenario</a></li>
+<li><a href="#prerequisites-for-the-manual-flows">Prerequisites for the manual flows</a></li>
+<li><a href="#flow-1---which-dataspaces-does-a-context-serve">Flow 1 - which dataspaces does a context serve?</a></li>
+<li><a href="#flow-2---routing-happens-before-authentication">Flow 2 - routing happens before authentication</a></li>
+<li><a href="#flow-3---the-same-catalog-through-two-dataspaces">Flow 3 - the same catalog through two dataspaces</a></li>
+<li><a href="#flow-4---a-full-consumer-flow-through-the-second-dataspace">Flow 4 - a full consumer flow through the second dataspace</a></li>
+<li><a href="#flow-5---a-second-identity-by-hand">Flow 5 - a second identity, by hand</a></li>
+</ul>
+</li>
+<li><a href="#configuring-contexts-and-profiles-in-the-dsc-chart">Configuring contexts and profiles in the DSC chart</a></li>
+<li><a href="#one-connector-two-profiles">One connector, two profiles</a></li>
+<li><a href="#two-dataspaces-two-dids">Two dataspaces, two DIDs</a></li>
+<li><a href="#management-api">Management API</a></li>
+<li><a href="#dsp-addresses-for-counterparties">DSP addresses for counterparties</a></li>
+<li><a href="#migrating-from-10x">Migrating from 10.x</a></li>
+</ul>
+<!-- TOC -->
+
+<h2 id="participant-contexts-and-profiles">Participant contexts and profiles<a class="headerlink" href="#participant-contexts-and-profiles" title="Permanent link">&para;</a></h2>
+<ul>
+<li>A <strong>participant context</strong> is one identity inside the connector: an id, a DID, an STS client to
+  get DCP tokens with, and the profiles it is reachable through. Its assets, policies, negotiations
+  and transfers are its own. The DSC uses the DID as context id. The IdentityHub bootstrap already
+  stores the STS client secret under <code>&lt;DID&gt;-sts-client-secret</code>, which is the upstream convention
+  <code>&lt;context id&gt;-sts-client-secret</code>, so the existing identity, STS client and vault alias are reused
+  unchanged. A context id may contain <code>:</code> but not <code>@</code>.</li>
+<li>A <strong>profile</strong> is one way into the connector: a name, a DSP version and binding, its JSON-LD
+  contexts, and optionally its own DCP scopes and trusted issuers list (TIL). A dataspace is
+  usually one profile. One context can be attached to several profiles.</li>
+</ul>
+<p>There is no legacy mode. A DCP controlplane without a <code>fdsc.participants.*</code> entry starts, but every
+DSP route answers 404.</p>
+<h2 id="use-cases">Use cases<a class="headerlink" href="#use-cases" title="Permanent link">&para;</a></h2>
+<p>Three things the contexts and profiles of fdsc-edc 2.x make possible, from the most common to the
+rarest:</p>
+<ul>
+<li><strong>One identity in several dataspaces.</strong> The connector keeps its DID, its identityhub participant,
+  its credentials and its assets, and becomes reachable through one profile per dataspace. Each
+  profile brings its own DCP scopes - the credentials the connector asks its STS for and presents to
+  that dataspace - and its own trusted issuers list, so the dataspaces stay separate in everything
+  that concerns trust, while the catalog, negotiations and transfers behind them are the one
+  context's. This is the common case: joining a second dataspace is then a profile, not a second
+  deployment. The local <code>dsp</code> scenario does exactly this, and the demo below walks through it.</li>
+<li><strong>An identity per dataspace.</strong> When a dataspace insists on its own identity - a DID it issued, or
+  one whose credentials must not be presentable elsewhere - the connector runs a second participant
+  context. Contexts share nothing: each has its own DID, STS client, credentials, assets, policies,
+  negotiations and transfers, each is addressed separately on the management API, and a TMForum
+  offering states which contexts it is offered in. One deployment still, but the second identity has
+  to be provisioned by hand; the chart bootstraps exactly one.</li>
+<li><strong>Two protocol versions side by side.</strong> A profile carries its own DSP version, binding, namespace
+  and JSON-LD contexts, so the same context can serve one dataspace through two profiles while its
+  counterparties migrate from one DSP version to the next, and drop the old profile when they are
+  done. Every example in this repository uses 2025-1 on both profiles.</li>
+</ul>
+<p>In all three, counterparties and management clients notice the same thing: a DSP address names a
+context and a profile, and a management call names a context. <a href="#dsp-addresses-for-counterparties">DSP addresses for
+counterparties</a> and <a href="#management-api">Management API</a> have the
+shapes.</p>
+<h2 id="demo-flows">Demo flows<a class="headerlink" href="#demo-flows" title="Permanent link">&para;</a></h2>
+<p>Everything below runs against the local <code>dsp</code> scenario, the one scenario in this repository whose
+connectors are attached to more than one profile: both sides serve the same context on the profiles
+<code>http-dsp-profile-2025-1</code> and <code>dsp-fiware-ds2</code>, the second standing for another dataspace with its
+own DCP scopes and trusted issuers list. The values that produce this are in <a href="#configuring-contexts-and-profiles-in-the-dsc-chart">Configuring contexts
+and profiles in the DSC chart</a> and the sections
+after it; nothing there needs to be read first to run the flows.</p>
+<h3 id="starting-the-scenario">Starting the scenario<a class="headerlink" href="#starting-the-scenario" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>mvn<span class="w"> </span>clean<span class="w"> </span>deploy<span class="w"> </span>-Plocal,dsp
+</code></pre></div>
+<p>This is all the preparation the flows need. It brings up the trust anchor, the provider and the
+consumer, each side with one DCP participant context - <code>did:web:mp-operations.org</code> and
+<code>did:web:fancy-marketplace.biz</code> - attached to the two profiles <code>http-dsp-profile-2025-1</code> and
+<code>dsp-fiware-ds2</code>, and it provisions both identities: <code>identityhub.bootstrap</code> registers the
+participant with its key and STS client secret, <code>identityhub.credentialSync</code> mirrors the membership
+credential the vc-operator requests from Keycloak into it
+(<a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-provider.yaml"><code>k3s/dsp-provider.yaml</code></a>,
+<a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-consumer.yaml"><code>k3s/dsp-consumer.yaml</code></a>). Nothing has to be registered by hand; the
+manual procedure in <a href="../DSP_INTEGRATION/#provisioning-the-participant-identities">DSP integration</a>
+runs the same scripts and is there to follow along with, or to debug one of them.</p>
+<p>Wait for the two bootstrap Jobs before starting:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span><span class="nb">complete</span><span class="w"> </span>job/identityhub-bootstrap<span class="w"> </span>-n<span class="w"> </span>provider<span class="w"> </span>--timeout<span class="o">=</span>5m
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>kubectl<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span><span class="nb">complete</span><span class="w"> </span>job/identityhub-bootstrap<span class="w"> </span>-n<span class="w"> </span>consumer<span class="w"> </span>--timeout<span class="o">=</span>5m
+</code></pre></div>
+<p>Vault runs in dev mode here, so its storage is in memory: after a vault restart the signing key,
+the super-user credential and the STS client secret are gone until the next deploy re-runs the Job,
+which is why it is a <code>post-upgrade</code> hook as well.</p>
+<p>What the deploy does <em>not</em> create is the thing being traded. Flows 3 and 4 need an offering in the
+provider's catalog: follow <a href="../DSP_INTEGRATION/#prepare-some-data">prepare some data</a> and
+<a href="../DSP_INTEGRATION/#prepare-the-offering">prepare the offering</a> once, or let the tests do it -</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>mvn<span class="w"> </span>clean<span class="w"> </span>integration-test<span class="w"> </span>-Ptest,dsp,dsp-test
+</code></pre></div>
+<p>runs every <code>@dsp</code> feature, among them
+<a href="https://github.com/FIWARE/data-space-connector/blob/main/it/src/test/resources/it/dsp_multi_profile.feature"><code>dsp_multi_profile.feature</code></a> (flows 1 to 3
+in executable form), and leaves the offering behind when it finishes.</p>
+<h3 id="prerequisites-for-the-manual-flows">Prerequisites for the manual flows<a class="headerlink" href="#prerequisites-for-the-manual-flows" title="Permanent link">&para;</a></h3>
+<p>The local hosts resolve through the squid proxy of the <code>infra</code> namespace and serve self-signed
+certificates, so every command below carries <code>-k -x localhost:8888</code>. Drop the <code>-k</code> once the cluster
+CA is exported:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>ca-secret<span class="w"> </span>-n<span class="w"> </span>operators<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.tls\.crt}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="w"> </span>&gt;<span class="w"> </span>local-ca.crt
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">CURL_CA_BUNDLE</span><span class="o">=</span>./local-ca.crt
+</code></pre></div>
+<p>Flows 1 and 2 need nothing else - they are answered before any token is checked. Flows 3 and 4 need
+the offering from <a href="#starting-the-scenario">Starting the scenario</a>.</p>
+<h3 id="flow-1---which-dataspaces-does-a-context-serve">Flow 1 - which dataspaces does a context serve?<a class="headerlink" href="#flow-1---which-dataspaces-does-a-context-serve" title="Permanent link">&para;</a></h3>
+<p>The version metadata of a context lists one entry per attached profile and needs no token:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>curl<span class="w"> </span>-s<span class="w"> </span>-k<span class="w"> </span>-x<span class="w"> </span>localhost:8888<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="s1">'https://dcp-mp-operations.127.0.0.1.nip.io/api/dsp/did:web:mp-operations.org/.well-known/dspace-version'</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">  </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.protocolVersions[].profile'</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>http-dsp-profile-2025-1
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>dsp-fiware-ds2
+</code></pre></div>
+<p>This is the discovery step a counterparty performs: it names the dataspaces this context is
+reachable in, and nothing else. It is the attachment that decides, <code>fdsc.participants.&lt;key&gt;.profiles</code>
+in <a href="#one-connector-two-profiles">One connector, two profiles</a>: a profile that is declared but not
+attached to the context does not appear here.</p>
+<h3 id="flow-2---routing-happens-before-authentication">Flow 2 - routing happens before authentication<a class="headerlink" href="#flow-2---routing-happens-before-authentication" title="Permanent link">&para;</a></h3>
+<p>fdsc-edc resolves context and profile from the path first, and only then checks the DCP token. The
+two answers are therefore distinguishable without any credential: an attached profile rejects the
+request as unauthenticated, an unknown one is not routed at all. Send the request without a body -
+a request body is expanded as JSON-LD before the token is looked at, so <code>-d '{}'</code> answers
+<code>400 Failed to expand JsonObject</code> instead:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="k">for</span><span class="w"> </span>PROFILE<span class="w"> </span><span class="k">in</span><span class="w"> </span>http-dsp-profile-2025-1<span class="w"> </span>dsp-fiware-ds2<span class="w"> </span>dsp-unknown<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'%-24s %s\n'</span><span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">PROFILE</span><span class="si">}</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-k<span class="w"> </span>-x<span class="w"> </span>localhost:8888<span class="w"> </span>-o<span class="w"> </span>/dev/null<span class="w"> </span>-w<span class="w"> </span><span class="s1">'%{http_code}'</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">    </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">    </span><span class="s2">"https://dcp-mp-operations.127.0.0.1.nip.io/api/dsp/did:web:mp-operations.org/</span><span class="si">${</span><span class="nv">PROFILE</span><span class="si">}</span><span class="s2">/catalog/request"</span><span class="k">)</span><span class="s2">"</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="k">done</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>http-dsp-profile-2025-1  401
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>dsp-fiware-ds2           401
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>dsp-unknown              404
+</code></pre></div>
+<p>The 401 carries a DSP <code>CatalogError</code> body, which is itself the proof that the request reached the
+profile's catalog handler; the 404 is the router's, and has no DSP body. For telling the two apart
+that is all that matters - a 400 over a malformed body means "routed" just as well as the 401 does.</p>
+<p>The same holds for the context id: a DID without a <code>fdsc.participants.*</code> entry answers 404 on every
+DSP route, with any body. That is the quickest check after a configuration change - 404 where you
+expect 401 means the context or the profile did not come up, not that the credentials are wrong.</p>
+<h3 id="flow-3---the-same-catalog-through-two-dataspaces">Flow 3 - the same catalog through two dataspaces<a class="headerlink" href="#flow-3---the-same-catalog-through-two-dataspaces" title="Permanent link">&para;</a></h3>
+<p>Every management call addresses one context and carries an OAuth2 token (<a href="#management-api">Management
+API</a>); the consumer's Keycloak has the client-credentials client <code>edc-management</code>
+for that. The token expires after a few minutes,
+so repeat this when calls start returning 401:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MANAGEMENT_API</span><span class="o">=</span>https://dsp-dcp-management.127.0.0.1.nip.io/api/v1/management/v5beta/participants/did:web:fancy-marketplace.biz
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MANAGEMENT_TOKEN</span><span class="o">=</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-k<span class="w"> </span>-x<span class="w"> </span>localhost:8888<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="s1">'https://keycloak-consumer.127.0.0.1.nip.io/realms/test-realm/protocol/openid-connect/token'</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">  </span>--data<span class="w"> </span><span class="nv">grant_type</span><span class="o">=</span>client_credentials<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">  </span>--data<span class="w"> </span><span class="nv">client_id</span><span class="o">=</span>edc-management<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="w">  </span>--data<span class="w"> </span><span class="nv">client_secret</span><span class="o">=</span>edc-management-client-secret<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span>.access_token<span class="k">)</span>
+</code></pre></div>
+<p>Now read the provider catalog once per profile. <code>protocol</code> is a profile of the <em>calling</em> context,
+the last segment of <code>counterPartyAddress</code> is the provider's profile for the same dataspace, and the
+two have to match:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">for</span><span class="w"> </span>PROFILE<span class="w"> </span><span class="k">in</span><span class="w"> </span>http-dsp-profile-2025-1<span class="w"> </span>dsp-fiware-ds2<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"== </span><span class="si">${</span><span class="nv">PROFILE</span><span class="si">}</span><span class="s2">"</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span>curl<span class="w"> </span>-s<span class="w"> </span>-k<span class="w"> </span>-x<span class="w"> </span>localhost:8888<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">MANAGEMENT_API</span><span class="si">}</span><span class="s2">/catalog/request"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">    </span>--header<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="si">${</span><span class="nv">MANAGEMENT_TOKEN</span><span class="si">}</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span>--header<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">    </span>--data-raw<span class="w"> </span><span class="s2">"{</span>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="s2">      \"@context\": [\"https://w3id.org/edc/connector/management/v2\"],</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="s2">      \"@type\": \"CatalogRequest\",</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="s2">      \"protocol\": \"</span><span class="si">${</span><span class="nv">PROFILE</span><span class="si">}</span><span class="s2">\",</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="s2">      \"counterPartyId\": \"did:web:mp-operations.org\",</span>
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="s2">      \"counterPartyAddress\": \"https://dcp-mp-operations.127.0.0.1.nip.io/api/dsp/did:web:mp-operations.org/</span><span class="si">${</span><span class="nv">PROFILE</span><span class="si">}</span><span class="s2">\",</span>
+<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a><span class="s2">      \"querySpec\": {\"@type\": \"QuerySpec\"}</span>
+<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a><span class="s2">    }"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'if type == "array" then "request failed: " + (.[0].message // tostring)</span>
+<a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a><span class="s1">                else (.["dcat:dataset"] // .dataset // []) | (if type == "array" then . else [.] end) | .[]["@id"]</span>
+<a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a><span class="s1">                end'</span>
+<a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a><span class="k">done</span>
+</code></pre></div>
+<p>A management error comes back as a JSON array rather than a catalog, which is what the <code>if type ==
+"array"</code> branch prints. The common one is</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>request failed: Unable to obtain credentials: Failed to fetch client secret from the vault with alias: did:web:fancy-marketplace.biz-sts-client-secret
+</code></pre></div>
+<p>and it means the participant was never provisioned, or Vault restarted and lost what the bootstrap
+wrote: the context asks its STS for a DCP token before it ever contacts the provider. Check that
+<code>job/identityhub-bootstrap</code> completed in that namespace, and re-run the deploy if Vault restarted.
+The alias in the message is the one the context's <code>edc.iam.sts.oauth.client.secret.alias</code> names, so
+a <em>different</em> DID in it means the context configuration and the provisioned identity disagree.</p>
+<p>Both profiles return the offering prepared above, because the local setup has one trust anchor and
+one context that owns the offering. What differs is how the catalog was obtained: for
+<code>dsp-fiware-ds2</code> the consumer asked its STS for a DCP token with that profile's scopes
+(<code>dcp.profiles.dsp-fiware-ds2.scopes.catalog</code>) and the provider validated the presented credential's
+issuer against that profile's TIL (<code>ebsiTir.profiles.dsp-fiware-ds2.tilAddress</code>, both in
+<a href="#one-connector-two-profiles">One connector, two profiles</a>). Both are
+per-profile settings, so pointing the TIL of one profile at a list that does not carry the issuer
+and redeploying is the clearest way to see the separation: that profile's catalog request then
+fails at credential validation while the other one keeps working.</p>
+<h3 id="flow-4---a-full-consumer-flow-through-the-second-dataspace">Flow 4 - a full consumer flow through the second dataspace<a class="headerlink" href="#flow-4---a-full-consumer-flow-through-the-second-dataspace" title="Permanent link">&para;</a></h3>
+<p><a href="../scripts/dsp-consume.sh"><code>dsp-consume.sh</code></a> walks catalog, negotiation, transfer and EDR. It talks
+to the management API directly, so expose it first:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>kubectl<span class="w"> </span>port-forward<span class="w"> </span>svc/consumer-fdsc-edc-dcp<span class="w"> </span>-n<span class="w"> </span>consumer<span class="w"> </span><span class="m">8085</span>:8085
+</code></pre></div>
+<p>Its <code>PROTOCOL</code> defaults to <code>http-dsp-profile-2025-1</code>, so the second dataspace needs it set, next to
+the profile in the DSP address:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nv">MANAGEMENT_TOKEN</span><span class="o">=</span><span class="si">${</span><span class="nv">MANAGEMENT_TOKEN</span><span class="si">}</span><span class="w"> </span><span class="nv">PROTOCOL</span><span class="o">=</span>dsp-fiware-ds2<span class="w"> </span>./doc/scripts/dsp-consume.sh<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span>https://dcp-mp-operations.127.0.0.1.nip.io/api/dsp/did:web:mp-operations.org/dsp-fiware-ds2<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span>http://localhost:8085/api/v1/management/v5beta/participants/did:web:fancy-marketplace.biz<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">  </span>did:web:mp-operations.org
+</code></pre></div>
+<p>The script prints the data endpoint and the access token at the end; use them as in step 8 of the
+<a href="../DSP_INTEGRATION/#dcp-walkthrough">DCP walkthrough</a>. Running it twice, once per profile, produces two
+independent agreements and transfers - negotiations and transfers belong to the context, not to the
+profile, so both show up under the same context's <code>/contractnegotiations/request</code>.</p>
+<h3 id="flow-5---a-second-identity-by-hand">Flow 5 - a second identity, by hand<a class="headerlink" href="#flow-5---a-second-identity-by-hand" title="Permanent link">&para;</a></h3>
+<p>The local scenario stops at one DID per connector: <code>identityhub.bootstrap</code> registers exactly one
+participant. To demo the <a href="#two-dataspaces-two-dids">two-dataspaces-two-DIDs</a> setup on top of the
+running <code>dsp</code> scenario:</p>
+<ol>
+<li>Add the second profile and the second context to
+   <code>fdsc-edc.deployment.dcp.config.additionalProperties</code> of
+   <a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-provider.yaml"><code>k3s/dsp-provider.yaml</code></a>, as in <a href="#two-dataspaces-two-dids">Two dataspaces, two
+   DIDs</a>, and redeploy the provider release.</li>
+<li>Provision the second DID: <code>derive-key.sh</code> and <code>register.sh</code> from
+   <code>charts/data-space-connector/scripts/</code>, run with <code>DID</code>, <code>KEY_ALIAS</code>, <code>KEY_ID</code>,
+   <code>STS_CLIENT_SECRET</code> and the identity key of the second DID, exactly as in
+   <a href="../DSP_INTEGRATION/#setup-the-provider">setup the provider</a>. A <code>did:web</code> that resolves locally
+   needs its own ingress and certificate, which is the laborious part of this demo.</li>
+<li>Issue that DID a membership credential and insert it into the identityhub, as in
+   <a href="../DSP_INTEGRATION/#issue-membership-credentials">issue membership-credentials</a>, and make sure
+   the TIL of the second profile lists its issuer.</li>
+<li>Tag the TMForum offering with <code>"participantContextIds": ["&lt;first DID&gt;", "&lt;second DID&gt;"]</code> to offer
+   it in both dataspaces; untagged offerings stay with
+   <code>tmfExtension.defaultParticipantContextId</code> only. Flow 3 against the second context then shows
+   which offerings each dataspace sees.</li>
+<li>Give the second dataspace its own management client, scoped to its context with the hardcoded
+   <code>sub</code> mapper from <a href="#management-api">Management API</a>, and repeat flow 3 with that client's token:
+   it reaches <code>.../participants/&lt;second DID&gt;/...</code> and nothing else.</li>
+</ol>
+<h2 id="configuring-contexts-and-profiles-in-the-dsc-chart">Configuring contexts and profiles in the DSC chart<a class="headerlink" href="#configuring-contexts-and-profiles-in-the-dsc-chart" title="Permanent link">&para;</a></h2>
+<p>The fdsc-edc subchart has no value of its own for any of the new keys. They all go into
+<code>fdsc-edc.deployment.dcp.config.additionalProperties</code>, which is copied into
+<code>dataspaceconnector-configuration.properties</code> (why: <a href="../adr/0009-fdsc-edc-multi-dataspace-via-additional-properties/">ADR 0009</a>).
+Three things to watch:</p>
+<ul>
+<li><strong>Indentation.</strong> The string is rendered without <code>indent</code>, so every continuation line must carry
+  exactly 4 leading spaces of its own. In a double-quoted YAML scalar that is <code>\n    \</code> at the end
+  of each line, as in the examples below.</li>
+<li><strong>Replace, not merge.</strong> A deployment's config is <code>common</code> overwritten by the deployment, so a
+  per-deployment <code>additionalProperties</code> replaces the one in <code>fdsc-edc.common</code>. Repeat the common
+  entries, i.e. the <code>edc.http.client.timeout.*</code> lines.</li>
+<li><strong>Callback.</strong> <code>config.edc.dspCallback</code> must contain <code>%s</code>, which fdsc-edc replaces with the context
+  id. The chart renders it verbatim.</li>
+</ul>
+<p>Keys per context, <code>fdsc.participants.&lt;key&gt;.*</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code>, <code>identity</code></td>
+<td>The DID, in both.</td>
+</tr>
+<tr>
+<td><code>profiles</code></td>
+<td>Comma-separated profile names.</td>
+</tr>
+<tr>
+<td><code>config.edc.iam.sts.oauth.token.url</code></td>
+<td>The IdentityHub STS token endpoint.</td>
+</tr>
+<tr>
+<td><code>config.edc.iam.sts.oauth.client.id</code></td>
+<td>The DID.</td>
+</tr>
+<tr>
+<td><code>config.edc.iam.sts.oauth.client.secret.alias</code></td>
+<td><code>&lt;DID&gt;-sts-client-secret</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Startup fails if a context's <code>config</code> sets <code>edc.participant.id</code>, <code>edc.participant.did</code> or
+<code>edc.iam.issuer.id</code> to anything but its <code>identity</code>.</p>
+<p>Keys per profile: <code>edc.dataspace.profiles.&lt;key&gt;.{name,protocol.version,protocol.binding,protocol.namespace,jsonld.context.urls}</code>.
+Once one profile is declared, the built-in <code>http-dsp-profile-2025-1</code> disappears, so declare it too
+if you keep it. A profile can override the DCP scopes with
+<code>dcp.profiles.&lt;profile name&gt;.scopes.{catalog,negotiation,transfer}</code> and the TIL with
+<code>ebsiTir.profiles.&lt;profile name&gt;.tilAddress</code>. Never configure the same scope through both
+<code>dcp.*</code> and <code>edc.iam.dcp.scopes.*</code>: the two are unioned.</p>
+<p>Connector-wide keys:</p>
+<ul>
+<li><code>tmfExtension.defaultParticipantContextId</code>: the context that owns TMForum offerings that name
+  none.</li>
+<li><code>tmfExtension.schemaBaseUri</code>: a copy of the fdsc-edc <code>schemas/</code> that the TMForum API can reach,
+  with a trailing <code>/</code>.</li>
+<li><code>edc.iam.oauth2.issuer</code> and <code>edc.iam.oauth2.jwks.url</code>, see <a href="#management-api">Management API</a>.</li>
+</ul>
+<h2 id="one-connector-two-profiles">One connector, two profiles<a class="headerlink" href="#one-connector-two-profiles" title="Permanent link">&para;</a></h2>
+<p>These are the values behind the <a href="#demo-flows">demo flows</a>: the provider of the local <code>dsp</code> scenario
+serving one context on the two profiles <code>http-dsp-profile-2025-1</code> and <code>dsp-fiware-ds2</code>. The second
+profile's DCP scopes and TIL equal the defaults here, because the local setup has a single trust
+anchor. This is <a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-provider.yaml"><code>k3s/dsp-provider.yaml</code></a>, which CI deploys:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nt">fdsc-edc</span><span class="p">:</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="nt">deployment</span><span class="p">:</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">    </span><span class="nt">dcp</span><span class="p">:</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="w">      </span><span class="nt">deployment</span><span class="p">:</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="w">        </span><span class="nt">image</span><span class="p">:</span>
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="w">          </span><span class="nt">repository</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">quay.io/seamware/fdsc-edc-controlplane-dcp</span>
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a><span class="w">      </span><span class="nt">service</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span>
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a><span class="w">      </span><span class="nt">config</span><span class="p">:</span>
+<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a><span class="w">        </span><span class="nt">edc</span><span class="p">:</span>
+<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a><span class="w">          </span><span class="nt">hostname</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dcp-mp-operations.127.0.0.1.nip.io</span>
+<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a><span class="w">          </span><span class="nt">dspCallback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://dcp-mp-operations.127.0.0.1.nip.io:443/api/dsp/%s</span>
+<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a><span class="w">        </span><span class="nt">additionalProperties</span><span class="p">:</span><span class="w"> </span><span class="s">"edc.http.client.timeout.connect=60\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a><span class="w">          </span><span class="s">edc.http.client.timeout.read=120\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-15" name="__codelineno-13-15" href="#__codelineno-13-15"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.name=http-dsp-profile-2025-1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-16" name="__codelineno-13-16" href="#__codelineno-13-16"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.protocol.version=2025-1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-17" name="__codelineno-13-17" href="#__codelineno-13-17"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.protocol.binding=HTTPS\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-18" name="__codelineno-13-18" href="#__codelineno-13-18"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.protocol.namespace=https://w3id.org/dspace/2025/1/\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-19" name="__codelineno-13-19" href="#__codelineno-13-19"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.jsonld.context.urls=https://w3id.org/dspace/2025/1/context.jsonld,https://w3id.org/edc/dspace/v0.0.1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-20" name="__codelineno-13-20" href="#__codelineno-13-20"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.ds2.name=dsp-fiware-ds2\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-21" name="__codelineno-13-21" href="#__codelineno-13-21"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.ds2.protocol.version=2025-1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-22" name="__codelineno-13-22" href="#__codelineno-13-22"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.ds2.protocol.binding=HTTPS\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-23" name="__codelineno-13-23" href="#__codelineno-13-23"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.ds2.protocol.namespace=https://w3id.org/dspace/2025/1/\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-24" name="__codelineno-13-24" href="#__codelineno-13-24"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.ds2.jsonld.context.urls=https://w3id.org/dspace/2025/1/context.jsonld,https://w3id.org/edc/dspace/v0.0.1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-25" name="__codelineno-13-25" href="#__codelineno-13-25"></a><span class="w">          </span><span class="s">dcp.profiles.dsp-fiware-ds2.scopes.catalog=org.eclipse.tractusx.vc.type:MembershipCredential:read\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-26" name="__codelineno-13-26" href="#__codelineno-13-26"></a><span class="w">          </span><span class="s">dcp.profiles.dsp-fiware-ds2.scopes.negotiation=org.eclipse.tractusx.vc.type:MembershipCredential:read\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-27" name="__codelineno-13-27" href="#__codelineno-13-27"></a><span class="w">          </span><span class="s">dcp.profiles.dsp-fiware-ds2.scopes.transfer=org.eclipse.tractusx.vc.type:MembershipCredential:read\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-28" name="__codelineno-13-28" href="#__codelineno-13-28"></a><span class="w">          </span><span class="s">ebsiTir.profiles.dsp-fiware-ds2.tilAddress=http://trusted-issuers-list.provider.svc.cluster.local:8080\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-29" name="__codelineno-13-29" href="#__codelineno-13-29"></a><span class="w">          </span><span class="s">fdsc.participants.self.id=did:web:mp-operations.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-30" name="__codelineno-13-30" href="#__codelineno-13-30"></a><span class="w">          </span><span class="s">fdsc.participants.self.identity=did:web:mp-operations.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-31" name="__codelineno-13-31" href="#__codelineno-13-31"></a><span class="w">          </span><span class="s">fdsc.participants.self.profiles=http-dsp-profile-2025-1,dsp-fiware-ds2\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-32" name="__codelineno-13-32" href="#__codelineno-13-32"></a><span class="w">          </span><span class="s">fdsc.participants.self.config.edc.iam.sts.oauth.token.url=http://identityhub-service.provider.svc.cluster.local:8087/api/sts/token\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-33" name="__codelineno-13-33" href="#__codelineno-13-33"></a><span class="w">          </span><span class="s">fdsc.participants.self.config.edc.iam.sts.oauth.client.id=did:web:mp-operations.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-34" name="__codelineno-13-34" href="#__codelineno-13-34"></a><span class="w">          </span><span class="s">fdsc.participants.self.config.edc.iam.sts.oauth.client.secret.alias=did:web:mp-operations.org-sts-client-secret\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-35" name="__codelineno-13-35" href="#__codelineno-13-35"></a><span class="w">          </span><span class="s">tmfExtension.defaultParticipantContextId=did:web:mp-operations.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-36" name="__codelineno-13-36" href="#__codelineno-13-36"></a><span class="w">          </span><span class="s">tmfExtension.schemaBaseUri=https://raw.githubusercontent.com/SEAMWARE/fdsc-edc/2.1.1/schemas/\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-37" name="__codelineno-13-37" href="#__codelineno-13-37"></a><span class="w">          </span><span class="s">edc.iam.oauth2.issuer=https://keycloak-provider.127.0.0.1.nip.io/realms/test-realm\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-13-38" name="__codelineno-13-38" href="#__codelineno-13-38"></a><span class="w">          </span><span class="s">edc.iam.oauth2.jwks.url=http://provider-keycloak.provider.svc.cluster.local:8080/realms/test-realm/protocol/openid-connect/certs"</span>
+</code></pre></div>
+<p>The consumer, <a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/dsp-consumer.yaml"><code>k3s/dsp-consumer.yaml</code></a>, is attached to the same two
+profiles. <code>it/src/test/resources/it/dsp_multi_profile.feature</code> reads the catalog through each of
+them.</p>
+<h2 id="two-dataspaces-two-dids">Two dataspaces, two DIDs<a class="headerlink" href="#two-dataspaces-two-dids" title="Permanent link">&para;</a></h2>
+<p>When the second dataspace expects a different identity, add a second context with its own DID; the
+manual steps to try this in the local scenario are <a href="#flow-5---a-second-identity-by-hand">flow 5</a>. The
+values below are rendered by the chart's helm-unittest suite
+<a href="https://github.com/FIWARE/data-space-connector/blob/main/charts/data-space-connector/tests/fdsc-edc-multi-dataspace_test.yaml"><code>fdsc-edc-multi-dataspace_test.yaml</code></a>.
+Context <code>a</code> takes part in dataspace A through the default profile; context <code>b</code> takes part in
+dataspace B through <code>dsp-dataspace-b</code>, which requires its own membership credential and trusts its
+own TIL:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nt">fdsc-edc</span><span class="p">:</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">  </span><span class="nt">deployment</span><span class="p">:</span>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">    </span><span class="nt">dcp</span><span class="p">:</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="w">      </span><span class="nt">deployment</span><span class="p">:</span>
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a><span class="w">        </span><span class="nt">image</span><span class="p">:</span>
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a><span class="w">          </span><span class="nt">repository</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">quay.io/seamware/fdsc-edc-controlplane-dcp</span>
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a><span class="w">      </span><span class="nt">config</span><span class="p">:</span>
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a><span class="w">        </span><span class="nt">edc</span><span class="p">:</span>
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a><span class="w">          </span><span class="nt">dspCallback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://dcp.example.org/api/dsp/%s</span>
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a><span class="w">        </span><span class="nt">additionalProperties</span><span class="p">:</span><span class="w"> </span><span class="s">"edc.http.client.timeout.connect=60\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a><span class="w">          </span><span class="s">edc.http.client.timeout.read=120\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.name=http-dsp-profile-2025-1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.protocol.version=2025-1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-15" name="__codelineno-14-15" href="#__codelineno-14-15"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.protocol.binding=HTTPS\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-16" name="__codelineno-14-16" href="#__codelineno-14-16"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.protocol.namespace=https://w3id.org/dspace/2025/1/\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-17" name="__codelineno-14-17" href="#__codelineno-14-17"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.default.jsonld.context.urls=https://w3id.org/dspace/2025/1/context.jsonld,https://w3id.org/edc/dspace/v0.0.1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-18" name="__codelineno-14-18" href="#__codelineno-14-18"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.b.name=dsp-dataspace-b\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-19" name="__codelineno-14-19" href="#__codelineno-14-19"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.b.protocol.version=2025-1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-20" name="__codelineno-14-20" href="#__codelineno-14-20"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.b.protocol.binding=HTTPS\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-21" name="__codelineno-14-21" href="#__codelineno-14-21"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.b.protocol.namespace=https://w3id.org/dspace/2025/1/\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-22" name="__codelineno-14-22" href="#__codelineno-14-22"></a><span class="w">          </span><span class="s">edc.dataspace.profiles.b.jsonld.context.urls=https://w3id.org/dspace/2025/1/context.jsonld,https://w3id.org/edc/dspace/v0.0.1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-23" name="__codelineno-14-23" href="#__codelineno-14-23"></a><span class="w">          </span><span class="s">dcp.profiles.dsp-dataspace-b.scopes.catalog=org.eclipse.tractusx.vc.type:DataspaceBMembership:read\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-24" name="__codelineno-14-24" href="#__codelineno-14-24"></a><span class="w">          </span><span class="s">dcp.profiles.dsp-dataspace-b.scopes.negotiation=org.eclipse.tractusx.vc.type:DataspaceBMembership:read\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-25" name="__codelineno-14-25" href="#__codelineno-14-25"></a><span class="w">          </span><span class="s">dcp.profiles.dsp-dataspace-b.scopes.transfer=org.eclipse.tractusx.vc.type:DataspaceBMembership:read\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-26" name="__codelineno-14-26" href="#__codelineno-14-26"></a><span class="w">          </span><span class="s">ebsiTir.profiles.dsp-dataspace-b.tilAddress=https://til.dataspace-b.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-27" name="__codelineno-14-27" href="#__codelineno-14-27"></a><span class="w">          </span><span class="s">fdsc.participants.a.id=did:web:dataspace-a.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-28" name="__codelineno-14-28" href="#__codelineno-14-28"></a><span class="w">          </span><span class="s">fdsc.participants.a.identity=did:web:dataspace-a.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-29" name="__codelineno-14-29" href="#__codelineno-14-29"></a><span class="w">          </span><span class="s">fdsc.participants.a.profiles=http-dsp-profile-2025-1\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-30" name="__codelineno-14-30" href="#__codelineno-14-30"></a><span class="w">          </span><span class="s">fdsc.participants.a.config.edc.iam.sts.oauth.token.url=http://identityhub-service:8087/api/sts/token\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-31" name="__codelineno-14-31" href="#__codelineno-14-31"></a><span class="w">          </span><span class="s">fdsc.participants.a.config.edc.iam.sts.oauth.client.id=did:web:dataspace-a.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-32" name="__codelineno-14-32" href="#__codelineno-14-32"></a><span class="w">          </span><span class="s">fdsc.participants.a.config.edc.iam.sts.oauth.client.secret.alias=did:web:dataspace-a.example.org-sts-client-secret\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-33" name="__codelineno-14-33" href="#__codelineno-14-33"></a><span class="w">          </span><span class="s">fdsc.participants.b.id=did:web:dataspace-b.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-34" name="__codelineno-14-34" href="#__codelineno-14-34"></a><span class="w">          </span><span class="s">fdsc.participants.b.identity=did:web:dataspace-b.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-35" name="__codelineno-14-35" href="#__codelineno-14-35"></a><span class="w">          </span><span class="s">fdsc.participants.b.profiles=dsp-dataspace-b\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-36" name="__codelineno-14-36" href="#__codelineno-14-36"></a><span class="w">          </span><span class="s">fdsc.participants.b.config.edc.iam.sts.oauth.token.url=http://identityhub-service:8087/api/sts/token\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-37" name="__codelineno-14-37" href="#__codelineno-14-37"></a><span class="w">          </span><span class="s">fdsc.participants.b.config.edc.iam.sts.oauth.client.id=did:web:dataspace-b.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-38" name="__codelineno-14-38" href="#__codelineno-14-38"></a><span class="w">          </span><span class="s">fdsc.participants.b.config.edc.iam.sts.oauth.client.secret.alias=did:web:dataspace-b.example.org-sts-client-secret\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-39" name="__codelineno-14-39" href="#__codelineno-14-39"></a><span class="w">          </span><span class="s">tmfExtension.defaultParticipantContextId=did:web:dataspace-a.example.org\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-40" name="__codelineno-14-40" href="#__codelineno-14-40"></a><span class="w">          </span><span class="s">tmfExtension.schemaBaseUri=https://raw.githubusercontent.com/SEAMWARE/fdsc-edc/2.1.1/schemas/\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-41" name="__codelineno-14-41" href="#__codelineno-14-41"></a><span class="w">          </span><span class="s">edc.iam.oauth2.issuer=https://keycloak.example.org/realms/dsc\n</span><span class="nv">    </span><span class="s">\</span>
+<a id="__codelineno-14-42" name="__codelineno-14-42" href="#__codelineno-14-42"></a><span class="w">          </span><span class="s">edc.iam.oauth2.jwks.url=http://keycloak.dsc.svc.cluster.local:8080/realms/dsc/protocol/openid-connect/certs"</span>
+</code></pre></div>
+<p>The controlplane side is complete with that. The rest of the second identity is <strong>not</strong> provisioned
+by the chart: <code>identityhub.bootstrap</code> registers exactly one participant, the connector's own DID.
+For the second DID:</p>
+<ol>
+<li><strong>DID document.</strong> Publish <code>did:web:dataspace-b.example.org</code>, with the IdentityHub's
+   CredentialService endpoint for that DID and the public key of its signing key.</li>
+<li><strong>IdentityHub participant context and STS secret.</strong> Register the DID in the IdentityHub through
+   the Identity API, <code>POST &lt;identityhub&gt;/api/identity/v1beta/participants</code>, and write its STS client
+   secret to the vault alias <code>did:web:dataspace-b.example.org-sts-client-secret</code>. The chart's own
+   bootstrap script does both, idempotently, and runs from a workstation as well as from the Job. Run
+   it once more with the second DID's settings, as in the manual procedure in
+   <a href="../DSP_INTEGRATION/#setup-the-consumer">DSP integration</a> (<code>derive-key.sh</code>, then <code>register.sh</code>
+   with <code>DID</code>, <code>KEY_ALIAS</code>, <code>KEY_ID</code>, <code>STS_CLIENT_SECRET</code> and the identity key of the second DID).
+   The script also writes the alias with every <code>:</code> replaced by <code>%3A</code>, the key EDC's vault client
+   actually resolves.</li>
+<li><strong>Membership credential.</strong> Have the issuer of dataspace B issue its membership credential
+   (<code>DataspaceBMembership</code> in the example) to the second DID, and store it in the IdentityHub under
+   that participant, <code>POST .../api/identity/v1beta/participants/&lt;URL-encoded DID&gt;/credentials</code>, like
+   the credential insertion in <a href="../DSP_INTEGRATION/">DSP integration</a>.</li>
+<li><strong>Trust.</strong> The second dataspace's TIL, set per profile with <code>ebsiTir.profiles.&lt;profile&gt;.tilAddress</code>,
+   must list that issuer. The counterparties in dataspace B must trust it as well.</li>
+<li><strong>TMForum offerings.</strong> Untagged offerings belong to <code>tmfExtension.defaultParticipantContextId</code>
+   only, so adding a context never exposes existing offers in it. Tag an offering with the contexts
+   it is made in through <code>participantContextIds</code>, e.g.
+   <code>"participantContextIds": ["did:web:dataspace-a.example.org", "did:web:dataspace-b.example.org"]</code>,
+   or <code>["*"]</code> for every context. Upstream
+   <a href="https://github.com/SEAMWARE/fdsc-edc/blob/2.1.1/docs/multi-dataspace.md#offering-a-product-in-one-several-or-all-dataspaces">Offering a product in one, several or all dataspaces</a>
+   has the details.</li>
+</ol>
+<h2 id="management-api">Management API<a class="headerlink" href="#management-api" title="Permanent link">&para;</a></h2>
+<p>The management API v3 and v4 are gone. Every call goes to one context:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>&lt;management path&gt;/v5beta/participants/&lt;context id&gt;/{catalog/request,contractnegotiations,transferprocesses,edrs/request,assets/request,...}
+</code></pre></div>
+<p>and carries an OAuth2 bearer token. The token is checked against <code>edc.iam.oauth2.issuer</code> and
+<code>edc.iam.oauth2.jwks.url</code>:</p>
+<ul>
+<li>Always set the issuer, and set it to the exact <code>iss</code> the identity provider puts in its tokens.
+  Keycloak derives that from the host the token is requested from, so use the external URL. If the
+  issuer is unset, only tokens without <code>iss</code> are accepted.</li>
+<li>Use a <code>*.cluster.local</code> host in <code>jwks.url</code>. Other hosts go through the egress proxy if one is
+  configured, because the <code>JAVA_TOOL_OPTIONS</code> <code>nonProxyHosts</code> only matches <code>*.cluster.local</code>.</li>
+<li>The <code>scope</code> claim must contain <code>management-api:read</code> and/or <code>management-api:write</code>.
+  <code>management-api:admin</code> additionally grants every context. Without it, <code>sub</code> must equal the context
+  id.</li>
+<li><code>protocol</code> (alias <code>profile</code>) in a request body is a profile name attached to the calling context,
+  e.g. <code>http-dsp-profile-2025-1</code>, not <code>dataspace-protocol-http:2025-1</code>.</li>
+</ul>
+<p>The local consumer has an admin client, from <a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/consumer.yaml"><code>k3s/consumer.yaml</code></a>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">keycloak</span><span class="p">:</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span><span class="nt">realm</span><span class="p">:</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">    </span><span class="nt">clientScopes</span><span class="p">:</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">management-api:read</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="w">        </span><span class="nt">protocol</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openid-connect</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="w">        </span><span class="nt">attributes</span><span class="p">:</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="w">          </span><span class="nt">include.in.token.scope</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">management-api:write</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="w">        </span><span class="nt">protocol</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openid-connect</span>
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="w">        </span><span class="nt">attributes</span><span class="p">:</span>
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a><span class="w">          </span><span class="nt">include.in.token.scope</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">management-api:admin</span>
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a><span class="w">        </span><span class="nt">protocol</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openid-connect</span>
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a><span class="w">        </span><span class="nt">attributes</span><span class="p">:</span>
+<a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a><span class="w">          </span><span class="nt">include.in.token.scope</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
+<a id="__codelineno-16-16" name="__codelineno-16-16" href="#__codelineno-16-16"></a><span class="w">    </span><span class="nt">clients</span><span class="p">:</span>
+<a id="__codelineno-16-17" name="__codelineno-16-17" href="#__codelineno-16-17"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">clientId</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">edc-management</span>
+<a id="__codelineno-16-18" name="__codelineno-16-18" href="#__codelineno-16-18"></a><span class="w">        </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-16-19" name="__codelineno-16-19" href="#__codelineno-16-19"></a><span class="w">        </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Client calling the fdsc-edc management API</span>
+<a id="__codelineno-16-20" name="__codelineno-16-20" href="#__codelineno-16-20"></a><span class="w">        </span><span class="nt">clientAuthenticatorType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">client-secret</span>
+<a id="__codelineno-16-21" name="__codelineno-16-21" href="#__codelineno-16-21"></a><span class="w">        </span><span class="nt">secret</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">edc-management-client-secret</span>
+<a id="__codelineno-16-22" name="__codelineno-16-22" href="#__codelineno-16-22"></a><span class="w">        </span><span class="nt">redirectUris</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span>
+<a id="__codelineno-16-23" name="__codelineno-16-23" href="#__codelineno-16-23"></a><span class="w">        </span><span class="nt">webOrigins</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span>
+<a id="__codelineno-16-24" name="__codelineno-16-24" href="#__codelineno-16-24"></a><span class="w">        </span><span class="nt">bearerOnly</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-16-25" name="__codelineno-16-25" href="#__codelineno-16-25"></a><span class="w">        </span><span class="nt">consentRequired</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-16-26" name="__codelineno-16-26" href="#__codelineno-16-26"></a><span class="w">        </span><span class="nt">standardFlowEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-16-27" name="__codelineno-16-27" href="#__codelineno-16-27"></a><span class="w">        </span><span class="nt">implicitFlowEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-16-28" name="__codelineno-16-28" href="#__codelineno-16-28"></a><span class="w">        </span><span class="nt">directAccessGrantsEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-16-29" name="__codelineno-16-29" href="#__codelineno-16-29"></a><span class="w">        </span><span class="nt">serviceAccountsEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-16-30" name="__codelineno-16-30" href="#__codelineno-16-30"></a><span class="w">        </span><span class="nt">publicClient</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-16-31" name="__codelineno-16-31" href="#__codelineno-16-31"></a><span class="w">        </span><span class="nt">protocol</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openid-connect</span>
+<a id="__codelineno-16-32" name="__codelineno-16-32" href="#__codelineno-16-32"></a><span class="w">        </span><span class="nt">fullScopeAllowed</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-16-33" name="__codelineno-16-33" href="#__codelineno-16-33"></a><span class="w">        </span><span class="nt">defaultClientScopes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"management-api:read"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"management-api:write"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"management-api:admin"</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-16-34" name="__codelineno-16-34" href="#__codelineno-16-34"></a><span class="w">        </span><span class="nt">optionalClientScopes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span>
+</code></pre></div>
+<p><code>keycloak.realm.clients</code> is a list, and Helm replaces lists across values files. Keep the other
+clients of the realm in the same list.</p>
+<p>To give an operator of one dataspace access to its context only, leave out the <code>admin</code> scope and
+make <code>sub</code> the context id. Keycloak puts the service account's user id into <code>sub</code>; a hardcoded-claim
+mapper replaces it. From the chart's
+<a href="https://github.com/FIWARE/data-space-connector/blob/main/charts/data-space-connector/tests/keycloak-realm_test.yaml"><code>keycloak-realm_test.yaml</code></a>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="nt">keycloak</span><span class="p">:</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span><span class="nt">realm</span><span class="p">:</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="w">    </span><span class="nt">clients</span><span class="p">:</span>
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">clientId</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">edc-management-dataspace-b</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="w">        </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="w">        </span><span class="nt">clientAuthenticatorType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">client-secret</span>
+<a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a><span class="w">        </span><span class="nt">secret</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">change-me</span>
+<a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a><span class="w">        </span><span class="nt">standardFlowEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-17-9" name="__codelineno-17-9" href="#__codelineno-17-9"></a><span class="w">        </span><span class="nt">directAccessGrantsEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-17-10" name="__codelineno-17-10" href="#__codelineno-17-10"></a><span class="w">        </span><span class="nt">serviceAccountsEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-17-11" name="__codelineno-17-11" href="#__codelineno-17-11"></a><span class="w">        </span><span class="nt">publicClient</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<a id="__codelineno-17-12" name="__codelineno-17-12" href="#__codelineno-17-12"></a><span class="w">        </span><span class="nt">protocol</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openid-connect</span>
+<a id="__codelineno-17-13" name="__codelineno-17-13" href="#__codelineno-17-13"></a><span class="w">        </span><span class="nt">defaultClientScopes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"management-api:read"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"management-api:write"</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-17-14" name="__codelineno-17-14" href="#__codelineno-17-14"></a><span class="w">        </span><span class="nt">optionalClientScopes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span>
+<a id="__codelineno-17-15" name="__codelineno-17-15" href="#__codelineno-17-15"></a><span class="w">        </span><span class="nt">protocolMappers</span><span class="p">:</span>
+<a id="__codelineno-17-16" name="__codelineno-17-16" href="#__codelineno-17-16"></a><span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sub-participant-context</span>
+<a id="__codelineno-17-17" name="__codelineno-17-17" href="#__codelineno-17-17"></a><span class="w">            </span><span class="nt">protocol</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openid-connect</span>
+<a id="__codelineno-17-18" name="__codelineno-17-18" href="#__codelineno-17-18"></a><span class="w">            </span><span class="nt">protocolMapper</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">oidc-hardcoded-claim-mapper</span>
+<a id="__codelineno-17-19" name="__codelineno-17-19" href="#__codelineno-17-19"></a><span class="w">            </span><span class="nt">config</span><span class="p">:</span>
+<a id="__codelineno-17-20" name="__codelineno-17-20" href="#__codelineno-17-20"></a><span class="w">              </span><span class="nt">claim.name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sub</span>
+<a id="__codelineno-17-21" name="__codelineno-17-21" href="#__codelineno-17-21"></a><span class="w">              </span><span class="nt">claim.value</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">did:web:dataspace-b.example.org</span>
+<a id="__codelineno-17-22" name="__codelineno-17-22" href="#__codelineno-17-22"></a><span class="w">              </span><span class="nt">jsonType.label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">String</span>
+<a id="__codelineno-17-23" name="__codelineno-17-23" href="#__codelineno-17-23"></a><span class="w">              </span><span class="nt">access.token.claim</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
+<a id="__codelineno-17-24" name="__codelineno-17-24" href="#__codelineno-17-24"></a><span class="w">              </span><span class="nt">id.token.claim</span><span class="p">:</span><span class="w"> </span><span class="s">"false"</span>
+<a id="__codelineno-17-25" name="__codelineno-17-25" href="#__codelineno-17-25"></a><span class="w">              </span><span class="nt">userinfo.token.claim</span><span class="p">:</span><span class="w"> </span><span class="s">"false"</span>
+<a id="__codelineno-17-26" name="__codelineno-17-26" href="#__codelineno-17-26"></a><span class="w">              </span><span class="nt">introspection.token.claim</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
+</code></pre></div>
+<p>Checked against Keycloak 26.7.0: a client-credentials token from this client carries the DID as
+<code>sub</code>, also with <code>basic</code> (whose <code>oidc-sub-mapper</code> normally sets <code>sub</code>) added to its default scopes.</p>
+<p>Keycloak does not re-import an existing realm: add the client in the admin console or recreate the
+realm. A token from this client and a catalog request of the context then look like this:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MANAGEMENT_TOKEN</span><span class="o">=</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>https://keycloak.example.org/realms/dsc/protocol/openid-connect/token<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="w">  </span>--data<span class="w"> </span><span class="nv">grant_type</span><span class="o">=</span>client_credentials<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">  </span>--data<span class="w"> </span><span class="nv">client_id</span><span class="o">=</span>edc-management-dataspace-b<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="w">  </span>--data<span class="w"> </span><span class="nv">client_secret</span><span class="o">=</span>change-me<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span>.access_token<span class="k">)</span>
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a>curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a><span class="w">  </span><span class="s1">'https://dcp-management.example.org/api/v1/management/v5beta/participants/did:web:dataspace-b.example.org/catalog/request'</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a><span class="w">  </span>--header<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="si">${</span><span class="nv">MANAGEMENT_TOKEN</span><span class="si">}</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a><span class="w">  </span>--header<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a><span class="w">  </span>--data-raw<span class="w"> </span><span class="s1">'{</span>
+<a id="__codelineno-18-11" name="__codelineno-18-11" href="#__codelineno-18-11"></a><span class="s1">    "@context": ["https://w3id.org/edc/connector/management/v2"],</span>
+<a id="__codelineno-18-12" name="__codelineno-18-12" href="#__codelineno-18-12"></a><span class="s1">    "@type": "CatalogRequest",</span>
+<a id="__codelineno-18-13" name="__codelineno-18-13" href="#__codelineno-18-13"></a><span class="s1">    "protocol": "dsp-dataspace-b",</span>
+<a id="__codelineno-18-14" name="__codelineno-18-14" href="#__codelineno-18-14"></a><span class="s1">    "counterPartyId": "did:web:provider-b.example.org",</span>
+<a id="__codelineno-18-15" name="__codelineno-18-15" href="#__codelineno-18-15"></a><span class="s1">    "counterPartyAddress": "https://dcp.provider-b.example.org/api/dsp/did:web:provider-b.example.org/dsp-dataspace-b",</span>
+<a id="__codelineno-18-16" name="__codelineno-18-16" href="#__codelineno-18-16"></a><span class="s1">    "querySpec": {"@type": "QuerySpec"}</span>
+<a id="__codelineno-18-17" name="__codelineno-18-17" href="#__codelineno-18-17"></a><span class="s1">  }'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>.
+</code></pre></div>
+<p>The complete consumer flow (catalog, negotiation, transfer, EDR) against the v5beta API is in the
+<a href="../DSP_INTEGRATION/#dcp-walkthrough">DCP walkthrough</a> and in <a href="../scripts/dsp-consume.sh"><code>dsp-consume.sh</code></a>.</p>
+<h2 id="dsp-addresses-for-counterparties">DSP addresses for counterparties<a class="headerlink" href="#dsp-addresses-for-counterparties" title="Permanent link">&para;</a></h2>
+<p>A counterparty addresses one context and one profile:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>https://&lt;dcp host&gt;/api/dsp/&lt;context id&gt;/&lt;profile&gt;
+</code></pre></div>
+<p>e.g. <code>https://dcp-mp-operations.127.0.0.1.nip.io/api/dsp/did:web:mp-operations.org/http-dsp-profile-2025-1</code>.
+That is the <code>counterPartyAddress</code> in management requests and the endpoint to publish in TMForum
+product specifications. The DSP messages hang below it (<code>/catalog/request</code>, <code>/negotiations/...</code>,
+<code>/transfers/...</code>). Other paths:</p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Serves</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/api/dsp/&lt;context id&gt;/.well-known/dspace-version</code></td>
+<td>The context's profiles and versions. No token required.</td>
+</tr>
+<tr>
+<td><code>/.well-known/openid-configuration/&lt;base64url(context id), no padding&gt;</code></td>
+<td>OpenID discovery of one context, used to verify EDR tokens. The bare path serves the default context.</td>
+</tr>
+</tbody>
+</table>
+<p>A gateway in front of the controlplane that exempts the version metadata from authentication must
+exempt the per-context path above.</p>
+<h2 id="migrating-from-10x">Migrating from 10.x<a class="headerlink" href="#migrating-from-10x" title="Permanent link">&para;</a></h2>
+<p>The checklist is in the <a href="../release-notes/10-x/#dcp-deployments-migration">10.23.0 release notes</a>.
+In short: declare a context per DID, add <code>%s</code> to the callback, set the two <code>tmfExtension.*</code> keys and
+the OAuth2 issuer, create a management client and move every management call to v5beta, and hand
+counterparties the new DSP address.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../DSP_INTEGRATION/" class="md-footer__link md-footer__link--prev" aria-label="Previous: DSP Integration">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                DSP Integration
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../MARKETPLACE_INTEGRATION/" class="md-footer__link md-footer__link--next" aria-label="Next: Marketplace Integration">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Marketplace Integration
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "toc.follow", "content.code.copy", "content.action.edit", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>
