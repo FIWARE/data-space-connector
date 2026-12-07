@@ -2519,8 +2519,8 @@
               "description": "Node.js auto-instrumentation agent settings.",
               "properties": {
                 "image": {
-                  "default": "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-nodejs:0.75.0",
-                  "description": "container image for the Node.js auto-instrumentation agent init\ncontainer injected by the Operator.",
+                  "default": "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-nodejs:0.81.2",
+                  "description": "container image for the Node.js auto-instrumentation agent init\ncontainer injected by the Operator. The agent runs in the application's own Node.js, so it has\nto work with its version: the marketplace logic proxy runs Node 18. 0.81.2 is the newest agent\nimage that still supports Node 18.19+; 0.82.0 and up require Node 22 (OpenTelemetry JS SDK 3.0).\nIt also carries the updated semantic conventions (the Operator published no 0.79/0.80 image).\nRevisit when the proxy moves to Node \u003e= 20.",
                   "title": "image",
                   "type": "string"
                 }
