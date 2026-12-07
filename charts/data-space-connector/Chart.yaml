@@ -2,7 +2,7 @@ apiVersion: v2
 name: data-space-connector
 description: Umbrella Chart for the FIWARE Data Space Connector, combining all essential parts to be used by a participant.
 type: application
-version: 10.24.1
+version: 10.24.5
 dependencies:
   - name: decentralized-iam
     alias: decentralizedIam
@@ -18,7 +18,7 @@ dependencies:
   # issuance
   - name: keycloak
     condition: keycloak.enabled
-    version: 0.22.4
+    version: 0.23.0
     repository: oci://registry-1.docker.io/cloudpirates
   # contract management
   - name: tm-forum-api
@@ -43,12 +43,12 @@ dependencies:
   # dsp
   - name: fdsc-edc
     condition: fdsc-edc.enabled
-    version: 0.7.10
+    version: 0.7.11
     repository: oci://quay.io/fiware/helm-charts
   - name: vault
     alias: vault
     condition: vault.enabled
-    version: 0.34.1
+    version: 0.35.0
     repository: https://helm.releases.hashicorp.com
   # dashboard
   - name: fdsc-dashboard
@@ -75,7 +75,7 @@ dependencies:
     repository: oci://quay.io/seamware/helm-charts
   - name: prometheus
     condition: prometheus.enabled
-    version: 29.47.2
+    version: 31.0.2
     repository: https://prometheus-community.github.io/helm-charts
   - name: grafana
     condition: grafana.enabled
