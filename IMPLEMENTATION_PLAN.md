@@ -5,8 +5,9 @@ The `access.policies` Stage 6 page gains one table of protected services. Each r
 render writes both the row's APISIX routes under `decentralizedIam.odrlAuthorization.apisix.routes` and its verifier
 service registration under `decentralizedIam.vcAuthentication.vcverifier.registration.services`, so the two cannot
 disagree. Rows for `data.scorpio` and `contract.tmforum` come from bundle seeds while those features are on; own
-services (`data.external`) are added by in-cluster address. A new L2 error fires when a row requires a credential
-type that the data space does not define.
+services (`data.external`) are added by in-cluster address. New L2 errors fire when a row requires a credential
+type that the data space does not define, or when an enabled seed has no credential at all; a warning flags a kept
+route whose verifier service is not registered.
 
 Acceptance (ticket #142):
 - A table with Scorpio, the TMForum API and one own service renders routes and registrations that match
@@ -117,19 +118,36 @@ Acceptance (ticket #142):
      baseline); it is never a profile field.
    - The **baseline render** is what generate wrote for that profile: the baseline's effective rows rendered over the
      baseline's answers through the same code path as the current render, *including* the baseline's `each` leaves
-     (`proxy_opts.*`, `ssl_verify: true`, decision 6). Without a baseline, the seed render (every seed rendered over
-     the current answers, `each` leaves applied) stands in for it. A loaded element is **tool-written** when it equals
-     the baseline render's element with the same key, or the seed render's.
+     (`proxy_opts.*`, `ssl_verify: true`, decision 6). A loaded element is **tool-written** when it equals the
+     baseline render's element with the same key. Without a baseline there is no baseline render; the **seed render**
+     (every seed rendered over the current answers, `each` leaves applied) is used for adoption only.
    - Every loaded element whose key is in the current render or in the baseline render falls in one of four cases:
 
      | Key in current render | Key in baseline render | Loaded element | Result |
      | --- | --- | --- | --- |
-     | yes | any | tool-written | **adopted**: replaced by the row's current render |
+     | yes | any | tool-written, or equal to the seed render | **adopted**: replaced by the row's current render |
      | yes | any | differs | **pinned** hand edit: written verbatim, row reported *kept* |
      | no | yes | tool-written | **retired**: dropped from the output and listed in the render's `Retired` report |
      | no | yes | differs | kept as loaded (hand edit at a key the table no longer writes), listed as a pin |
 
      Loaded elements whose key is in neither render are untouched (`composeLists` keeps them, base elements stay).
+   - **Retirement needs a baseline.** Only the baseline is evidence that the tool wrote an element, so without one
+     (a hand-written file, or a generated file opened without its profile) nothing is ever retired: a loaded element
+     equal to the seed render at a key the current render lacks (say the `tmf-api` registration of
+     `k3s/provider.yaml` while `contract.tmforum` is off) has a key in neither render and is kept untouched. Seed
+     equality only ever lets the table *replace* an element at a key it writes anyway. This keeps the ticket's rule
+     that nothing the tool did not write is changed.
+   - **A referenced registration is never retired.** An openid-connect route that stays in the output but is not
+     produced by the current render (an out-of-table route, a pinned or kept-as-loaded route) depends on the
+     registration its `discovery` names: a URL on the current `host.verifier` with path
+     `/services/<id>/.well-known/openid-configuration`. In `k3s/provider.yaml` the TPP `tpp-data-service` route uses
+     `tmf-api` and the `mp-data-service-consent` route uses `data-service`. A registration that would be retired while
+     such a route references it stays as loaded instead and is listed as a pin with the reason *referenced by route
+     `<host> <uri>`*, so a table change never breaks a route the tool keeps. `client_id` is not a reference: with
+     `bearer_only` + `use_jwks` APISIX validates against the discovery document only, and the tmf route in
+     `k3s/provider.yaml` works with `client_id: contract-management`. One core function,
+     `render.ServiceReferences` (route host, uri, service id), feeds both this exception and the rule
+     `route-service-unregistered` (decision 7).
    - Retirement is what makes a change of a key input take effect after a reload: a new `domain.base` or
      `host.dataService`, a row's `path` or `id`, a deleted seed (`removed: true`), a feature toggled off, or
      `access.verification` off (decision 5). In each case the tool's own previous elements leave the file instead of
@@ -148,8 +166,10 @@ Acceptance (ticket #142):
    - Each seed has one scope `default` whose credential is the seed's preferred type (`UserCredential`,
      `OperatorCredential`). There is no fallback to another data-space type, because which credential protects a
      service is a security choice the user makes. When the data space does not define the preferred type (or defines
-     no types), the seed row is incomplete: it renders nothing, the page is `incomplete`, and Stage 6 asks for a type
-     from the picker. Picking one stores the row as an edit.
+     no types), the seed row is incomplete: it renders nothing (fail closed), the page is `incomplete`, and the error
+     `service-credential-missing` blocks generate (decision 7), because the feature would otherwise ship unreachable
+     with exit code 0. Stage 6 asks for a type from the picker. The user picks one (stored as an edit), deletes the
+     seed, or turns the feature off.
    - A seed renders like a derived host (ADR 0033): this is the deliberate exception to "unanswered writes no key",
      because the routes are what make the feature reachable at all.
    - Deleting a seed row stores `{id, removed: true}`, so it is never silently re-added. *Reset* drops the stored row.
@@ -168,8 +188,22 @@ Acceptance (ticket #142):
    into every openid-connect route, generated or loaded, so a proxied provider matches `k3s/provider.yaml`. The tool
    still never writes `ssl_verify: false`.
 7. **Rules.**
-   - New kind `credentialType` (error, field `answers.access.policies.services`): a rendered row's credential type is
-     not among `dataspace.credentialTypes`. It is silent while that answer is unanswered (Stage 3 reports it).
+   - New kind `credentialType` with a `case`, field `answers.access.policies.services`, evaluated over the effective
+     rows whose gates are on (row feature, `access.policies`, `access.verification`):
+     - `case: unknown`, rule `service-credential-unknown` (error): a row's credential type is not among
+       `dataspace.credentialTypes`. It is silent while that answer is unanswered (Stage 3 reports it, and
+       `missing` covers the seeds).
+     - `case: missing`, rule `service-credential-missing` (error): a seed row has no credential because the data
+       space does not define its preferred type or defines no types (decision 4). It fires with credential types
+       unanswered too, so an enabled seed can never silently render nothing. An error, not a warning: a generated
+       file without the route of an enabled feature is broken, and every remedy (pick a type, delete the seed, turn
+       the feature off) is one click away.
+   - New kind `serviceReference`, rule `route-service-unregistered` (warning, stage `configuration`): an
+     openid-connect route in the output whose `discovery` names (decision 3, `render.ServiceReferences`) a service id
+     that the output's `registration.services` does not hold. The message names the route's host and uri and the id.
+     A warning, not an error: the route is hand-written, and the tool cannot tell whether the user meant it. With the
+     retirement exception of decision 3 it fires only for a loaded file that lacks the registration in the first
+     place, or when verification is off and the registrations are not written.
    - Bundle-time and type checks refuse a duplicate row `id`, two rows on the same `publicHost` (each host has exactly
      one discovery route), a `publicHost` outside `protectedServices.hosts` or on the host of a seed that is not
      removed (decision 10), a bad address host, port or path, a bad `path`, and an empty scope.
@@ -177,14 +211,16 @@ Acceptance (ticket #142):
    adopted, pinned or retired per decision 3. A generated file reloads its rows from the profile, and its row elements
    match the baseline render (with its `each` leaves), so they are adopted and later edits, renames, deletions and
    toggles take effect. A generated file reopened *without* its
-   profile adopts only unedited seed elements; edited rows are pinned until recognition exists. Recognizing rows from
-   a plain values file is a follow-up and is named in the ADR.
+   profile adopts only unedited seed elements; edited rows are pinned until recognition exists, and nothing is
+   retired (decision 3), so after a key change the old elements stay next to the new ones and are listed as pins
+   until the user removes them. Recognizing rows from a plain values file is a follow-up and is named in the ADR.
 9. **Scope edges.**
    - The ODRL-PAP `GENERAL_ORGANIZATION_DID` env element becomes a `did.value` element target (`lists:` entry
      `...odrl-pap.additionalEnvVars`, key `name`), gated on `access.policies`.
    - The BAE SIOP client id is relabelled US-5.7 in the exclusion table.
    - Routes of DSP, DCP, IdentityHub, data-space-configuration, TPP, consent, vault and management stay outside the
-     table and stay excluded, each row naming its owning story.
+     table and stay excluded, each row naming its owning story. The TPP and consent routes reference table
+     registrations; decision 3 keeps those registrations and decision 7 warns about a reference nothing registers.
 10. **Public hosts: a deliberate limit until US-5.7.**
     - A row's public host has to be free: each row writes the host's `/.well-known/openid-configuration` route, and a
       host that already serves an out-of-table route (DSP's own discovery route on `host.dsp`, for instance) would get
@@ -211,9 +247,11 @@ Document the decisions before code.
   literal public host, a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks, pinning every
   differing loaded element (which would silently drop edits to a row the tool itself generated), keeping loaded
   elements at keys the table no longer renders (stale routes after a rename or delete), comparing against the
-  baseline without its `each` leaves (every proxied route would count as a hand edit), a warning rule instead
-  of gating rows on `access.verification`, and letting the table own new ingress hosts (two owners of
-  `...ingress.hosts`, decision 10). Consequences state the own-service limit of decision 10. Amend ADR 0032
+  baseline without its `each` leaves (every proxied route would count as a hand edit), retiring against the seed
+  render without a baseline (it would drop elements the tool never wrote), retiring a registration that a kept
+  route references, `client_id` as a reference, a warning instead of an error for a seed without a credential,
+  a warning rule instead of gating rows on `access.verification`, and letting the table own new ingress hosts (two
+  owners of `...ingress.hosts`, decision 10). Consequences state the own-service limit of decision 10. Amend ADR 0032
   (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
   Add the ADR to the index in `doc/adr/README.md`.
 - Update `doc/config-tool/FEATURE_MODEL.md`:
@@ -281,7 +319,12 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     produces both the current render and the baseline render (over `Options.Baseline`, or the seed render without
     one). The four cases of decision 3 are decided against those two renders: adopt, pin (reported through
     `render.Pins`), retire (dropped, reported in a new `Result.Retired` list of service id, list path and key) and
-    keep-as-loaded.
+    keep-as-loaded. Retirement runs only with a baseline, and skips a registration that
+    `ServiceReferences(output)` reports for a route the current render does not produce; that registration is
+    pinned with the referencing route as its reason.
+  - `ServiceReferences(tree, verifierHost)` lists the openid-connect routes of a rendered tree with the service id
+    their `discovery` names (the `/services/<id>/` segment of a URL on `verifierHost`; other discovery hosts are
+    ignored).
   - `render.Options` gains `Baseline *profile.Profile`. The server session sets it when a values file is loaded or
     written by generate, and clears it with the file.
   - Provenance names the answer `access.policies.services` and the row id.
@@ -330,18 +373,36 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     retired;
   - a hand-edited loaded route (differs from the baseline render) is pinned, stays verbatim and makes the row *kept*;
   - without a baseline, a loaded element equal to the seed's render is adopted, an edited one is pinned;
+  - without a baseline, nothing is retired: with `contract.tmforum` off, and again with `access.verification` off,
+    loading `k3s/provider.yaml` keeps its `tmf-api` registration and routes verbatim and `Result.Retired` is empty;
+  - a referenced registration is kept: with a baseline, a loaded TPP-style route on `host.tppDataService` whose
+    discovery names `tmf-api`, then `contract.tmforum` toggled off: the `tmf-api` routes are retired, the
+    registration stays, is listed as a pin naming the TPP route, and is not in `Retired`. The same for deleting the
+    `data-service` seed and for renaming it, with a consent-style route that references `data-service`;
+  - `ServiceReferences` (table-driven): discovery on the verifier host is a reference, one on another host is not,
+    a `client_id` alone is not, a route without openid-connect is not;
   - no seed renders without credential types, nor when the data space lacks the seed's preferred type (no fallback
     to another type);
   - no secret value appears in output.
 - Acceptance: `go test ./internal/render/...` passes, including the provider test.
 
-### Step 4: L2 rule `credentialType`, page status and kept rows
-- `internal/model/checkrules.go`: a new `CheckRule.CredentialType` kind (standalone, with bundle-time validation that
-  its field is a `serviceTable` answer). `internal/check`: an evaluator in a new `check/credentials.go` that iterates
-  `render.EffectiveServices` (gated rows only) and reports one error per unknown type, naming the row id and the type.
-  Wire it into the `Evaluate` switch.
-- Bundle rule `service-credential-unknown` (severity `error`, stage `configuration`, a message with `{{ .service }}`
-  and `{{ .type }}`, a doc link), revision bump in the same commit if step 2's has merged.
+### Step 4: L2 rules `credentialType` and `serviceReference`, page status and kept rows
+- `internal/model/checkrules.go`: two new kinds (standalone, with bundle-time validation):
+  - `CheckRule.CredentialType` with `case` `unknown|missing` (named constants), whose field must be a `serviceTable`
+    answer;
+  - `CheckRule.ServiceReference`, which takes no fields.
+- `internal/check`: evaluators in a new `check/services.go`, wired into the `Evaluate` switch:
+  - `credentialType` iterates `render.EffectiveServices` (rows whose gates are on). `unknown` reports one error per
+    unknown type, naming the row id and the type. `missing` reports one error per seed row without a credential,
+    naming the row id, the feature and the preferred type.
+  - `serviceReference` runs `render.ServiceReferences` over the render result and reports one warning per route
+    whose service id is not registered in the output.
+- Bundle rules (stage `configuration`, a doc link each), revision bump in the same commit if step 2's has merged:
+  - `service-credential-unknown`: severity `error`, message with `{{ .service }}` and `{{ .type }}`;
+  - `service-credential-missing`: severity `error`, message with `{{ .service }}`, `{{ .feature }}` and
+    `{{ .type }}`;
+  - `route-service-unregistered`: severity `warning`, message with `{{ .host }}`, `{{ .uri }}` and
+    `{{ .service }}`.
 - `internal/configuration`: the services question counts as answered when a stored row exists and as kept when a row
   is pinned by a loaded element (decision 3: a hand edit, not a tool-written element). The `Page` gains
   `Services []ServiceRow` (effective rows with state `seeded|edited|own|kept|gatedOff`) so that Stage 6 and Review show exactly what renders (ADR 0044 §5). A seed row
@@ -351,6 +412,13 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     `MembershipCredential`, `UserCredential`;
   - it is silent when the type is added, the row's feature is off, or credential types are unanswered;
   - it blocks `generate` (error);
+  - `service-credential-missing` fires, blocks `generate` and names the row, once with `dataspace.credentialTypes`
+    unanswered and once with a data space defining only `MembershipCredential` (no `UserCredential` for the
+    `data-service` seed); it is silent once a type is picked, the seed is `removed`, `data.scorpio` is off, or
+    `access.verification` is off (the row is `gatedOff` instead);
+  - `route-service-unregistered` warns for a loaded TPP-style route whose discovery names `tmf-api` when the
+    loaded file has no `tmf-api` registration, is silent while the registration is written or kept (decision 3),
+    and ignores a discovery URL on another host; it never blocks `generate`;
   - the page status and row states are correct for each case, including `gatedOff` naming `access.verification`
     when policies are on and verification is off.
 - Acceptance: `go test ./...` and `make lint` pass.
@@ -376,7 +444,9 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     feature or Credential verification). Delete
     on a seed stores `removed`. *Add own service* appears only while `data.external` is on, and is disabled with the
     decision 10 reason when no allowed host is free.
-  - Inline findings for `service-credential-unknown` and the type-check errors.
+  - Inline findings for `service-credential-unknown`, `service-credential-missing` and the type-check errors;
+    `route-service-unregistered` shows on Review. Review lists a registration kept for a referencing route with
+    that reason, next to the pins.
   - Reuse the table patterns of `CredentialTypesField` (`DataSpacePanel.tsx`) and the focus-trapped
     `ConfirmDialog` for deleting a seeded row.
   - The `data.external` page shows a pointer to the Policy enforcement table.
