@@ -192,10 +192,38 @@ and the Secrets list skip what the `features` gate drops. Without a role nothing
 | `dsp.config` | supported models, protocols and authentication protocols (lists) |
 | `obs.tracing` | sampler, its argument, propagators |
 | `obs.traceStore` | trace retention |
+| `access.policies` | the protected services table ([Protected services](#protected-services)) |
+| `data.external` | none of its own: its rows are the own services on the Policy enforcement page |
 | `identity.did`, `data.scorpio`, `dsp.rainbow`, `obs.metrics` | none: their settings are Stages 3 and 4 or not in this chart's values |
 
-Trust-anchor features (`ta.*`) have no questions yet; issuance (US-5.5), policies and protected services (US-5.6) and
-*Advanced* (US-5.7) come later.
+Trust-anchor features (`ta.*`) have no questions yet; issuance (US-5.5) and *Advanced* (US-5.7) come later.
+
+### Protected services
+
+The Policy enforcement page (`access.policies`) holds one table, the answer `access.policies.services`
+([ADR 0046](../adr/0046-config-tool-protected-services.md)). Each row is one service: its id, its in-cluster address
+(host, port, path prefix), its public host and path, and the credentials each scope accepts. From the same row the
+render writes the service's two APISIX routes (the discovery route and the protected route with openid-connect and OPA)
+and its verifier `registration.services` element, so the two cannot disagree. The shape of both lives in the bundle's
+`protectedServices:` section.
+
+- **Seeds.** `data.scorpio` seeds `data-service` (`UserCredential`) and `contract.tmforum` seeds `tmf-api`
+  (`OperatorCredential`) while the feature is on. An edit stores the row, so turning the feature off and on keeps it;
+  deleting a seed stores it as removed, and *Reset* drops the stored row. A seed whose credential type the data space
+  does not define renders nothing and is the error `service-credential-missing` until the user picks a type, deletes
+  the seed or turns the feature off.
+- **Own services.** Rows of `data.external`, added by in-cluster address. A row needs a free public host from the
+  bundle's allow-list: on the chart's default hosts that is `host.contractManagement`, plus the host of a removed seed.
+  More hosts come with the Advanced section (US-5.7).
+- **Gating.** A row renders only while `access.policies`, `access.verification` and its own feature are on; without
+  verification its routes would point at a verifier that is not deployed. Without a role the table renders nothing.
+- **Credentials.** The picker offers the data space's credential types; a row that names another type is the error
+  `service-credential-unknown`.
+- **Loaded files.** The profile's `source.written` records a hash per route and registration the tool wrote. Such an
+  element is replaced by the row's current render, or dropped once no row produces its key any more (Review lists it
+  as *retired*). A loaded element that differs is a hand edit: it is kept, and the row shows *kept* and read-only. A
+  registration that a kept route still references is never dropped, and a route whose registration is missing is the
+  warning `route-service-unregistered`.
 
 ### Inherited fields
 
@@ -269,9 +297,12 @@ provider looks like today.
 The rows down to the data space's, and the proxy and private CA rows, are shipped as `foundations:` in the bundle ([ADR 0030](../adr/0030-config-tool-foundations-render.md)),
 and `internal/render/provider_test.go` measures their counts. That test accounts for every leaf of provider.yaml that
 carries the domain: it is either a target or a row of an exclusion table naming the owning story. The TIR address is
-the `dataspace.tirAddress` target, which carries the domain without deriving from it. The excluded rows are the
-verifier's trusted participant lists (8, US-5.6, [ADR 0032](../adr/0032-config-tool-data-space-parameters.md#1-only-the-tir-address-renders)),
-the APISIX `routes[*].host` (18, US-5.6), the realm clients (2, US-5.5), the dashboard's provider issuer and TPP's
+the `dataspace.tirAddress` target, which carries the domain without deriving from it. US-5.6's [protected services](#protected-services)
+write 5 of the verifier's 8 trusted participant lists (`data-service` 3, `tmf-api` and the own `contract-management`
+row 1 each) and 6 of the 18 APISIX `routes[*].host` (two routes per row). The excluded rows are the other 3 lists
+(registrations `tpp-service`, `bae` and `dsp`, [ADR 0032](../adr/0032-config-tool-data-space-parameters.md#1-only-the-tir-address-renders)),
+the other 12 route hosts (DSP, DCP, IdentityHub, TPP, consent, Vault, the management APIs and the hand-written
+`priority: 100` route on `contract-management`), the realm clients (2, US-5.5), the dashboard's provider issuer and TPP's
 in-cluster transfer host (1 each, US-5.7: no question covers them, so they stay chart keys for the Advanced section).
 The other rows are design.
 
@@ -281,8 +312,8 @@ The other rows are design.
 | `domain.base` | `mp-operations.org` | **76 keys in 7 components** of the provider profile, through the 22 derived hosts on it: every ingress host and its TLS `secretName` and host list, every `cert-manager.io/*` annotation, public URLs (Keycloak `frontendUrl`, the status list, the dashboard). The other 31 of the 107 leaves that carry the domain are the TIR address and leaves of later stories (see above). The verifier and DID document hosts sit on `mp-operations.org` in provider.yaml; through them and the DID the UI counts 89 keys in 10 components |
 | `host.<component>` | `keycloak.mp-operations.org` | derived from `domain.base` as `<component>.<base>` (`host.did` as the base itself); each can be overridden, which pins it: a base change re-derives the others and lists the pinned ones as *pinned, not updated* ([ADR 0033](../adr/0033-config-tool-pinned-hosts.md)). Two hosts on one name are an error; **6 keys** for Keycloak. `host.verifier` and `host.did` leave their TLS certificate to US-8.11 |
 | `did.method` / `did.value` | `did:web:mp-operations.org` | **8 keys in 4 components** shipped: verifier `did`, contract-management `did`, Keycloak `issuerDid`, and under `fdsc-edc.common.config` the participant id, `issuerId`, the STS `oauth.clientId` and `secretAlias` (`<did>-sts-client-secret`) and `oid4vp.holder.id`. `did.value` derives `did:web:<host.did>` while the method is `did:web` and must start with `<method>:`. The DID keys left to other stories are listed below the table |
-| `dataspace.tirAddress` | `https://tir.dataspace.org` | **1 key** shipped: the verifier's `tirAddress`. A loaded file's value is recognized and back-derives the answer. The service registration's `trustedParticipantsLists` are US-5.6's; the verifier's k3s-only TIR registration script has no chart key |
-| `dataspace.credentialTypes` | `MembershipCredential`, `UserCredential` | shipped as an **answer only**: the chart key, `...registration.services[*].oidcScopes.*.credentials[*].type`, sits in the service registration list that US-5.6 owns and pre-seeds from it. Also read for Keycloak client scopes and protocol mappers, local TIL entries (US-5.5) and ODRL policies |
+| `dataspace.tirAddress` | `https://tir.dataspace.org` | **1 key** shipped: the verifier's `tirAddress`. A loaded file's value is recognized and back-derives the answer. US-5.6 writes it, without the trailing `/`, as the `trustedParticipantsLists` of each protected service's registration; the verifier's k3s-only TIR registration script has no chart key |
+| `dataspace.credentialTypes` | `MembershipCredential`, `UserCredential` | shipped as an **answer only**: the chart key, `...registration.services[*].oidcScopes.*.credentials[*].type`, sits in the service registration list that US-5.6 owns: the protected services table offers these types in its credential picker, and a row naming another type is an error. Also read for Keycloak client scopes and protocol mappers, local TIL entries (US-5.5) and ODRL policies |
 | `dataspace.autoRegistration` | `true` | shipped as an **answer only**: chart 10.16.0 has no key for registering at the Trust Anchor (`registration.*` fills the participant's own TIL). Read by US-5.5 and the next-steps page |
 | `tls.mode` + `tls.issuer` | cert-manager `ClusterIssuer letsencrypt-prod` | every Ingress `tls`, every `cert-manager.io/*` annotation, the identity keystore |
 | `ingress.className` + `ingress.annotations` | `nginx` | every Ingress of the chart and of 6 subcharts |
@@ -302,8 +333,9 @@ The other rows are design.
 - `keycloak.signingKey.did`: US-5.5, the keystore block; emitted alone it breaks the realm key provider;
 - `identityhub.bootstrap.did` and `fdsc-edc.*.config.oid4vp.holder.kid`: US-8.11, because the chart's
   `assertHolderKid` ties the kid to the bootstrap DID and its `keyAlias`;
-- the realm's clients, users, client roles and credential mappers: US-5.5; the env lists of the ODRL-PAP and the BAE
-  proxy: US-5.6; the dashboard's providers: US-5.7.
+- the realm's clients, users, client roles and credential mappers: US-5.5; the ODRL-PAP's `GENERAL_ORGANIZATION_DID`
+  env element becomes a `did.value` target with US-5.6, gated on `access.policies`; the BAE proxy's SIOP client id and
+  the dashboard's providers: US-5.7.
 
 Each one renders through a declared function, so a change at stage 3 re-renders every
 dependent key and the review diff shows all of them. A key the user pinned by hand (an

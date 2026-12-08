@@ -50,6 +50,7 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0043](0043-config-tool-feature-resolution.md) | Resolve feature toggles over requires and conflicts in a pure core, ask before turning off or overriding the file, and send unmet needs to Stage 4 | Accepted | |
 | [0044](0044-config-tool-feature-configuration.md) | Configure each enabled feature on its own Stage 6 page, render only what is on, and write no key for an unanswered question | Accepted | |
 | [0045](0045-config-tool-inherited-fields.md) | Compile an inherited field into a derived default, pin it with a given answer, and report every pin in one list | Accepted | |
+| [0046](0046-config-tool-protected-services.md) | One table of protected services renders both the APISIX routes and the verifier registrations, and retires only what the profile says the tool wrote | Accepted | |
 
 ADRs 0002 and 0003 constrain the consent-facade's own API, so they are **mirrored** in
 [consent-facade](https://github.com/SEAMWARE/consent-facade) under `doc/adr/` with the same numbers. This repository holds the
@@ -64,4 +65,4 @@ and 0014 belong to [`../eventing/participant-setup.md`](../eventing/participant-
 [`../eventing/specification.md`](../eventing/specification.md), ADRs 0012, 0017 and 0018 to
 [`../eventing/architecture.md`](../eventing/architecture.md) and ADR 0016 to
 [`../eventing/trust-anchor-setup.md`](../eventing/trust-anchor-setup.md).
-ADRs 0019 to 0045 belong to [`../config-tool/`](../config-tool/README.md).
+ADRs 0019 to 0046 belong to [`../config-tool/`](../config-tool/README.md).

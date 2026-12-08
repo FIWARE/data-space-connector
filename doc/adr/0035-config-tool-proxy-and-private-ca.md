@@ -108,6 +108,10 @@ list) is a hand edit: the leaf is pinned and nothing is written over it. It neve
 for APISIX, and the Stage 3 preview says so. A loaded value that differs is pinned as a hand edit. `each` is refused on a
 list the `lists:` table declares.
 
+Amended by [ADR 0046 §6](0046-config-tool-protected-services.md#6-each-targets-reach-rendered-elements): routes are now
+`lists:` elements that the protected-services table renders, and the `each` targets reach those rendered elements as
+well as the loaded ones. `ssl_verify: false` is still never written.
+
 ### 5. `requires` and `defaultWhen: {set: true}`
 
 Any target may list `requires: [<answer id>]` and then renders only while those answers are given or derived. A `const`

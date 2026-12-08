@@ -29,6 +29,10 @@ table in `internal/render/provider_test.go`:
 | `vcverifier.deployment.initContainers[*].args[*]` | US-3.3 | A k3s-local curl script that registers at the in-cluster TIR; no chart key does this |
 | `registration.issuer[*].did` | US-5.5 | The participant's local TIL list, which names other participants |
 
+Amended by [ADR 0046 §2](0046-config-tool-protected-services.md#2-the-fan-out-is-bundle-data): the protected-services
+table writes the `trustedParticipantsLists` of its own rows' registrations as `trimSlash` of `dataspace.tirAddress`.
+Only the registrations outside the table stay excluded.
+
 ### 2. Credential types and auto-registration are answers only
 
 The two answers are not rendered, and each has its own reason:
@@ -40,6 +44,10 @@ The two answers are not rendered, and each has its own reason:
   the chart key exists, `...registration.services[*].oidcScopes.*.credentials[*].type` (provider.yaml line 174). It
   sits in the same service registration elements as the `trustedParticipantsLists` of §1, a list that US-5.6 owns.
   US-5.6 pre-seeds each element's `type` and `trustedParticipantsLists` from the answers.
+
+  Amended by [ADR 0046 §4](0046-config-tool-protected-services.md#4-seeds-are-derived-rows-an-edit-is-a-stored-row):
+  a seed takes its preferred credential type only when `dataspace.credentialTypes` defines it, with no fallback to
+  another type; otherwise the seed renders nothing and `service-credential-missing` reports it.
 
 Core package `internal/dataspace` gives later stories typed access (`CredentialTypes`, `AutoRegistration`), for US-5.5
 (local TIL, issuance), US-5.6 (verifier registration) and `NEXT_STEPS.md`. Both return nothing for an unanswered or
