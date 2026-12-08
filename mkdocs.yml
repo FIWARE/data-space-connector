@@ -113,6 +113,7 @@ nav:
       - DSP Integration: DSP_INTEGRATION.md
       - Multi-dataspace Operation: MULTI_DATASPACE.md
       - Marketplace Integration: MARKETPLACE_INTEGRATION.md
+      - TMForum API Storage: TMFORUM_STORAGE.md
       - Central Marketplace: CENTRAL_MARKETPLACE.md
       - Rainbow Integration: RAINBOW_INTEGRATION.md
       - Data Space Eventing:
@@ -159,4 +160,5 @@ nav:
           - "ADR-0016: Publisher in the Authority Release": adr/0016-publisher-in-the-authority-release.md
           - "ADR-0017: Best-effort Stateless Event Delivery": adr/0017-best-effort-stateless-event-delivery.md
           - "ADR-0018: No Event Payload Signature": adr/0018-no-event-payload-signature.md
+          - "ADR-0019: TMForum on PostgreSQL as Opt-in": adr/0019-tmforum-postgres-opt-in.md
       - Ongoing Work: ONGOING_WORK.md

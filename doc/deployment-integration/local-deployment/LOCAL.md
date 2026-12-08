@@ -1460,6 +1460,14 @@ scenario profile, `eventing` only selects values files and is combined with `loc
 supported: `eventing` overrides the values files that `consent` sets, so the consent scenario would not be deployed as
 tested.
 
+**TMForum API on PostgreSQL (`tmf-postgres`, `tmf-postgres-central` profiles).** `mvn clean deploy -Plocal,tmf-postgres`
+runs the provider's TMForum API as tmforum-api 3.0.1 on its own database in the provider's `postgres` cluster
+([k3s/tmf-postgres-provider.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres-provider.yaml)), instead of 2.x on Scorpio.
+`tmf-postgres-central` does the same for the provider and the consumer's central marketplace
+([k3s/tmf-postgres-consumer.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres-consumer.yaml)); it sets the same values files as `central`, so
+use it instead of `central`, not together with it. The tests run with `-Ptest,tmf-postgres,local-test` and
+`-Ptest,tmf-postgres-central,central-test`; see [TMFORUM_STORAGE.md](../../TMFORUM_STORAGE.md).
+
 # Trust local certificate
 kubectl get secret ca-secret -n operators -o jsonpath='{.data.tls\.crt}' | base64 -d > local-ca.crt 
   open chrome://settings/certificates → "Authorities" → Import local-ca.crt and tick "Trust this certificate for identifying websites". Same effect, just the UI path.

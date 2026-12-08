@@ -27,6 +27,7 @@ specific flows and its deployment and integration with other frameworks.
   - [Packet Delivery Company (ArgoCD)](#packet-delivery-company-argocd)
   - [Running the EDC identity material in production](#running-the-edc-identity-material-in-production)
   - [Several dataspaces in one connector](#several-dataspaces-in-one-connector)
+  - [TMForum API on PostgreSQL](#tmforum-api-on-postgresql)
   - [Observability](#observability)
   - [eIDAS 2.0 Compliance](#eidas-20-compliance)
   - [Integration with AWS Garnet Framework (formerly AWS Smart Territory Framework)](#integration-with-aws-garnet-framework-formerly-aws-smart-territory-framework)
@@ -157,6 +158,16 @@ per dataspace, configured entirely through the fdsc-edc subchart's values.
   two-DID example, the v5beta management API and the migration from 10.x
 * [ADR 0009](./adr/0009-fdsc-edc-multi-dataspace-via-additional-properties.md) - why it is
   configured through `additionalProperties` with the DID as context id
+
+### TMForum API on PostgreSQL
+
+The TMForum API stores its resources in Scorpio by default (tmforum-api 2.x, pinned). tmforum-api
+3.x on PostgreSQL is an opt-in through the subchart's values.
+
+* [TMForum API storage backend](./TMFORUM_STORAGE.md) - the values for PostgreSQL, the render-time
+  guard, the differences from 2.x and the local profiles
+* [ADR 0019](./adr/0019-tmforum-postgres-opt-in.md) - why 2.x stays the default and the backend is
+  named through `JAVA_TOOL_OPTIONS`
 
 ### Observability
 
