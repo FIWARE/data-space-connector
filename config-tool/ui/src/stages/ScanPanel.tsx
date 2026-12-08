@@ -1,0 +1,109 @@
+/** Stage 4's detection panel: the read-only cluster scan, its findings and the degraded paths (ADR 0038). */
+import { ProbeId, ProbeStatus, type ProbeResult, type ScanResult } from '../api/scan'
+import { INFRA_SOURCE_DETECTED, INFRA_SOURCE_REFUSED } from '../state/answers'
+import { useStore } from '../state/context'
+import { ScanBlocker, scanKeyOf, scannedFor, ScanStatus } from '../state/scan'
+import {
+  couldNotCheckText,
+  couldNotReadText,
+  DETECTION_HEADING,
+  FILE_ONLY_TEXT,
+  foundInText,
+  foundText,
+  NO_CONTEXT_TEXT,
+  NO_RELEASE_TEXT,
+  NO_TARGET_TEXT,
+  notFoundText,
+  progressText,
+  READ_ONLY_LINE,
+  reasonText,
+  RELEASES_DRIVER_NOTE,
+  SCAN_AGAIN,
+  UNKNOWN_REASON,
+  scanFailedText,
+  scanningText,
+  unreachableText,
+} from './infrastructureText'
+import { useScan } from './useScan'
+
+const PROBE_COUNT = Object.keys(ProbeId).length
+
+const BLOCKER_TEXT: Record<ScanBlocker, string> = {
+  [ScanBlocker.NoTarget]: NO_TARGET_TEXT,
+  [ScanBlocker.File]: FILE_ONLY_TEXT,
+  [ScanBlocker.NoContext]: NO_CONTEXT_TEXT,
+  [ScanBlocker.NoRelease]: NO_RELEASE_TEXT,
+}
+
+/** The found, not-found and could-not-read lines of a reachable scan. */
+function Findings({ result }: { result: ScanResult }) {
+  const found = result.probes.filter((p) => p.status === ProbeStatus.Found)
+  const notFound = result.probes.filter((p) => p.status === ProbeStatus.NotFound).map((p) => p.id)
+  const unread = (p: ProbeResult) =>
+    p.status === ProbeStatus.Denied ? [couldNotReadText(p.id, reasonText(p.reason))] : (p.denied ?? []).map((part) => couldNotReadText(p.id, part))
+  const problems = result.probes.flatMap((p) => (p.status === ProbeStatus.Failed ? [couldNotCheckText(p.id, p.reason)] : unread(p)))
+  const releasesRead = result.probes.some((p) => p.id === ProbeId.Releases && (p.status === ProbeStatus.Found || p.status === ProbeStatus.NotFound))
+  return (
+    <>
+      {found.length > 0 && (
+        <>
+          <p>{foundInText(result.context)}</p>
+          <ul aria-label={foundInText(result.context)}>
+            {found.map((p) => (
+              <li key={p.id}>{foundText(p)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {notFound.length > 0 && <p>{notFoundText(notFound)}</p>}
+      {problems.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      {releasesRead && <p className="hint">{RELEASES_DRIVER_NOTE}</p>}
+    </>
+  )
+}
+
+/** The detection panel at the top of Stage 4; nothing in it blocks or counts as open. */
+export function ScanPanel() {
+  const { state } = useStore()
+  const scanKey = scanKeyOf(state.answers, state.session)
+  const key = 'key' in scanKey ? scanKey.key : undefined
+  // Stage 4 applies the scan's suggestions through ownership, which merges them with the refusals (ADR 0041).
+  const rescan = useScan(key)
+  const scan = key && scannedFor(state.session.scan, key) ? state.session.scan : undefined
+  const cluster = !('blocker' in scanKey) || (scanKey.blocker !== ScanBlocker.File && scanKey.blocker !== ScanBlocker.NoTarget)
+  const kept = Object.values(state.answers.infrastructure).some((c) => c.source === INFRA_SOURCE_DETECTED || c.source === INFRA_SOURCE_REFUSED)
+  const context = state.answers.target.context ?? ''
+  return (
+    <section className="panel" aria-labelledby="detection-heading">
+      <h2 id="detection-heading">{DETECTION_HEADING}</h2>
+      {'blocker' in scanKey && <p className="hint">{BLOCKER_TEXT[scanKey.blocker]}</p>}
+      <div role="status" aria-live="polite">
+        {scan?.status === ScanStatus.Scanning && (
+          <>
+            <p>{scanningText(scan.key.context, scan.progress.length, PROBE_COUNT)}</p>
+            <ul>
+              {scan.progress.map((p) => (
+                <li key={p.probe}>{progressText(p.probe, p.status)}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+      {scan?.status === ScanStatus.Done && scan.result && <Findings result={scan.result} />}
+      {scan?.status === ScanStatus.Unreachable && (
+        <p className="hint">{unreachableText(context, scan.result?.reasonText ?? UNKNOWN_REASON, kept)}</p>
+      )}
+      {scan?.status === ScanStatus.Failed && <p className="hint">{scanFailedText(scan.error ?? '')}</p>}
+      {cluster && (
+        <>
+          <button type="button" onClick={rescan} disabled={!key || scan?.status === ScanStatus.Scanning}>
+            {SCAN_AGAIN}
+          </button>
+          <p className="hint">{READ_ONLY_LINE}</p>
+        </>
+      )}
+    </section>
+  )
+}

@@ -3,8 +3,10 @@
 ## Overview
 Umbrella Helm chart repository that bundles all components of the FIWARE Data
 Space Connector (DSC) -- identity, DSP (EDC/Rainbow), contract management,
-marketplace -- into a single deployable artifact. No application code lives
-here; this repo is packaging and integration glue.
+marketplace -- into a single deployable artifact. The chart side is packaging
+and integration glue. Since ticket #116 the repo also hosts the configuration
+tool `dsc-config` (Go module under `config-tool/`), a guided wizard that
+produces the chart's `values.yaml`; design in `doc/config-tool/`.
 
 ## Tech Stack
 - Packaging: Helm 3 (umbrella chart with subchart dependencies).
@@ -18,6 +20,10 @@ here; this repo is packaging and integration glue.
   integration tests (`it/`).
 - Test: helm lint, helm template, helm-unittest (`charts/data-space-connector/tests/`),
   k3s integration tests under `it/`.
+- Config tool (`config-tool/`): Go (cobra CLI, net/http on 127.0.0.1,
+  client-go read-only, later Helm SDK + yaml.v3 node API), React 18 + TypeScript
+  + Vite UI embedded via `embed.FS`, optional Wails v2 window. Libraries are
+  fixed by `doc/config-tool/TECH_STACK.md` / ADR 0019 -- deviating needs an ADR.
 
 ## Project Structure
 ```
@@ -51,8 +57,16 @@ charts/data-space-connector/templates/
   extra-manifests.yaml, realm.yaml
   _helpers.tpl, _realm.tpl
 
+config-tool/                  # dsc-config Go module (see "Config tool" below)
+  cmd/dsc-config/             # binary: GUI (no args) + CLI subcommands
+  internal/                   # core library (no HTTP) + internal/server (API)
+  ui/                         # React/TS SPA (Vite), built into ui/dist, embedded
+  model/<chart-version>/      # question-model bundle per chart version
+
 doc/
   README.md                   # docs index
+  config-tool/                # tool design: TECH_STACK, USER_JOURNEY, MOCKUPS,
+                              # FEATURE_MODEL, SECRETS, USER_STORIES, prototype
   deployment-integration/     # role-based and scenario-based guides
     observability/README.md   # OTEL tracing guide (architecture, per-component)
   flows/                      # mermaid sequence diagrams
@@ -65,8 +79,8 @@ k3s/                          # k3s bootstrap manifests for local dev
   provider.yaml               # 1300 lines, no observability section yet
 helpers/                      # reference assets (e.g. Gaia-X trust anchors)
 schema/                       # JSON schemas used by components
-.github/workflows/            # check.yaml, test.yaml, pre-release.yml,
-                              # release.yml, stale-issues.yaml
+.github/workflows/            # check.yaml, test.yaml, config-tool.yaml,
+                              # pre-release.yml, release.yml, stale-issues.yaml
 pom.xml                       # drives local-deploy + integration tests
 ```
 
@@ -82,6 +96,11 @@ pom.xml                       # drives local-deploy + integration tests
 - Integration (local k3s, slow): `mvn -f pom.xml verify`
 - CI entry points: `.github/workflows/check.yaml` (lint) and
   `.github/workflows/test.yaml` (helm-unittest + integration).
+- Links: `.github/scripts/check-links.sh` (lychee in docker, `lychee.toml`).
+- Config tool (from `config-tool/`; see its README):
+  `make ui` (npm ci + vite build into `ui/dist`), `make build`, `make test`
+  (`go test ./...` + `npm test`), `make cross` (5 targets, CGO_ENABLED=0).
+  CI: `.github/workflows/config-tool.yaml`.
 
 ## Key Conventions
 - Every `values.yaml` key carries a `# --` comment (helm-docs format) so
@@ -118,8 +137,9 @@ pom.xml                       # drives local-deploy + integration tests
 - Comment density: values keys get one `# --` line (two-three when a
   contract needs it); templates explain *why* in `{{- /* ... */}}` blocks
   above non-obvious logic; helm-unittest suites open with a short header
-  comment and one `it:` per behaviour. Java IT classes carry one-line
-  Javadoc on public constants and step methods. Match that, no more.
+  comment and one `it:` per behaviour. Workflows carry one short "why"
+  comment block above a job or a pinned version. Java IT classes carry
+  one-line Javadoc on public constants and step methods. Match that, no more.
 
 ## Pod Scheduling Fields
 - The chart templates 11 workloads of its own (6 Deployments, 5 Jobs). Pods
@@ -156,6 +176,120 @@ pom.xml                       # drives local-deploy + integration tests
   the same name exists fails the upgrade with "field is immutable" until the
   instance is bumped. The other five Jobs are hooks with
   `before-hook-creation`, so they are recreated.
+
+## Config tool (`config-tool/`)
+- Layering is fixed: the core (`internal/*` except `internal/server`) never
+  imports `net/http`; the web UI and the CLI are two front ends over it.
+- The HTTP API binds `127.0.0.1:0` (random port) and requires the per-run token;
+  no endpoint writes to a cluster. Only the kube *context name* is ever stored.
+- Ticket order of the epic: CT-1 shell (#116) -> CT-2 round-trip (#117) ->
+  CT-3 (#118) -> CT-4 profiles (#119) -> CT-5 local trial (#120).
+- Doc comments: one-line GoDoc on every exported identifier and package; TSX
+  components get a one-line JSDoc. No `@param` echoes.
+- `internal/roundtrip` (CT-2, ADR 0023): keeps the source bytes; the yaml.v3 node tree is only
+  an index (Line/Column). Edits are byte patches and `Write` re-parses its output to verify it.
+  Never re-encode a `yaml.Node` to write a file, because the encoder is not byte-faithful. The
+  corpus is `k3s/*.yaml` plus both charts' `values.yaml`. Five k3s files have no trailing
+  newline, and none of them uses anchors, so anchors are covered by fixtures in `testdata/`.
+- CT-3 (#118, ADR 0024): loading lives in core package `internal/load` (classify each
+  leaf owned > recognized > unknown, back-derive answers, build the report). Recognition rules are
+  data in `model/<version>/bundle.yaml` under `recognize:`. `POST /api/load` takes the uploaded
+  bytes. `profile.Profile` stays untouched because CT-4 extends it in parallel.
+- CT-4 (#119, ADR 0025): `.dscprofile.yaml` is struct-encoded
+  (yaml.v3, strict decode, deterministic) and is not a round-trip file. It references the loaded values file
+  via `source` (name, root, sha256) and never copies overrides or secret values. The server reads and writes
+  profiles by path (suffix enforced, atomic writes via `internal/atomicfile`). The recent list sits in
+  `os.UserConfigDir()/dsc-config`. The open-question count is the union of unanswered and marked fields.
+- CT-5 (#120, ADR 0026): the local trial ships values byte-identical to `k3s/{trust-anchor,provider,consumer}.yaml` in
+  `config-tool/trial/` (embedded, `make trial-sync`). Core `internal/trial` renders and writes them all-or-nothing.
+- E2 roles (#122, shipped, ADR 0027): the feature catalogue (`features:`), the presets (`roles:`) and
+  the component-to-feature map of the role guide's matrix (`roleMatrix:`) are data in `model/10.16.0/bundle.yaml`. The
+  trust-anchor chart gets its own minimal bundle (`model/1.3.6/`, no roles). The HTML matrix in
+  `doc/deployment-integration/roles/README.md` is authoritative, and a Go test in `internal/model` checks it against the bundle.
+  Profile gains `role` + `features {enabled, source}` (still `format: 1`).
+- US-2.2 (#123, shipped, ADR 0028): a user toggle sets a sticky `source: user`; not-offered
+  features may be enabled by `user`/`loaded`. The core (`SetFeature`, `FeatureChoices`) returns values only, and every
+  shown text is UI copy or bundle data (`summary`, `consequence`). Stage 5 is a minimal toggle list; `ui/src/chrome/ConfirmDialog.tsx` traps focus.
+- US-2.3 (#124, shipped, ADR 0029): `ApplyPreset` already re-applies; `POST /api/preset`
+  has no side effects, so it is the preview too. Core `RoleChangeTo` diffs before/after; answers survive within a chart.
+  The Review record of role changes is session state (`AppState.roleChanges`), not a profile field.
+- US-3.1 (#125, shipped, ADR 0030): `foundations:` in the bundle (id, type, default
+  template, targets with fn `tpl`/`join`/`copy`/`const`); `internal/render` turns answers into a sorted `Tree` with
+  provenance, pins non-owned loaded keys. Answer ids are dotted (`domain.base`), open field id `answers.<id>`.
+  A given answer overrides its default. `internal/render/provider_test.go` checks targets against `k3s/provider.yaml`
+  with an exclusion table, where each row names the story that owns the leaf.
+- US-3.2 (#126, shipped): `did.method`/`did.value` foundations, the first L2 rule
+  (`rules:` in the bundle, Go type `CheckRule` because `model.Rule` is `recognize:`; core package `internal/check`,
+  ADR 0031). Findings are warnings or errors, and only errors block `generate`. Of the 14 DID leaves in provider.yaml,
+  only 4 are owned scalars. The rest sit in lists or JSON strings that other stories own. `dataSpaceConfig`/APISIX
+  have no DID key.
+- US-3.3 (#127, shipped, ADR 0032): `dataspace.*` foundations in group `dataspace`
+  (new types `url`, `bool`, `credentialTypes`, the last a list answer). Only `tirAddress` renders (verifier
+  `tirAddress`); the chart has no key for auto-registration or credential types, so they stay answers, read via core
+  package `internal/dataspace`. Outbound HTTP (TIR check, descriptor import) lives only in `internal/server`, runs only
+  on a button press, and goes through the swappable `Server.outbound` transport, so tests never reach the network.
+- US-3.4 (#128, shipped, ADR 0033): a pinned host is just a given `host.*` answer (no
+  profile field); `render.HandSet` already lists them. New: `host.verifier`/`host.did`, a display-only `feature:` gate on
+  foundations (render gating stays US-5.3), `render.DerivedDiff` (re-derived vs. *pinned, not updated*), and a `distinct`
+  rule kind for the `host-collision` error. No path-prefix scheme: `<component>.<base>` only.
+- US-3.5 (#129, shipped, ADR 0034): `resources.profile` (group `platform`, default
+  `{{ .target.environment }}`, a reserved read-only ref) plus a bundle `resources:` table compiled into `Only` targets;
+  `custom` renders nothing. A `memoryLimit` rule kind (with `when`) warns in production; `check.Evaluate` takes
+  `render.Options`. Figures derive from PREREQUISITES.md#sizing (measured on 10.13.2).
+- US-3.6 (#130, shipped, ADR 0035): `proxy.{https,http,no}` and `ca.privateSecret`
+  (group `egress`). Most targets are list elements, so the render gains keyed elements (`lists:` table with the chart's
+  base elements), `each` targets (APISIX `proxy_opts` in existing routes only), `requires` and the reserved refs
+  `target.release`/`target.namespace`. One PEM Secret, key `ca.crt`. Keycloak trusts it via `truststore-paths` (not
+  `tls.truststore*`, which is inbound mTLS only). No option ever disables TLS verification.
+- US-4.1 (#131, shipped, ADR 0036): Stage 4's `infrastructure:` (dependency, three modes
+  `bundled`/`cluster`/`external`, per-mode questions and targets) plus an `ingresses:` table, compiled into synthetic
+  foundations `infra.<dep>.mode` / `infra.<dep>.<q>` with `When`-gated targets; `external` per-host Secret names
+  `replaces` the host foundations' `tls[0].secretName`. Profile: `infrastructure: {<dep>: {mode, answers}}`.
+  Synthetic foundations are in `CompiledFoundations()`, never in the Stage 3 `b.Foundations` list.
+- US-4.2 (#132, shipped, ADR 0037): `postgres`/`mongo` deps; a dependency's `components:` rows plus a mode's
+  `perComponent:` questions expand to `infra.<dep>.<q>.<row>` (gated `defaults`, `fixedDefaults`, display-only
+  `features`). `external` asks host, port, database, user and an existing Secret per component, never a password
+  (`internal/render/credentials_test.go`). Layout `perComponent`/`shared` (a role and schema each; Scorpio and
+  IdentityHub keep their own databases). PostGIS is confirmed outside `bundled`; rule kinds `notEquals`, `componentUnset`.
+- US-4.3 (#133, shipped, ADR 0038): read-only cluster scan in `internal/cluster`
+  (GET-only transport, per-probe failure, release payloads decoded in memory only, errors as categories without
+  URLs). Bundle `detect:` maps a probe to a mode; core `internal/detect`; profile `infrastructure.<dep>.source: detected`.
+  The scan result is UI session state only (`session.scan`), never in the profile.
+- US-4.4 (#134, shipped, ADR 0039): bundle `install:` per cluster-wide dependency
+  (structured; `model.InstallSpec.Commands` composes the helm lines). PREREQUISITES.md § *Installing the operators
+  once* is the reference and a test asserts the composed commands appear there verbatim. Core `internal/prerequisites`
+  (`Missing`: mode `cluster` and probe not found, or no scan), `POST /api/prerequisites`. Nothing runs a command.
+  Chart.yaml pins cert-manager `v1.21.3` (the doc said v1.21.2).
+- US-4.5 (#135, shipped, ADR 0040): deps `vault`/`otlp`/`keycloak` (`bundled` +
+  `external`). Vault is token-only; it writes `vault.hashicorp.*` and the `fdsc-edc.common.config.vault.hashicorp.*` mirror and
+  never `token`. OTLP has no chart headers key, so its Secret is a requirement only (`OTEL_EXPORTER_OTLP_HEADERS`). An
+  external Keycloak is answers only plus `keycloak.enabled: false`, and its mode `excludes: [identity.issuer]`
+  (computed, never stored). Core `internal/issuer` serves Stage 6. Requirement keys may be templates.
+- US-4.6 (#136, shipped, ADR 0041): core `internal/ownership` judges, from the scan
+  (`ReleaseCharts` = every bundled chart, so Trust Anchors count) and the new `target.sharedCluster` answer, whether a
+  `clusterWide` dependency's `bundled` mode is refused and why, and suggests a free namespace/release. The probe marks the
+  target's own release `OwnRelease`; an own controller always keeps `bundled`. Rule kind `clusterWideOwner` (error);
+  `check.Evaluate` and `POST /api/render` take the optional scan like `POST /api/prerequisites`. Fixed-name ClusterIssuers
+  (`templates/cert-manager-issuer.yaml`) make `certManagerResources` cluster-wide too.
+- US-5.1 (#137, shipped, ADR 0042): `model.Feature` gains `suggests`/`conflicts`/`needs`/
+  `docs`/`since`/`removedIn`, placeholders `questions`/`secrets`, and `renders: [{path, value, whenDisabled, off}]`. `keys` stays the
+  owned subtrees, and `renders` are the leaves written. A disabled feature writes nothing unless `whenDisabled: render`, and an excluded
+  one never writes. New offer `required` (= matrix *Required*), always checked via `Offer.Recommends()`. `model.ChartKeys` checks every
+  key against the schema, falling back to `values.yaml`/Chart.yaml conditions below open subcharts and for trust-anchor.
+- US-5.2 (#138, shipped, ADR 0043): pure core package `internal/resolve` (imports only
+  `model`) closes a toggle over `requires` (transitive, cycle-safe) and `conflicts` and explains each change. Profile source
+  `dependency`; `ToggleFeature` returns p unchanged plus the resolution until a change that turns features off is
+  confirmed; `ApplyPreset` settles through the same resolver. Toggles never touch `answers`/`infrastructure`. A `needs`
+  rule kind in `internal/check` reports an unmet dependency (no mode, no chart default) and links Stage 4; never switches a mode.
+- US-5.3 (#139, shipped, ADR 0044): feature `questions:` compile into synthetic answers
+  `<feature>.<question>` (`copy` targets, `default` display-only, so an unanswered question writes no key). With a role,
+  a target whose `features` holds an off feature is dropped from render and rules (only the `whenDisabled: render` switch
+  stays). Core `internal/configuration` orders one Stage 6 page per enabled feature (`resolve.Graph.Order`) with status
+  `defaults`/`incomplete`/`configured`.
+- US-5.4 (#140, planned, ADR 0045): question `inheritsFrom: <foundation id>` compiles to the derived default
+  `{{ .<id> }}`, so render/`HandSet`/`DerivedDiff` treat it like a US-3.4 host: a given answer is the pin (no profile
+  field), deleting it resets. An unanswered inherited question writes its key. `render.Pins` replaces `HandSet` as the
+  one pin report (answer pins + loaded leaf pins). Bundle use: `identity.statuslist.serverDomain` ← `host.statusList`.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
@@ -310,7 +444,6 @@ ports 8080 API / 9090 management).
 ## Important Files
 - `charts/data-space-connector/Chart.yaml` -- dependency graph (current
   version 10.24.6).
-
 - `charts/data-space-connector/values.yaml` -- ~4190-line config surface;
   top-level sections start at these approximate line numbers:
   `decentralizedIam` (26), `scorpio` (268), `keycloak` (410),
@@ -329,3 +462,6 @@ ports 8080 API / 9090 management).
 - `pom.xml` + `it/` -- integration test harness.
 - `doc/release-notes/10-x.md` -- follow existing format when adding entries.
 - `doc/deployment-integration/observability/README.md` -- OTEL tracing docs.
+- `doc/config-tool/TECH_STACK.md`, `doc/adr/0019-config-tool-stack.md` --
+  config tool architecture, libraries, layout; `MOCKUPS.md` + `mockups/prototype.html`
+  for screen layout and wording (take wording, not code, from the prototype).

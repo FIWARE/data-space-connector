@@ -17,4 +17,5 @@ exclude_path = [
   "(^|/)helm/",
   "(^|/)maven-status/",
   "^charts/[^/]+/charts/",
+  "(^|/)node_modules/",
 ]

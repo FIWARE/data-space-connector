@@ -1,0 +1,243 @@
+# Each case is a foundations list Versions refuses, with a fragment of the error it must report.
+- name: fn unknown
+  err: 'fn "upper" is unknown'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: upper, args: ["{{ .a }}"]}]}
+- name: stage unknown
+  err: 'stage "nowhere" is unknown'
+  foundations:
+    - {id: a, stage: nowhere, type: string, label: A}
+- name: group unknown
+  err: 'group "sidebar" is unknown'
+  foundations:
+    - {id: a, stage: foundations, type: string, group: sidebar, label: A}
+- name: type unknown
+  err: 'type "number" is unknown'
+  foundations:
+    - {id: a, stage: foundations, type: number, label: A}
+- name: duplicate id
+  err: 'id "a" is already declared by foundations[0]'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A}
+    - {id: a, stage: foundations, type: string, label: A}
+- name: id is a prefix of another
+  err: 'id "a" is a prefix of foundations[1] "a.b"'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A}
+    - {id: a.b, stage: foundations, type: string, label: B}
+- name: id segment not a field name
+  err: 'segment "1x" is not a letter'
+  foundations:
+    - {id: a.1x, stage: foundations, type: string, label: A}
+- name: template does not parse
+  err: "args[0]:"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: tpl, args: ["{{ .a "]}]}
+- name: template calls a function
+  err: "only {{ .id }} is allowed"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: tpl, args: ["{{ printf \"%s\" .a }}"]}]}
+- name: unknown target reference
+  err: 'targets[0] references unknown answer "nope"'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: tpl, args: ["{{ .nope }}"]}]}
+- name: unknown default reference
+  err: 'default references unknown answer "nope"'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, default: "{{ .nope }}"}
+- name: cycle among defaults
+  err: "a, b depend on each other in a cycle"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, default: "{{ .b }}"}
+    - {id: b, stage: foundations, type: string, label: B, default: "x-{{ .a }}"}
+- name: index gap
+  err: 'list "keycloak.hosts": index 1 is missing'
+  foundations:
+    - id: a
+      stage: foundations
+      type: string
+      label: A
+      targets:
+        - {path: "keycloak.hosts[0]", fn: tpl, args: ["{{ .a }}"]}
+        - {path: "keycloak.hosts[2]", fn: tpl, args: ["{{ .a }}"]}
+- name: duplicate path
+  err: 'path "keycloak.a" is already written by foundations[0] targets[0]'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: tpl, args: ["{{ .a }}"]}]}
+    - {id: b, stage: foundations, type: string, label: B, targets: [{path: 'keycloak."a"', fn: tpl, args: ["{{ .b }}"]}]}
+- name: path under another target
+  err: 'path "keycloak.a" is a prefix of another target'
+  foundations:
+    - id: a
+      stage: foundations
+      type: string
+      label: A
+      targets:
+        - {path: keycloak.a, fn: tpl, args: ["{{ .a }}"]}
+        - {path: keycloak.a.b, fn: tpl, args: ["{{ .a }}"]}
+- name: list and mapping at one prefix
+  err: '"keycloak.a" is used both as a list and as a mapping'
+  foundations:
+    - id: a
+      stage: foundations
+      type: string
+      label: A
+      targets:
+        - {path: "keycloak.a[0]", fn: tpl, args: ["{{ .a }}"]}
+        - {path: keycloak.a.b, fn: tpl, args: ["{{ .a }}"]}
+- name: root outside topLevelKeys
+  err: 'path "vault.a": root is not in topLevelKeys'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: vault.a, fn: tpl, args: ["{{ .a }}"]}]}
+- name: const outside a list
+  err: "const is only allowed under a list index"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: const, args: ["/"]}]}
+- name: const with an answer reference
+  err: "const is written verbatim and cannot reference an answer"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: "keycloak.a[0]", fn: const, args: ["{{ .a }}"]}]}
+- name: const with two args
+  err: "const takes exactly one scalar arg"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: "keycloak.a[0]", fn: const, args: ["/", "/x"]}]}
+- name: copy with text
+  err: "copy takes one {{ .id }} action and no text"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: copy, args: ["x-{{ .a }}"]}]}
+- name: sep on tpl
+  err: "sep is only allowed on join targets"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: tpl, sep: ",", args: ["{{ .a }}"]}]}
+- name: label missing
+  err: "label is missing"
+  foundations:
+    - {id: a, stage: foundations, type: string}
+- name: cycle through defaultWhen
+  err: "a, b depend on each other in a cycle"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, default: "x-{{ .c }}", defaultWhen: {id: b, equals: "y"}}
+    - {id: b, stage: foundations, type: string, label: B, default: "y-{{ .a }}"}
+    - {id: c, stage: foundations, type: string, label: C}
+- name: cycle through prefix
+  err: "a, b depend on each other in a cycle"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, prefix: "{{ .b }}"}
+    - {id: b, stage: foundations, type: string, label: B, default: "x-{{ .a }}"}
+- name: prefix references its own answer
+  err: "a depend on each other in a cycle"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, prefix: "{{ .a }}"}
+- name: choice without options
+  err: "a choice needs options"
+  foundations:
+    - {id: a, stage: foundations, type: choice, label: A}
+- name: options on a pattern type
+  err: "options are only allowed on a choice"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, options: [{value: x, label: X}]}
+- name: option without a label
+  err: "options[0]: label is missing"
+  foundations:
+    - {id: a, stage: foundations, type: choice, label: A, options: [{value: x}]}
+- name: option declared twice
+  err: 'options[1]: value "x" is already declared'
+  foundations:
+    - {id: a, stage: foundations, type: choice, label: A, options: [{value: x, label: X}, {value: x, label: Y}]}
+- name: constant default on a pattern type
+  err: "default references no answer"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, default: x}
+- name: choice default that is not an option
+  err: 'default "z" is not one of the options'
+  foundations:
+    - {id: a, stage: foundations, type: choice, label: A, default: z, options: [{value: x, label: X}]}
+- name: defaultWhen on an unknown answer
+  err: 'defaultWhen references unknown answer "nope"'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, default: "x-{{ .b }}", defaultWhen: {id: nope, equals: x}}
+    - {id: b, stage: foundations, type: string, label: B}
+- name: defaultWhen without a default
+  err: "defaultWhen needs a default"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, defaultWhen: {id: b, equals: x}}
+    - {id: b, stage: foundations, type: string, label: B}
+- name: defaultWhen compares a choice with a value it does not offer
+  err: 'defaultWhen: "z" is not an option of b'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, default: "x-{{ .c }}", defaultWhen: {id: b, equals: z}}
+    - {id: b, stage: foundations, type: choice, label: B, options: [{value: x, label: X}]}
+    - {id: c, stage: foundations, type: string, label: C}
+- name: prefix on an unknown answer
+  err: 'prefix references unknown answer "nope"'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, prefix: "{{ .nope }}:"}
+- name: prefix references no answer
+  err: "prefix references no answer"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, prefix: "did:"}
+- name: bool with a default
+  err: "a bool takes no default, defaultWhen or prefix"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A}
+    - {id: b, stage: foundations, type: bool, label: B, default: "{{ .a }}"}
+- name: list with a constant default
+  err: "a credentialTypes takes no default, defaultWhen or prefix"
+  foundations:
+    - {id: a, stage: foundations, type: credentialTypes, label: A, default: "[]"}
+- name: bool with a prefix
+  err: "a bool takes no default, defaultWhen or prefix"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A}
+    - {id: b, stage: foundations, type: bool, label: B, prefix: "{{ .a }}"}
+- name: list gated by defaultWhen
+  err: "a credentialTypes takes no default, defaultWhen or prefix"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A}
+    - {id: b, stage: foundations, type: credentialTypes, label: B, defaultWhen: {id: a, equals: x}}
+- name: tpl references a bool
+  err: "targets[0] references b, a bool, which only a copy target may take"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: tpl, args: ["{{ .a }}-{{ .b }}"]}]}
+    - {id: b, stage: foundations, type: bool, label: B}
+- name: join references a list
+  err: "targets[0] references b, a credentialTypes, which only a copy target may take"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: join, args: ["{{ .a }}", "{{ .b }}"]}]}
+    - {id: b, stage: foundations, type: credentialTypes, label: B}
+- name: default references a bool
+  err: "default references b, a bool, which only a copy target may take"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, default: "x-{{ .b }}"}
+    - {id: b, stage: foundations, type: bool, label: B}
+- name: prefix references a list
+  err: "prefix references b, a credentialTypes, which only a copy target may take"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, prefix: "{{ .b }}"}
+    - {id: b, stage: foundations, type: credentialTypes, label: B}
+- name: defaultWhen compares a bool
+  err: "defaultWhen references b, a bool, which only a copy target may take"
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A}
+    - {id: b, stage: foundations, type: bool, label: B}
+    - {id: c, stage: foundations, type: string, label: C, default: "x-{{ .a }}", defaultWhen: {id: b, equals: "true"}}
+- name: target reads the reserved environment
+  err: 'args[0] references the reserved target.environment, which only a default may read'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.a, fn: tpl, args: ["{{ .target.environment }}"]}]}
+- name: prefix reads the reserved environment
+  err: 'prefix references the reserved target.environment, which only a default may read'
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, prefix: "{{ .target.environment }}"}
+- name: id is the reserved environment
+  err: 'id "target.environment" collides with the reserved ref target.environment'
+  foundations:
+    - {id: target.environment, stage: foundations, type: string, label: A}
+- name: id is a parent of the reserved environment
+  err: 'id "target" collides with the reserved ref target.environment'
+  foundations:
+    - {id: target, stage: foundations, type: string, label: A}
+- name: id nests under the reserved environment
+  err: 'id "target.environment.x" collides with the reserved ref target.environment'
+  foundations:
+    - {id: target.environment.x, stage: foundations, type: string, label: A}

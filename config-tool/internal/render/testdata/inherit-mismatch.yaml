@@ -1,0 +1,36 @@
+# Inherited questions whose type refuses the source's value (ADR 0045): a hostname is no absolute URL and no offered
+# option, so neither question writes a key.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [scorpio]
+recognize:
+  - {path: scorpio.ingress.host, answer: host.scorpio, stage: foundations, kind: value}
+  - {path: scorpio.endpoint, answer: data.scorpio.endpoint, stage: configuration, kind: value}
+  - {path: scorpio.mode, answer: data.scorpio.mode, stage: configuration, kind: value}
+features:
+  - id: data.scorpio
+    title: Scorpio
+    summary: Context broker.
+    group: data
+    keys: [scorpio]
+    questions:
+      - {id: endpoint, label: Endpoint, type: url, inheritsFrom: host.scorpio, renders: [scorpio.endpoint]}
+      - id: mode
+        label: Mode
+        type: enum
+        inheritsFrom: host.scorpio
+        options: [{value: local, label: Local}]
+        renders: [scorpio.mode]
+foundations:
+  - id: domain.base
+    stage: foundations
+    type: domain
+    label: Base domain
+  - id: host.scorpio
+    stage: foundations
+    type: hostname
+    default: "scorpio.{{ .domain.base }}"
+    label: Scorpio host
+    targets:
+      - {path: scorpio.ingress.host, fn: copy, args: ["{{ .host.scorpio }}"]}

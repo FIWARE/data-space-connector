@@ -1,0 +1,2730 @@
+# Question-model bundle of chart 10.16.0: recognition rules, the feature catalogue and the role presets
+# (ADR 0027). The role guide's component matrix is authoritative; internal/model/rolematrix_test.go
+# keeps roles and roleMatrix in agreement with it.
+#
+# The foundations list (ADR 0030) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
+#   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
+#   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
+#            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI) |
+#            secretKey (a Secret data key) | realm (a Keycloak realm name), each checked with one pattern; port, a
+#            string of 1-65535;
+#            choice, one of its options;
+#            bool, true or false; credentialTypes, a list of {type, description?}. Only copy writes a bool or a list
+#   group    organization | dataspace | network (default) | platform | egress: the Stage 3 panel that asks it
+#   options  a choice's {value, label, note}; note is optional text shown at the point of choice
+#   default  a template over other answers; the answer is derived only while all of them are answered.
+#            Only a choice may have a constant default, which must be one of its options. A default may also
+#            read the reserved target.environment, target.release and target.namespace (Stage 1), which no
+#            foundation declares and no target reads
+#   defaultWhen {id, equals | set: true}: the default applies only while the resolved answer id equals equals,
+#            or while it resolves at all
+#   prefix   a template over other answers that the answer, given or derived, must start with
+#   targets  {path, fn, args, sep, requires}; a target referencing an unanswered id, or one whose requires are
+#            not all resolved, writes nothing. The list forms (ADR 0035):
+#            element {key, value}: one element of a list the lists table declares, found by its key field;
+#              an element whose key is a base element's takes that element's place (ADR 0040)
+#              mechanism names the elements that render together, or not at all after a unique collision or a
+#              conflict from the mechanisms table
+#            each, within: a key path written into every loaded element of the list at path that holds the
+#              mapping within (default: each's parent); it never creates an element
+#   features feature ids: Stage 3 hides the foundation while any of them is off and, with a role, render and
+#            rules drop its targets (ADR 0044). A host lists the feature whose keys cover its ingress,
+#            plus, behind APISIX, the feature that deploys the route's upstream. With a role, a target that lies
+#            under features' keys also renders only while one of those features is on
+# Templates are Go text/template holding only text and {{ .id }} actions, plus {{ fullname .ref "chart" }}:
+# Helm's standard fullname of a release's chart. The target fns:
+#   tpl    renders its one template arg
+#   join   renders every template arg and joins the results with sep
+#   copy   takes the answer its one {{ .id }} arg names, keeping its type
+#   int    renders its one template arg and writes it as a YAML integer, where the chart's key is an int port
+#   const  writes its one scalar arg verbatim; only under a list index, to complete an owned list, with requires,
+#          or in an infrastructure mode, whose condition gates it
+# Helm replaces a list instead of merging it, so a path indexes into a list only when the targets write
+# that list whole: indices 0..n-1 and every key of every element. Quote a path in a flow mapping: a plain
+# scalar there cannot hold '[' or ','. internal/render/provider_test.go checks the targets against k3s/provider.yaml.
+#
+# The resources table (ADR 0034) sizes the Java components per value of the choice foundation answer:
+#   measuredOn  the chart version PREREQUISITES.md#sizing measured the figures on; doc links that guidance
+#   components  {id, label, path, enabledKeys, fallbackPaths?, chartMemoryLimit?}: path is the resources block;
+#               enabledKeys maps every switch that must be true for the component to deploy to its chart default;
+#               chartMemoryLimit is the memory limit the chart sets when the values set none
+#   unsized     the other JVM workloads, in the same form; no profile sizes them, so their path may hold one '*'
+#               segment for every key of a map, covered by a limit under any of fallbackPaths
+#   profiles    <option>: {<component id>: {requests: {cpu, memory}, limits: {cpu, memory}}}, every component of
+#               components in every row; an option without a row (custom) sizes nothing
+#
+# The rules list (ADR 0031) holds the L2 rules: a finding on field while every when holds.
+#   severity  warning (shown, never blocks) | error (blocks generate)
+#   stage     the stage that shows field; it labels and links the finding
+#   field     target.environment, answers.<foundation id> or infrastructure.<dependency>[.<question>] (its mode, or
+#             a question), the open field the finding points at
+#   when      [{field, equals | notEquals | unset: true}]: all must hold over the resolved answers, so a derived
+#             default counts; notEquals also holds while the field is unset; field may also be
+#             features.<feature id> (equals on|off, absent is off); unset takes answers.<id> and infrastructure.* only
+#   distinct  {prefix}, instead of field, with when as its precondition: an error per pair of foundations of one
+#             type, hostname or dbName, whose id starts with prefix (ending in a dot) and that resolve to the same
+#             value; a host ignores case and a trailing dot, a dbName compares exactly. The message may use
+#             {{ .first }}, {{ .second }} (the pair's labels), {{ .value }} and, for hosts, {{ .host }}
+#   didWebHost {did, host}, instead of field and when: a finding when the did:web DID's host (decoded, without port)
+#             is not the resolved host foundation. Neither kind reads features: every host renders whatever the role
+#   memoryLimit {components}, with field and when as its precondition: one finding naming every listed component
+#             of the resources table that deploys and ends up without a memory limit (rendered, loaded, a fallback
+#             path or chartMemoryLimit, which a loaded null drops). The message may use {{ .components }}
+#   caCoverage {components: [{id, label, enabledKeys, mechanism | paths}], routes: {path, verify, uri, component},
+#             withheldCollision, withheldEdited, withheldConflict, route}, with field and when (set: true takes
+#             answers.<id> only) as its precondition, over the deployed components (ADR 0035). The rule's severity
+#             applies to one finding naming every component whose mechanism (all its element targets) or paths are
+#             not in effect: absent, or pinned to another value. The message may use {{ .components }}. A withheld
+#             mechanism is a warning per component (withheld*: {{ .component }}, {{ .element }}, {{ .list }}, and
+#             {{ .field }}, {{ .value }}, {{ .foreign }} for a collision, or {{ .paths }} for a conflict). route is
+#             one finding of the rule's severity per route whose final verify key is false ({{ .index }}, {{ .uri }})
+#   noProxyCoverage {answer, unrenamed}, with field and when as its precondition: a warning per noProxyServices row
+#             whose effective name the resolved answer does not bypass for a Go client. The message, for a service
+#             a loaded value renamed, may use {{ .service }} and {{ .path }}; unrenamed {{ .service }} only
+#   valueSet  {path, unless}, with field and when as its precondition: the message while the final values hold a
+#             non-empty value other than false at path and, when unless is given, not true at unless
+#   componentUnset {dependency, question}, with field and when as its precondition: an error per components row of
+#             the dependency that asks question, has all its features on, and whose infra.<dep>.<question>.<row>
+#             does not resolve while the question's own when holds. The message may use {{ .component }} (the
+#             row's label) and {{ .field }}
+#   inClusterReference {hosts, except, skip}, with field and when as its precondition: a finding per final-values
+#             location (a string leaf, a map key, a string in a JSON leaf) naming a resolved host as a hostname
+#             (ADR 0040). hosts and except are templates over answers and the reserved refs; an unresolved one is
+#             dropped, and a host equal to an except entry's hostname, ignoring case, is not searched. skip lists
+#             chart paths whose subtrees are not searched. The message may use {{ .path }} and {{ .host }}
+#   clusterWideOwner {}, instead of field and when, stage infrastructure, severity error: a finding on
+#             infrastructure.<dependency> per cluster-wide dependency whose bundled mode the scan verifiably refuses
+#             while its effective mode (the stored one, a loaded owner switch, then chartDefault) is bundled
+#             (ADR 0041). clusterWideOwnerUnverified {} is the same for an unverified refusal, severity warning. The
+#             message may use {{ .dependency }} (title), {{ .reasons }} and {{ .releases }} ("name in namespace")
+#   releaseCollision {}, with field target.namespace or target.releaseName and no when, stage target: a finding per
+#             scanned connector or Trust Anchor release that collides with the target, except the same release once
+#             reconfiguring it is confirmed. A taken namespace always points at target.namespace, every other
+#             collision at the rule's field. The message may use {{ .release }}, {{ .namespace }}, {{ .chart }} and
+#             {{ .collision }}
+#
+# The infrastructure list (ADR 0036) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
+# infra.<dependency>.mode, a choice without a default, and infra.<dependency>.<question> per question, which
+# templates read as {{ .infra.<dependency>.<question> }}. No declared foundation id starts with infra.
+#   id           one id segment (certManager): the key in the profile's infrastructure map
+#   title, help, doc
+#   clusterWide  a cluster runs the dependency once; its bundled mode must then carry warning and doc
+#   features     feature ids, as on a foundation: Stage 4 hides the dependency, a row or a question while any of
+#                them is off, a hidden question is not open, and with a role its targets are not rendered
+#   components   [{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose, targets}]:
+#                the rows a mode's perComponent questions expand over (ADR 0037). questions is the subset of
+#                perComponent ids the row asks; defaults maps a question id to the row's default, which applies
+#                when no gated default of the question holds or the question is in fixedDefaults; secretKeys and
+#                purpose fill the row's Secret requirement; targets are ordinary targets over the row's answers,
+#                rendered only while the mode that declares perComponent is chosen
+#   detect       {probe, mode, ownRelease, answers}: a cluster scan (ADR 0038) pre-selects mode while the probe sees
+#                only controllers of other releases, and ownRelease while the target release runs the controller.
+#                probe is one that feeds a mode; answers maps a question of mode to a probe attribute
+#                (clusterIssuer), filled only when the scan finds exactly one value
+#   chartDefault {mode, switch}: the mode the chart deploys while the mode is unset and switch, a const true target
+#                of mode and an owner switch, is not false in the values. It renders nothing; the ownership rules judge
+#                this effective mode (ADR 0041). A cluster-wide dependency's owner switches are the paths its bundled
+#                mode writes const true and its cluster mode const false; it needs at least one
+#   switchNote   what else a release loses with the operator when it switches bundled to cluster, as a clause the
+#                UI appends to its uninstall note (the ClusterIssuers of cert-manager); display only
+#   install      {repo, repoURL, chart, version, release, namespace, set, why, doc}: the upstream chart that installs
+#                a cluster-wide dependency with a cluster mode once, outside the connector (ADR 0039); every such
+#                dependency carries one. model.InstallSpec.Commands composes `helm repo add` and `helm install` from
+#                it, set entries in order; {{ .target.namespace }} is the only template content a set entry may hold.
+#                internal/model/prerequisites_doc_test.go keeps the commands verbatim in the doc
+#   modes        [{id, label, note, warning, doc, development, productionDoc, targets, questions, perIngress,
+#                perIngressQuestion, perComponent, excludes, omits}]: id is bundled | cluster | external; development
+#                (suitable for development only) needs productionDoc. Every target of a mode, its questions' and rows'
+#                included, renders only while the mode is chosen, so two modes may write one path or one element
+#                key. A mode's, a question's or a row's target may write an element, never each or mechanism. Two
+#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0040).
+#                A mode target may carry features, which gate it on top of the dependency's, for a key only those
+#                features use (Scorpio's database in the shared operator cluster); never one the mode excludes
+#     excludes   feature ids the chosen mode forces off and stops offering, closed over requires; computed, never
+#                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0040)
+#     omits      Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns; the
+#                answer stays, and an owned list closes the gap of an omitted element
+#     questions  {id, type, label, help, doc, options, default, defaults, features, when: {question, equals},
+#                readOnly, targets}: as a foundation; id is one segment, unique across the modes, never mode; when
+#                names a question of the same mode by its local id and gates the question and its targets. Unlike a
+#                foundation, any type may have a constant default, since the mode gates every target reading it
+#     perComponent  questions asked once per components row that lists them, as <id>.<row>, read as
+#                {{ .infra.<dependency>.<id>.<row> }}. defaults [{when: {question, equals}, value}] is ordered, and
+#                the first entry whose when holds wins; a secretName question may carry a nameless requirement
+#     perIngress [{key, fn, args, sep}]: a target below every ingresses row's path, rendered only while the row's
+#                owner resolves; it and perIngressQuestion are gated on the owner's features too
+#     perIngressQuestion {id, type, label, help, doc, key, replaces}: asked once per ingresses row, as
+#                <id>.<ingress id>, and copied to key below the row's path. replaces writes over the owner's
+#                unconditional target at that path, whose template or constant becomes the default
+#
+# The ingresses table lists every ingress whose TLS the tool owns; the per-ingress forms expand over it.
+#   id     one id segment
+#   path   the ingress block (keycloak.ingress)
+#   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
+#
+# A feature's questions list (ADR 0044) is its Stage 6 page, in order. Each question compiles into the synthetic
+# answer <feature id>.<question id> (open field answers.<feature id>.<question id>); only a feature of this chart may
+# declare questions.
+#   id       one id segment, unique within the feature and never enabled (the feature's toggle answer)
+#   type     string | url (an http or https URL without user info) | bool | number (a finite int or float) |
+#            integer (a whole number) | enum (one of its options) | stringList (a list of non-empty strings) |
+#            secretRef (the name of an existing Secret, never its value)
+#   minimum  the smallest answer a number or integer accepts
+#   label, help, docs (as the feature's docs)
+#   options  an enum's {value, label, note}; only an enum has them
+#   default  the chart's own default, shown in the field and checked against the type; it never becomes an answer,
+#            so an unanswered question without inheritsFrom writes nothing
+#   inheritsFrom  a string-typed Stage 3 or infra.* foundation (ADR 0045), only on a string, url, enum or secretRef
+#            question and never with default. Until the question is answered it writes its source's value, once that
+#            resolves; an answer is the override (a pin)
+#   required an unanswered required question leaves the page incomplete
+#   renders  chart paths under the feature's keys, each written by a copy of the answer; no other target, feature
+#            render or question writes them. A question that is not a stringList has exactly one recognize rule at
+#            its first path, answering it with stage configuration (toggle for a bool, value otherwise); a stringList
+#            has none
+chart: data-space-connector
+version: 10.16.0
+revision: 37
+topLevelKeys: [
+  nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
+  keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
+  registration, dataSpaceConfig, mongo-operator, managedMongo, marketplace, fdsc-edc, vcCredentials,
+  vc-operator, identityhub, vault, cert-manager, certManagerResources, extraManifests, fdsc-dashboard,
+  prometheus, grafana, tracing, opentelemetry-operator, opentelemetry-collector, tempo,
+  consent-facade, consent-owner-resolver]
+recognize:
+  - {path: 'did.enabled', answer: identity.did.enabled, stage: features, kind: toggle}
+  - {path: 'statusListServer.enabled', answer: identity.statuslist.enabled, stage: features, kind: toggle}
+  - {path: 'keycloak.realm.wallets.enabled', answer: identity.wallets.enabled, stage: features, kind: toggle}
+  - {path: 'elsi.enabled', answer: identity.eidas.enabled, stage: features, kind: toggle}
+  - {path: 'scorpio.enabled', answer: data.scorpio.enabled, stage: features, kind: toggle}
+  - {path: 'tm-forum-api.enabled', answer: contract.tmforum.enabled, stage: features, kind: toggle}
+  - {path: 'marketplace.enabled', answer: market.local.enabled, stage: features, kind: toggle}
+  - {path: 'rainbow.enabled', answer: dsp.rainbow.enabled, stage: features, kind: toggle}
+  - {path: 'dataSpaceConfig.enabled', answer: dsp.config.enabled, stage: features, kind: toggle}
+  # A loaded TIR address answers its foundation, so the leaf re-renders instead of being pinned (ADR 0032).
+  - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress', answer: dataspace.tirAddress,
+     stage: foundations, kind: value}
+  # Each scalar feature question is read back at its first renders path, so a loaded value re-renders (ADR 0044).
+  - {path: 'statusListServer.signing.enabled', answer: identity.statuslist.signing, stage: configuration, kind: toggle}
+  - {path: 'statusListServer.signing.secretName', answer: identity.statuslist.signingSecret, stage: configuration,
+     kind: value}
+  - {path: 'statusListServer.env.serverDomain', answer: identity.statuslist.serverDomain, stage: configuration,
+     kind: value}
+  - {path: 'tm-forum-api.allInOne.enabled', answer: contract.tmforum.allInOne, stage: configuration, kind: toggle}
+  - {path: 'tm-forum-api.defaultConfig.ngsiLd.url', answer: contract.tmforum.brokerUrl, stage: configuration,
+     kind: value}
+  - {path: 'fdsc-edc.common.deployment.replicaCount', answer: dsp.edc.replicas, stage: configuration, kind: value}
+  - {path: 'identityhub.replicaCount', answer: dsp.edc.identityhubReplicas, stage: configuration, kind: value}
+  - {path: 'tracing.sampler', answer: obs.tracing.sampler, stage: configuration, kind: value}
+  - {path: 'tracing.samplerArg', answer: obs.tracing.samplerArg, stage: configuration, kind: value}
+  - {path: 'tracing.propagators', answer: obs.tracing.propagators, stage: configuration, kind: value}
+  - {path: 'tempo.tempo.retention', answer: obs.traceStore.retention, stage: configuration, kind: value}
+# since is set only where doc/release-notes names the release that introduced the feature (tracing 10.1.0,
+# Tempo/Grafana 10.2.0). Every other feature predates what the notes record, so its since stays empty (unbounded).
+features:
+  - id: identity.issuer
+    title: Credential issuance
+    group: identity
+    keys: [keycloak]
+    summary: Issue Verifiable Credentials to your users so they can prove who they are
+    consequence: "Without credential issuance your users cannot get Verifiable Credentials to prove who they are."
+    suggests: [identity.did, identity.statuslist]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/KEYCLOAK.md#what-keycloak-does-in-the-data-space
+    renders:
+      - {path: keycloak.enabled, value: true, whenDisabled: render, off: false}
+  - id: identity.did
+    title: DID document
+    group: identity
+    keys: [did]
+    summary: Publish your organization's DID document so others can verify what you sign
+    consequence: "Without a DID document other participants cannot resolve your identity or verify what you sign."
+    docs: doc/deployment-integration/roles/consumer/README.md#did
+    renders:
+      - {path: did.enabled, value: true}
+    # No questions: its host is Stage 3, and the did subchart's own settings are not in this chart's values.
+    questions: []
+  - id: identity.statuslist
+    title: Credential revocation
+    group: identity
+    keys: [statusListServer]
+    summary: Revoke credentials you issued, through a token status list
+    suggests: [identity.issuer]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#databases
+    renders:
+      - {path: statusListServer.enabled, value: true}
+    questions:
+      - id: signing
+        label: Sign status lists
+        help: Mount a signing key from a Secret, so the status lists this connector serves are signed.
+        type: bool
+        default: false
+        renders: [statusListServer.signing.enabled]
+      - id: signingSecret
+        label: Signing key Secret
+        help: The Secret holding the signing key as tls.key and tls.crt, for example one cert-manager creates.
+        type: secretRef
+        default: signing-key
+        renders: [statusListServer.signing.secretName]
+      # Inherits the status list host until overridden (ADR 0045).
+      - id: serverDomain
+        label: Status list server domain
+        help: The domain the status list server writes into the status list URLs it issues.
+        type: string
+        inheritsFrom: host.statusList
+        renders: [statusListServer.env.serverDomain]
+  # vcCredentials belongs to the operator alone: its template creates CRs whose CRDs only the operator installs.
+  - id: identity.vcoperator
+    title: Credentials as Kubernetes resources
+    group: identity
+    keys: [vc-operator, vcCredentials]
+    summary: Manage credential definitions as Kubernetes resources
+    docs: doc/deployment-integration/roles/operator/README.md#deployment-values
+    renders:
+      - {path: vc-operator.enabled, value: true}
+      - {path: vcCredentials.enabled, value: true}
+  - id: identity.wallets
+    title: Wallet clients
+    group: identity
+    requires: [identity.issuer]
+    keys: [keycloak.realm.wallets]
+    summary: Preset clients for the Lissi and EUDI wallets
+    docs: doc/deployment-integration/roles/KEYCLOAK.md#credential-encryption--wallet-interop
+    renders:
+      - {path: keycloak.realm.wallets.enabled, value: true}
+  - id: identity.eidas
+    title: eIDAS identity
+    group: identity
+    requires: [identity.issuer]
+    keys: [elsi, decentralizedIam.vcAuthentication.vcverifier.deployment.eidas]
+    summary: Sign and check identities with eIDAS qualified certificates
+    suggests: [access.verification]
+    docs: doc/deployment-integration/eidas/README.md
+    renders:
+      - {path: elsi.enabled, value: true}
+  # The access features switch the components, never decentralizedIam.vcAuthentication or .odrlAuthorization:
+  # vc-authentication also carries the bundled Postgres other features use (k3s/consumer.yaml does the same), so
+  # access.verification owns its components only and its keys leave managedPostgres and postgres-operator unowned.
+  # The standalone credentials-config-service stays off: the verifier serves its API itself (role guide matrix).
+  - id: access.verification
+    title: Credential verification
+    group: access
+    # registration fills this connector's own trusted-issuers list. Its Job needs `til` and `issuer`, which no question
+    # sets yet, so the feature renders no registration switch.
+    keys: [decentralizedIam.vcAuthentication.vcverifier, decentralizedIam.vcAuthentication.trusted-issuers-list,
+           decentralizedIam.vcAuthentication.credentials-config-service, decentralizedIam.vcAuthentication.dss,
+           registration]
+    summary: Check incoming credentials against the issuers the data space trusts, and hand out access tokens
+    consequence: "Without credential verification this connector cannot accept a participant's access token."
+    suggests: [access.policies]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#authentication-verifiable-credential-verification
+    renders:
+      - {path: decentralizedIam.vcAuthentication.vcverifier.enabled, value: true, whenDisabled: render, off: false}
+      - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.enabled, value: true, whenDisabled: render,
+         off: false}
+  # OPA runs inside the gateway pod and has no switch of its own.
+  - id: access.policies
+    title: Policy enforcement
+    group: access
+    keys: [decentralizedIam.odrlAuthorization]
+    summary: Enforce the access policies you define on every request to your services
+    consequence: "Without policy enforcement nothing checks who may access your data services."
+    suggests: [access.verification]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#authorization-policy-enforcement
+    renders:
+      - {path: decentralizedIam.odrlAuthorization.odrl-pap.enabled, value: true, whenDisabled: render, off: false}
+      - {path: decentralizedIam.odrlAuthorization.apisix.enabled, value: true, whenDisabled: render, off: false}
+  - id: data.scorpio
+    title: NGSI-LD data service
+    group: data
+    keys: [scorpio]
+    summary: An NGSI-LD context broker as the data service
+    consequence: "Without the NGSI-LD data service you offer no data unless you protect a data service of your own."
+    suggests: [access.policies]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#databases
+    renders:
+      - {path: scorpio.enabled, value: true, whenDisabled: render, off: false}
+    # No questions: its database, host and resources are Stages 3 and 4, and the broker's own settings are not in
+    # this chart's values.
+    questions: []
+  # Configured by its protected services (US-5.6), so it renders no switch.
+  - id: data.external
+    title: Your own data services
+    group: data
+    requires: [access.policies]
+    keys: [decentralizedIam.odrlAuthorization.apisix.routes]
+    summary: Protect data services you run yourself
+    docs: doc/deployment-integration/roles/provider/README.md#apisix-configuration
+  - id: contract.tmforum
+    title: TMForum contract APIs
+    group: contracts
+    keys: [tm-forum-api]
+    summary: Standard TMForum APIs for product offerings, orders and contracts
+    suggests: [contract.management]
+    needs: [postgres]
+    docs: doc/deployment-integration/roles/provider/README.md#tmforum-api
+    renders:
+      - {path: tm-forum-api.enabled, value: true, whenDisabled: render, off: false}
+    questions:
+      - id: allInOne
+        label: All APIs in one deployment
+        help: Run every TMForum API in a single pod. Lighter, and meant for development and testing, not production.
+        type: bool
+        default: false
+        renders: [tm-forum-api.allInOne.enabled]
+      - id: brokerUrl
+        label: NGSI-LD broker
+        help: Where the TMForum APIs store their objects. The default is the bundled NGSI-LD data service.
+        type: url
+        default: http://data-service-scorpio:9090
+        docs: doc/deployment-integration/roles/provider/README.md#tmforum-api
+        renders: [tm-forum-api.defaultConfig.ngsiLd.url]
+  # Shares contract-management.enabled with market.central: the subchart stays on while either is on.
+  - id: contract.management
+    title: Contract management
+    group: contracts
+    requires: [contract.tmforum, access.policies]
+    keys: [contract-management]
+    summary: Turn orders into access policies automatically
+    docs: doc/deployment-integration/roles/provider/README.md#contract-management
+    renders:
+      - {path: contract-management.enabled, value: true, whenDisabled: render, off: false}
+  - id: market.local
+    title: Local marketplace
+    group: marketplace
+    requires: [contract.tmforum]
+    keys: [marketplace]
+    summary: A marketplace of your own, where customers browse and order your offerings
+    suggests: [contract.management]
+    needs: [mongo]
+    docs: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md
+    renders:
+      - {path: marketplace.enabled, value: true}
+  - id: market.central
+    title: Central marketplace
+    group: marketplace
+    requires: [contract.tmforum]
+    keys: [contract-management]
+    summary: "Publish into the data space's central marketplace"
+    docs: doc/deployment-integration/roles/provider/README.md#participating-in-a-central-marketplace
+    renders:
+      - {path: contract-management.enabled, value: true, whenDisabled: render, off: false}
+  - id: dsp.edc
+    title: Dataspace Protocol (DSP)
+    group: interop
+    keys: [fdsc-edc, identityhub]
+    summary: Negotiate contracts and transfer data over the Dataspace Protocol, with decentralized identity (DCP)
+    suggests: [identity.did, dsp.config]
+    needs: [postgres, vault]
+    docs: doc/deployment-integration/roles/provider/README.md#fdsc-edc-dataspace-protocol
+    renders:
+      - {path: fdsc-edc.enabled, value: true, whenDisabled: render, off: false}
+      - {path: identityhub.enabled, value: true}
+    questions:
+      - id: replicas
+        label: Connector replicas
+        help: How many pods each fdsc-edc deployment runs.
+        type: integer
+        minimum: 1
+        default: 1
+        renders: [fdsc-edc.common.deployment.replicaCount]
+      - id: identityhubReplicas
+        label: IdentityHub replicas
+        help: How many pods the IdentityHub runs.
+        type: integer
+        minimum: 1
+        default: 1
+        renders: [identityhub.replicaCount]
+  - id: dsp.rainbow
+    title: Rainbow DSP
+    group: interop
+    keys: [rainbow]
+    summary: The Dataspace Protocol through a lightweight implementation written in Rust
+    suggests: [dsp.config]
+    needs: [postgres]
+    docs: doc/RAINBOW_INTEGRATION.md
+    renders:
+      - {path: rainbow.enabled, value: true}
+    # No questions: its database and host are Stages 3 and 4, and its Deployment runs one replica, fixed.
+    questions: []
+  - id: dsp.config
+    title: Data space configuration
+    group: interop
+    keys: [dataSpaceConfig]
+    summary: Serve /.well-known/data-space-configuration
+    docs: doc/DSP_INTEGRATION.md
+    renders:
+      - {path: dataSpaceConfig.enabled, value: true}
+    # Lists are not read back from a loaded file: a hand-written one is kept as it is (ADR 0044).
+    questions:
+      - id: supportedModels
+        label: Data models
+        help: Links to the JSON schemas of the data models your services offer.
+        type: stringList
+        default: []
+        docs: doc/DSP_INTEGRATION.md
+        renders: [dataSpaceConfig.supportedModels]
+      - id: supportedProtocols
+        label: Protocols
+        help: The protocols your services are reached over, for example http or https.
+        type: stringList
+        default: []
+        renders: [dataSpaceConfig.supportedProtocols]
+      - id: authenticationProtocols
+        label: Authentication protocols
+        help: How participants authenticate at your services, for example oid4vp.
+        type: stringList
+        default: []
+        renders: [dataSpaceConfig.authenticationProtocols]
+  - id: consent.provider
+    title: Consent enforcement
+    group: consent
+    requires: [access.policies]
+    keys: [consent-facade, consent-owner-resolver]
+    summary: Enforce data-subject consent on provider APIs
+    suggests: [access.verification]
+    docs: doc/CONSENT_MANAGEMENT.md#enabling
+    renders:
+      - {path: consent-facade.enabled, value: true}
+      - {path: consent-owner-resolver.enabled, value: true}
+  - id: consent.authority
+    title: Consent authority
+    group: consent
+    chart: trust-anchor
+    keys: [consentManagement, consent-manager, consent-facade]
+    summary: "Run the data space's consent manager"
+    suggests: [ta.registry]
+    docs: doc/CONSENT_MANAGEMENT.md#enabling
+    renders:
+      - {path: consentManagement.enabled, value: true}
+      - {path: consent-manager.enabled, value: true}
+      - {path: consent-facade.enabled, value: true}
+  - id: ta.registry
+    title: Trusted Issuers Registry
+    group: operator
+    chart: trust-anchor
+    keys: [trusted-issuers-list]
+    summary: Keep the list of issuers the data space trusts and serve it to every participant
+    consequence: "Without the Trusted Issuers Registry participants cannot check which issuers the data space trusts."
+    docs: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
+    renders:
+      - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
+  # Configured by questions once trust-anchor features can have them (ADR 0044 § 6), so it renders no switch.
+  - id: ta.onboarding
+    title: Participant onboarding
+    group: operator
+    chart: trust-anchor
+    keys: [trusted-issuers-list.ingress.til]
+    summary: Let new participants register with the data space
+    suggests: [ta.registry]
+    docs: doc/deployment-integration/roles/operator/README.md#participant-onboarding
+  # opentelemetry-operator.enabled is the otelOperator modes' key; tracing works without the operator.
+  - id: obs.tracing
+    title: Tracing
+    group: observability
+    keys: [tracing, opentelemetry-collector, opentelemetry-operator]
+    summary: Distributed traces from every component
+    suggests: [obs.traceStore]
+    needs: [otlp]
+    docs: doc/deployment-integration/observability/README.md#enabling-tracing
+    since: 10.1.0
+    renders:
+      - {path: tracing.enabled, value: true}
+      - {path: opentelemetry-collector.enabled, value: true}
+    questions:
+      - id: sampler
+        label: Sampler
+        help: Which traces are recorded. A parent-based sampler follows the decision of the incoming request.
+        type: enum
+        options:
+          - {value: parentbased_traceidratio, label: "By ratio, following the caller"}
+          - {value: parentbased_always_on, label: "Always, following the caller"}
+          - {value: parentbased_always_off, label: "Never, following the caller"}
+          - {value: traceidratio, label: By ratio}
+          - {value: always_on, label: Always}
+          - {value: always_off, label: Never}
+        default: parentbased_traceidratio
+        docs: doc/deployment-integration/observability/README.md#global-tracing-values
+        renders: [tracing.sampler]
+      - id: samplerArg
+        label: Sampling ratio
+        help: For a ratio sampler, the share of traces recorded, from 0.0 to 1.0.
+        type: string
+        default: "1.0"
+        docs: doc/deployment-integration/observability/README.md#global-tracing-values
+        renders: [tracing.samplerArg]
+      - id: propagators
+        label: Propagators
+        help: How trace context is passed between services, as a comma-separated list.
+        type: string
+        default: tracecontext,baggage
+        docs: doc/deployment-integration/observability/README.md#global-tracing-values
+        renders: [tracing.propagators]
+  - id: obs.traceStore
+    title: Trace store
+    group: observability
+    keys: [tempo, grafana]
+    summary: Store the traces in the cluster and browse them
+    suggests: [obs.tracing]
+    docs: doc/deployment-integration/observability/README.md#grafana-tempo-backend-in-cluster
+    since: 10.2.0
+    renders:
+      - {path: tempo.enabled, value: true}
+      - {path: grafana.enabled, value: true}
+    questions:
+      - id: retention
+        label: Retention
+        help: How long traces are kept before they are purged, for example 48h. Raise it for production.
+        type: string
+        default: 48h
+        docs: doc/deployment-integration/observability/README.md#production-considerations
+        renders: [tempo.tempo.retention]
+  - id: obs.metrics
+    title: Metrics
+    group: observability
+    keys: [prometheus, grafana, fdsc-dashboard]
+    summary: Metrics and dashboards
+    docs: doc/deployment-integration/observability/README.md
+    renders:
+      - {path: prometheus.enabled, value: true}
+      - {path: grafana.enabled, value: true}
+      - {path: fdsc-dashboard.enabled, value: true}
+    # No questions: Prometheus, Grafana and the dashboard declare only their switches in this chart's values.
+    questions: []
+# Floors: measured footprint without load, doc/deployment-integration/roles/PREREQUISITES.md#sizing.
+# consumer-provider has no row there and takes the provider's.
+roles:
+  - id: consumer
+    title: Consumer
+    summary: Uses data and services offered by others.
+    chart: data-space-connector
+    floor: {memory: 0.8Gi, cpu: 50m, measuredWith: 10.13.2}
+    docs: doc/deployment-integration/roles/consumer/README.md
+    features:
+      identity.issuer: required
+      identity.did: required
+      identity.statuslist: available
+      identity.vcoperator: available
+      identity.wallets: available
+      identity.eidas: available
+      access.verification: not-offered
+      access.policies: not-offered
+      data.scorpio: not-offered
+      data.external: not-offered
+      contract.tmforum: not-offered
+      contract.management: not-offered
+      market.local: not-offered
+      market.central: not-offered
+      dsp.edc: available
+      dsp.rainbow: available
+      dsp.config: available
+      consent.provider: not-offered
+      consent.authority: not-offered
+      ta.registry: not-offered
+      ta.onboarding: not-offered
+      obs.tracing: available
+      obs.traceStore: available
+      obs.metrics: available
+  - id: provider
+    title: Provider
+    summary: Offers data and services to others.
+    chart: data-space-connector
+    floor: {memory: 2.3Gi, cpu: 200m, measuredWith: 10.13.2}
+    docs: doc/deployment-integration/roles/provider/README.md
+    features:
+      identity.issuer: required
+      identity.did: required
+      identity.statuslist: available
+      identity.vcoperator: available
+      identity.wallets: available
+      identity.eidas: available
+      access.verification: required
+      access.policies: required
+      data.scorpio: recommended
+      data.external: available
+      contract.tmforum: available
+      contract.management: available
+      market.local: available
+      market.central: available
+      dsp.edc: available
+      dsp.rainbow: available
+      dsp.config: available
+      consent.provider: available
+      consent.authority: not-offered
+      ta.registry: not-offered
+      ta.onboarding: not-offered
+      obs.tracing: available
+      obs.traceStore: available
+      obs.metrics: available
+  - id: consumer-provider
+    title: Consumer + Provider
+    summary: Both. The common case in a real data space.
+    chart: data-space-connector
+    floor: {memory: 2.3Gi, cpu: 200m, measuredWith: 10.13.2}
+    docs: doc/deployment-integration/roles/consumer-provider/README.md
+    features:
+      identity.issuer: required
+      identity.did: required
+      identity.statuslist: available
+      identity.vcoperator: available
+      identity.wallets: available
+      identity.eidas: available
+      access.verification: required
+      access.policies: required
+      data.scorpio: recommended
+      data.external: available
+      contract.tmforum: available
+      contract.management: available
+      market.local: available
+      market.central: available
+      dsp.edc: available
+      dsp.rainbow: available
+      dsp.config: available
+      consent.provider: available
+      consent.authority: not-offered
+      ta.registry: not-offered
+      ta.onboarding: not-offered
+      obs.tracing: available
+      obs.traceStore: available
+      obs.metrics: available
+  - id: operator
+    title: Operator
+    summary: Runs the trust infrastructure of the data space.
+    chart: trust-anchor
+    floor: {memory: 0.3Gi, cpu: 20m, measuredWith: 1.3.0}
+    docs: doc/deployment-integration/roles/operator/README.md
+    features:
+      identity.issuer: not-offered
+      identity.did: not-offered
+      identity.statuslist: not-offered
+      identity.vcoperator: not-offered
+      identity.wallets: not-offered
+      identity.eidas: not-offered
+      access.verification: not-offered
+      access.policies: not-offered
+      data.scorpio: not-offered
+      data.external: not-offered
+      contract.tmforum: not-offered
+      contract.management: not-offered
+      market.local: not-offered
+      market.central: not-offered
+      dsp.edc: not-offered
+      dsp.rainbow: not-offered
+      dsp.config: not-offered
+      consent.provider: not-offered
+      consent.authority: available
+      ta.registry: required
+      ta.onboarding: available
+      obs.tracing: not-offered
+      obs.traceStore: not-offered
+      obs.metrics: not-offered
+  - id: custom
+    title: Custom
+    summary: Nothing preselected. Pick from the whole catalogue yourself.
+    chart: data-space-connector
+    docs: doc/deployment-integration/roles/README.md#component-matrix
+    features:
+      identity.issuer: available
+      identity.did: available
+      identity.statuslist: available
+      identity.vcoperator: available
+      identity.wallets: available
+      identity.eidas: available
+      access.verification: available
+      access.policies: available
+      data.scorpio: available
+      data.external: available
+      contract.tmforum: available
+      contract.management: available
+      market.local: available
+      market.central: available
+      dsp.edc: available
+      dsp.rainbow: available
+      dsp.config: available
+      consent.provider: available
+      consent.authority: not-offered
+      ta.registry: not-offered
+      ta.onboarding: not-offered
+      obs.tracing: available
+      obs.traceStore: available
+      obs.metrics: available
+# Maps the component matrix of doc/deployment-integration/roles/README.md to feature ids.
+roleMatrix:
+  components:
+    VCVerifier: access.verification
+    credentials-config-service: access.verification
+    trusted-issuers-list: access.verification
+    APISIX: access.policies
+    OPA: access.policies
+    odrl-pap: access.policies
+    Keycloak: identity.issuer
+    DID: identity.did
+    tmforum-api: contract.tmforum
+    contract-management: contract.management
+    FDSC-EDC: dsp.edc
+    Trusted Issuers Registry: ta.registry
+  infrastructure: [PostgreSQL]
+rules:
+  - id: did-key-in-production
+    severity: warning
+    stage: foundations
+    field: answers.did.method
+    when:
+      - {field: target.environment, equals: production}
+      - {field: answers.did.method, equals: "did:key"}
+    message: >-
+      A did:key in production: other participants cannot resolve it over the web, and its key cannot be rotated
+      without a new identity. Production data spaces usually expect did:web.
+    doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
+  - id: tir-address-for-verification
+    severity: error
+    stage: foundations
+    field: answers.dataspace.tirAddress
+    when:
+      - {field: features.access.verification, equals: "on"}
+      - {field: answers.dataspace.tirAddress, unset: true}
+    message: >-
+      The verifier cannot check issuers without the data space's Trust Anchor: credential verification is on, but
+      the TIR address is not set. Enter it, import it from the data space's descriptor, or turn verification off.
+    doc: doc/deployment-integration/roles/provider/README.md#vcverifier
+  - id: host-collision
+    severity: error
+    stage: foundations
+    distinct: {prefix: host.}
+    message: >-
+      {{ .first }} and {{ .second }} both resolve to {{ .host }}. The chart routes by host, so one of them stops
+      being reachable. Give one of them another host.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
+  - id: did-web-host
+    severity: error
+    stage: foundations
+    didWebHost: {did: did.value, host: host.did}
+    message: >-
+      The DID resolves on another host than the one serving its DID document. Pin the DID document host to the
+      DID's host, or reset the DID to derived.
+    doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
+  # Whether a component deploys is read from its enabledKeys (rendered, loaded, else the chart default). Features
+  # render their switches, so once a role is chosen a feature that is off no longer deploys (ADR 0042, Decision 5).
+  - id: java-memory-limit
+    severity: warning
+    stage: foundations
+    field: answers.resources.profile
+    when:
+      - {field: target.environment, equals: production}
+    memoryLimit: {components: [keycloak, scorpio, tmforum, til, contractManagement,
+                               ccs, dss, consentFacade, identityhub, edc]}
+    message: >-
+      Without a memory limit, the JVM sizes its heap from the node: {{ .components }}.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
+  # Each mechanism is the ca.privateSecret targets of the same name; enabledKeys as for java-memory-limit.
+  - id: ca-coverage
+    severity: error
+    stage: foundations
+    field: answers.ca.privateSecret
+    when:
+      - {field: answers.ca.privateSecret, set: true}
+    caCoverage:
+      components:
+        - {id: verifier, label: verifier, mechanism: verifier-ca,
+           enabledKeys: {decentralizedIam.enabled: true, decentralizedIam.vcAuthentication.enabled: true,
+                         decentralizedIam.vcAuthentication.vcverifier.enabled: true}}
+        - {id: apisix, label: APISIX,
+           paths: [decentralizedIam.odrlAuthorization.apisix.apisix.ssl.existingCASecret,
+                   decentralizedIam.odrlAuthorization.apisix.apisix.ssl.certCAFilename,
+                   decentralizedIam.odrlAuthorization.apisix.apisix.ssl.enabled],
+           enabledKeys: {decentralizedIam.enabled: true, decentralizedIam.odrlAuthorization.enabled: true,
+                         decentralizedIam.odrlAuthorization.apisix.enabled: true}}
+        - {id: keycloak, label: Keycloak, mechanism: keycloak-ca, enabledKeys: {keycloak.enabled: true}}
+        - {id: marketplace, label: marketplace, mechanism: marketplace-ca, enabledKeys: {marketplace.enabled: false}}
+        - {id: vcOperator, label: vc-operator, mechanism: vc-operator-ca, enabledKeys: {vc-operator.enabled: false}}
+        - {id: contractManagement, label: contract-management, mechanism: contract-management-ca,
+           enabledKeys: {contract-management.enabled: true}}
+      routes: {path: decentralizedIam.odrlAuthorization.apisix.routes, verify: plugins.openid-connect.ssl_verify,
+               uri: uri, component: apisix}
+      withheldCollision: >-
+        {{ .component }} does not get the private CA: its element {{ .element }} would share {{ .field }}
+        {{ .value }} in {{ .list }} with {{ .foreign }}, which the loaded file sets. The tool cannot tell whether
+        {{ .foreign }} trusts the private CA; check it, or remove it so the tool can add its own.
+      withheldEdited: >-
+        {{ .component }} does not get the private CA: the loaded file changed its element {{ .element }} in
+        {{ .list }}. The tool cannot tell whether the edited element still trusts the private CA; check it, or
+        remove it so the tool can write it again.
+      withheldConflict: >-
+        {{ .component }} does not get the private CA: the loaded file sets {{ .paths }}, so the chart already
+        mounts its own CA bundle there. The tool cannot tell whether that bundle holds the private CA; check it.
+      route: >-
+        APISIX route {{ .index }} ({{ .uri }}) does not verify the certificate of its OpenID provider: the loaded
+        file sets ssl_verify to false. Remove it, so the tool can turn verification on.
+    message: >-
+      The private CA does not reach {{ .components }}: the loaded file removed or changed what the tool writes for
+      it, so their calls to hosts the private CA signs fail. Reset those values, or remove the private CA Secret.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#private-ca
+  - id: no-proxy-coverage
+    severity: warning
+    stage: foundations
+    field: answers.proxy.no
+    when:
+      - {field: answers.proxy.https, set: true}
+    noProxyCoverage:
+      answer: proxy.no
+      unrenamed: >-
+        No proxy does not cover the in-cluster service {{ .service }}, so the components reach it through the
+        proxy. Add it to No proxy.
+    message: >-
+      The loaded file renames an in-cluster service to {{ .service }} ({{ .path }}), which No proxy does not cover,
+      so the components reach it through the proxy. Add {{ .service }} to No proxy.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#outbound-access
+  - id: keycloak-proxy-mappings
+    severity: warning
+    stage: foundations
+    field: answers.proxy.https
+    when:
+      - {field: answers.proxy.https, set: true}
+    valueSet: {path: keycloak.proxy.spiProxyMappings}
+    message: >-
+      The loaded file sets keycloak.proxy.spiProxyMappings, so Keycloak ignores the proxy settings and follows only
+      those mappings. Add the proxy to the mappings, or remove them.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#outbound-access
+  # An unanswered question writes no key, so the chart's admins@example.com and ingressClass nginx would apply.
+  - id: acme-email-for-prod-issuer
+    severity: error
+    stage: infrastructure
+    field: infrastructure.certManager.acmeEmail
+    when:
+      - {field: infrastructure.certManager, equals: bundled}
+      - {field: infrastructure.certManager.type, equals: prod}
+      - {field: infrastructure.certManager.acmeEmail, unset: true}
+    message: >-
+      Let's Encrypt needs a contact address. Without one, the chart's placeholder applies, which Let's Encrypt
+      refuses, so no certificate is ever issued.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
+  - id: acme-ingress-class-for-prod-issuer
+    severity: error
+    stage: infrastructure
+    field: infrastructure.certManager.ingressClass
+    when:
+      - {field: infrastructure.certManager, equals: bundled}
+      - {field: infrastructure.certManager.type, equals: prod}
+      - {field: infrastructure.certManager.ingressClass, unset: true}
+    message: >-
+      Let's Encrypt checks each host through the ingress controller. Without its ingress class, the chart assumes
+      nginx, and on a cluster with another controller no certificate is ever issued.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
+  - id: postgis-for-scorpio-cluster
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.clusterPostgis
+    when:
+      - {field: features.data.scorpio, equals: "on"}
+      - {field: infrastructure.postgres, equals: cluster}
+      - {field: infrastructure.postgres.clusterPostgis, notEquals: "yes"}
+    message: >-
+      Scorpio needs PostGIS, and the PostgreSQL operator already in the cluster may run an image without it. Confirm
+      that its image ships PostGIS.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  - id: postgis-for-scorpio-external
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.postgis
+    when:
+      - {field: features.data.scorpio, equals: "on"}
+      - {field: infrastructure.postgres, equals: external}
+      - {field: infrastructure.postgres.postgis, notEquals: "yes"}
+    message: >-
+      Scorpio needs PostGIS in its database, and in template1 for the databases it creates per tenant, unless its
+      role is a superuser. Confirm that the server has it.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  # In the shared layout, components with one role write into one schema, where their migration tables collide.
+  - id: distinct-db-users
+    severity: error
+    stage: infrastructure
+    when:
+      - {field: infrastructure.postgres, equals: external}
+      - {field: infrastructure.postgres.layout, equals: shared}
+    distinct: {prefix: infra.postgres.user.}
+    message: >-
+      {{ .first }} and {{ .second }} both connect as {{ .value }}. In the shared layout every component needs a role,
+      and so a schema, of its own.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  # A component without a host keeps the chart's in-cluster postgres, which external switches off.
+  - id: postgres-host-unresolved
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.server
+    when: [{field: infrastructure.postgres, equals: external}]
+    componentUnset: {dependency: postgres, question: host}
+    message: >-
+      {{ .component }} has no database host, so it would connect to the chart's in-cluster server, which this mode
+      does not deploy. Answer the server or the component's {{ .field }}.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  - id: postgres-shared-database-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres.sharedDatabase
+    when:
+      - {field: infrastructure.postgres, equals: external}
+      - {field: infrastructure.postgres.layout, equals: shared}
+      - {field: infrastructure.postgres.sharedDatabase, unset: true}
+    message: >-
+      The shared layout needs the shared database. Without it, every component keeps a database of its own.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+  # A feature that is on and needs a dependency with no mode, no chart default and no impliedBy in force (ADR 0043).
+  # A loaded owner switch does not count: the tool does not take the choice from it. Each finding links the dependency.
+  - id: feature-needs-dependency
+    severity: error
+    stage: infrastructure
+    needs: {reason: "off"}
+    message: >-
+      {{ .feature }} needs {{ .dependency }}, and no way to run it is chosen. Choose one in Stage 4; the tool does
+      not take the choice from the loaded file.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md
+  # A feature turned on deliberately that a chosen mode turns off again; a preset entry does not count (ADR 0043).
+  - id: feature-dependency-excluded
+    severity: warning
+    stage: infrastructure
+    needs: {reason: excluded}
+    message: >-
+      {{ .feature }} was turned on, but the chosen mode of {{ .dependency }} does not support it, so it stays off.
+      Choose another mode, or leave the feature off.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md
+  # The effective feature state breaks a requires or a conflict, e.g. a loaded or hand-edited choice (ADR 0043).
+  - id: feature-unsatisfied
+    severity: error
+    stage: features
+    featureConsistency:
+      conflictMessage: "{{ .feature }} and {{ .other }} cannot be on together. Turn one of them off."
+    message: "{{ .feature }} requires {{ .other }}, which is off. Turn {{ .other }} on, or {{ .feature }} off."
+    doc: doc/config-tool/FEATURE_MODEL.md#the-feature-catalogue
+  - id: mongo-server-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.mongo.server
+    when:
+      - {field: features.market.local, equals: "on"}
+      - {field: infrastructure.mongo, equals: external}
+      - {field: infrastructure.mongo.server, unset: true}
+    message: >-
+      The marketplace has no MongoDB host, so it would connect to the chart's in-cluster server, which this mode does
+      not deploy.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
+  # An external mode removes the in-cluster component, but keys the tool does not own may still name it. The except
+  # keeps an existing Keycloak at the derived host.keycloak from warning on every correct reference.
+  - id: keycloak-external-references
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak
+    when: [{field: infrastructure.keycloak, equals: external}]
+    inClusterReference:
+      hosts: ["{{ .target.release }}-keycloak", "{{ .host.keycloak }}"]
+      except: ["{{ .infra.keycloak.url }}"]
+      skip: [keycloak]
+    message: >-
+      {{ .path }} still names {{ .host }}, the connector's own Keycloak, which this mode does not deploy. Point it at
+      the existing Keycloak's issuer.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+  - id: otlp-external-references
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.otlp
+    when: [{field: infrastructure.otlp, equals: external}]
+    inClusterReference:
+      hosts: ["{{ .target.release }}-opentelemetry-collector"]
+      skip: [opentelemetry-collector]
+    message: >-
+      {{ .path }} still names {{ .host }}, the in-cluster OpenTelemetry Collector, which this mode does not deploy.
+      Point it at the existing OTLP endpoint.
+    doc: doc/deployment-integration/observability/README.md
+  - id: vault-external-references
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.vault
+    when: [{field: infrastructure.vault, equals: external}]
+    inClusterReference:
+      hosts: ["{{ .target.release }}-vault"]
+      skip: [vault]
+    message: >-
+      {{ .path }} still names {{ .host }}, the in-cluster Vault, which this mode does not deploy. Remove it, or point
+      it at the existing Vault.
+    doc: doc/deployment-integration/production/VAULT.md
+  # An unanswered question of an external mode leaves the chart's default in place, which names the in-cluster
+  # component the mode switches off; for Vault, the clear-text token "root" as well.
+  - id: vault-address-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.vault.address
+    when:
+      - {field: features.dsp.edc, equals: "on"}
+      - {field: infrastructure.vault, equals: external}
+      - {field: infrastructure.vault.address, unset: true}
+    message: >-
+      The connector has no Vault address, so it would connect to the chart's in-cluster Vault, which this mode does
+      not deploy.
+    doc: doc/deployment-integration/production/VAULT.md
+  - id: vault-secret-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.vault.secret
+    when:
+      - {field: features.dsp.edc, equals: "on"}
+      - {field: infrastructure.vault, equals: external}
+      - {field: infrastructure.vault.secret, unset: true}
+    message: >-
+      The connector has no token Secret, so it would send the chart's default token to the existing Vault, written
+      in clear text into a ConfigMap.
+    doc: doc/deployment-integration/production/VAULT.md
+  - id: otlp-endpoint-unset
+    severity: error
+    stage: infrastructure
+    field: infrastructure.otlp.endpoint
+    when:
+      - {field: features.obs.tracing, equals: "on"}
+      - {field: infrastructure.otlp, equals: external}
+      - {field: infrastructure.otlp.endpoint, unset: true}
+    message: >-
+      The components have no OTLP endpoint, so they would send their traces to the in-cluster collector, which this
+      mode does not deploy.
+    doc: doc/deployment-integration/observability/README.md
+  # A bool takes no default in the bundle, so an open answer keeps the chart's plaintext default (ADR 0040).
+  - id: otlp-insecure-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.otlp.insecure
+    when:
+      - {field: features.obs.tracing, equals: "on"}
+      - {field: infrastructure.otlp, equals: external}
+      - {field: infrastructure.otlp.insecure, unset: true}
+    message: >-
+      Plaintext is left open, so the chart's default applies and the components send their traces without TLS.
+      Answer No for an https:// endpoint.
+    doc: doc/deployment-integration/observability/README.md
+  # Stage 6 configures against the existing issuer (internal/issuer), which needs both answers.
+  - id: keycloak-url-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak.url
+    when:
+      - {field: infrastructure.keycloak, equals: external}
+      - {field: infrastructure.keycloak.url, unset: true}
+    message: The existing Keycloak has no base URL, so its issuer and endpoints cannot be derived.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+  - id: keycloak-realm-unset
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.keycloak.realm
+    when:
+      - {field: infrastructure.keycloak, equals: external}
+      - {field: infrastructure.keycloak.realm, unset: true}
+    message: The existing Keycloak has no realm, so its issuer and endpoints cannot be derived.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+  # templates/otel-restart-job.yaml waits for <release>-opentelemetry-operator-webhook in the release namespace,
+  # which only the in-release operator creates.
+  - id: otel-auto-instrumentation-without-own-operator
+    severity: error
+    stage: infrastructure
+    field: infrastructure.otelOperator
+    when:
+      - {field: infrastructure.otelOperator, notEquals: bundled}
+    valueSet: {path: tracing.autoInstrumentation.enabled, unless: opentelemetry-operator.enabled}
+    message: >-
+      The loaded file turns on tracing.autoInstrumentation, which needs the OpenTelemetry operator in this release:
+      its post-install hook waits for the operator's webhook in this release's namespace, which never appears, so
+      every install and upgrade fails at the Helm timeout. Set tracing.autoInstrumentation.enabled: false in the
+      values file, or, if this is the one release in the cluster that installs the operator, choose *Install the
+      OpenTelemetry operator with the connector*. Tracing works without auto-instrumentation.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  # Only a refusal the scan verifies blocks: the release that installed an operator must never be told to drop it.
+  - id: cluster-wide-owner
+    severity: error
+    stage: infrastructure
+    clusterWideOwner: {}
+    message: >-
+      {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
+      ({{ .releases }}). Choose *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode:
+      cluster in the profile. Installing a second copy with the connector fails on the
+      objects the other release already owns.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  - id: cluster-wide-owner-unverified
+    severity: warning
+    stage: infrastructure
+    clusterWideOwnerUnverified: {}
+    message: >-
+      {{ .dependency }} runs once per cluster, and the tool cannot tell whether this release installed it
+      ({{ .reasons }}). If this release installed it, keep it: nothing needs to change. Otherwise choose *{{ .clusterLabel }}* on its
+      card, or set infrastructure.{{ .dependencyId }}.mode: cluster in the profile. On the release that did install it, that switch uninstalls the
+      operator on the next upgrade; for cert-manager it also removes the ClusterIssuers the other participants issue
+      from.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  - id: release-collision
+    severity: error
+    stage: target
+    field: target.releaseName
+    releaseCollision: {}
+    message: >-
+      The release {{ .release }} ({{ .chart }}) in namespace {{ .namespace }} collides with this one:
+      {{ .collision }}. Use the suggested free namespace and release name on Stage 1.
+    doc: config-tool/README.md#cluster-wide-ownership
+resources:
+  answer: resources.profile
+  measuredOn: 10.13.2
+  doc: doc/deployment-integration/roles/PREREQUISITES.md#sizing
+  components:
+    # keycloak.resources is already set in the umbrella values.yaml (500Mi/0.5 -> 2Gi/1): OOMs on kernel >= 6.14.
+    - {id: keycloak, label: Keycloak, path: keycloak.resources,
+       enabledKeys: {keycloak.enabled: true}, chartMemoryLimit: 2Gi}
+    - {id: scorpio, label: Scorpio, path: scorpio.resources,
+       enabledKeys: {scorpio.enabled: true}}
+    - {id: tmforum, label: TMForum API, path: tm-forum-api.defaultConfig.resources,
+       enabledKeys: {tm-forum-api.enabled: true}}
+    - {id: til, label: Trusted Issuers List,
+       path: decentralizedIam.vcAuthentication.trusted-issuers-list.deployment.resources,
+       enabledKeys: {decentralizedIam.enabled: true, decentralizedIam.vcAuthentication.enabled: true,
+                     decentralizedIam.vcAuthentication.trusted-issuers-list.enabled: true}}
+    - {id: contractManagement, label: contract-management, path: contract-management.deployment.resources,
+       enabledKeys: {contract-management.enabled: true}}
+  # Not JVM, so not listed: odrl-pap (Quarkus native), verifier, vc-operator, did-helper, Rainbow, the
+  # status-list-server, consent-owner-resolver (native), the marketplace (Node/Python) and the dashboard.
+  unsized:
+    - {id: ccs, label: credentials-config-service,
+       path: decentralizedIam.vcAuthentication.credentials-config-service.deployment.resources,
+       enabledKeys: {decentralizedIam.enabled: true, decentralizedIam.vcAuthentication.enabled: true,
+                     decentralizedIam.vcAuthentication.credentials-config-service.enabled: false}}
+    - {id: dss, label: DSS validation service, path: decentralizedIam.vcAuthentication.dss.deployment.resources,
+       enabledKeys: {decentralizedIam.enabled: true, decentralizedIam.vcAuthentication.enabled: true,
+                     decentralizedIam.vcAuthentication.dss.enabled: false}}
+    - {id: consentFacade, label: consent-facade, path: consent-facade.deployment.resources,
+       enabledKeys: {consent-facade.enabled: false}}
+    - {id: identityhub, label: IdentityHub, path: identityhub.resources,
+       enabledKeys: {identityhub.enabled: false}, chartMemoryLimit: 512Mi}
+    # fdsc-edc renders one Deployment per key of fdsc-edc.deployment, each merged over fdsc-edc.common.deployment.
+    - {id: edc, label: fdsc-edc, path: fdsc-edc.deployment.*.deployment.resources,
+       fallbackPaths: [fdsc-edc.common.deployment.resources], enabledKeys: {fdsc-edc.enabled: true}}
+  # Memory floors at rest on 10.13.2: Keycloak 0.6 GiB, Scorpio 0.4, TMForum API 0.35, TIL 0.2, contract-management 0.2.
+  # development: memory request = floor rounded up to 256Mi, limit = 2x the request.
+  # production: memory request = limit = 2.5x the floor rounded up to 512Mi, so the pod is not evicted first.
+  # Neither lowers the chart's Keycloak limit of 2Gi. CPU limits leave room for the JVM's start-up burst.
+  profiles:
+    development:
+      keycloak: {requests: {cpu: 100m, memory: 768Mi}, limits: {cpu: "1", memory: 2Gi}}
+      scorpio: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: 1500m, memory: 1Gi}}
+      tmforum: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+      til: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+      contractManagement: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+    production:
+      keycloak: {requests: {cpu: 500m, memory: 2Gi}, limits: {cpu: "2", memory: 2Gi}}
+      scorpio: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+      tmforum: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+      til: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
+      contractManagement: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
+# Lists keyed element targets write into (ADR 0035). base holds the default elements of the layer that supplies the
+# list, the umbrella's values.yaml or the subchart's; internal/render/proxy_test.go pins each against it.
+lists:
+  - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalEnvVars
+    key: name
+  - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+    key: name
+    base:
+      - {name: OTEL_SDK_DISABLED, value: "true"}
+      - {name: OTEL_SERVICE_NAME, value: marketplace}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: vc-operator.extraEnvVars
+    key: name
+  - path: scorpio.additionalEnvVars
+    key: name
+    base:
+      - {name: QUARKUS_OTEL_ENABLED, value: "false"}
+      - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: ""}
+      - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, value: grpc}
+      - {name: QUARKUS_OTEL_SERVICE_NAME, value: scorpio}
+  - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumes
+    key: name
+  - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumeMounts
+    key: name
+    unique: [mountPath]
+  - path: decentralizedIam.vcAuthentication.vcverifier.deployment.initContainers
+    key: name
+  - path: marketplace.bizEcosystemLogicProxy.extraContainerVolumes
+    key: name
+  - path: marketplace.bizEcosystemLogicProxy.extraVolumeMounts
+    key: name
+    unique: [mountPath]
+  - path: vc-operator.extraVolumes
+    key: name
+  - path: vc-operator.extraVolumeMounts
+    key: name
+    unique: [mountPath]
+  - path: keycloak.extraEnvVars
+    key: name
+    base:
+      - {name: KC_HEAP_SIZE, value: "1024m"}
+  - path: keycloak.extraVolumes
+    key: name
+  - path: keycloak.extraVolumeMounts
+    key: name
+    unique: [mountPath]
+    base:
+      - {name: realms, mountPath: /opt/keycloak/data/import}
+  - path: contract-management.additionalEnvVars
+    key: name
+    base:
+      - {name: OTEL_SDK_DISABLED, value: "true"}
+      - {name: OTEL_SERVICE_NAME, value: contract-management}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: tm-forum-api.defaultConfig.additionalEnvVars
+    key: name
+    base:
+      - {name: API_EXTENSION_ENABLED, value: "true"}
+      - {name: GENERAL_NGSILDORQUERYVALUE, value: ","}
+      - {name: GENERAL_NGSILDORQUERYKEY, value: ","}
+      - {name: GENERAL_ENCLOSEQUERY, value: "false"}
+      - {name: OTEL_SDK_DISABLED, value: "true"}
+      - {name: OTEL_SERVICE_NAME, value: tm-forum-api}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: marketplace.bizEcosystemChargingBackend.extraEnvVars
+    key: name
+    base:
+      - {name: OTEL_SDK_DISABLED, value: "true"}
+      - {name: OTEL_SERVICE_NAME, value: marketplace}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: fdsc-edc.common.deployment.additionalEnvVars
+    key: name
+    base:
+      - {name: JAVA_TOOL_OPTIONS, value: "-javaagent:/otel-agent/opentelemetry-javaagent.jar"}
+      - {name: OTEL_SERVICE_NAME, value: fdsc-edc}
+      - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: ""}
+      - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+      - {name: OTEL_EXPORTER_OTLP_INSECURE, value: "true"}
+      - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+      - {name: OTEL_TRACES_SAMPLER_ARG, value: "1.0"}
+      - {name: OTEL_PROPAGATORS, value: "tracecontext,baggage"}
+      - {name: OTEL_RESOURCE_ATTRIBUTES, value: "service.name=fdsc-edc"}
+      - {name: OTEL_METRICS_EXPORTER, value: none}
+      - {name: OTEL_LOGS_EXPORTER, value: none}
+  - path: contract-management.deployment.initContainers
+    key: name
+  - path: contract-management.deployment.additionalVolumes
+    key: name
+  - path: contract-management.deployment.additionalVolumeMounts
+    key: name
+    unique: [mountPath]
+# The in-cluster services a proxied component calls, which the proxy.no default bypasses by bare name (ADR 0035).
+# name is a template over target.release and target.namespace; overrides are the value paths that rename the
+# service, the first set one wins. Otherwise a set nameOverride replaces the chart name in fullname, as Helm's
+# fullname does. internal/render/noproxy_names_test.go pins every row against the charts. enabledKeys, as in the
+# resources table, gates the noProxyCoverage warning to services that deploy; the default bypasses every row.
+noProxyServices:
+  - {name: credentials-config-service, overrides: [decentralizedIam.vcAuthentication.credentials-config-service.fullnameOverride],
+     enabledKeys: {decentralizedIam.enabled: true, decentralizedIam.vcAuthentication.enabled: true,
+                   decentralizedIam.vcAuthentication.credentials-config-service.enabled: false}}
+  - {name: trusted-issuers-list, overrides: [decentralizedIam.vcAuthentication.trusted-issuers-list.fullnameOverride],
+     enabledKeys: {decentralizedIam.enabled: true, decentralizedIam.vcAuthentication.enabled: true,
+                   decentralizedIam.vcAuthentication.trusted-issuers-list.enabled: true}}
+  - {name: tm-forum-api, overrides: [tm-forum-api.apiProxy.service.nameOverride],
+     enabledKeys: {tm-forum-api.enabled: true, tm-forum-api.apiProxy.enabled: true}}
+  # The all-in-one service: tm-forum-api names it so while its defaultConfig.serverHost holds the name, as by default.
+  - {name: tm-forum-api-svc, enabledKeys: {tm-forum-api.enabled: true, tm-forum-api.allInOne.enabled: false}}
+  # templates/status-list-server-service.yaml hard-codes the name.
+  - {name: status-list-server, enabledKeys: {statusListServer.enabled: false}}
+  - {name: '{{ fullname .target.release "keycloak" }}', overrides: [keycloak.fullnameOverride],
+     nameOverride: keycloak.nameOverride, enabledKeys: {keycloak.enabled: true}}
+  - {name: '{{ fullname .target.release "opentelemetry-collector" }}', overrides: [opentelemetry-collector.fullnameOverride],
+     nameOverride: opentelemetry-collector.nameOverride, enabledKeys: {opentelemetry-collector.enabled: false}}
+# Cluster objects the rendered values reference and the user creates before installing; NEXT_STEPS.md lists them.
+#   kind     secret
+#   name     a template over answers; the requirement applies only while all of them resolve
+#   key      the data key the object must hold, or keys several; each may be a template over answers like name
+requirements:
+  - {kind: secret, name: "{{ .ca.privateSecret }}", key: ca.crt,
+     purpose: The PEM bundle of the private CA that signs the public hosts.}
+# Mechanisms that collide with something the chart templates itself, which no lists row's unique check sees.
+#   id         a mechanism of the element targets
+#   conflicts  [{whenSet: [paths]}]: the mechanism is withheld while a loaded file sets every path of any one entry,
+#              as a Helm `if` reads it; no target may write these paths
+mechanisms:
+  # The vcverifier chart mounts its own ca-bundle at /etc/ssl/cert.pem with a client certificate, and renders its
+  # add-root-ca init container, so its caCert, as soon as deployment.initContainers is non-empty.
+  - id: verifier-ca
+    conflicts:
+      - whenSet: [decentralizedIam.vcAuthentication.vcverifier.deployment.serverCertificates.caCert.enabled]
+      - whenSet: [decentralizedIam.vcAuthentication.vcverifier.deployment.serverCertificates.clientKey.secretName,
+                  decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.clientIdentification.certificatePath]
+# The verifier and DID document ingresses are no rows: their TLS certificate is a signing key, owned by US-8.11.
+ingresses:
+  - {id: apisix, label: APISIX, path: decentralizedIam.odrlAuthorization.apisix.ingress, owner: domain.base}
+  - {id: keycloak, label: Keycloak, path: keycloak.ingress, owner: host.keycloak}
+  - {id: statusList, label: Status list, path: statusListServer.ingress, owner: host.statusList}
+  - {id: til, label: Trusted Issuers List, path: decentralizedIam.vcAuthentication.trusted-issuers-list.ingress.til, owner: host.til}
+  - {id: ccs, label: Credentials config, path: decentralizedIam.vcAuthentication.vcverifier.configIngress, owner: host.ccs}
+  - {id: pap, label: Policy administration, path: decentralizedIam.odrlAuthorization.odrl-pap.ingress, owner: host.pap}
+  - {id: scorpio, label: Scorpio, path: scorpio.ingress, owner: host.scorpio}
+  - {id: tmForumApi, label: TMForum API, path: tm-forum-api.ingress, owner: host.tmForumApi}
+  - {id: marketplace, label: Marketplace, path: marketplace.bizEcosystemLogicProxy.ingress, owner: host.marketplace}
+  - {id: dashboard, label: Dashboard, path: fdsc-dashboard.ingress, owner: host.dashboard}
+infrastructure:
+  - id: certManager
+    title: TLS certificates (cert-manager)
+    help: Who issues the TLS certificates of the public hosts.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
+    clusterWide: true
+    detect: {probe: certManager, mode: cluster, ownRelease: bundled, answers: {issuer: clusterIssuer}}
+    switchNote: together with the ClusterIssuers the other participants issue from
+    install:
+      repo: jetstack
+      repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      version: v1.21.3
+      release: cert-manager
+      namespace: cert-manager
+      set: [crds.enabled=true]
+      why: >-
+        cert-manager owns cluster-wide CRDs and webhooks; a second release that installs it fails on the resources the
+        first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    modes:
+      - id: bundled
+        label: Install cert-manager with the connector
+        warning: >-
+          A cluster can only have one cert-manager. Install it with the connector only if no other release or
+          installation runs it.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        # The issuers are cert-manager resources, so the CRDs come with it (k3s/operators.yaml).
+        targets:
+          - {path: cert-manager.enabled, fn: const, args: [true]}
+          - {path: cert-manager.crds.enabled, fn: const, args: [true]}
+          - {path: certManagerResources.enabled, fn: const, args: [true]}
+        questions:
+          # The chart defaults to prod with admins@example.com, which must never apply silently.
+          - id: type
+            type: choice
+            label: Issuer
+            default: selfsigned
+            options:
+              - value: selfsigned
+                label: Self-signed CA
+                note: For testing only. Browsers and other participants do not trust its certificates.
+              - value: prod
+                label: Let's Encrypt
+                note: Every host has to be reachable from the internet for the HTTP-01 challenge.
+            targets: [{path: certManagerResources.type, fn: copy, args: ["{{ .infra.certManager.type }}"]}]
+          - id: acmeEmail
+            type: email
+            label: ACME contact
+            help: Let's Encrypt sends expiry notices to this address. It refuses example and test domains.
+            when: {question: type, equals: prod}
+            targets: [{path: certManagerResources.acmeEmail, fn: copy, args: ["{{ .infra.certManager.acmeEmail }}"]}]
+          - id: ingressClass
+            type: resourceName
+            label: Ingress class
+            help: >-
+              The ingress class of the controller that serves Let's Encrypt's HTTP-01 challenge, for example nginx
+              or traefik.
+            when: {question: type, equals: prod}
+            targets: [{path: certManagerResources.ingressClass, fn: copy, args: ["{{ .infra.certManager.ingressClass }}"]}]
+          # A bundled cert-manager runs in the release namespace, where the CA ClusterIssuer finds ca-secret.
+          - id: namespace
+            type: resourceName
+            label: Namespace
+            help: The namespace cert-manager runs in, where the self-signed CA's Secret is created.
+            readOnly: true
+            default: "{{ .target.namespace }}"
+            when: {question: type, equals: selfsigned}
+            targets: [{path: certManagerResources.namespace, fn: copy, args: ["{{ .infra.certManager.namespace }}"]}]
+        # <type>-issuer is the ClusterIssuer templates/cert-manager-issuer.yaml creates for that type.
+        perIngress:
+          - {key: 'annotations."cert-manager.io/cluster-issuer"', fn: tpl, args: ["{{ .infra.certManager.type }}-issuer"]}
+      - id: cluster
+        label: Use the cert-manager already in the cluster
+        targets:
+          - {path: cert-manager.enabled, fn: const, args: [false]}
+          - {path: certManagerResources.enabled, fn: const, args: [false]}
+        questions:
+          - id: issuer
+            type: resourceName
+            label: ClusterIssuer
+            help: >-
+              The ClusterIssuer that signs the certificates of every public host. A namespaced Issuer is not
+              offered here.
+        perIngress:
+          - {key: 'annotations."cert-manager.io/cluster-issuer"', fn: copy, args: ["{{ .infra.certManager.issuer }}"]}
+      - id: external
+        label: I provide a TLS Secret per host
+        targets:
+          - {path: cert-manager.enabled, fn: const, args: [false]}
+          - {path: certManagerResources.enabled, fn: const, args: [false]}
+        perIngressQuestion:
+          id: secret
+          type: secretName
+          label: TLS Secret
+          help: The Secret of type kubernetes.io/tls that holds the host's certificate and key.
+          key: 'tls[0].secretName'
+          replaces: true
+          requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: The TLS certificate and key of a public host.}
+  # ADR 0037. The external rows' targets are the verified key table there. bundled and cluster keep the Zalando CR the
+  # vc-authentication subchart renders from managedPostgres.config and add Scorpio's and the status list server's
+  # role and database, as k3s/provider.yaml does; Scorpio stays on the postgres superuser, which PostGIS needs. Those
+  # targets are gated on Scorpio and the status list server, since other features share the cluster.
+  - id: postgres
+    title: PostgreSQL
+    help: >-
+      The database server of Keycloak, the Trusted Issuers List, the verifier, the policy administration point,
+      Scorpio, IdentityHub and the status list server.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
+    clusterWide: true
+    detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled}
+    # The decentralized-iam subchart installs the operator unless told not to (PREREQUISITES.md#databases).
+    chartDefault: {mode: bundled, switch: decentralizedIam.vcAuthentication.postgres-operator.enabled}
+    install:
+      repo: postgres-operator-charts
+      repoURL: https://opensource.zalando.com/postgres-operator/charts/postgres-operator
+      chart: postgres-operator
+      version: 1.15.1
+      release: postgres-operator
+      namespace: postgres-operator
+      why: >-
+        The Postgres operator owns the cluster-wide postgresql CRD; a second release that installs it fails on the
+        resources the first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    components:
+      - id: keycloak
+        label: Keycloak
+        features: [identity.issuer]
+        questions: [host, port, database, schema, secret]
+        defaults: {database: keycloakdb, schema: keycloak, secret: "{{ .target.release }}-keycloak-postgres"}
+        secretKeys: [username, password]
+        purpose: >-
+          Keycloak's role (suggested: keycloak) and its password. The role owns its database, or in the shared
+          layout the schema keycloak.
+        targets:
+          - {path: keycloak.database.host, fn: copy, args: ["{{ .infra.postgres.host.keycloak }}"]}
+          - {path: keycloak.database.port, fn: tpl, args: ["{{ .infra.postgres.port.keycloak }}"]}
+          - {path: keycloak.database.name, fn: copy, args: ["{{ .infra.postgres.database.keycloak }}"]}
+          - {path: keycloak.database.schema, fn: copy, args: ["{{ .infra.postgres.schema.keycloak }}"]}
+          - {path: keycloak.database.existingSecret, fn: copy, args: ["{{ .infra.postgres.secret.keycloak }}"]}
+          - {path: keycloak.database.secretKeys.usernameKey, fn: const, args: [username]}
+          - {path: keycloak.database.secretKeys.passwordKey, fn: const, args: [password]}
+      - id: til
+        label: Trusted Issuers List
+        features: [access.verification]
+        questions: [host, port, database, user, secret]
+        defaults: {database: tildb, user: til, secret: "{{ .target.release }}-til-postgres"}
+        secretKeys: [password]
+        purpose: >-
+          The password of the Trusted Issuers List's role, which owns its database, or in the shared layout the
+          schema of the same name.
+        targets:
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.host, fn: copy, args: ["{{ .infra.postgres.host.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.port, fn: int, args: ["{{ .infra.postgres.port.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.name, fn: copy, args: ["{{ .infra.postgres.database.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.username, fn: copy, args: ["{{ .infra.postgres.user.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.existingSecret.enabled, fn: const, args: [true]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.til }}"]}
+          - {path: decentralizedIam.vcAuthentication.trusted-issuers-list.database.existingSecret.key, fn: const, args: [password]}
+      - id: verifier
+        label: Verifier
+        note: >-
+          The verifier reads its role from the Secret. In the shared layout that role has to be its own, for
+          example ccs, owning the schema of the same name.
+        features: [access.verification]
+        questions: [host, port, database, secret]
+        defaults: {database: ccsdb, secret: "{{ .target.release }}-verifier-postgres"}
+        secretKeys: [username, password]
+        purpose: >-
+          The verifier's role (suggested: ccs) and its password. The role owns its database, or in the shared layout
+          the schema of the same name, so it has to be a role of its own there.
+        targets:
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.host, fn: copy, args: ["{{ .infra.postgres.host.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.port, fn: int, args: ["{{ .infra.postgres.port.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.name, fn: copy, args: ["{{ .infra.postgres.database.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.verifier }}"]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.existingSecret.usernameKey, fn: const, args: [username]}
+          - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.database.existingSecret.passwordKey, fn: const, args: [password]}
+      - id: pap
+        label: Policy administration
+        features: [access.policies]
+        questions: [host, port, database, user, secret]
+        defaults: {database: papdb, user: pap, secret: "{{ .target.release }}-pap-postgres"}
+        secretKeys: [password]
+        purpose: >-
+          The password of the policy administration point's role. The role has to own the tables, which the PAP
+          alters at startup: it owns its database, or in the shared layout the schema of the same name.
+        targets:
+          - path: decentralizedIam.odrlAuthorization.odrl-pap.database.url
+            fn: tpl
+            args: ["jdbc:postgresql://{{ .infra.postgres.host.pap }}:{{ .infra.postgres.port.pap }}/{{ .infra.postgres.database.pap }}"]
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.username, fn: copy, args: ["{{ .infra.postgres.user.pap }}"]}
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.existingSecret.enabled, fn: const, args: [true]}
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.pap }}"]}
+          - {path: decentralizedIam.odrlAuthorization.odrl-pap.database.existingSecret.key, fn: const, args: [password]}
+      # The subchart has no port or database key; the image reads DBPORT and DBNAME.
+      - id: scorpio
+        label: Scorpio
+        note: >-
+          Scorpio needs a database of its own in both layouts, with the PostGIS extension in it. It creates one
+          more database per NGSI-LD tenant, so PostGIS also has to be in template1, unless its role is a superuser.
+        features: [data.scorpio]
+        questions: [host, port, database, user, secret]
+        defaults: {database: ngb, user: ngb, secret: "{{ .target.release }}-scorpio-postgres"}
+        fixedDefaults: [database]
+        secretKeys: [password]
+        purpose: >-
+          The password of Scorpio's role, which owns its database and has CREATEDB. Scorpio creates PostGIS in every
+          tenant database, so PostGIS has to be in template1, or the role has to be a superuser.
+        targets:
+          - {path: scorpio.db.dbhost, fn: copy, args: ["{{ .infra.postgres.host.scorpio }}"]}
+          - {path: scorpio.db.user, fn: copy, args: ["{{ .infra.postgres.user.scorpio }}"]}
+          - {path: scorpio.db.existingSecret.enabled, fn: const, args: [true]}
+          - {path: scorpio.db.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.scorpio }}"]}
+          - {path: scorpio.db.existingSecret.key, fn: const, args: [password]}
+          - {path: scorpio.additionalEnvVars, element: {key: DBPORT, value: {value: "{{ .infra.postgres.port.scorpio }}"}}}
+          - {path: scorpio.additionalEnvVars, element: {key: DBNAME, value: {value: "{{ .infra.postgres.database.scorpio }}"}}}
+      - id: identityhub
+        label: IdentityHub
+        note: IdentityHub creates its tables in the schema public, so it needs a database of its own in both layouts.
+        features: [dsp.edc]
+        questions: [host, port, database, user, secret]
+        defaults: {database: ih, user: ih, secret: "{{ .target.release }}-identityhub-postgres"}
+        fixedDefaults: [database]
+        secretKeys: [password]
+        purpose: The password of IdentityHub's role, which owns its database.
+        targets:
+          - {path: identityhub.postgresql.host, fn: copy, args: ["{{ .infra.postgres.host.identityhub }}"]}
+          - {path: identityhub.postgresql.port, fn: tpl, args: ["{{ .infra.postgres.port.identityhub }}"]}
+          - {path: identityhub.postgresql.database, fn: copy, args: ["{{ .infra.postgres.database.identityhub }}"]}
+          - {path: identityhub.postgresql.auth.username, fn: copy, args: ["{{ .infra.postgres.user.identityhub }}"]}
+          - {path: identityhub.postgresql.auth.existingSecret, fn: copy, args: ["{{ .infra.postgres.secret.identityhub }}"]}
+          - {path: identityhub.postgresql.auth.existingSecretPasswordKey, fn: const, args: [password]}
+      - id: statusList
+        label: Status list
+        features: [identity.statuslist]
+        questions: [host, port, database, user, secret]
+        defaults: {database: statuslistdb, user: statuslist, secret: "{{ .target.release }}-status-list-postgres"}
+        secretKeys: [password]
+        purpose: >-
+          The password of the status list server's role, which owns its database, or in the shared layout the
+          schema of the same name.
+        targets:
+          - {path: statusListServer.postgresql.host, fn: copy, args: ["{{ .infra.postgres.host.statusList }}"]}
+          - {path: statusListServer.postgresql.port, fn: tpl, args: ["{{ .infra.postgres.port.statusList }}"]}
+          - {path: statusListServer.postgresql.database, fn: copy, args: ["{{ .infra.postgres.database.statusList }}"]}
+          - {path: statusListServer.postgresql.auth.username, fn: copy, args: ["{{ .infra.postgres.user.statusList }}"]}
+          - {path: statusListServer.postgresql.auth.existingSecret, fn: copy, args: ["{{ .infra.postgres.secret.statusList }}"]}
+          - {path: statusListServer.postgresql.auth.existingSecretPasswordKey, fn: const, args: [password]}
+    modes:
+      - id: bundled
+        label: Install the PostgreSQL operator with the connector
+        development: true
+        productionDoc: doc/deployment-integration/roles/provider/README.md#databases
+        warning: >-
+          A cluster can only have one PostgreSQL operator. Install it with the connector only if no other release or
+          installation runs it.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [true]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
+          # The operator's Secret for the statuslist role of the cluster the CR names postgres.
+          - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
+      - id: cluster
+        label: Use the PostgreSQL operator already in the cluster
+        targets:
+          - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
+          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
+          - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
+        questions:
+          - id: clusterPostgis
+            type: choice
+            label: PostGIS
+            features: [data.scorpio]
+            help: >-
+              Scorpio needs the PostGIS extension. The tool requests it in the managed cluster's database ngb, which
+              only works when the cluster's operator image ships PostGIS. The operator's default image (Spilo) does;
+              a custom docker_image may not.
+            options:
+              - {value: "yes", label: The operator's image ships PostGIS}
+              - {value: "no", label: "No, or not known"}
+      - id: external
+        label: Use an existing PostgreSQL server
+        targets:
+          - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
+          - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [false]}
+        questions:
+          - id: layout
+            type: choice
+            label: Layout
+            default: perComponent
+            help: >-
+              In the shared layout, every component connects with a role of its own, and the server's administrator
+              creates a schema of the same name that the role owns (CREATE SCHEMA <role> AUTHORIZATION <role>).
+              PostgreSQL's default search_path then puts each component's tables in its own schema. Scorpio and
+              IdentityHub create their tables in public, so they still need a database of their own on the server.
+            options:
+              - {value: perComponent, label: One database per component}
+              - value: shared
+                label: One shared database, with a role and a schema per component
+                note: Scorpio and IdentityHub keep databases of their own.
+          - id: server
+            type: hostname
+            label: Server
+            help: The host name of the PostgreSQL server. Each component may override it.
+          - {id: serverPort, type: port, label: Port, default: "5432", help: The server's port. Each component may override it.}
+          - id: sharedDatabase
+            type: dbName
+            label: Shared database
+            help: The database every component shares, except Scorpio and IdentityHub.
+            when: {question: layout, equals: shared}
+          - id: postgis
+            type: choice
+            label: PostGIS
+            features: [data.scorpio]
+            help: >-
+              Scorpio needs the PostGIS extension in its own database, and in template1 for the databases it creates
+              per NGSI-LD tenant, unless its role is a superuser. The tool cannot check the server.
+            options:
+              - {value: "yes", label: PostGIS is installed}
+              - {value: "no", label: "No, or not known"}
+        perComponent:
+          - {id: host, type: hostname, label: Host, default: "{{ .infra.postgres.server }}"}
+          - {id: port, type: port, label: Port, default: "{{ .infra.postgres.serverPort }}"}
+          - id: database
+            type: dbName
+            label: Database
+            defaults:
+              - {when: {question: layout, equals: shared}, value: "{{ .infra.postgres.sharedDatabase }}"}
+          - {id: user, type: dbName, label: User}
+          - {id: schema, type: dbName, label: Schema, when: {question: layout, equals: shared}}
+          - id: secret
+            type: secretName
+            label: Secret
+            help: An existing Secret that holds the component's credentials. The tool never asks for a password.
+            requirement: {kind: secret}
+  # ADR 0037. external follows LOCAL_MARKETPLACE.md#using-an-existing-mongodb, except generatePasswords: the chart
+  # creates the password Secrets only while managedMongo is enabled, so the key has no effect there.
+  - id: mongo
+    title: MongoDB
+    help: The database server of the local marketplace's charging backend and logic proxy.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#mongodb
+    clusterWide: true
+    features: [market.local]
+    detect: {probe: mongoOperator, mode: cluster, ownRelease: bundled}
+    install:
+      repo: mongodb
+      repoURL: https://mongodb.github.io/helm-charts
+      chart: community-operator
+      version: 0.13.0
+      release: mongo-operator
+      namespace: mongo-operator
+      set: ['operator.watchNamespace="*"']
+      why: >-
+        The MongoDB operator owns the cluster-wide MongoDBCommunity CRD; a second release that installs it fails on the
+        resources the first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    components:
+      - id: charging
+        label: Charging backend
+        questions: [database, user, secret]
+        defaults: {database: charging_db, user: charging, secret: "{{ .target.release }}-charging-mongo"}
+        secretKeys: [password]
+        purpose: The password of the charging backend's user, which has readWrite on its database.
+        targets:
+          - {path: marketplace.bizEcosystemChargingBackend.db.host, fn: copy, args: ["{{ .infra.mongo.server }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.port, fn: int, args: ["{{ .infra.mongo.serverPort }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.database, fn: copy, args: ["{{ .infra.mongo.database.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.user, fn: copy, args: ["{{ .infra.mongo.user.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.existingSecret, fn: copy, args: ["{{ .infra.mongo.secret.charging }}"]}
+          - {path: marketplace.bizEcosystemChargingBackend.db.secretKey, fn: const, args: [password]}
+      - id: logicProxy
+        label: Logic proxy
+        questions: [database, user, secret]
+        defaults: {database: belp_db, user: belp, secret: "{{ .target.release }}-logic-proxy-mongo"}
+        secretKeys: [password]
+        purpose: "The password of the logic proxy's user, which has readWrite on its database. The logic proxy does not URL-encode it, so it must not contain @ : / ? # [ ] or %."
+        targets:
+          - {path: marketplace.bizEcosystemLogicProxy.db.host, fn: copy, args: ["{{ .infra.mongo.server }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.port, fn: int, args: ["{{ .infra.mongo.serverPort }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.database, fn: copy, args: ["{{ .infra.mongo.database.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.user, fn: copy, args: ["{{ .infra.mongo.user.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.existingSecret, fn: copy, args: ["{{ .infra.mongo.secret.logicProxy }}"]}
+          - {path: marketplace.bizEcosystemLogicProxy.db.secretKey, fn: const, args: [password]}
+    modes:
+      - id: bundled
+        label: Install the MongoDB operator with the connector
+        development: true
+        productionDoc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
+        warning: >-
+          A cluster can only have one MongoDB operator. Install it with the connector only if no other release or
+          installation runs it.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [true]}
+          - {path: managedMongo.enabled, fn: const, args: [true]}
+      - id: cluster
+        label: Use the MongoDB operator already in the cluster
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [false]}
+          - {path: managedMongo.enabled, fn: const, args: [true]}
+      - id: external
+        label: Use an existing MongoDB server
+        targets:
+          - {path: mongo-operator.enabled, fn: const, args: [false]}
+          - {path: managedMongo.enabled, fn: const, args: [false]}
+        questions:
+          - id: server
+            type: hostname
+            label: Server
+            help: The host name of the MongoDB server.
+          - id: serverPort
+            type: port
+            label: Port
+            default: "27017"
+            help: >-
+              The server's port. The marketplace's wait-for-mongodb init container ignores it and probes 27017, so on
+              another port the pods start only after that check times out (5 minutes).
+        perComponent:
+          - {id: database, type: mongoDatabase, label: Database}
+          - {id: user, type: mongoUser, label: User}
+          - id: secret
+            type: secretName
+            label: Secret
+            help: An existing Secret that holds the component's password. The tool never asks for a password.
+            requirement: {kind: secret}
+  # Owned by no feature (dsp.edc owns fdsc-edc and identityhub, which use it), so bundled writes the switch, which the
+  # chart defaults to false. external is token-only: the chart has no keys for other auth methods (ADR 0040).
+  - id: vault
+    title: Secret store (HashiCorp Vault)
+    help: >-
+      Where IdentityHub and the EDC connector keep the participant's signing key and the STS client secret.
+    doc: doc/deployment-integration/production/VAULT.md
+    features: [dsp.edc]
+    modes:
+      - id: bundled
+        label: Deploy Vault with the connector
+        development: true
+        productionDoc: doc/deployment-integration/production/VAULT.md
+        targets:
+          - {path: vault.enabled, fn: const, args: [true]}
+      - id: external
+        label: Use an existing Vault
+        note: The tool asks for the name of a Secret holding the token, never for the token itself.
+        omits: [host.vault]
+        # fdsc-edc cannot read the parent's values, so the connector gets a hand-copied mirror of vault.hashicorp.
+        targets:
+          - {path: vault.enabled, fn: const, args: [false]}
+        questions:
+          - id: address
+            type: url
+            label: Address
+            help: The Vault's address as the connector reaches it, for example https://vault.example.org:8200.
+            targets:
+              - {path: vault.hashicorp.url, fn: copy, args: ["{{ .infra.vault.address }}"]}
+              - {path: fdsc-edc.common.config.vault.hashicorp.url, fn: copy, args: ["{{ .infra.vault.address }}"]}
+          - id: secret
+            type: secretName
+            label: Token Secret
+            help: An existing Secret that holds the Vault token. The tool never asks for the token.
+            targets:
+              - {path: vault.hashicorp.existingSecret, fn: copy, args: ["{{ .infra.vault.secret }}"]}
+              - {path: fdsc-edc.common.config.vault.hashicorp.existingSecret, fn: copy, args: ["{{ .infra.vault.secret }}"]}
+          - id: tokenKey
+            type: secretKey
+            label: Token key
+            default: token
+            help: The key in that Secret that holds the token.
+            targets:
+              - {path: vault.hashicorp.existingSecretTokenKey, fn: copy, args: ["{{ .infra.vault.tokenKey }}"]}
+              - {path: fdsc-edc.common.config.vault.hashicorp.existingSecretTokenKey, fn: copy, args: ["{{ .infra.vault.tokenKey }}"]}
+        requirements:
+          - kind: secret
+            name: "{{ .infra.vault.secret }}"
+            keys: ["{{ .infra.vault.tokenKey }}"]
+            purpose: >-
+              A Vault token with read and write access to the connector's KV v2 engine, mounted at /v1/secret
+              (vault.hashicorp.paths.secret). The engine has to exist already: the bundled Vault's setup does not
+              run against an existing one.
+  # obs.tracing renders the collector switch: bundled writes nothing, external overrides it with false (ADR 0042).
+  # So an unset mode runs bundled while obs.tracing is on, which impliedBy says (ADR 0043).
+  # The subchart workloads carry static env elements, which external writes as well; the elements that turn tracing
+  # on stay with the feature.
+  - id: otlp
+    title: Tracing (OTLP collector)
+    help: Where the components send their traces.
+    doc: doc/deployment-integration/observability/README.md
+    features: [obs.tracing]
+    impliedBy: {mode: bundled, features: [obs.tracing]}
+    modes:
+      - id: bundled
+        label: Deploy the OpenTelemetry Collector with the connector
+      - id: external
+        label: Use an existing OTLP endpoint
+        note: The tool asks for the name of a Secret holding the authorization header, never for the header itself.
+        targets:
+          - {path: opentelemetry-collector.enabled, fn: const, args: [false]}
+        questions:
+          - id: endpoint
+            type: url
+            label: Endpoint
+            help: The OTLP endpoint, for example https://otlp.example.org:4317.
+            targets:
+              - {path: tracing.exporter.otlp.endpoint, fn: copy, args: ["{{ .infra.otlp.endpoint }}"]}
+              - path: scorpio.additionalEnvVars
+                element: {key: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: tm-forum-api.defaultConfig.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: contract-management.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: marketplace.bizEcosystemChargingBackend.extraEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+              - path: fdsc-edc.common.deployment.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_ENDPOINT, value: {value: "{{ .infra.otlp.endpoint }}"}}
+          - id: protocol
+            type: choice
+            label: Protocol
+            default: grpc
+            options:
+              - {value: grpc, label: gRPC}
+              - {value: http/protobuf, label: HTTP (protobuf)}
+            targets:
+              - {path: tracing.exporter.otlp.protocol, fn: copy, args: ["{{ .infra.otlp.protocol }}"]}
+              - path: scorpio.additionalEnvVars
+                element: {key: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: tm-forum-api.defaultConfig.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: contract-management.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: marketplace.bizEcosystemChargingBackend.extraEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+              - path: fdsc-edc.common.deployment.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_PROTOCOL, value: {value: "{{ .infra.otlp.protocol }}"}}
+          - id: insecure
+            type: bool
+            label: Plaintext
+            help: >-
+              Yes only for a collector reached over plain http://, without TLS. Answer No for an https://
+              endpoint: left open, the chart's own default applies, which is plaintext.
+            targets:
+              - {path: tracing.exporter.otlp.insecure, fn: copy, args: ["{{ .infra.otlp.insecure }}"]}
+              - path: fdsc-edc.common.deployment.additionalEnvVars
+                element: {key: OTEL_EXPORTER_OTLP_INSECURE, value: {value: "{{ .infra.otlp.insecure }}"}}
+          - id: headersSecret
+            type: secretName
+            label: Header Secret
+            help: >-
+              An existing Secret that holds the authorization header the endpoint expects. The tool never asks for
+              the header.
+        requirements:
+          - kind: secret
+            name: "{{ .infra.otlp.headersSecret }}"
+            keys: [OTEL_EXPORTER_OTLP_HEADERS, QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS, KC_TRACING_HEADER_AUTHORIZATION]
+            purpose: >-
+              The endpoint's authorization header, under one key per kind of reader, so that one envFrom serves every
+              workload. The chart has no key for it: add the Secret to the envFrom of each traced workload yourself.
+              OTEL_EXPORTER_OTLP_HEADERS (authorization=Bearer <token>) is read by the OpenTelemetry Java agent and SDK
+              workloads: fdsc-edc, tm-forum-api, contract-management, the marketplace and the connector's own.
+              QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS (the same value) is read by Scorpio.
+              KC_TRACING_HEADER_AUTHORIZATION (Bearer <token>, without the header name) is read by Keycloak. An
+              fdsc-edc deployment that sets its own additionalEnvVars replaces the common list, endpoint included.
+  # ADR 0041. The mutation webhook intercepts every pod creation in the cluster, so it is cluster-wide like the CRDs.
+  # The standalone install takes the umbrella's collector image and self-generated webhook certificates, so it needs
+  # no cert-manager.
+  - id: otelOperator
+    title: Auto-instrumentation (OpenTelemetry operator)
+    help: The operator that injects the OpenTelemetry agents into annotated pods.
+    doc: doc/deployment-integration/observability/README.md
+    clusterWide: true
+    features: [obs.tracing]
+    detect: {probe: otel, mode: cluster, ownRelease: bundled}
+    install:
+      repo: open-telemetry
+      repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-operator
+      version: 0.128.0
+      release: opentelemetry-operator
+      namespace: opentelemetry-operator
+      set:
+        - manager.collectorImage.repository=otel/opentelemetry-collector-contrib
+        - admissionWebhooks.certManager.enabled=false
+        - admissionWebhooks.autoGenerateCert.enabled=true
+      why: >-
+        The OpenTelemetry operator owns the cluster-wide opentelemetry.io CRDs and a pod webhook, so only one release
+        may install it. Tracing does not need it. Install it on its own only if you manage Instrumentation resources
+        yourself; the connector's auto-instrumentation works only with the operator installed in that same release.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    modes:
+      - id: bundled
+        label: Install the OpenTelemetry operator with the connector
+        warning: >-
+          A cluster can only have one OpenTelemetry operator. Install it with the connector only if no other release or
+          installation runs it. Its webhook certificates come from cert-manager, so the cluster needs cert-manager.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: opentelemetry-operator.enabled, fn: const, args: [true]}
+      - id: cluster
+        label: Use the OpenTelemetry operator already in the cluster
+        note: >-
+          Tracing through the collector keeps working. The connector's auto-instrumentation
+          (tracing.autoInstrumentation.enabled) does not: it works only with the operator installed in this release,
+          so keep it off.
+        targets:
+          - {path: opentelemetry-operator.enabled, fn: const, args: [false]}
+  # identity.issuer owns the switch, so bundled writes nothing; external switches it off and excludes that feature.
+  # The tool keeps the issuer's answers for Stage 6 (internal/issuer) and renders none of them (ADR 0040).
+  - id: keycloak
+    title: Credential issuer (Keycloak)
+    help: The Keycloak that issues the organization's Verifiable Credentials.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+    features: [identity.issuer]
+    modes:
+      - id: bundled
+        label: Deploy Keycloak with the connector
+      - id: external
+        label: Use an existing Keycloak
+        note: >-
+          Credential issuance by the connector's own Keycloak, the wallet clients and eIDAS are switched off while
+          this mode is chosen.
+        excludes: [identity.issuer]
+        targets:
+          - {path: keycloak.enabled, fn: const, args: [false]}
+        questions:
+          - id: url
+            type: url
+            label: Base URL
+            help: The Keycloak's base URL, for example https://keycloak.example.org.
+          - {id: realm, type: realm, label: Realm, help: The realm that issues the credentials.}
+          - id: issuer
+            type: url
+            label: Issuer
+            default: "{{ .infra.keycloak.url }}/realms/{{ .infra.keycloak.realm }}"
+          - id: credentialEndpoint
+            type: url
+            label: Credential endpoint
+            default: "{{ .infra.keycloak.url }}/realms/{{ .infra.keycloak.realm }}/protocol/oid4vc/credential"
+          - id: tokenEndpoint
+            type: url
+            label: Token endpoint
+            default: "{{ .infra.keycloak.url }}/realms/{{ .infra.keycloak.realm }}/protocol/openid-connect/token"
+foundations:
+  - id: org.displayName
+    stage: foundations
+    group: organization
+    type: string
+    label: Display name
+    help: >-
+      The organization's name as other participants see it, shown in the header of the Keycloak login page in the
+      chart's default styling.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md
+    targets:
+      # _realm.tpl writes displayNameHtml into the realm JSON unescaped: type string refuses '"', '\', '<' and '>',
+      # and the chart's default wrapper is kept with single-quoted attributes.
+      - {path: 'keycloak.realm.displayNameHtml', fn: tpl, args: ["<div class='kc-logo-text'><span>{{ .org.displayName }}</span></div>"]}
+  - id: domain.base
+    stage: foundations
+    type: domain
+    label: Base domain
+    help: Every public host name is derived from it as <component>.<base domain>, unless that host is overridden.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
+    # The APISIX ingress is shared by every host behind policy enforcement; the host.* below own its elements.
+    targets:
+      - path: 'decentralizedIam.odrlAuthorization.apisix.ingress.annotations."cert-manager.io/alt-names"'
+        fn: join
+        sep: ","
+        args:
+          - "{{ .host.dataService }}"
+          - "{{ .host.tppDataService }}"
+          - "{{ .host.tppService }}"
+          - "{{ .host.tmfApi }}"
+          - "{{ .host.contractManagement }}"
+          - "{{ .host.dsp }}"
+          - "{{ .host.dcp }}"
+          - "{{ .host.identityhub }}"
+          - "{{ .host.identityhubManagement }}"
+          - "{{ .host.vault }}"
+          - "{{ .host.oid4vcManagement }}"
+          - "{{ .host.dcpManagement }}"
+          - "{{ .host.consentDataService }}"
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].secretName', fn: const, args: [apisix-provider-tls]}
+  - id: did.method
+    stage: foundations
+    group: organization
+    type: choice
+    default: did:web
+    label: DID method
+    help: How other participants resolve the organization's DID to its keys.
+    doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
+    options:
+      - value: did:web
+        label: did:web
+        note: Resolved over HTTPS from the base domain, so the domain has to be public and the DID document served there.
+      - value: did:key
+        label: did:key
+        note: >-
+          Meant for local development: the key is the identifier, so it cannot be rotated without a new identity,
+          and production data spaces usually expect did:web.
+  - id: did.value
+    stage: foundations
+    group: organization
+    type: did
+    default: "did:web:{{ .host.did }}"
+    defaultWhen: {id: did.method, equals: "did:web"}
+    prefix: "{{ .did.method }}:"
+    label: Organization DID
+    help: >-
+      The participant's identifier in the data space. Derived from the DID document host for did:web until it is
+      edited; an edited DID stays as it is when the host changes.
+    doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
+    # Narrower than US-3.2's list of consumers (ADR 0031), each left to the story that owns the surrounding block:
+    #   registration.issuer[0].did and the verifier's TIR curl script (initContainers): lists naming other
+    #     participants or k3s-local content, US-3.3
+    #   keycloak.signingKey.did: alone it yields a keystore provider without a store, US-5.5 (with the realm's
+    #     clients, credentials, clientRoles and users)
+    #   identityhub.bootstrap.did and fdsc-edc's oid4vp.holder.kid: the kid must be <bootstrap.did>#<keyAlias> once
+    #     the bootstrap DID is set (dsc.identityhub.assertHolderKid), and keyAlias is not owned, US-8.11
+    #   the ODRL-PAP and marketplace env lists and the dashboard providers: lists with other content, US-5.6 (env lists), US-5.7 (dashboard
+    #     providers)
+    #   dataSpaceConfig and APISIX: chart 10.16.0 has no DID key there
+    # The fdsc-edc keys sit under common, never under deployment.<name>: the subchart creates one controlplane per
+    # deployment entry, and their names are the user's. Each target renders only while a feature owning it is on.
+    targets:
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.did', fn: copy, args: ["{{ .did.value }}"]}
+      - {path: 'contract-management.did', fn: copy, args: ["{{ .did.value }}"]}
+      - {path: 'keycloak.issuerDid', fn: copy, args: ["{{ .did.value }}"]}
+      - {path: 'fdsc-edc.common.config.edc.participant.id', fn: copy, args: ["{{ .did.value }}"]}
+      - {path: 'fdsc-edc.common.config.issuerId', fn: copy, args: ["{{ .did.value }}"]}
+      # The STS client: it must equal the participant id, or the IdentityHub refuses the token request.
+      - {path: 'fdsc-edc.common.config.oauth.clientId', fn: copy, args: ["{{ .did.value }}"]}
+      # Names the secret the IdentityHub bootstrap writes for this DID.
+      - {path: 'fdsc-edc.common.config.oauth.secretAlias', fn: tpl, args: ["{{ .did.value }}-sts-client-secret"]}
+      - {path: 'fdsc-edc.common.config.oid4vp.holder.id', fn: copy, args: ["{{ .did.value }}"]}
+  - id: host.keycloak
+    stage: foundations
+    type: hostname
+    features: [identity.issuer]
+    default: "keycloak.{{ .domain.base }}"
+    label: Keycloak host
+    help: Keycloak, the credential issuer, with its login pages and OID4VCI endpoints.
+    doc: doc/deployment-integration/roles/KEYCLOAK.md#ingress-and-tls
+    targets:
+      - {path: 'keycloak.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.keycloak }}"]}
+      - {path: 'keycloak.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.keycloak }}"]}
+      - {path: 'keycloak.ingress.hosts[0].host', fn: copy, args: ["{{ .host.keycloak }}"]}
+      - {path: 'keycloak.ingress.hosts[0].paths[0].path', fn: const, args: [/]}
+      - {path: 'keycloak.ingress.hosts[0].paths[0].pathType', fn: const, args: [Prefix]}
+      - {path: 'keycloak.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.keycloak }}-tls"]}
+      - {path: 'keycloak.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.keycloak }}"]}
+      - {path: 'keycloak.realm.frontendUrl', fn: tpl, args: ["https://{{ .host.keycloak }}"]}
+  - id: host.statusList
+    stage: foundations
+    type: hostname
+    features: [identity.statuslist]
+    default: "status-list.{{ .domain.base }}"
+    label: Status list host
+    help: The status list server that publishes which issued credentials are revoked.
+    doc: doc/deployment-integration/roles/provider/README.md
+    targets:
+      - {path: 'keycloak.tokenStatusList.serverUrl', fn: tpl, args: ["https://{{ .host.statusList }}"]}
+      - {path: 'statusListServer.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.statusList }}"]}
+      - {path: 'statusListServer.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.statusList }}"]}
+      - {path: 'statusListServer.ingress.hosts[0].host', fn: copy, args: ["{{ .host.statusList }}"]}
+      - {path: 'statusListServer.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'statusListServer.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.statusList }}-tls"]}
+      - {path: 'statusListServer.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.statusList }}"]}
+  - id: host.did
+    stage: foundations
+    type: hostname
+    features: [identity.did]
+    default: "{{ .domain.base }}"
+    label: DID document host
+    help: >-
+      Where the did:web document is served; a did:web DID names this host. The TLS certificate and its key are not
+      changed here.
+    doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
+    # The ingress TLS secret holds the DID key, mounted by the did chart, Keycloak and the status list server, so the
+    # certificate stays with US-8.11 (ADR 0033).
+    targets:
+      - {path: 'did.ingress.hosts[0].host', fn: copy, args: ["{{ .host.did }}"]}
+      - {path: 'did.ingress.hosts[0].paths[0].path', fn: const, args: [/]}
+      - {path: 'did.ingress.hosts[0].paths[0].pathType', fn: const, args: [ImplementationSpecific]}
+      - {path: 'did.config.server.hostUrl', fn: tpl, args: ["http://{{ .host.did }}"]}
+  - id: host.til
+    stage: foundations
+    type: hostname
+    features: [access.verification]
+    default: "til.{{ .domain.base }}"
+    label: Trusted Issuers List host
+    help: The management API of the local Trusted Issuers List.
+    doc: doc/deployment-integration/roles/operator/README.md#trusted-issuers-list-til-management-api
+    targets:
+      - {path: 'decentralizedIam.vcAuthentication.trusted-issuers-list.ingress.til.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'decentralizedIam.vcAuthentication.trusted-issuers-list.ingress.til.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'decentralizedIam.vcAuthentication.trusted-issuers-list.ingress.til.hosts[0].host', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'decentralizedIam.vcAuthentication.trusted-issuers-list.ingress.til.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.vcAuthentication.trusted-issuers-list.ingress.til.tls[0].secretName', fn: tpl, args: ["{{ .host.til }}-tls"]}
+      - {path: 'decentralizedIam.vcAuthentication.trusted-issuers-list.ingress.til.tls[0].hosts[0]', fn: copy, args: ["{{ .host.til }}"]}
+  - id: host.verifier
+    stage: foundations
+    type: hostname
+    features: [access.verification]
+    default: "verifier.{{ .domain.base }}"
+    label: Verifier host
+    help: >-
+      The verifier, which checks presented credentials and hands out access tokens. The TLS certificate and its key
+      are not changed here.
+    doc: doc/deployment-integration/roles/provider/README.md#vcverifier
+    # The ingress TLS secret is the verifier's signing key, mounted by additionalVolumes and named in
+    # clientIdentification, so the certificate stays with US-8.11 (ADR 0033).
+    targets:
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.ingress.hosts[0].host', fn: copy, args: ["{{ .host.verifier }}"]}
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.server.host', fn: tpl, args: ["https://{{ .host.verifier }}"]}
+      # The marketplace's SIOP login goes to the verifier.
+      - {path: 'marketplace.siop.verifier.host', fn: tpl, args: ["https://{{ .host.verifier }}"]}
+  - id: host.ccs
+    stage: foundations
+    type: hostname
+    features: [access.verification]
+    default: "ccs.{{ .domain.base }}"
+    label: Credentials config host
+    help: The credentials config service, which tells the verifier which credentials a service accepts.
+    doc: doc/deployment-integration/roles/provider/README.md#authentication-verifiable-credential-verification
+    targets:
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.configIngress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.ccs }}"]}
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.configIngress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.ccs }}"]}
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.configIngress.hosts[0].host', fn: copy, args: ["{{ .host.ccs }}"]}
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.configIngress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.configIngress.tls[0].secretName', fn: tpl, args: ["{{ .host.ccs }}-tls"]}
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.configIngress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.ccs }}"]}
+  - id: host.pap
+    stage: foundations
+    type: hostname
+    features: [access.policies]
+    default: "pap.{{ .domain.base }}"
+    label: Policy administration host
+    help: The ODRL policy administration point, where access policies are managed.
+    doc: doc/deployment-integration/roles/provider/README.md#authorization-policy-enforcement
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.odrl-pap.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.pap }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.odrl-pap.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.pap }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.odrl-pap.ingress.hosts[0].host', fn: copy, args: ["{{ .host.pap }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.odrl-pap.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.odrl-pap.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.pap }}-tls"]}
+      - {path: 'decentralizedIam.odrlAuthorization.odrl-pap.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.pap }}"]}
+  - id: host.scorpio
+    stage: foundations
+    type: hostname
+    features: [data.scorpio]
+    default: "scorpio.{{ .domain.base }}"
+    label: Scorpio host
+    help: Direct access to the NGSI-LD context broker, bypassing policy enforcement.
+    doc: doc/deployment-integration/roles/provider/README.md
+    targets:
+      - {path: 'scorpio.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.scorpio }}"]}
+      - {path: 'scorpio.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.scorpio }}"]}
+      - {path: 'scorpio.ingress.hosts[0].host', fn: copy, args: ["{{ .host.scorpio }}"]}
+      - {path: 'scorpio.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'scorpio.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.scorpio }}-tls"]}
+      - {path: 'scorpio.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.scorpio }}"]}
+  - id: host.tmForumApi
+    stage: foundations
+    type: hostname
+    features: [contract.tmforum]
+    default: "tm-forum-api.{{ .domain.base }}"
+    label: TMForum API host
+    help: Direct access to the TMForum APIs, bypassing policy enforcement.
+    doc: doc/deployment-integration/roles/provider/README.md#tmforum-api
+    targets:
+      - {path: 'tm-forum-api.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.tmForumApi }}"]}
+      - {path: 'tm-forum-api.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.tmForumApi }}"]}
+      - {path: 'tm-forum-api.ingress.hosts[0].host', fn: copy, args: ["{{ .host.tmForumApi }}"]}
+      - {path: 'tm-forum-api.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'tm-forum-api.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.tmForumApi }}-tls"]}
+      - {path: 'tm-forum-api.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.tmForumApi }}"]}
+  - id: host.marketplace
+    stage: foundations
+    type: hostname
+    features: [market.local]
+    default: "marketplace.{{ .domain.base }}"
+    label: Marketplace host
+    help: The marketplace (BAE) front end.
+    doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md
+    targets:
+      - {path: 'marketplace.externalUrl', fn: tpl, args: ["https://{{ .host.marketplace }}"]}
+      - {path: 'marketplace.bizEcosystemLogicProxy.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.marketplace }}"]}
+      - {path: 'marketplace.bizEcosystemLogicProxy.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.marketplace }}"]}
+      - {path: 'marketplace.bizEcosystemLogicProxy.ingress.hosts[0].host', fn: copy, args: ["{{ .host.marketplace }}"]}
+      - {path: 'marketplace.bizEcosystemLogicProxy.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'marketplace.bizEcosystemLogicProxy.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.marketplace }}-tls"]}
+      - {path: 'marketplace.bizEcosystemLogicProxy.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.marketplace }}"]}
+  - id: host.dashboard
+    stage: foundations
+    type: hostname
+    features: [obs.metrics]
+    default: "dashboard.{{ .domain.base }}"
+    label: Dashboard host
+    help: The FDSC dashboard.
+    doc: doc/config-tool/FEATURE_MODEL.md
+    targets:
+      - {path: 'fdsc-dashboard.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.dashboard }}"]}
+      - {path: 'fdsc-dashboard.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.dashboard }}"]}
+      - {path: 'fdsc-dashboard.ingress.hosts[0].host', fn: copy, args: ["{{ .host.dashboard }}"]}
+      - {path: 'fdsc-dashboard.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'fdsc-dashboard.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.dashboard }}-tls"]}
+      - {path: 'fdsc-dashboard.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.dashboard }}"]}
+  - id: host.dataService
+    stage: foundations
+    type: hostname
+    features: [access.policies, data.scorpio]
+    default: "data-service.{{ .domain.base }}"
+    label: Data service host
+    help: The NGSI-LD data service behind policy enforcement.
+    doc: doc/deployment-integration/roles/provider/README.md#authorization-policy-enforcement
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[0].host', fn: copy, args: ["{{ .host.dataService }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[0].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.dataService }}"]}
+  - id: host.tppDataService
+    stage: foundations
+    type: hostname
+    features: [access.policies, data.scorpio]
+    default: "tpp-data-service.{{ .domain.base }}"
+    label: Transfer-checked data service host
+    help: The data service that is reachable only during a running Dataspace Protocol transfer.
+    doc: doc/DSP_INTEGRATION.md
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[1].host', fn: copy, args: ["{{ .host.tppDataService }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[1].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[1]', fn: copy, args: ["{{ .host.tppDataService }}"]}
+  - id: host.tppService
+    stage: foundations
+    type: hostname
+    features: [access.policies, access.verification]
+    default: "tpp-service.{{ .domain.base }}"
+    label: Transfer-checked service host
+    help: The OpenID configuration of the transfer-checked data service.
+    doc: doc/DSP_INTEGRATION.md
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[2].host', fn: copy, args: ["{{ .host.tppService }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[2].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[2]', fn: copy, args: ["{{ .host.tppService }}"]}
+  - id: host.tmfApi
+    stage: foundations
+    type: hostname
+    features: [access.policies, contract.tmforum]
+    default: "tmf-api.{{ .domain.base }}"
+    label: Protected TMForum API host
+    help: The TMForum APIs behind policy enforcement, as participants call them.
+    doc: doc/deployment-integration/roles/provider/README.md#tmforum-api
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[3].host', fn: copy, args: ["{{ .host.tmfApi }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[3].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[3]', fn: copy, args: ["{{ .host.tmfApi }}"]}
+  - id: host.contractManagement
+    stage: foundations
+    type: hostname
+    features: [access.policies, contract.management]
+    default: "contract-management.{{ .domain.base }}"
+    label: Contract management host
+    help: Contract management behind policy enforcement.
+    doc: doc/deployment-integration/roles/provider/README.md#contract-management
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[4].host', fn: copy, args: ["{{ .host.contractManagement }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[4].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[4]', fn: copy, args: ["{{ .host.contractManagement }}"]}
+  - id: host.dsp
+    stage: foundations
+    type: hostname
+    features: [access.policies, dsp.edc]
+    default: "dsp.{{ .domain.base }}"
+    label: Dataspace Protocol host
+    help: The Dataspace Protocol endpoint of FDSC-EDC.
+    doc: doc/deployment-integration/roles/provider/README.md#fdsc-edc-dataspace-protocol
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[5].host', fn: copy, args: ["{{ .host.dsp }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[5].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[5]', fn: copy, args: ["{{ .host.dsp }}"]}
+  - id: host.dcp
+    stage: foundations
+    type: hostname
+    features: [access.policies, dsp.edc]
+    default: "dcp.{{ .domain.base }}"
+    label: DCP host
+    help: The Decentralized Claims Protocol endpoint of the IdentityHub.
+    doc: doc/deployment-integration/roles/consumer/README.md#dataspace-protocolfdsc-edc-and-identityhub
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[6].host', fn: copy, args: ["{{ .host.dcp }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[6].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[6]', fn: copy, args: ["{{ .host.dcp }}"]}
+  - id: host.identityhub
+    stage: foundations
+    type: hostname
+    features: [access.policies, dsp.edc]
+    default: "identityhub.{{ .domain.base }}"
+    label: IdentityHub host
+    help: The credentials API of the IdentityHub.
+    doc: doc/deployment-integration/roles/consumer/README.md#dataspace-protocolfdsc-edc-and-identityhub
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[7].host', fn: copy, args: ["{{ .host.identityhub }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[7].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[7]', fn: copy, args: ["{{ .host.identityhub }}"]}
+  - id: host.identityhubManagement
+    stage: foundations
+    type: hostname
+    features: [access.policies, dsp.edc]
+    default: "identityhub-management.{{ .domain.base }}"
+    label: IdentityHub management host
+    help: The identity management API of the IdentityHub.
+    doc: doc/deployment-integration/roles/consumer/README.md#dataspace-protocolfdsc-edc-and-identityhub
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[8].host', fn: copy, args: ["{{ .host.identityhubManagement }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[8].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[8]', fn: copy, args: ["{{ .host.identityhubManagement }}"]}
+  - id: host.vault
+    stage: foundations
+    type: hostname
+    features: [access.policies]
+    default: "vault.{{ .domain.base }}"
+    label: Vault host
+    help: HashiCorp Vault, which holds the connector's keys.
+    doc: doc/deployment-integration/production/VAULT.md
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[9].host', fn: copy, args: ["{{ .host.vault }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[9].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[9]', fn: copy, args: ["{{ .host.vault }}"]}
+  - id: host.oid4vcManagement
+    stage: foundations
+    type: hostname
+    features: [access.policies, dsp.edc]
+    default: "oid4vc-management.{{ .domain.base }}"
+    label: OID4VC management host
+    help: The management API of the FDSC-EDC instance that uses OID4VC.
+    doc: doc/deployment-integration/roles/provider/README.md#fdsc-edc-dataspace-protocol
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[10].host', fn: copy, args: ["{{ .host.oid4vcManagement }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[10].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[10]', fn: copy, args: ["{{ .host.oid4vcManagement }}"]}
+  - id: host.dcpManagement
+    stage: foundations
+    type: hostname
+    features: [access.policies, dsp.edc]
+    default: "dcp-management.{{ .domain.base }}"
+    label: DCP management host
+    help: The management API of the FDSC-EDC instance that uses DCP.
+    doc: doc/deployment-integration/roles/provider/README.md#fdsc-edc-dataspace-protocol
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[11].host', fn: copy, args: ["{{ .host.dcpManagement }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[11].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[11]', fn: copy, args: ["{{ .host.dcpManagement }}"]}
+  - id: host.consentDataService
+    stage: foundations
+    type: hostname
+    features: [access.policies, data.scorpio]
+    default: "data-service-consent.{{ .domain.base }}"
+    label: Consent data service host
+    help: The data service whose access is gated by a data owner's consent.
+    doc: doc/CONSENT_MANAGEMENT.md#consent-gated-data-access
+    targets:
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[12].host', fn: copy, args: ["{{ .host.consentDataService }}"]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[12].paths[0]', fn: const, args: [/]}
+      - {path: 'decentralizedIam.odrlAuthorization.apisix.ingress.tls[0].hosts[12]', fn: copy, args: ["{{ .host.consentDataService }}"]}
+  - id: dataspace.tirAddress
+    stage: foundations
+    group: dataspace
+    type: url
+    label: Trust Anchor TIR address
+    help: >-
+      The Trusted Issuers Registry of the data space's Trust Anchor. The verifier asks it which issuers the data
+      space trusts.
+    doc: doc/deployment-integration/roles/provider/README.md#vcverifier
+    targets:
+      - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress', fn: copy, args: ["{{ .dataspace.tirAddress }}"]}
+  # The next two are answers only (ADR 0032). Chart 10.16.0 has no key for registering at the Trust Anchor, and the
+  # credential types belong to the verifier's service registration list, which US-5.6 pre-seeds from them. US-5.5
+  # reads both for the local TIL.
+  - id: dataspace.credentialTypes
+    stage: foundations
+    group: dataspace
+    type: credentialTypes
+    label: Credential types
+    help: The Verifiable Credential types the data space accepts, such as UserCredential.
+    doc: doc/deployment-integration/roles/provider/README.md#authentication-verifiable-credential-verification
+  - id: dataspace.autoRegistration
+    stage: foundations
+    group: dataspace
+    type: bool
+    label: Register at the Trust Anchor automatically
+    help: Whether the data space registers new participants at its Trust Anchor, or the operator does it by hand.
+    doc: doc/deployment-integration/roles/operator/README.md#participant-onboarding
+  - id: resources.profile
+    stage: foundations
+    group: platform
+    type: choice
+    default: "{{ .target.environment }}"
+    label: Resource profile
+    help: >-
+      The CPU and memory requests and limits of the Java components. It follows the environment chosen on Target
+      unless you pick another.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
+    options:
+      - value: development
+        label: Development
+        note: Small requests that fit a single node, with limits that leave room for the JVM's start-up.
+      - value: production
+        label: Production
+        note: Memory request equal to the limit, so the scheduler reserves what the JVM may take.
+      - value: custom
+        label: Custom
+        note: Leaves the chart's defaults; you size the components yourself.
+  # The proxy group (ADR 0035): proxy.https switches it, so neither the other two derive nor any target renders
+  # without it. No target renders without proxy.no either, so a proxy never goes out without its NO_PROXY (an
+  # unanswered release name or namespace leaves the default underived). Keycloak reads the env vars the umbrella's keycloak.proxy sets only while spiProxyMappings is empty.
+  - id: proxy.https
+    stage: foundations
+    group: egress
+    type: url
+    label: HTTPS proxy
+    help: >-
+      The forward proxy the components use for outbound HTTPS calls, such as http://proxy.infra.svc.cluster.local:3128.
+      The verifier, Keycloak, the marketplace, the vc-operator and APISIX's openid-connect routes get it. Leave it
+      empty when the cluster reaches the internet directly.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#outbound-access
+    targets:
+      - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalEnvVars
+        element: {key: HTTPS_PROXY, value: {value: "{{ .proxy.https }}"}}
+        requires: [proxy.no]
+      - {path: keycloak.proxy.enabled, fn: const, args: [true], requires: [proxy.https, proxy.no]}
+      - {path: keycloak.proxy.httpsProxy, fn: copy, args: ["{{ .proxy.https }}"], requires: [proxy.no]}
+      - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+        element: {key: HTTPS_PROXY, value: {value: "{{ .proxy.https }}"}}
+        requires: [proxy.no]
+      - path: vc-operator.extraEnvVars
+        element: {key: HTTPS_PROXY, value: {value: "{{ .proxy.https }}"}}
+        requires: [proxy.no]
+      - {path: decentralizedIam.odrlAuthorization.apisix.routes, each: plugins.openid-connect.proxy_opts.https_proxy,
+         within: plugins.openid-connect, fn: copy, args: ["{{ .proxy.https }}"], requires: [proxy.no]}
+  - id: proxy.http
+    stage: foundations
+    group: egress
+    type: url
+    default: "{{ .proxy.https }}"
+    defaultWhen: {id: proxy.https, set: true}
+    label: HTTP proxy
+    help: The forward proxy for plain HTTP calls. It follows the HTTPS proxy unless you set another.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#outbound-access
+    targets:
+      - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalEnvVars
+        element: {key: HTTP_PROXY, value: {value: "{{ .proxy.http }}"}}
+        requires: [proxy.https, proxy.no]
+      - {path: keycloak.proxy.httpProxy, fn: copy, args: ["{{ .proxy.http }}"], requires: [proxy.https, proxy.no]}
+      - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+        element: {key: HTTP_PROXY, value: {value: "{{ .proxy.http }}"}}
+        requires: [proxy.https, proxy.no]
+      - path: vc-operator.extraEnvVars
+        element: {key: HTTP_PROXY, value: {value: "{{ .proxy.http }}"}}
+        requires: [proxy.https, proxy.no]
+      - {path: decentralizedIam.odrlAuthorization.apisix.routes, each: plugins.openid-connect.proxy_opts.http_proxy,
+         within: plugins.openid-connect, fn: copy, args: ["{{ .proxy.http }}"], requires: [proxy.https, proxy.no]}
+  # Each client matches NO_PROXY entries differently (ADR 0035), so the default lists every form that one of them
+  # reads, then the bare names of the noProxyServices table in its order.
+  - id: proxy.no
+    stage: foundations
+    group: egress
+    type: string
+    default: >-
+      localhost,127.0.0.1,svc,.svc,cluster.local,.cluster.local,{{ .target.namespace }}.svc,credentials-config-service,trusted-issuers-list,tm-forum-api,tm-forum-api-svc,status-list-server,{{ fullname .target.release "keycloak" }},{{ fullname .target.release "opentelemetry-collector" }}
+    defaultWhen: {id: proxy.https, set: true}
+    label: No proxy
+    help: >-
+      Comma-separated hosts and domains the components reach directly. The default covers the in-cluster services
+      by every form the five clients understand. Only the verifier and the vc-operator read CIDRs, and only for
+      calls to an IP address: append the pod and service CIDRs (10.42.0.0/16,10.43.0.0/16 on k3s), or the
+      vc-operator reaches the Kubernetes API through the proxy.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#outbound-access
+    targets:
+      - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalEnvVars
+        element: {key: NO_PROXY, value: {value: "{{ .proxy.no }}"}}
+        requires: [proxy.https]
+      - {path: keycloak.proxy.noProxy, fn: copy, args: ["{{ .proxy.no }}"], requires: [proxy.https]}
+      - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+        element: {key: NO_PROXY, value: {value: "{{ .proxy.no }}"}}
+        requires: [proxy.https]
+      - path: vc-operator.extraEnvVars
+        element: {key: NO_PROXY, value: {value: "{{ .proxy.no }}"}}
+        requires: [proxy.https]
+      - {path: decentralizedIam.odrlAuthorization.apisix.routes, each: plugins.openid-connect.proxy_opts.no_proxy,
+         within: plugins.openid-connect, fn: copy, args: ["{{ .proxy.no }}"], requires: [proxy.https]}
+  # One PEM Secret, key ca.crt, reaches each component through that component's own mechanism (ADR 0035). The
+  # element names avoid the vcverifier chart's own caCert names (ca-bundle, custom-ca-volume, add-root-ca).
+  - id: ca.privateSecret
+    stage: foundations
+    group: egress
+    type: secretName
+    label: Private CA Secret
+    help: >-
+      The Secret in the release namespace whose key ca.crt holds the PEM bundle of the private CA that signs the
+      public hosts. APISIX then trusts only that file, so append the public roots when a route calls a publicly
+      signed provider. Leave it empty when every host has a publicly trusted certificate.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#private-ca
+    targets:
+      - {path: decentralizedIam.odrlAuthorization.apisix.apisix.ssl.existingCASecret, fn: copy, args: ["{{ .ca.privateSecret }}"]}
+      - {path: decentralizedIam.odrlAuthorization.apisix.apisix.ssl.certCAFilename, fn: const, args: [ca.crt],
+         requires: [ca.privateSecret]}
+      # The trust store is written only while the HTTPS listener is on; TLS still ends at the Ingress.
+      - {path: decentralizedIam.odrlAuthorization.apisix.apisix.ssl.enabled, fn: const, args: [true],
+         requires: [ca.privateSecret]}
+      - {path: decentralizedIam.odrlAuthorization.apisix.routes, each: plugins.openid-connect.ssl_verify,
+         within: plugins.openid-connect, fn: const, args: [true], requires: [ca.privateSecret]}
+      - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumes
+        mechanism: verifier-ca
+        element: {key: private-ca, value: {secret: {secretName: "{{ .ca.privateSecret }}", items: [{key: ca.crt, path: ca.crt}]}}}
+      - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumes
+        mechanism: verifier-ca
+        element: {key: private-ca-bundle, value: {emptyDir: {}}}
+        requires: [ca.privateSecret]
+      # Go reads /etc/ssl/cert.pem; the bundle replaces it with the system roots plus the private CA.
+      - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumeMounts
+        mechanism: verifier-ca
+        element: {key: private-ca-bundle, value: {mountPath: /etc/ssl/cert.pem, subPath: cert.pem}}
+        requires: [ca.privateSecret]
+      # The image is the vcverifier chart's caCert.bundleImage default; internal/render/ca_test.go pins it.
+      - path: decentralizedIam.vcAuthentication.vcverifier.deployment.initContainers
+        mechanism: verifier-ca
+        element:
+          key: add-private-ca
+          value:
+            image: alpine:3.23.3
+            command: [sh, -c, cat /etc/ssl/cert.pem /private-ca/ca.crt > /bundle/cert.pem]
+            volumeMounts:
+              - {name: private-ca, mountPath: /private-ca, readOnly: true}
+              - {name: private-ca-bundle, mountPath: /bundle}
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65534
+              readOnlyRootFilesystem: true
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
+        requires: [ca.privateSecret]
+      # Node 18 adds NODE_EXTRA_CA_CERTS to its bundled roots.
+      - path: marketplace.bizEcosystemLogicProxy.extraContainerVolumes
+        mechanism: marketplace-ca
+        element: {key: private-ca, value: {secret: {secretName: "{{ .ca.privateSecret }}", items: [{key: ca.crt, path: ca.crt}]}}}
+      - path: marketplace.bizEcosystemLogicProxy.extraVolumeMounts
+        mechanism: marketplace-ca
+        element: {key: private-ca, value: {mountPath: /etc/ssl/private-ca, readOnly: true}}
+        requires: [ca.privateSecret]
+      - path: marketplace.bizEcosystemLogicProxy.additionalEnvVars
+        mechanism: marketplace-ca
+        element: {key: NODE_EXTRA_CA_CERTS, value: {value: /etc/ssl/private-ca/ca.crt}}
+        requires: [ca.privateSecret]
+      # Go's SSL_CERT_DIR adds the directory to the default bundle file, where SSL_CERT_FILE would replace it.
+      - path: vc-operator.extraVolumes
+        mechanism: vc-operator-ca
+        element: {key: private-ca, value: {secret: {secretName: "{{ .ca.privateSecret }}", items: [{key: ca.crt, path: ca.crt}]}}}
+      - path: vc-operator.extraVolumeMounts
+        mechanism: vc-operator-ca
+        element: {key: private-ca, value: {mountPath: /etc/ssl/private-ca, readOnly: true}}
+        requires: [ca.privateSecret]
+      - path: vc-operator.extraEnvVars
+        mechanism: vc-operator-ca
+        element: {key: SSL_CERT_DIR, value: {value: /etc/ssl/private-ca}}
+        requires: [ca.privateSecret]
+      # truststore-paths is the outgoing trust and takes PEM; tls.truststore* only checks inbound mTLS clients.
+      - path: keycloak.extraVolumes
+        mechanism: keycloak-ca
+        element: {key: private-ca, value: {secret: {secretName: "{{ .ca.privateSecret }}", items: [{key: ca.crt, path: private-ca.pem}]}}}
+      - path: keycloak.extraVolumeMounts
+        mechanism: keycloak-ca
+        element: {key: private-ca, value: {mountPath: /opt/keycloak/conf/truststores/private-ca.pem, subPath: private-ca.pem, readOnly: true}}
+        requires: [ca.privateSecret]
+      - path: keycloak.extraEnvVars
+        mechanism: keycloak-ca
+        element: {key: KC_TRUSTSTORE_PATHS, value: {value: /opt/keycloak/conf/truststores/private-ca.pem}}
+        requires: [ca.privateSecret]
+      # Its Micronaut and java.net.http clients use the JVM default trust store. The init container copies the JDK's
+      # cacerts (password changeit, the JDK default) and adds every certificate of ca.crt: keytool imports only the
+      # first certificate of a PEM file. The image is the chart's own; internal/render/ca_test.go pins it. The script
+      # starts from an empty store, because the kubelet reruns init containers on a kept emptyDir and keytool refuses an
+      # existing alias.
+      - path: contract-management.deployment.additionalVolumes
+        mechanism: contract-management-ca
+        element: {key: private-ca, value: {secret: {secretName: "{{ .ca.privateSecret }}", items: [{key: ca.crt, path: ca.crt}]}}}
+      - path: contract-management.deployment.additionalVolumes
+        mechanism: contract-management-ca
+        element: {key: ca-store, value: {emptyDir: {}}}
+        requires: [ca.privateSecret]
+      - path: contract-management.deployment.initContainers
+        mechanism: contract-management-ca
+        element:
+          key: add-private-ca
+          value:
+            image: quay.io/fiware/contract-management:3.4.2
+            command:
+              - sh
+              - -c
+              - |
+                set -e
+                rm -f /ca-store/cacerts /ca-store/private-ca-*.pem
+                keytool -importkeystore -noprompt -srckeystore "$JAVA_HOME/lib/security/cacerts" -srcstorepass changeit -destkeystore /ca-store/cacerts -deststoretype PKCS12 -deststorepass changeit
+                awk '/-BEGIN CERTIFICATE-/ {n++; p=1} p {print > ("/ca-store/private-ca-" n ".pem")} /-END CERTIFICATE-/ {p=0}' /private-ca/ca.crt
+                for f in /ca-store/private-ca-*.pem; do keytool -importcert -noprompt -keystore /ca-store/cacerts -storetype PKCS12 -storepass changeit -alias "$(basename "$f" .pem)" -file "$f"; rm "$f"; done
+            volumeMounts:
+              - {name: private-ca, mountPath: /private-ca, readOnly: true}
+              - {name: ca-store, mountPath: /ca-store}
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 185
+              readOnlyRootFilesystem: true
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
+        requires: [ca.privateSecret]
+      - path: contract-management.deployment.additionalVolumeMounts
+        mechanism: contract-management-ca
+        element: {key: ca-store, value: {mountPath: /ca-store, readOnly: true}}
+        requires: [ca.privateSecret]
+      # JDK_JAVA_OPTIONS, which the java launcher reads, leaves JAVA_TOOL_OPTIONS to the user's agents and proxies.
+      - path: contract-management.additionalEnvVars
+        mechanism: contract-management-ca
+        element:
+          key: JDK_JAVA_OPTIONS
+          value:
+            value: >-
+              -Djavax.net.ssl.trustStore=/ca-store/cacerts -Djavax.net.ssl.trustStorePassword=changeit
+              -Djavax.net.ssl.trustStoreType=PKCS12
+        requires: [ca.privateSecret]

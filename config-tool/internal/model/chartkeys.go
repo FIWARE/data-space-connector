@@ -1,0 +1,188 @@
+package model
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+)
+
+// Files of a chart directory that ReadChartKeys reads.
+const (
+	chartSchemaFile = "values.schema.json"
+	chartValuesFile = "values.yaml"
+	chartFile       = "Chart.yaml"
+)
+
+// ChartKeys tells which values keys a chart declares (ADR 0042, Decision 3). It does no I/O after it is built.
+type ChartKeys struct {
+	// schema is nil when the chart ships no values.schema.json.
+	schema     map[string]any
+	values     *yaml.Node
+	conditions []roundtrip.Path
+}
+
+// ReadChartKeys builds ChartKeys from a chart directory: values.schema.json when present, values.yaml and Chart.yaml.
+func ReadChartKeys(chart fs.FS) (*ChartKeys, error) {
+	schema, err := fs.ReadFile(chart, chartSchemaFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		schema = nil
+	} else if err != nil {
+		return nil, err
+	}
+	values, err := fs.ReadFile(chart, chartValuesFile)
+	if err != nil {
+		return nil, err
+	}
+	meta, err := fs.ReadFile(chart, chartFile)
+	if err != nil {
+		return nil, err
+	}
+	return NewChartKeys(schema, values, meta)
+}
+
+// NewChartKeys builds ChartKeys from file contents; a nil schema resolves every path against values and conditions.
+func NewChartKeys(schema, values, chartYAML []byte) (*ChartKeys, error) {
+	k := &ChartKeys{}
+	if schema != nil {
+		if err := json.Unmarshal(schema, &k.schema); err != nil {
+			return nil, fmt.Errorf("%s: %w", chartSchemaFile, err)
+		}
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(values, &doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", chartValuesFile, err)
+	}
+	if len(doc.Content) > 0 {
+		k.values = doc.Content[0]
+	}
+	var meta struct {
+		Dependencies []struct {
+			Condition string `yaml:"condition"`
+		} `yaml:"dependencies"`
+	}
+	if err := yaml.Unmarshal(chartYAML, &meta); err != nil {
+		return nil, fmt.Errorf("%s: %w", chartFile, err)
+	}
+	for _, d := range meta.Dependencies {
+		// Helm takes a comma-separated list of condition paths.
+		for _, c := range strings.Split(d.Condition, ",") {
+			if c = strings.TrimSpace(c); c == "" {
+				continue
+			}
+			p, err := roundtrip.ParsePath(c)
+			if err != nil {
+				return nil, fmt.Errorf("%s: condition %q: %w", chartFile, c, err)
+			}
+			k.conditions = append(k.conditions, p)
+		}
+	}
+	return k, nil
+}
+
+// SubchartOnlyKey is a feature path that only a subchart's own values or conditions declare, so ChartKeys cannot see it.
+type SubchartOnlyKey struct {
+	Chart, Path string
+	// Subchart and Version name the dependency the key and Default were checked against.
+	Subchart, Version string
+	// Default is the subchart's value at Path; nil for a subtree.
+	Default any
+}
+
+// SubchartOnlyKeys are the feature paths of the shipped bundles that ChartKeys cannot resolve. Each was checked by hand
+// against the subchart release it names; re-check on a dependency bump. Tests in model and render read them.
+var SubchartOnlyKeys = []SubchartOnlyKey{
+	{Chart: "data-space-connector", Path: "decentralizedIam.odrlAuthorization.apisix.routes",
+		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4"},
+	{Chart: "data-space-connector", Path: "decentralizedIam.odrlAuthorization.apisix.enabled",
+		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4", Default: true},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.til", Subchart: "trusted-issuers-list", Version: "0.19.2"},
+}
+
+// IsCondition reports whether path is one of the chart's dependency conditions, which Helm reads as on while unset.
+func (k *ChartKeys) IsCondition(path string) bool {
+	p, err := roundtrip.ParsePath(path)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(k.conditions, func(c roundtrip.Path) bool { return c.String() == p.String() })
+}
+
+// Has reports whether the chart declares path. The schema decides down to the first node that takes arbitrary keys;
+// from there, and for a chart without a schema, the path must be in values.yaml or be (a prefix of) a condition.
+func (k *ChartKeys) Has(path string) bool {
+	p, err := roundtrip.ParsePath(path)
+	if err != nil || len(p) == 0 {
+		return false
+	}
+	if k.schema != nil {
+		if open, ok := k.schemaResolves(p); !open {
+			return ok
+		}
+	}
+	return k.inValues(p) || k.inConditions(p)
+}
+
+// schemaResolves walks p through the schema. open is true when a node takes keys the schema does not list.
+func (k *ChartKeys) schemaResolves(p roundtrip.Path) (open, ok bool) {
+	node := k.schema
+	for _, seg := range p {
+		var next map[string]any
+		if key, isKey := seg.Key(); isKey {
+			props, _ := node["properties"].(map[string]any)
+			next, _ = props[key].(map[string]any)
+			if next == nil && node["additionalProperties"] == true {
+				return true, false
+			}
+		} else {
+			next, _ = node["items"].(map[string]any)
+		}
+		if next == nil {
+			return false, false
+		}
+		node = next
+	}
+	return false, true
+}
+
+func (k *ChartKeys) inValues(p roundtrip.Path) bool {
+	node := k.values
+	for _, seg := range p {
+		for node != nil && node.Kind == yaml.AliasNode {
+			node = node.Alias
+		}
+		if node == nil {
+			return false
+		}
+		var next *yaml.Node
+		if key, isKey := seg.Key(); isKey && node.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				if node.Content[i].Value == key {
+					next = node.Content[i+1]
+				}
+			}
+		} else if i, isIndex := seg.Index(); isIndex && node.Kind == yaml.SequenceNode && i < len(node.Content) {
+			next = node.Content[i]
+		}
+		if next == nil {
+			return false
+		}
+		node = next
+	}
+	return true
+}
+
+func (k *ChartKeys) inConditions(p roundtrip.Path) bool {
+	for _, c := range k.conditions {
+		if hasPathPrefix(c, p) {
+			return true
+		}
+	}
+	return false
+}

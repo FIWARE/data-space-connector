@@ -1,0 +1,36 @@
+# A components row that writes a keyed element of an env list, gated on the external mode, plus a schema leaf and a
+# shared-database leaf that are also gated on their questions' own when (layout shared).
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [broker]
+lists:
+  - path: broker.env
+    key: name
+    base: [{name: LOG_LEVEL, value: info}]
+infrastructure:
+  - id: db
+    title: Database
+    components:
+      - id: broker
+        label: Broker
+        questions: [database, schema]
+        defaults: {database: brokerdb}
+        targets:
+          - {path: broker.env, element: {key: DBNAME, value: {value: "{{ .infra.db.database.broker }}"}}}
+          - {path: broker.schema, fn: copy, args: ["{{ .infra.db.schema.broker }}"]}
+          - {path: broker.shared, fn: copy, args: ["{{ .infra.db.sharedDatabase }}"]}
+    modes:
+      - {id: bundled, label: Install a database with the connector}
+      - id: external
+        label: Use an existing database
+        questions:
+          - id: layout
+            type: choice
+            label: Layout
+            default: perComponent
+            options: [{value: perComponent, label: One database per component}, {value: shared, label: One shared database}]
+          - {id: sharedDatabase, type: dbName, label: Shared database, when: {question: layout, equals: shared}}
+        perComponent:
+          - {id: database, type: dbName, label: Database}
+          - {id: schema, type: dbName, label: Schema, when: {question: layout, equals: shared}}

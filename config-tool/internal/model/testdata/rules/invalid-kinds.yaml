@@ -1,0 +1,134 @@
+# Each case is a rules list of a kind without when (distinct, didWebHost, the ownership kinds) Versions refuses
+# over the foundations of hosts.yaml, with a fragment of the error it must report.
+- name: distinct with when and a field
+  err: "field is for when only"
+  rules:
+    - {id: r, severity: error, stage: foundations, field: answers.host.a, when: [{field: answers.host.a, unset: true}], distinct: {prefix: host.}, message: M, doc: doc/a.md}
+- name: distinct and didWebHost
+  err: "a rule has exactly one of when, distinct and didWebHost"
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: host.}, didWebHost: {did: did.value, host: host.a}, message: M, doc: doc/a.md}
+- name: distinct with a field
+  err: "field is for when only"
+  rules:
+    - {id: r, severity: error, stage: foundations, field: answers.host.a, distinct: {prefix: host.}, message: M, doc: doc/a.md}
+- name: didWebHost with a field
+  err: "field is for when only"
+  rules:
+    - {id: r, severity: error, stage: foundations, field: answers.did.value, didWebHost: {did: did.value, host: host.a}, message: M, doc: doc/a.md}
+- name: distinct prefix not a segment
+  err: 'distinct: prefix "host" does not end in "."'
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: host}, message: M, doc: doc/a.md}
+- name: distinct prefix missing
+  err: 'distinct: prefix "" does not end in "."'
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {}, message: M, doc: doc/a.md}
+- name: distinct prefix matches one foundation
+  err: 'distinct: prefix "solo." matches 1 foundations, want at least 2'
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: solo.}, message: M, doc: doc/a.md}
+- name: distinct prefix matches none
+  err: 'distinct: prefix "nothing." matches 0 foundations, want at least 2'
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: nothing.}, message: M, doc: doc/a.md}
+- name: distinct prefix matches a non-hostname
+  err: "distinct: domain.base is of type domain, not hostname"
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: domain.}, message: M, doc: doc/a.md}
+- name: distinct prefix matches another stage
+  err: "distinct: stage foundations is not configuration, the stage of edge.later"
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: edge.}, message: M, doc: doc/a.md}
+- name: distinct message with an unknown key
+  err: "message: {{ .third }} is not one of first, second, host, value"
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: host.}, message: "{{ .first }} and {{ .third }}", doc: doc/a.md}
+- name: distinct message with a function
+  err: "message: action {{printf \"x\"}}: only {{ .id }} is allowed"
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: host.}, message: '{{ printf "x" }}', doc: doc/a.md}
+- name: distinct doc missing
+  err: 'doc "" is not a repo-relative path'
+  rules:
+    - {id: r, severity: error, stage: foundations, distinct: {prefix: host.}, message: M}
+- name: didWebHost did not a DID
+  err: "didWebHost: did: host.a is of type hostname, not did"
+  rules:
+    - {id: r, severity: error, stage: foundations, didWebHost: {did: host.a, host: host.b}, message: M, doc: doc/a.md}
+- name: didWebHost did unknown
+  err: 'didWebHost: did: "did.typo" names no foundation'
+  rules:
+    - {id: r, severity: error, stage: foundations, didWebHost: {did: did.typo, host: host.a}, message: M, doc: doc/a.md}
+- name: didWebHost did in another stage
+  err: "didWebHost: did: stage review is not foundations, the stage of did.value"
+  rules:
+    - {id: r, severity: error, stage: review, didWebHost: {did: did.value, host: host.a}, message: M, doc: doc/a.md}
+- name: didWebHost host not a hostname
+  err: "didWebHost: host: domain.base is of type domain, not hostname"
+  rules:
+    - {id: r, severity: error, stage: foundations, didWebHost: {did: did.value, host: domain.base}, message: M, doc: doc/a.md}
+- name: didWebHost host missing
+  err: 'didWebHost: host: "" names no foundation'
+  rules:
+    - {id: r, severity: error, stage: foundations, didWebHost: {did: did.value}, message: M, doc: doc/a.md}
+- name: clusterWideOwner with a warning severity
+  err: "clusterWideOwner: severity warning is not error"
+  rules:
+    - {id: r, severity: warning, stage: infrastructure, clusterWideOwner: {}, message: M, doc: doc/a.md}
+- name: clusterWideOwnerUnverified with an error severity
+  err: "clusterWideOwnerUnverified: severity error is not warning"
+  rules:
+    - {id: r, severity: error, stage: infrastructure, clusterWideOwnerUnverified: {}, message: M, doc: doc/a.md}
+- name: clusterWideOwner outside stage infrastructure
+  err: "clusterWideOwner: stage foundations is not infrastructure"
+  rules:
+    - {id: r, severity: error, stage: foundations, clusterWideOwner: {}, message: M, doc: doc/a.md}
+- name: clusterWideOwner with a field
+  err: "clusterWideOwner: field is for releaseCollision only"
+  rules:
+    - {id: r, severity: error, stage: infrastructure, field: target.namespace, clusterWideOwner: {}, message: M, doc: doc/a.md}
+- name: two ownership kinds
+  err: "combines with no other kind and takes no when"
+  rules:
+    - {id: r, severity: error, stage: infrastructure, clusterWideOwner: {}, clusterWideOwnerUnverified: {}, message: M, doc: doc/a.md}
+- name: releaseCollision with a when
+  err: "releaseCollision combines with no other kind and takes no when"
+  rules:
+    - {id: r, severity: error, stage: target, field: target.namespace, when: [{field: target.namespace, unset: true}], releaseCollision: {}, message: M, doc: doc/a.md}
+- name: releaseCollision on a foundation field
+  err: 'releaseCollision: field "answers.host.a" is not one of target.namespace, target.releaseName'
+  rules:
+    - {id: r, severity: error, stage: target, field: answers.host.a, releaseCollision: {}, message: M, doc: doc/a.md}
+- name: clusterWideOwner with an unknown message ref
+  err: "message: {{ .release }} is not one of dependency, reasons, releases"
+  rules:
+    - {id: r, severity: error, stage: infrastructure, clusterWideOwner: {}, message: "{{ .release }}", doc: doc/a.md}
+- name: releaseCollision with an unknown message ref
+  err: "message: {{ .dependency }} is not one of release, namespace, chart, collision"
+  rules:
+    - {id: r, severity: error, stage: target, field: target.namespace, releaseCollision: {}, message: "{{ .dependency }}", doc: doc/a.md}
+- name: needs with an unknown reason
+  err: 'needs: reason "missing" is not off or excluded'
+  rules:
+    - {id: r, severity: error, stage: infrastructure, needs: {reason: missing}, message: M, doc: doc/a.md}
+- name: needs with an unknown message ref
+  err: "message: {{ .other }} is not one of feature, dependency"
+  rules:
+    - {id: r, severity: error, stage: infrastructure, needs: {reason: "off"}, message: "{{ .other }}", doc: doc/a.md}
+- name: needs outside stage infrastructure
+  err: "needs: stage features is not infrastructure"
+  rules:
+    - {id: r, severity: error, stage: features, needs: {reason: "off"}, message: M, doc: doc/a.md}
+- name: featureConsistency outside stage features
+  err: "featureConsistency: stage infrastructure is not features"
+  rules:
+    - {id: r, severity: error, stage: infrastructure, featureConsistency: {conflictMessage: C}, message: M, doc: doc/a.md}
+- name: featureConsistency with an unknown conflictMessage ref
+  err: "conflictMessage: {{ .dependency }} is not one of feature, other"
+  rules:
+    - {id: r, severity: error, stage: features, featureConsistency: {conflictMessage: "{{ .dependency }}"}, message: M, doc: doc/a.md}
+- name: needs combined with featureConsistency
+  err: "combines with no other kind and takes no when"
+  rules:
+    - {id: r, severity: error, stage: infrastructure, needs: {reason: "off"}, featureConsistency: {conflictMessage: C}, message: M, doc: doc/a.md}

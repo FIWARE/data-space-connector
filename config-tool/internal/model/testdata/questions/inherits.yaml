@@ -1,0 +1,41 @@
+# Inherited questions (ADR 0045): serverDomain inherits the Stage 3 host.scorpio, secret the Stage 4
+# infra.database.credentials; plain and public are the sources the invalid cases point at.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [scorpio, postgres]
+recognize:
+  - {path: scorpio.serverDomain, answer: data.scorpio.serverDomain, stage: configuration, kind: value}
+  - {path: scorpio.db.secret, answer: data.scorpio.secret, stage: configuration, kind: value}
+  - {path: scorpio.plain, answer: data.scorpio.plain, stage: configuration, kind: value}
+features:
+  - id: data.scorpio
+    title: Scorpio
+    summary: Context broker.
+    group: data
+    keys: [scorpio]
+    questions:
+      - {id: serverDomain, label: Server domain, type: string, inheritsFrom: host.scorpio, renders: [scorpio.serverDomain]}
+      - {id: secret, label: Database Secret, type: secretRef, inheritsFrom: infra.database.credentials, renders: [scorpio.db.secret]}
+      - {id: plain, label: Plain, type: string, renders: [scorpio.plain]}
+foundations:
+  - id: host.scorpio
+    stage: foundations
+    type: hostname
+    label: Scorpio host
+    targets: [{path: scorpio.ingress.host, fn: copy, args: ["{{ .host.scorpio }}"]}]
+  - id: org.public
+    stage: foundations
+    type: bool
+    label: Public
+infrastructure:
+  - id: database
+    title: Database
+    modes:
+      - id: bundled
+        label: Install a database with the connector
+        targets: [{path: postgres.enabled, fn: const, args: [true]}]
+      - id: external
+        label: Use an external database
+        targets: [{path: postgres.enabled, fn: const, args: [false]}]
+        questions: [{id: credentials, type: secretName, label: Credentials Secret}]

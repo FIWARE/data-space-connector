@@ -1,0 +1,6 @@
+tracing:
+  sampler: always_on
+dataSpaceConfig:
+  supportedModels:
+    - https://example.org/schemas/a.json
+    - https://example.org/schemas/b.json

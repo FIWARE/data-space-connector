@@ -51,8 +51,8 @@ Install it with `watchNamespace: "*"`, which lets it manage databases outside it
 
 ```shell
 helm repo add mongodb https://mongodb.github.io/helm-charts
-helm install mongo-operator mongodb/community-operator --version 0.13.0 \
-  -n mongo-operator --create-namespace \
+helm install mongo-operator mongodb/community-operator \
+  --version 0.13.0 --namespace mongo-operator --create-namespace \
   --set operator.watchNamespace="*"
 ```
 
