@@ -78,6 +78,10 @@ Acceptance (ticket #142):
    - `registration`: one element template for a `services` element.
    - `scope`, `credential` and `query`: sub-templates that Go composes into `oidcScopes.<name>`,
      `.credentials[]` and `.dcql.credentials[]`.
+   - `query` is a map from format to template, because the dcql shape depends on the format and templates have no
+     conditionals: `jwt_vc_json` writes `multiple: true` and `meta.type_values: [[<type>]]`, `dc+sd-jwt` writes
+     `multiple: false` and `meta.vct_values: [<type>]` (both as in `k3s/provider.yaml`). Each query template owns
+     `id`, `format`, `multiple` and `meta.*`. The row's `format` picks the template.
    - Every constant lives in these templates: verifier node `verifier:3000`, OPA host and policy, `jwtInclusion`,
      `authorizationType: DEEPLINK`, `client_secret: unused` and the TIL URL.
    - `seeds`: one row per feature.
@@ -90,16 +94,27 @@ Acceptance (ticket #142):
      for `...apisix.routes`, and `key: id` for `...registration.services`.
    - Rows render through the existing keyed-element path (`composeLists`), so loaded routes with other keys are kept
      and base elements stay.
-   - A loaded element whose key a row also renders and whose content differs is pinned (as `render.pin` does). The
-     row is then reported *kept* (ADR 0044 §7 semantics), and the tool does not overwrite it.
+   - A loaded element whose key a row also renders is **adopted** (replaced by the row's current render) when it is
+     tool-written, that is when it equals the row's render over the **baseline**, or the seed's render (the analogue
+     of `l.IsBase` in `compose`). The baseline is the profile as it stood when the values file was loaded (or last
+     written by generate): stored rows plus the answers then. It is session state, passed to the render as
+     `Options.Baseline` (nil = seeds only); it is never a profile field. So reopening a profile with the file it
+     generated and then editing a row, or changing an input such as `host.verifier`, rewrites the elements.
+   - Any other loaded element with that key is a hand edit and is pinned (as `render.pin` does). The row is then
+     reported *kept* (ADR 0044 §7 semantics), the tool writes the loaded element verbatim, and Stage 6 shows the row
+     read-only with the reason: the loaded file holds a hand-written version of this service's route or registration.
+     To let the table manage it again, the user removes those elements from the file and reloads it. This pinning is
+     intended and ADR 0046 says so.
 4. **Seeds are derived rows; an edit is a stored row.**
    - The effective table is the bundle seeds of features that are on, overlaid by stored rows with the same `id`,
      plus stored own rows.
    - Seeds: `data.scorpio` gives `data-service` on `host.dataService` at `data-service-scorpio:9090`, and
      `contract.tmforum` gives `tmf-api` on `host.tmfApi` at `tm-forum-api-svc:8080`.
    - Each seed has one scope `default` whose credential is the seed's preferred type (`UserCredential`,
-     `OperatorCredential`) when the data space defines it, or else the first data-space type. With no types it is
-     incomplete and renders nothing.
+     `OperatorCredential`). There is no fallback to another data-space type, because which credential protects a
+     service is a security choice the user makes. When the data space does not define the preferred type (or defines
+     no types), the seed row is incomplete: it renders nothing, the page is `incomplete`, and Stage 6 asks for a type
+     from the picker. Picking one stores the row as an edit.
    - A seed renders like a derived host (ADR 0033): this is the deliberate exception to "unanswered writes no key",
      because the routes are what make the feature reachable at all.
    - Deleting a seed row stores `{id, removed: true}`, so it is never silently re-added. *Reset* drops the stored row.
@@ -118,9 +133,11 @@ Acceptance (ticket #142):
      not among `dataspace.credentialTypes`. It is silent while that answer is unanswered (Stage 3 reports it).
    - Bundle-time and type checks refuse a duplicate row `id`, two rows on the same `publicHost` (each host has exactly
      one discovery route), a bad address host or port, and an empty scope.
-8. **Load.** There is no back-derivation of rows from a hand-written file in this story; loaded elements are kept or
-   pinned per decision 3. A generated file reloads its rows from the profile. Recognizing rows from a plain values
-   file is a follow-up and is named in the ADR.
+8. **Load.** There is no back-derivation of rows from a hand-written file in this story; loaded elements are
+   adopted or pinned per decision 3. A generated file reloads its rows from the profile, and its row elements match
+   the baseline render, so they are adopted and later edits take effect. A generated file reopened *without* its
+   profile adopts only unedited seed elements; edited rows are pinned until recognition exists. Recognizing rows from
+   a plain values file is a follow-up and is named in the ADR.
 9. **Scope edges.**
    - The ODRL-PAP `GENERAL_ORGANIZATION_DID` env element becomes a `did.value` element target (`lists:` entry
      `...odrl-pap.additionalEnvVars`, key `name`), gated on `access.policies`.
@@ -134,7 +151,8 @@ Acceptance (ticket #142):
 Document the decisions before code.
 - Add `doc/adr/0046-config-tool-protected-services.md` in the ADR 0044/0045 format (Context, Decision §1–§9 as
   above, Consequences, Alternatives). The alternatives are per-row synthetic answers, Go-coded route shape, a
-  literal public host, and a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks. Amend ADR 0032
+  literal public host, a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks, and pinning every
+  differing loaded element (which would silently drop edits to a row the tool itself generated). Amend ADR 0032
   (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
   Add the ADR to the index in `doc/adr/README.md`.
 - Update `doc/config-tool/FEATURE_MODEL.md`:
@@ -162,6 +180,7 @@ Extend `config-tool/internal/model` and the bundle data. No render changes yet.
   - `trimSlash` is added to the template func map;
   - every answer a template references must exist;
   - every seed `feature` must exist and the seed rows must pass `checkServiceTable`;
+  - `query` must hold exactly one template per allowed format constant;
   - the route and registration list paths must be declared in `lists:`;
   - the owners and gating of the element paths are set as for element targets (`setOwners`).
 - `lists:` entries gain a composite key: `List.Key` accepts a string or a list, and existing entries stay valid.
@@ -176,8 +195,8 @@ Extend `config-tool/internal/model` and the bundle data. No render changes yet.
   - document the new section in the header comment;
   - bump `revision` to 38.
 - Table-driven tests in `internal/model`: valid and invalid tables (every refusal above), compile errors for a bad
-  template or ref, an undeclared list, an unknown seed feature and composite-key parsing. Existing bundle tests stay
-  green.
+  template or ref, an undeclared list, an unknown seed feature, a missing or unknown `query` format and
+  composite-key parsing. Existing bundle tests stay green.
 - Acceptance: `go test ./internal/model/...` and `make lint` pass, and the bundle loads.
 
 ### Step 3: Render both outputs per row; acceptance against `k3s/provider.yaml`
@@ -187,15 +206,19 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     `seeded`/`edited`/`own`.
   - Rows whose feature gate is off are skipped as in ADR 0044 §4.
   - Each row expands into keyed elements (routes and the registration, with scopes and credentials composed from the
-    sub-templates). These feed `composeLists`, so loaded elements with other keys are kept and same-key loaded elements
-    that differ are pinned and reported through `render.Pins`.
+    sub-templates; the row's `format` picks the `query` template). These feed `composeLists`, so loaded elements with
+    other keys are kept. A same-key loaded element is adopted when it equals the row's render over
+    `Options.Baseline` or the seed's render, and otherwise pinned and reported through `render.Pins` (decision 3).
+  - `render.Options` gains `Baseline *profile.Profile`. The server session sets it when a values file is loaded or
+    written by generate, and clears it with the file.
   - Provenance names the answer `access.policies.services` and the row id.
 - `eachLeaves` also applies to the rendered route elements (decision 6), and composition order puts elements first,
   then `each`.
 - `internal/render/provider_test.go`:
-  - add a fixture table of three rows (data-service with its 3 scopes, tmf-api, own `contract-management`) plus
-    `dataspace.credentialTypes`, `dataspace.tirAddress` and the proxy answers, and assert the rendered routes and
-    registrations leaf-by-leaf against `k3s/provider.yaml`;
+  - add a fixture table of three rows (data-service with its 3 scopes, the `legal` one with format `dc+sd-jwt`,
+    tmf-api, own `contract-management`) plus `dataspace.credentialTypes`, `dataspace.tirAddress` and the proxy answers,
+    and assert the rendered routes and registrations leaf-by-leaf against `k3s/provider.yaml`, including `multiple`
+    and `meta.type_values`/`meta.vct_values` of both formats;
   - narrow the US-5.6 exclusion rows to the elements no row renders, matched by element key and not by index
     (DSP, DCP, IdentityHub, dsconfig, TPP, consent, vault, management, the contract-management `priority: 100` route,
     the BAE and DSP registrations), each relabelled to its owning story;
@@ -211,8 +234,13 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - `removed` is honoured;
   - own rows render only with `data.external` on;
   - the registration drops with `access.verification` off;
-  - a pinned loaded route stays verbatim;
-  - no seed renders without credential types;
+  - **round trip:** render with the data-service row, load that output as the values file with the same profile as
+    baseline, add the `legal` scope: the new registration and route are written, nothing is pinned, the row is not
+    *kept*. Changing `host.verifier` instead rewrites the discovery URL the same way;
+  - a hand-edited loaded route (differs from the baseline render) is pinned, stays verbatim and makes the row *kept*;
+  - without a baseline, a loaded element equal to the seed's render is adopted, an edited one is pinned;
+  - no seed renders without credential types, nor when the data space lacks the seed's preferred type (no fallback
+    to another type);
   - no secret value appears in output.
 - Acceptance: `go test ./internal/render/...` passes, including the provider test.
 
@@ -224,9 +252,9 @@ Implement decisions 3–6 in `config-tool/internal/render`.
 - Bundle rule `service-credential-unknown` (severity `error`, stage `configuration`, a message with `{{ .service }}`
   and `{{ .type }}`, a doc link), revision bump in the same commit if step 2's has merged.
 - `internal/configuration`: the services question counts as answered when a stored row exists and as kept when a row
-  is pinned by a loaded element. The `Page` gains `Services []ServiceRow` (effective rows with state
-  `seeded|edited|own|kept|gatedOff`) so that Stage 6 and Review show exactly what renders (ADR 0044 §5). A seed row
-  without credentials makes the page `incomplete`.
+  is pinned by a loaded element (decision 3: a hand edit, not a tool-written element). The `Page` gains
+  `Services []ServiceRow` (effective rows with state `seeded|edited|own|kept|gatedOff`) so that Stage 6 and Review show exactly what renders (ADR 0044 §5). A seed row
+  without a credential, including one whose preferred type the data space lacks, makes the page `incomplete`.
 - Tests (table-driven):
   - the rule fires for a row requiring `MarketplaceCredential` when the data space only defines
     `MembershipCredential`, `UserCredential`;
@@ -242,13 +270,16 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - `POST /api/configuration` returns `Page.Services`;
   - `POST /api/render` and the check findings already carry the answer.
   Add handler tests (token required, no side effects).
+- The session keeps the profile as of the last load or generate and passes it as `render.Options.Baseline` to
+  render, check and configuration (decision 3); a handler test covers the reload-then-edit round trip.
 - UI:
   - Add `ui/src/stages/ServicesTable.tsx` (one-line JSDoc), used by `QuestionField` for type `serviceTable` on the
     `access.policies` page. Columns: service id, in-cluster address (host, port), public host (select over the APISIX
     hosts) and path, scopes with credential types.
   - Credential types come from a multi-select over the `dataspace.credentialTypes` answer only, never free text,
     with a link to Stage 3 when it is empty. Format is a select.
-  - Row badges: *seeded*, *edited* with *Reset*, *kept from loaded file* (read-only), *off: enable <feature>*. Delete
+  - Row badges: *seeded*, *edited* with *Reset*, *kept from loaded file* (read-only, with the reason and how to
+    hand it back to the table: remove the elements from the file and reload), *off: enable <feature>*. Delete
     on a seed stores `removed`. *Add own service* appears only while `data.external` is on.
   - Inline findings for `service-credential-unknown` and the type-check errors.
   - Reuse the table patterns of `CredentialTypesField` (`DataSpacePanel.tsx`) and the focus-trapped
