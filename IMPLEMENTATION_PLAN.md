@@ -94,17 +94,34 @@ Acceptance (ticket #142):
      for `...apisix.routes`, and `key: id` for `...registration.services`.
    - Rows render through the existing keyed-element path (`composeLists`), so loaded routes with other keys are kept
      and base elements stay.
-   - A loaded element whose key a row also renders is **adopted** (replaced by the row's current render) when it is
-     tool-written, that is when it equals the row's render over the **baseline**, or the seed's render (the analogue
-     of `l.IsBase` in `compose`). The baseline is the profile as it stood when the values file was loaded (or last
-     written by generate): stored rows plus the answers then. It is session state, passed to the render as
-     `Options.Baseline` (nil = seeds only); it is never a profile field. So reopening a profile with the file it
-     generated and then editing a row, or changing an input such as `host.verifier`, rewrites the elements.
-   - Any other loaded element with that key is a hand edit and is pinned (as `render.pin` does). The row is then
-     reported *kept* (ADR 0044 §7 semantics), the tool writes the loaded element verbatim, and Stage 6 shows the row
-     read-only with the reason: the loaded file holds a hand-written version of this service's route or registration.
-     To let the table manage it again, the user removes those elements from the file and reloads it. This pinning is
-     intended and ADR 0046 says so.
+   - The **baseline** is the profile as it stood when the values file was loaded (or last written by generate):
+     stored rows plus the answers then. It is session state, passed to the render as `Options.Baseline` (nil = no
+     baseline); it is never a profile field.
+   - The **baseline render** is what generate wrote for that profile: the baseline's effective rows rendered over the
+     baseline's answers through the same code path as the current render, *including* the baseline's `each` leaves
+     (`proxy_opts.*`, `ssl_verify: true`, decision 6). Without a baseline, the seed render (every seed rendered over
+     the current answers, `each` leaves applied) stands in for it. A loaded element is **tool-written** when it equals
+     the baseline render's element with the same key, or the seed render's.
+   - Every loaded element whose key is in the current render or in the baseline render falls in one of four cases:
+
+     | Key in current render | Key in baseline render | Loaded element | Result |
+     | --- | --- | --- | --- |
+     | yes | any | tool-written | **adopted**: replaced by the row's current render |
+     | yes | any | differs | **pinned** hand edit: written verbatim, row reported *kept* |
+     | no | yes | tool-written | **retired**: dropped from the output and listed in the render's `Retired` report |
+     | no | yes | differs | kept as loaded (hand edit at a key the table no longer writes), listed as a pin |
+
+     Loaded elements whose key is in neither render are untouched (`composeLists` keeps them, base elements stay).
+   - Retirement is what makes a change of a key input take effect after a reload: a new `domain.base` or
+     `host.dataService`, a row's `path` or `id`, a deleted seed (`removed: true`), a feature toggled off, or
+     `access.verification` off (decision 5). In each case the tool's own previous elements leave the file instead of
+     staying next to the new ones; Review lists every retired element (service id, list, key) so the user sees what
+     the file loses.
+   - Adoption likewise makes a row edit, or a change of an input such as `host.verifier`, rewrite the elements.
+   - A pinned row is reported *kept* (ADR 0044 §7 semantics) and Stage 6 shows it read-only with the reason: the
+     loaded file holds a hand-written version of this service's route or registration. To let the table manage it
+     again, the user removes those elements from the file and reloads it. This pinning is intended and ADR 0046
+     says so.
 4. **Seeds are derived rows; an edit is a stored row.**
    - The effective table is the bundle seeds of features that are on, overlaid by stored rows with the same `id`,
      plus stored own rows.
@@ -120,9 +137,13 @@ Acceptance (ticket #142):
    - Deleting a seed row stores `{id, removed: true}`, so it is never silently re-added. *Reset* drops the stored row.
    - Toggling a feature off gates its rows (ADR 0044 §4) but never deletes the stored row, so on again restores the edit.
 5. **Gating.**
-   - Route elements carry `features: [access.policies, <row.feature>]`.
-   - The registration element additionally lies under `access.verification`'s keys, so it drops with verification off
-     (owner gate).
+   - Every element of a row, routes and registration alike, carries `features: [access.policies, access.verification,
+     <row.feature>]`. The registration also lies under `access.verification`'s keys (owner gate).
+   - `access.policies` only `suggests` `access.verification`, so policies on with verification off is a valid profile.
+     Its routes would point openid-connect `discovery` at a verifier that is not deployed and fail every request. The
+     row therefore renders nothing (fail closed: no route, so APISIX does not expose the service at all), its state is
+     `gatedOff` naming `access.verification`, and Stage 6 shows *off: enable Credential verification* with a link to
+     Stage 5. A warning rule was considered and rejected: it would still ship routes that cannot work.
    - Own rows render only while `data.external` is on. The page offers *Add own service* only then, with a link to
      Stage 5.
 6. **US-3.6 `each` targets also reach rendered elements.** `proxy_opts.*` and the CA's `ssl_verify: true` are written
@@ -134,8 +155,9 @@ Acceptance (ticket #142):
    - Bundle-time and type checks refuse a duplicate row `id`, two rows on the same `publicHost` (each host has exactly
      one discovery route), a bad address host or port, and an empty scope.
 8. **Load.** There is no back-derivation of rows from a hand-written file in this story; loaded elements are
-   adopted or pinned per decision 3. A generated file reloads its rows from the profile, and its row elements match
-   the baseline render, so they are adopted and later edits take effect. A generated file reopened *without* its
+   adopted, pinned or retired per decision 3. A generated file reloads its rows from the profile, and its row elements
+   match the baseline render (with its `each` leaves), so they are adopted and later edits, renames, deletions and
+   toggles take effect. A generated file reopened *without* its
    profile adopts only unedited seed elements; edited rows are pinned until recognition exists. Recognizing rows from
    a plain values file is a follow-up and is named in the ADR.
 9. **Scope edges.**
@@ -151,8 +173,11 @@ Acceptance (ticket #142):
 Document the decisions before code.
 - Add `doc/adr/0046-config-tool-protected-services.md` in the ADR 0044/0045 format (Context, Decision §1–§9 as
   above, Consequences, Alternatives). The alternatives are per-row synthetic answers, Go-coded route shape, a
-  literal public host, a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks, and pinning every
-  differing loaded element (which would silently drop edits to a row the tool itself generated). Amend ADR 0032
+  literal public host, a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks, pinning every
+  differing loaded element (which would silently drop edits to a row the tool itself generated), keeping loaded
+  elements at keys the table no longer renders (stale routes after a rename or delete), comparing against the
+  baseline without its `each` leaves (every proxied route would count as a hand edit), and a warning rule instead
+  of gating rows on `access.verification`. Amend ADR 0032
   (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
   Add the ADR to the index in `doc/adr/README.md`.
 - Update `doc/config-tool/FEATURE_MODEL.md`:
@@ -207,13 +232,16 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - Rows whose feature gate is off are skipped as in ADR 0044 §4.
   - Each row expands into keyed elements (routes and the registration, with scopes and credentials composed from the
     sub-templates; the row's `format` picks the `query` template). These feed `composeLists`, so loaded elements with
-    other keys are kept. A same-key loaded element is adopted when it equals the row's render over
-    `Options.Baseline` or the seed's render, and otherwise pinned and reported through `render.Pins` (decision 3).
+    other keys are kept. One function renders a profile's rows into elements *with* its `each` leaves applied; it
+    produces both the current render and the baseline render (over `Options.Baseline`, or the seed render without
+    one). The four cases of decision 3 are decided against those two renders: adopt, pin (reported through
+    `render.Pins`), retire (dropped, reported in a new `Result.Retired` list of service id, list path and key) and
+    keep-as-loaded.
   - `render.Options` gains `Baseline *profile.Profile`. The server session sets it when a values file is loaded or
     written by generate, and clears it with the file.
   - Provenance names the answer `access.policies.services` and the row id.
 - `eachLeaves` also applies to the rendered route elements (decision 6), and composition order puts elements first,
-  then `each`.
+  then `each`. The adoption comparison uses elements after `each` on both sides, so it never sees a half-built route.
 - `internal/render/provider_test.go`:
   - add a fixture table of three rows (data-service with its 3 scopes, the `legal` one with format `dc+sd-jwt`,
     tmf-api, own `contract-management`) plus `dataspace.credentialTypes`, `dataspace.tirAddress` and the proxy answers,
@@ -233,10 +261,21 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     output;
   - `removed` is honoured;
   - own rows render only with `data.external` on;
-  - the registration drops with `access.verification` off;
-  - **round trip:** render with the data-service row, load that output as the values file with the same profile as
-    baseline, add the `legal` scope: the new registration and route are written, nothing is pinned, the row is not
-    *kept*. Changing `host.verifier` instead rewrites the discovery URL the same way;
+  - with `access.policies` on and `access.verification` off, a row renders neither routes nor registration and is
+    `gatedOff` naming `access.verification`;
+  - **round trip** (table-driven, every case run once bare and once with the proxy and private-CA answers set, so the
+    loaded routes carry `proxy_opts.*`/`ssl_verify: true`): render with the data-service row, load that output as
+    the values file with the same profile as baseline, then apply one change. Nothing is pinned and the row is not
+    *kept* in any case:
+    - add the `legal` scope: the new registration scope and the route are written;
+    - change `host.verifier`: the discovery URL is rewritten;
+    - change `host.dataService`: routes on the new host are written, the old-host routes are retired;
+    - rename the row `id`: the old registration is retired;
+    - delete the seed (`removed: true`): its routes and registration are retired;
+    - toggle `data.scorpio` off: its elements are retired; on again: they are back with the edited row;
+    - turn `access.verification` off: routes and registration are retired;
+  - a hand-edited loaded element at a key the table no longer renders stays verbatim and is listed as a pin, not
+    retired;
   - a hand-edited loaded route (differs from the baseline render) is pinned, stays verbatim and makes the row *kept*;
   - without a baseline, a loaded element equal to the seed's render is adopted, an edited one is pinned;
   - no seed renders without credential types, nor when the data space lacks the seed's preferred type (no fallback
@@ -260,7 +299,8 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     `MembershipCredential`, `UserCredential`;
   - it is silent when the type is added, the row's feature is off, or credential types are unanswered;
   - it blocks `generate` (error);
-  - the page status and row states are correct for each case.
+  - the page status and row states are correct for each case, including `gatedOff` naming `access.verification`
+    when policies are on and verification is off.
 - Acceptance: `go test ./...` and `make lint` pass.
 
 ### Step 5: Server API and Stage 6 table UI
@@ -268,7 +308,8 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - `GET /api/configuration` includes the `serviceTable` question with the selectable `publicHost` foundations
     (id, label, resolved host) and the seed definitions;
   - `POST /api/configuration` returns `Page.Services`;
-  - `POST /api/render` and the check findings already carry the answer.
+  - `POST /api/render` and the check findings already carry the answer; `POST /api/render` also returns
+    `Result.Retired`, which the Review stage lists next to the pins.
   Add handler tests (token required, no side effects).
 - The session keeps the profile as of the last load or generate and passes it as `render.Options.Baseline` to
   render, check and configuration (decision 3); a handler test covers the reload-then-edit round trip.
@@ -279,7 +320,8 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - Credential types come from a multi-select over the `dataspace.credentialTypes` answer only, never free text,
     with a link to Stage 3 when it is empty. Format is a select.
   - Row badges: *seeded*, *edited* with *Reset*, *kept from loaded file* (read-only, with the reason and how to
-    hand it back to the table: remove the elements from the file and reload), *off: enable <feature>*. Delete
+    hand it back to the table: remove the elements from the file and reload), *off: enable <feature>* (the row's
+    feature or Credential verification). Delete
     on a seed stores `removed`. *Add own service* appears only while `data.external` is on.
   - Inline findings for `service-credential-unknown` and the type-check errors.
   - Reuse the table patterns of `CredentialTypesField` (`DataSpacePanel.tsx`) and the focus-trapped
