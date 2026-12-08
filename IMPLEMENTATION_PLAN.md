@@ -7,6 +7,10 @@ switch the backend without anyone noticing. Two new Maven/k3s profiles deploy th
 and CI runs the existing `@local` and `@central` integration tests against it.
 
 ## Verified facts (read before any step)
+- Where the "TMForum storage backend" section of `AGENTS.md` disagrees with this plan, the plan
+  wins. Two of its lines are known to be wrong: the backend is never named by an
+  `additionalEnvVars` `MICRONAUT_ENVIRONMENTS` entry (see `JAVA_TOOL_OPTIONS` below), and the
+  `[4]` index is referenced in the `values.yaml` `tm-forum-api.tracing` comment, not in the docs.
 - Chart `tm-forum-api` **0.19.6** ships appVersion **2.2.1**. **0.19.7** (the newest published
   chart) ships **3.0.1**. The only difference between the two is the appVersion: there are no
   Postgres or backend keys.
@@ -104,10 +108,14 @@ Files: `charts/data-space-connector/Chart.yaml`, `charts/data-space-connector/va
   semver `>= 3.0.0-0` (`semverCompare`; ignore tags that are not semver, e.g. `latest`) and the
   matching env list has no `JAVA_TOOL_OPTIONS` entry whose literal `value` contains
   `-Dmicronaut.environments=` naming one of `postgresql` / `scorpio` / `orion-ld` (a `valueFrom`
-  entry cannot be inspected and does not count; the doc says so). Independently of the tag, it
-  also fails when any resolved env list contains a `MICRONAUT_ENVIRONMENTS` entry at all, because
-  the subchart always renders one and the duplicate breaks server-side apply and `helm upgrade`;
-  that message points to `JAVA_TOOL_OPTIONS`. The workloads are resolved like this:
+  entry cannot be inspected and does not count; the doc says so). For the same 3.x workloads it
+  also fails when the env list contains a `MICRONAUT_ENVIRONMENTS` entry, because the subchart
+  always renders one and the duplicate breaks server-side apply and `helm upgrade`; that message
+  gives the one-line migration (move the value into
+  `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=...`). Workloads on 2.x (or a non-semver tag) are
+  not checked at all: a 2.x values file that adds `MICRONAUT_ENVIRONMENTS` and deploys with
+  client-side apply works today, and a minor bump (10.25.0) must not turn it into a `fail`. The
+  workloads are resolved like this:
   - `allInOne.enabled`: tag `allInOne.image.tag`, env `defaultConfig.additionalEnvVars`.
   - otherwise, for each `apis[]` entry: tag `apis[].tag` when `apis[].repository` is set, else
     `defaultConfig.image.tag`; env `apis[].additionalEnvVars` when set, else
@@ -122,7 +130,7 @@ Files: `charts/data-space-connector/Chart.yaml`, `charts/data-space-connector/va
   - The message points to the new doc from Step 4 (`doc/TMFORUM_STORAGE.md`).
   - Add a `{{- /* ... */}}` comment explaining *why*: 3.x defaults to Postgres and aborts
     startup with the broker settings, and a duplicate `MICRONAUT_ENVIRONMENTS` cannot be applied
-    reliably.
+    reliably; and why 2.x is left alone (no breaking change in a minor release).
 - helm-unittest suite `tests/tm-forum-api-backend_test.yaml`. It targets only the guard
   template, because CI runs without `helm dependency build`. Short header comment, one `it:` per
   behaviour:
@@ -135,8 +143,9 @@ Files: `charts/data-space-connector/Chart.yaml`, `charts/data-space-connector/va
   - 3.x with `JAVA_TOOL_OPTIONS` carrying other flags around `-Dmicronaut.environments=scorpio`
     passes;
   - 3.x with `JAVA_TOOL_OPTIONS` without `-Dmicronaut.environments=` fails;
-  - an `additionalEnvVars` entry `MICRONAUT_ENVIRONMENTS` fails, both with a 3.x tag and with the
-    default 2.2.1 pin;
+  - an `additionalEnvVars` entry `MICRONAUT_ENVIRONMENTS` fails with a 3.x tag, even when
+    `JAVA_TOOL_OPTIONS` names a backend;
+  - the same entry with the default 2.2.1 pin passes (no new failure on 2.x);
   - a non-semver tag (e.g. `latest`) passes;
   - `tm-forum-api.enabled: false` passes.
 - Regenerate the schema with `.github/scripts/values-schema.sh`. The `tm-forum-api` key stays
@@ -153,6 +162,10 @@ Files: `charts/data-space-connector/Chart.yaml`, `charts/data-space-connector/va
   - Uncommenting the example renders exactly one `MICRONAUT_ENVIRONMENTS` per container (no
     duplicate env names at all), both with the default cache and with
     `tm-forum-api.redis.enabled: true` (there it stays `redis`).
+  - The per-API path (the umbrella default, `allInOne.enabled: false`): `helm template` with the
+    `3.0.1` tags and the example's env list renders one Deployment per enabled `apis[]` entry, each
+    with image `3.0.1`, the `JAVA_TOOL_OPTIONS` entry, exactly one `MICRONAUT_ENVIRONMENTS` and no
+    duplicate env names (check with `yq`), and the guard does not fire.
 
 ### Step 2: k3s overlays and Maven profiles for the Postgres-backed TMForum
 Files: new `k3s/tmf-postgres-provider.yaml`, new `k3s/tmf-postgres-consumer.yaml`, `pom.xml`
@@ -260,13 +273,17 @@ Files: new `doc/TMFORUM_STORAGE.md`, new `doc/adr/0019-tmforum-postgres-opt-in.m
     second `MICRONAUT_ENVIRONMENTS` (duplicate merge key: server-side apply refuses it, Helm 3
     upgrades can collapse it, and it would override the cache), and that the cache follows
     `tm-forum-api.redis.enabled` unchanged;
-  - the two guard errors and what to do about them, including that an empty tag counts as the
+  - the two guard errors (both only on 3.x tags) and what to do about them, including that an empty tag counts as the
     dependency's appVersion (3.x), that per-API `tag`/`additionalEnvVars` are checked too, and
     that only a literal `JAVA_TOOL_OPTIONS` `value` is inspected;
   - the behavioural differences from 2.x (inline refs, versioned refs, hub `409`, `/callback`
     being broker-only);
   - a pointer to the upstream `tmforum-postgresql-migrator` runbook for moving existing data
     (not automated by the chart);
+  - that with `allInOne.enabled: false` (the default) every per-API Deployment points at the same
+    database and schema and runs the same Flyway migrations at startup (they ship in the shared
+    `storage-postgresql` module; Flyway serialises concurrent runs with a Postgres advisory lock), so one
+    database serves all APIs;
   - the two Maven profiles.
 - ADR 0019 (format of the existing ADRs):
   - Decision: keep the 2.x broker as the pinned default and make 3.x on Postgres a values-only
@@ -283,8 +300,9 @@ Files: new `doc/TMFORUM_STORAGE.md`, new `doc/adr/0019-tmforum-postgres-opt-in.m
   - Add the ADR to the index in `doc/adr/README.md`.
 - Release notes: a `## 10.25.0 — PostgreSQL storage for the TM Forum API` section at the top of
   `doc/release-notes/10-x.md`. Cover: no change for default installs (2.x pinned), how to opt in
-  (`JAVA_TOOL_OPTIONS`), that the new guard also rejects a `MICRONAUT_ENVIRONMENTS` entry in
-  `tm-forum-api` `additionalEnvVars` on any version, and that upgrading an existing release to
+  (`JAVA_TOOL_OPTIONS`), that on a 3.x tag the guard rejects a `MICRONAUT_ENVIRONMENTS` entry in
+  `tm-forum-api` `additionalEnvVars` (with the one-line move into `JAVA_TOOL_OPTIONS`) while 2.x
+  values are not checked, and that upgrading an existing release to
   Postgres starts with an empty catalogue unless the data is migrated.
 - `AGENTS.md`: update the "TMForum storage backend" section with anything Steps 1-3 learned. In
   particular, replace the line saying an `additionalEnvVars` `MICRONAUT_ENVIRONMENTS` "comes
