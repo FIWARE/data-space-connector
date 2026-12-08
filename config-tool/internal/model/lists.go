@@ -347,10 +347,11 @@ func compileValue(name string, v any, refs map[string]bool) (any, error) {
 	return v, nil
 }
 
-// checkElements ties element and each targets to the lists table: an element writes into a declared list, under
-// a key no other element that may render with it has, without its key field in the value and without sharing a
-// unique value with another owned or a base element; an element over a base element's key replaces it in place
-// (ADR 0040); each is refused on a declared list; every list has an element; a mechanism's targets all write elements.
+// checkElements ties element and each targets to the lists table. An element writes into a declared list the
+// protected services table does not write, under a key no other element that may render with it has, without its key
+// field in the value and without sharing a unique value with another owned or a base element; an element over a base
+// element's key replaces it in place (ADR 0040). Each is refused on a declared list the table does not write, and
+// every such list has an element. A mechanism's targets all write elements.
 func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 	type owned struct {
 		key, where, foundation string

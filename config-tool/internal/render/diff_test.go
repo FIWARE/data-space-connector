@@ -249,7 +249,7 @@ func TestProviderTargetsAndDiff(t *testing.T) {
 		changed = append(changed, c.path)
 	}
 	sort.Strings(changed)
-	if missing, extra := diffSets(want, changed); len(missing)+len(extra) > 0 {
+	if missing, extra := diffSets(elementLeaves(b, prev, want), changed); len(missing)+len(extra) > 0 {
 		t.Errorf("diff of a domain change: missing %v, extra %v", missing, extra)
 	}
 }
