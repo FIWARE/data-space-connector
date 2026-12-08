@@ -34,6 +34,12 @@ var (
 	// loadedModels are the items handWrittenQuestions lists.
 	loadedModels = []any{"https://example.org/schemas/a.json", "https://example.org/schemas/b.json"}
 	sampleList   = []any{"first", "second"}
+	// sampleServices is an edited data-service seed row: a valid table that differs from the seeds.
+	sampleServices = []any{map[string]any{
+		"id": "data-service", "feature": "data.scorpio", "publicHost": "host.dataService", "path": "/ngsi-ld/*",
+		"address": map[string]any{"host": "data-service-scorpio", "port": 9090},
+		"scopes":  []any{map[string]any{"name": "default", "credentials": []any{map[string]any{"type": "UserCredential"}}}},
+	}}
 )
 
 // sampleAnswer is a valid answer to q that differs from its default.
@@ -52,6 +58,8 @@ func sampleAnswer(t *testing.T, q model.FeatureQuestion) any {
 		return sampleSecret
 	case model.QuestionStringList:
 		return sampleList
+	case model.QuestionServiceTable:
+		return sampleServices
 	case model.QuestionEnum:
 		i := slices.IndexFunc(q.Options, func(o model.Option) bool { return o.Value != q.Default })
 		if i < 0 {
@@ -65,6 +73,7 @@ func sampleAnswer(t *testing.T, q model.FeatureQuestion) any {
 
 // TestQuestionsRender renders every question of the shipped bundle with its feature on: unanswered it writes no key,
 // and an answer, the chart default included, is copied to every renders path with its type (ADR 0044, Decision 3).
+// A question without renders writes no leaf at all; the protected services table renders in a later step (ADR 0046).
 func TestQuestionsRender(t *testing.T) {
 	bs := shippedBundles(t)
 	b := providerBundle(t)
@@ -87,6 +96,13 @@ func TestQuestionsRender(t *testing.T) {
 						p.Answers = map[string]any{id: tc.answer}
 					}
 					tree := renderRole(t, bs, p, "")
+					if len(q.Renders) == 0 {
+						for _, l := range tree.Leaves {
+							if l.Provenance.Foundation == id {
+								t.Errorf("%s: %s written from %s, which has no renders", tc.name, l.Path, id)
+							}
+						}
+					}
 					for _, path := range q.Renders {
 						l, ok := leafAt(tree, path)
 						switch {

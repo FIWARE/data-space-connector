@@ -70,6 +70,9 @@ const (
 	// TypeStringList is an ordered list of non-empty strings; only feature questions use it, and only a copy target
 	// writes it.
 	TypeStringList FoundationType = "stringList"
+	// TypeServiceTable is the protected-services table, a list of row mappings (ADR 0046); only a question with no
+	// renders uses it, and the protectedServices section renders it.
+	TypeServiceTable FoundationType = "serviceTable"
 )
 
 // FoundationGroup is the Stage 3 panel a foundation is asked in.
@@ -136,6 +139,8 @@ const (
 	maxURLLength = 2048
 	// maxCredentialTypes caps a credentialTypes answer; a data space announces a handful.
 	maxCredentialTypes = 64
+	// maxServiceRows caps a services table; a connector protects a handful of services.
+	maxServiceRows = 64
 	// maxStringListItems caps a stringList answer; a chart list a user types by hand stays short.
 	maxStringListItems = 256
 	// maxExactInteger is the largest whole number a float64, which encoding/json decodes every number to, holds exactly.
@@ -310,6 +315,8 @@ type CompiledFoundation struct {
 	inheritsFrom string
 	// label is the declared label, a per-row question's row label appended; see Bundle.AnswerLabel.
 	label string
+	// table checks a serviceTable answer against the bundle's protectedServices; nil for any other type.
+	table *CompiledServices
 }
 
 // CompiledDefault is one entry of a foundation's ordered defaults: a template, or a constant, applied while When holds.
@@ -384,6 +391,9 @@ func (f CompiledFoundation) PrefixRefs() []string {
 
 // Check returns why v is not a valid answer of f, without echoing v; nil when it is valid.
 func (f CompiledFoundation) Check(v any) error {
+	if f.table != nil {
+		return f.table.CheckTable(v)
+	}
 	if f.Type != TypeChoice {
 		if err := f.Type.Check(v); err != nil {
 			return err
@@ -522,6 +532,8 @@ func (t FoundationType) Check(v any) error {
 		return checkInteger(v)
 	case TypeStringList:
 		return checkStringList(v)
+	case TypeServiceTable:
+		return checkServiceTable(v)
 	}
 	s, ok := v.(string)
 	if !ok {
@@ -589,7 +601,7 @@ func (t FoundationType) Check(v any) error {
 
 // IsString reports whether answers of t are strings, which a template may interpolate.
 func (t FoundationType) IsString() bool {
-	return t != TypeBool && t != TypeCredentialTypes && !t.IsNumeric() && t != TypeStringList
+	return t != TypeBool && t != TypeCredentialTypes && !t.IsNumeric() && t != TypeStringList && t != TypeServiceTable
 }
 
 // IsNumeric reports whether answers of t are numbers, which a value rule reads and a minimum bounds.
@@ -680,6 +692,24 @@ func checkEmail(s string) error {
 		slices.ContainsFunc(reservedMailDomains, func(d string) bool { return domain == d || strings.HasSuffix(domain, idSeparator+d) })
 	if reserved {
 		return fmt.Errorf("must not use an RFC 2606 example or test domain, which no mail reaches")
+	}
+	return nil
+}
+
+// checkServiceTable checks a services table's rows on their own: shape, defaults and unique ids. The checks against
+// the bundle's hosts and seeds are CompiledServices.CheckTable's, which a compiled serviceTable answer runs instead.
+func checkServiceTable(v any) error {
+	rows, err := ParseServiceRows(v)
+	if err != nil {
+		return err
+	}
+	if len(rows) > maxServiceRows {
+		return fmt.Errorf("must list at most %d services", maxServiceRows)
+	}
+	for i, r := range rows {
+		if j := slices.IndexFunc(rows[:i], func(o ServiceRow) bool { return o.ID == r.ID }); j >= 0 {
+			return fmt.Errorf("[%d].%s repeats the id of [%d]", i, ServiceFieldID, j)
+		}
 	}
 	return nil
 }
@@ -951,6 +981,17 @@ func setOwners(b *Bundle) {
 			}
 		}
 	}
+	if b.services != nil {
+		setServiceOwners(b.services, func(p roundtrip.Path) []string {
+			var ids []string
+			for _, f := range features {
+				if slices.ContainsFunc(f.keys, func(k roundtrip.Path) bool { return slices.Equal(p, k) || isUnder(p, k) }) {
+					ids = append(ids, f.id)
+				}
+			}
+			return ids
+		})
+	}
 }
 
 // checkFoundationFeatures refuses a foundation feature id that is repeated, and any foundation or target feature id
@@ -1179,7 +1220,7 @@ func isScalar(v any) bool {
 // parseTemplate parses s and returns the answer ids it references. Only text, {{ .id }} and
 // {{ fullname .id "chart" }} actions are allowed, so the references read from the parse tree are complete.
 func parseTemplate(name, s string) (*template.Template, []string, error) {
-	t, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{fullnameFunc: Fullname}).Parse(s)
+	t, err := template.New(name).Option("missingkey=error").Funcs(templateFuncs).Parse(s)
 	if err != nil {
 		return nil, nil, err
 	}

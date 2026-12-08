@@ -104,8 +104,6 @@ var providerExclusions = []exclusion{
 		"US-3.3", "a k3s-local registration at the in-cluster TIR; no chart key, see ADR 0032"},
 	{regexp.MustCompile(`^registration\.issuer\[\d+\]\.did$`), didOnly,
 		"US-5.5", "local TIL entries, which also name other participants"},
-	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.odrl-pap\.additionalEnvVars\[\d+\]\.value$`), didOnly,
-		"US-5.6", "an env list with other content"},
 	{regexp.MustCompile(`^marketplace\.bizEcosystemLogicProxy\.additionalEnvVars\[\d+\]\.value$`), didOnly,
 		"US-5.6", "the BAE's SIOP client id at the verifier; an env list with other content"},
 	{regexp.MustCompile(`^fdsc-dashboard\.auth\.config\.providers\[\d+\]\.clientId$`), didOnly,
@@ -220,10 +218,12 @@ func answerLeaves(t *testing.T, doc *roundtrip.Document, answer string) []string
 	return paths
 }
 
-// otherTargets returns the target paths of the searched answers other than answer whose reference value contains needle.
+// otherTargets returns the target paths of the searched answers other than answer whose reference value contains needle;
+// an element target contributes the value leaves it renders, since its path names the whole list.
 func otherTargets(t *testing.T, answer, needle string) map[string]bool {
 	t.Helper()
 	b := providerBundle(t)
+	tree := renderProvider(t, b, referenceAnswers())
 	paths := map[string]bool{}
 	for id, ref := range referenceValues {
 		if id == answer || !strings.Contains(ref, needle) {
@@ -236,8 +236,22 @@ func otherTargets(t *testing.T, answer, needle string) map[string]bool {
 		for _, tg := range f.Targets {
 			paths[tg.Path.String()] = true
 		}
+		for _, l := range tree.Leaves {
+			if l.Provenance.Foundation == id && l.Provenance.Element != "" && !isElementKey(b, l) {
+				paths[l.Path.String()] = true
+			}
+		}
 	}
 	return paths
+}
+
+// referenceAnswers returns every searched answer at its reference value plus the display name.
+func referenceAnswers() map[string]any {
+	answers := map[string]any{orgDisplayName: orgName}
+	for id, v := range referenceValues {
+		answers[id] = v
+	}
+	return answers
 }
 
 func renderProvider(t *testing.T, b model.Bundle, answers map[string]any) Tree {
@@ -262,11 +276,42 @@ func carries(answer string, p Provenance) bool {
 	return p.Foundation == domainBase || !searched && p.Foundation != orgDisplayName
 }
 
-// carrierPaths returns the paths of tree's leaves carrying answer, minus the chart-only targets.
-func carrierPaths(tree Tree, answer string) []string {
+// isElementKey reports whether l is the key field of a keyed element: a bundle literal naming the element, which
+// carries no answer although the element's provenance names one.
+func isElementKey(b model.Bundle, l Leaf) bool {
+	n := len(l.Path)
+	if l.Provenance.Element == "" || n < 2 {
+		return false
+	}
+	field, ok := l.Path[n-1].Key()
+	list, declared := b.List(l.Path[:n-2])
+	return ok && declared && slices.Contains(list.Key, field)
+}
+
+// elementLeaves replaces each element target among paths with the value leaves tree renders for it, because an
+// answer change rewrites an element's values and never its key.
+func elementLeaves(b model.Bundle, tree Tree, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		var below []string
+		for _, l := range tree.Leaves {
+			if l.Provenance.Element != "" && l.Provenance.Origin == "" && !isElementKey(b, l) && strings.HasPrefix(l.Path.String(), p+"[") {
+				below = append(below, l.Path.String())
+			}
+		}
+		if len(below) == 0 {
+			below = []string{p}
+		}
+		out = append(out, below...)
+	}
+	return out
+}
+
+// carrierPaths returns the paths of tree's leaves carrying answer, minus the chart-only targets and element keys.
+func carrierPaths(b model.Bundle, tree Tree, answer string) []string {
 	var paths []string
 	for _, l := range tree.Leaves {
-		if _, chartOnly := chartOnlyTargets[l.Path.String()]; !chartOnly && carries(answer, l.Provenance) {
+		if _, chartOnly := chartOnlyTargets[l.Path.String()]; !chartOnly && !isElementKey(b, l) && carries(answer, l.Provenance) {
 			paths = append(paths, l.Path.String())
 		}
 	}
@@ -292,12 +337,9 @@ func diffSets(want, got []string) (missing, extra []string) {
 func checkKeySet(t *testing.T, answer string) {
 	t.Helper()
 	want := answerLeaves(t, providerDoc(t), answer)
-	answers := map[string]any{orgDisplayName: orgName}
-	for id, v := range referenceValues {
-		answers[id] = v
-	}
-	tree := renderProvider(t, providerBundle(t), answers)
-	missing, extra := diffSets(want, carrierPaths(tree, answer))
+	b := providerBundle(t)
+	tree := renderProvider(t, b, referenceAnswers())
+	missing, extra := diffSets(want, carrierPaths(b, tree, answer))
 	for _, p := range missing {
 		t.Errorf("provider.yaml leaf %s carries %s but is neither a target nor excluded", p, answer)
 	}
@@ -460,7 +502,8 @@ func TestProviderDIDChange(t *testing.T) {
 		fixed map[string]any
 		want  []string
 	}{
-		{"did.value and host.did derived", pinned, slices.Concat(domainLeaves, didHostTargets, didTargets)},
+		{"did.value and host.did derived", pinned, elementLeaves(b, renderProvider(t, b, merge(pinned, map[string]any{domainBase: referenceDomain})),
+			slices.Concat(domainLeaves, didHostTargets, didTargets))},
 		{"did.value given", merge(pinned, map[string]any{didValueID: referenceDID}), slices.Concat(domainLeaves, didHostTargets)},
 		{"host.did given", merge(pinned, map[string]any{hostDIDID: referenceDIDHost}), domainLeaves},
 	}
@@ -496,7 +539,7 @@ func TestProviderDIDMethod(t *testing.T) {
 			tree := renderProvider(t, b, merge(tc.answers, map[string]any{domainBase: referenceDomain}))
 			n := 0
 			for _, l := range tree.Leaves {
-				if l.Provenance.Foundation != didValueID {
+				if l.Provenance.Foundation != didValueID || isElementKey(b, l) {
 					continue
 				}
 				n++

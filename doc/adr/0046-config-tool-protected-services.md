@@ -76,7 +76,7 @@ route and a registration is data:
 | Part | Holds |
 |---|---|
 | `routes` | Element templates per row: the discovery route (`/.well-known/openid-configuration` proxied to the verifier with a proxy-rewrite onto `/services/<id>/…`) and the protected route (openid-connect with `bearer_only`, `use_jwks`, `client_secret: unused`, plus `opa`) |
-| `registration` | The template of one `services` element |
+| `registration` | The template of one `services` element, and `enabled`: the verifier's registration switch `decentralizedIam.vcAuthentication.vcverifier.registration.enabled`. Only the vcverifier subchart declares it (default `false`), and without it the chart registers nothing, so the render writes it `true` whenever a registration element renders. Nothing else may write it, and its owner must be the registration list's |
 | `scope`, `credential` | Sub-templates composed into `oidcScopes.<name>` and `.credentials[]` |
 | `query` | One template per format, because the dcql shape depends on it and templates have no conditionals: `jwt_vc_json` writes `multiple: true` and `meta.type_values: [[<type>]]`, `dc+sd-jwt` writes `multiple: false` and `meta.vct_values: [<type>]`. The row's `format` picks one |
 | `rewrite` | Merged into the protected route only when `address.path` is set: `plugins.proxy-rewrite.regex_uri: ["^{{ .row.pathPrefix }}/(.*)", "{{ .row.address.path }}/$1"]`, where `row.pathPrefix` is `path` without its trailing `/*` (empty for `/*`) |
@@ -259,7 +259,7 @@ does not change.
 - A table with Scorpio, the TMForum API and one own service renders routes and registrations equal to those of
   `k3s/provider.yaml` for the same input, minus `ssl_verify: false` (never written, [ADR 0035](0035-config-tool-proxy-and-private-ca.md)), the tmf route's
   `client_id: contract-management` (a row writes its own id, `tmf-api`) and the `legal` scope's dcql `claims` (US-5.5),
-  which stay exclusion rows. The exclusion table of `provider_test.go` shrinks to those leaves and the out-of-table
+  which stay exclusion rows. The registration switch `registration.enabled: true` is asserted against the file too. The exclusion table of `provider_test.go` shrinks to those leaves and the out-of-table
   routes and registrations.
 - A new seeded service, a change of the route shape or a new credential format is a bundle edit and a `revision` bump.
 - **Own services are limited** to free hosts on the allow-list: one on the chart's default hosts, plus the host of each

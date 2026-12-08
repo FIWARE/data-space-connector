@@ -190,3 +190,23 @@ func TestFeatureChartKeysMisspelled(t *testing.T) {
 		t.Errorf("missing = %q, want %q", got, want)
 	}
 }
+
+// TestRegistrationSwitchChartKey checks that the latest bundles' verifier registration switch is a chart or subchart key.
+func TestRegistrationSwitchChartKey(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range got {
+		c, ok := b.Services()
+		if !b.Latest || !ok {
+			continue
+		}
+		p := c.RegistrationSwitch.String()
+		if !chartKeys(t, b.Chart).Has(p) && !slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool {
+			return s.Chart == b.Chart && s.Path == p
+		}) {
+			t.Errorf("%s %s: registration.enabled %s is not a key of the chart", b.Chart, b.Version, p)
+		}
+	}
+}

@@ -15,8 +15,25 @@
   err: "overlaps lists[0]"
   lists: [{path: keycloak.env, key: name}, {path: keycloak.env.more, key: name}]
   foundations: []
+- name: composite key field empty
+  err: "key[1] is empty"
+  lists: [{path: keycloak.env, key: [name, ""]}]
+  foundations: []
+- name: composite key field repeated
+  err: "key[1]: name is already listed"
+  lists: [{path: keycloak.env, key: [name, name]}]
+  foundations: []
+- name: composite base key repeated
+  err: 'base[1]: name,mountPath "A /a" is already declared'
+  lists: [{path: keycloak.env, key: [name, mountPath], base: [{name: A, mountPath: /a}, {name: A, mountPath: /a}]}]
+  foundations: []
+- name: element target into a composite-key list
+  err: "has the composite key name,mountPath; an element's key is one literal"
+  lists: [{path: keycloak.env, key: [name, mountPath]}]
+  foundations:
+    - {id: a, stage: foundations, type: string, label: A, targets: [{path: keycloak.env, element: {key: A, value: {value: "{{ .a }}"}}}]}
 - name: unique repeats the key
-  err: "is the key, which is unique anyway"
+  err: "is a key field, which is unique anyway"
   lists: [{path: keycloak.env, key: name, unique: [name]}]
   foundations: []
 - name: base key not a string

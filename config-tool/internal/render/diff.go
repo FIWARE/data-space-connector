@@ -105,7 +105,7 @@ func Diff(b model.Bundle, prev, next Tree) TreeDiff {
 	for _, e := range pinned {
 		was, wasOK := e.renderedIn(b, prev, before)
 		if !wasOK || !reflect.DeepEqual(was, e.rendered) {
-			add(e.foundation, Change{Path: e.list.Path, Element: e.list.Key + elementKeySep + e.key, Status: StatusPinned,
+			add(e.foundation, Change{Path: e.list.Path, Element: e.list.KeyName() + elementKeySep + e.key, Status: StatusPinned,
 				Before: was, HasBefore: wasOK, After: e.rendered, HasAfter: true, Kept: e.kept, HasKept: true})
 		}
 	}
