@@ -114,30 +114,49 @@ Acceptance (ticket #142):
      for `...apisix.routes`, and `key: id` for `...registration.services`.
    - Rows render through the existing keyed-element path (`composeLists`), so loaded routes with other keys are kept
      and base elements stay.
-   - The **baseline** is the profile as it stood when the values file was loaded (or last written by generate):
-     stored rows plus the answers then. It is session state, passed to the render as `Options.Baseline` (nil = no
-     baseline); it is never a profile field.
-   - The **baseline render** is what generate wrote for that profile: the baseline's effective rows rendered over the
-     baseline's answers through the same code path as the current render, *including* the baseline's `each` leaves
-     (`proxy_opts.*`, `ssl_verify: true`, decision 6). A loaded element is **tool-written** when it equals the
-     baseline render's element with the same key. Without a baseline there is no baseline render; the **seed render**
-     (every seed rendered over the current answers, `each` leaves applied) is used for adoption only.
-   - Every loaded element whose key is in the current render or in the baseline render falls in one of four cases:
+   - **Evidence is persisted.** The profile's `source` gains `written`: one entry `{list, key, sha256}` per table
+     element of the source file that the tool regards as its own. `list` is `routes` or `services`, `key` the element
+     key, `sha256` the hash of the element's canonical JSON (sorted keys) as it sits in the file, `each` leaves
+     (`proxy_opts.*`, `ssl_verify: true`, decision 6) included. It holds hashes only, never values or secrets, like
+     `source.sha256` (ADR 0025 amended; the field is optional, `format` stays 1). A loaded element is
+     **tool-written** when `written` holds its list, key and hash. The render reads `p.Source.Written` itself, so the
+     CLI's `renderProfile` (`render.Options{Overrides, Catalogue}`, unchanged) and every server endpoint decide the same
+     way for the same profile and source file. There is no session-only baseline.
+   - **Who records it.** `written` describes one file and changes only when the profile's source does:
+     - When the server attaches a values file to the session profile (`POST /api/load`, which now takes the session
+       profile, or opening a profile, which restores its source), it records every table element of the file whose
+       hash is already in the profile's `written`, or that equals the **attach render**: the profile's effective rows
+       rendered over its answers *as they stand at attach time*, with `each` leaves, through the same code path as the
+       current render. Entries for elements no longer in the file are dropped. The result sits with the loaded slot,
+       and save copies it into `source` next to `sha256` (`prepareProfile`). Without a role, or with no profile in the
+       session, the attach render is empty.
+     - US-7.1's write records the hash of every table element it writes when it points `source` at the written file.
+     - Edits after the attach never change `written`: it says what the file holds, not what the profile now wants.
+     - A per-element hash checks itself, so a source file edited on disk (the CLI's *source changed* warning) keeps
+       the evidence for the elements still unchanged and loses it for the edited ones, which then count as hand edits.
+   - The **seed render** (every seed rendered over the current answers, `each` leaves applied) is used for adoption
+     only.
+   - Every loaded element whose key is in the current render, or that `written` lists by key, falls in one of four
+     cases:
 
-     | Key in current render | Key in baseline render | Loaded element | Result |
-     | --- | --- | --- | --- |
-     | yes | any | tool-written, or equal to the seed render | **adopted**: replaced by the row's current render |
-     | yes | any | differs | **pinned** hand edit: written verbatim, row reported *kept* |
-     | no | yes | tool-written | **retired**: dropped from the output and listed in the render's `Retired` report |
-     | no | yes | differs | kept as loaded (hand edit at a key the table no longer writes), listed as a pin |
+     | Key in current render | Loaded element | Result |
+     | --- | --- | --- |
+     | yes | tool-written, or equal to the seed render | **adopted**: replaced by the row's current render |
+     | yes | differs | **pinned** hand edit: written verbatim, row reported *kept* |
+     | no | tool-written | **retired**: dropped from the output and listed in the render's `Retired` report |
+     | no | key in `written`, hash differs | kept as loaded (hand edit at a key the table no longer writes), listed as a pin |
 
-     Loaded elements whose key is in neither render are untouched (`composeLists` keeps them, base elements stay).
-   - **Retirement needs a baseline.** Only the baseline is evidence that the tool wrote an element, so without one
-     (a hand-written file, or a generated file opened without its profile) nothing is ever retired: a loaded element
-     equal to the seed render at a key the current render lacks (say the `tmf-api` registration of
-     `k3s/provider.yaml` while `contract.tmforum` is off) has a key in neither render and is kept untouched. Seed
-     equality only ever lets the table *replace* an element at a key it writes anyway. This keeps the ticket's rule
-     that nothing the tool did not write is changed.
+     Other loaded elements are untouched (`composeLists` keeps them, base elements stay).
+   - **Retirement needs evidence.** Only `written` says that the tool wrote an element, so with an empty one (a
+     hand-written file attached without a profile or role, or a file none of whose elements equal the attach render)
+     nothing is ever retired: a loaded element equal to the seed render at a key the current render lacks (say the
+     `tmf-api` registration of `k3s/provider.yaml` while `contract.tmforum` is off) is untouched. Seed equality only
+     ever lets the table *replace* an element at a key it writes anyway. This keeps the ticket's rule that nothing
+     the tool did not write is changed.
+   - **Same result everywhere.** Because the evidence is in the profile, Stage 7 Review, `POST /api/render` and
+     `dsc-config generate -p` retire, adopt and pin the same elements, including after a save and reopen: the reopened
+     profile still lists the original file's elements, so the old elements of a renamed or toggled-off row are retired
+     and not left next to the new ones.
    - **A referenced registration is never retired.** An openid-connect route that stays in the output but is not
      produced by the current render (an out-of-table route, a pinned or kept-as-loaded route) depends on the
      registration its `discovery` names: a URL on the current `host.verifier` with path
@@ -177,8 +196,8 @@ Acceptance (ticket #142):
    - Toggling a feature off gates its rows (ADR 0044 §4) but never deletes the stored row, so on again restores the edit.
    - **No role, no table.** Without a role no feature has a state, and the render already writes no feature switch
      (`featureLeaves`, `render/features.go`). The table follows that rule. A role-less profile renders no seeds and no
-     stored rows. Loaded routes and registrations stay untouched, because the baseline render is empty as well, so
-     nothing is retired. `credentialType` stays silent. Role-less profiles (`host-collision-no-role`,
+     stored rows. Loaded routes and registrations stay untouched: the current render writes no table key, and
+     a role-less attach records an empty `written`, so nothing is adopted, pinned or retired. `credentialType` stays silent. Role-less profiles (`host-collision-no-role`,
      `production-did-key`, the *no role* case of `TestGenerateFeatureSwitches`) therefore behave exactly as today.
 5. **Gating.**
    - Every element of a row, routes and registration alike, carries `features: [access.policies, access.verification,
@@ -224,12 +243,12 @@ Acceptance (ticket #142):
      one discovery route), a `publicHost` outside `protectedServices.hosts` or on the host of a seed that is not
      removed (decision 10), a bad address host, port or path, a bad `path`, and an empty scope.
 8. **Load.** There is no back-derivation of rows from a hand-written file in this story; loaded elements are
-   adopted, pinned or retired per decision 3. A generated file reloads its rows from the profile, and its row elements
-   match the baseline render (with its `each` leaves), so they are adopted and later edits, renames, deletions and
-   toggles take effect. A generated file reopened *without* its
-   profile adopts only unedited seed elements; edited rows are pinned until recognition exists, and nothing is
-   retired (decision 3), so after a key change the old elements stay next to the new ones and are listed as pins
-   until the user removes them. Recognizing rows from a plain values file is a follow-up and is named in the ADR.
+   adopted, pinned or retired per decision 3. A file the tool wrote (US-7.1), or one whose elements equal the attach
+   render, is listed in the profile's `source.written`, so its row elements are adopted and later edits, renames,
+   deletions and toggles take effect, in the GUI and the CLI alike and across a save and reopen. A file attached
+   *without* its profile adopts only unedited seed elements; edited rows are pinned until recognition exists, and
+   nothing is retired (decision 3), so after a key change the old elements stay next to the new ones and are listed
+   as pins until the user removes them. Recognizing rows from a plain values file is a follow-up and is named in the ADR.
 9. **Scope edges.**
    - The ODRL-PAP `GENERAL_ORGANIZATION_DID` env element becomes a `did.value` element target (`lists:` entry
      `...odrl-pap.additionalEnvVars`, key `name`), gated on `access.policies`.
@@ -262,15 +281,19 @@ Document the decisions before code.
   above, Consequences, Alternatives). The alternatives are per-row synthetic answers, Go-coded route shape, a
   literal public host, a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks, pinning every
   differing loaded element (which would silently drop edits to a row the tool itself generated), keeping loaded
-  elements at keys the table no longer renders (stale routes after a rename or delete), comparing against the
-  baseline without its `each` leaves (every proxied route would count as a hand edit), retiring against the seed
-  render without a baseline (it would drop elements the tool never wrote), retiring a registration that a kept
+  elements at keys the table no longer renders (stale routes after a rename or delete), a session-only baseline
+  (`Options.Baseline`: the CLI and a reopened profile would not retire, so Review and `generate` would disagree and
+  stale elements would return after a save and reopen), storing the baseline's rows and answers in the profile
+  (re-rendered under a later bundle revision they would no longer match the file, so every element would look
+  hand-edited; hashes of what the file holds do not drift), comparing without the `each` leaves (every proxied
+  route would count as a hand edit), retiring against the seed render without evidence (it would drop elements
+  the tool never wrote), retiring a registration that a kept
   route references, `client_id` as a reference, a warning instead of an error for a seed without a credential,
   `service-credential-missing` firing although a loaded file already serves the seed, seeds without a role,
   a warning rule instead of gating rows on `access.verification`, and letting the table own new ingress hosts (two
   owners of `...ingress.hosts`, decision 10). Consequences state the own-service limit of decision 10 and the
-  blocking `service-credential-missing` for Provider profiles without credential types (decision 7). Amend ADR 0032
-  (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
+  blocking `service-credential-missing` for Provider profiles without credential types (decision 7). Amend ADR 0025
+  (`source.written`), ADR 0032 (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
   Add the ADR to the index in `doc/adr/README.md`.
 - Update `doc/config-tool/FEATURE_MODEL.md`:
   - the *Configuring a feature* question table (`access.policies` → protected services table; `data.external` →
@@ -334,17 +357,20 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     sub-templates; the row's `format` picks the `query` template, and `rewrite` is merged only when
     `address.path` is set). These feed `composeLists`, so loaded elements with
     other keys are kept. One function renders a profile's rows into elements *with* its `each` leaves applied; it
-    produces both the current render and the baseline render (over `Options.Baseline`, or the seed render without
-    one). The four cases of decision 3 are decided against those two renders: adopt, pin (reported through
+    produces the current render, the seed render and the attach render (decision 3). The four cases of decision 3
+    are decided against the current render, the seed render and `p.Source.Written`: adopt, pin (reported through
     `render.Pins`), retire (dropped, reported in a new `Result.Retired` list of service id, list path and key) and
-    keep-as-loaded. Retirement runs only with a baseline, and skips a registration that
+    keep-as-loaded. Retirement runs only for elements `written` lists, and skips a registration that
     `ServiceReferences(output)` reports for a route the current render does not produce; that registration is
     pinned with the referencing route as its reason.
   - `ServiceReferences(tree, verifierHost)` lists the openid-connect routes of a rendered tree with the service id
     their `discovery` names (the `/services/<id>/` segment of a URL on `verifierHost`; other discovery hosts are
     ignored).
-  - `render.Options` gains `Baseline *profile.Profile`. The server session sets it when a values file is loaded or
-    written by generate, and clears it with the file.
+  - `profile.Source` gains `Written []WrittenElement` (`list`, `key`, `sha256`; omitted when empty). `Validate`
+    accepts `list` in {`routes`, `services`} and a 64-hex `sha256`, and refuses duplicate `(list, key)` pairs. Core
+    `render.ElementHash` (canonical JSON, sorted keys) and `render.Written(b, p, loaded)` compute the entries for an
+    attach (decision 3: prior entries still in the file plus elements equal to the attach render). `render.Options`
+    gains nothing: `Render` reads `p.Source.Written`, so `internal/cli` `renderProfile` stays as it is.
   - Provenance names the answer `access.policies.services` and the row id.
 - `eachLeaves` also applies to the rendered route elements (decision 6), and composition order puts elements first,
   then `each`. The adoption comparison uses elements after `each` on both sides, so it never sees a half-built route.
@@ -377,9 +403,9 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - with `access.policies` on and `access.verification` off, a row renders neither routes nor registration and is
     `gatedOff` naming `access.verification`;
   - **round trip** (table-driven, every case run once bare and once with the proxy and private-CA answers set, so the
-    loaded routes carry `proxy_opts.*`/`ssl_verify: true`): render with the data-service row, load that output as
-    the values file with the same profile as baseline, then apply one change. Nothing is pinned and the row is not
-    *kept* in any case:
+    loaded routes carry `proxy_opts.*`/`ssl_verify: true`): render with the data-service row, attach that output as
+    the source of the same profile (which records `written`), save and decode the profile again, then apply one
+    change. Nothing is pinned and the row is not *kept* in any case:
     - add the `legal` scope: the new registration scope and the route are written;
     - change `host.verifier`: the discovery URL is rewritten;
     - change `host.dataService`: routes on the new host are written, the old-host routes are retired;
@@ -389,11 +415,11 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     - turn `access.verification` off: routes and registration are retired;
   - a hand-edited loaded element at a key the table no longer renders stays verbatim and is listed as a pin, not
     retired;
-  - a hand-edited loaded route (differs from the baseline render) is pinned, stays verbatim and makes the row *kept*;
-  - without a baseline, a loaded element equal to the seed's render is adopted, an edited one is pinned;
-  - without a baseline, nothing is retired: with `contract.tmforum` off, and again with `access.verification` off,
+  - a hand-edited loaded route (its hash is not in `written`) is pinned, stays verbatim and makes the row *kept*;
+  - with an empty `written`, a loaded element equal to the seed's render is adopted, an edited one is pinned;
+  - with an empty `written`, nothing is retired: with `contract.tmforum` off, and again with `access.verification` off,
     loading `k3s/provider.yaml` keeps its `tmf-api` registration and routes verbatim and `Result.Retired` is empty;
-  - a referenced registration is kept: with a baseline, a loaded TPP-style route on `host.tppDataService` whose
+  - a referenced registration is kept: with `written` recorded, a loaded TPP-style route on `host.tppDataService` whose
     discovery names `tmf-api`, then `contract.tmforum` toggled off: the `tmf-api` routes are retired, the
     registration stays, is listed as a pin naming the TPP route, and is not in `Retired`. The same for deleting the
     `data-service` seed and for renaming it, with a consent-style route that references `data-service`;
@@ -402,8 +428,10 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - no seed renders without credential types, nor when the data space lacks the seed's preferred type (no fallback
     to another type);
   - without a role (decision 4) nothing renders: no seed and no stored own or edited row. A loaded
-    `k3s/provider.yaml` keeps its routes and registrations verbatim, and `Retired` stays empty with and without a
-    role-less baseline;
+    `k3s/provider.yaml` keeps its routes and registrations verbatim, and `Retired` stays empty, and a role-less attach
+    records an empty `written`;
+  - `render.Written` (table-driven): an element equal to the attach render is recorded, a prior entry whose element is
+    still in the file is kept, one whose element is gone or changed is dropped, and a role-less profile records none;
   - no secret value appears in output.
 - Acceptance: `go test ./internal/render/...` passes, including the provider test.
 
@@ -472,8 +500,14 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - `POST /api/render` and the check findings already carry the answer; `POST /api/render` also returns
     `Result.Retired`, which the Review stage lists next to the pins.
   Add handler tests (token required, no side effects).
-- The session keeps the profile as of the last load or generate and passes it as `render.Options.Baseline` to
-  render, check and configuration (decision 3); a handler test covers the reload-then-edit round trip.
+- Evidence (decision 3): `POST /api/load` takes the session profile (optional) and stores `render.Written` for the
+  loaded file with the slot; opening a profile computes it for the restored source from the profile's stored
+  `written`; `prepareProfile` copies the slot's entries into `source.written` on save. Handler tests: the
+  reload-then-edit round trip, and a save, reopen and edit that still retires the old elements.
+- **CLI and server agree.** A test in `internal/cli` renders the same profile and source file through
+  `renderProfile`'s path and through `POST /api/render` and asserts the same routes, registrations, pins and
+  `Retired`, for the unchanged profile, after `contract.tmforum` is toggled off and after the `data-service` row is
+  renamed. `renderProfile` keeps passing `render.Options{Overrides, Catalogue}` only.
 - UI:
   - Add `ui/src/stages/ServicesTable.tsx` (one-line JSDoc), used by `QuestionField` for type `serviceTable` on the
     `access.policies` page. Columns: service id, in-cluster address (host, port, path prefix), public host (select
@@ -507,7 +541,10 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   FEATURE_MODEL / USER_JOURNEY Stage 6 text from design to shipped. Add a `doc/release-notes` entry only if the
   config-tool section has one.
 - In `AGENTS.md`, change the US-5.6 line from *planned* to *shipped* and correct any facts that changed during
-  implementation (keys, file names, revision).
+  implementation (keys, file names, revision). The line also names, in the same terse style, the mechanisms other
+  stories meet in render: the `serviceReference` warning rule; `source.written` (persisted per-element hashes, read by
+  `Render`, so CLI and server agree) with adopt/pin/retire and `Result.Retired`; the `protectedServices.hosts`
+  allow-list (own rows limited until US-5.7); `each` targets reaching rendered elements; and "no role, no table".
 - Run `make ui && make build && make test && make lint` in `config-tool/`, plus `.github/scripts/check-links.sh`.
   Fix whatever fails.
 - Acceptance: every check in the ticket's Acceptance list passes, and `k3s/provider.yaml` is unchanged.
