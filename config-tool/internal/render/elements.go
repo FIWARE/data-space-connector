@@ -328,9 +328,9 @@ func sortedWithheld(ws map[group]Withheld) []Withheld {
 }
 
 // eachLeaves writes every ready each target into the elements of the loaded list that hold its Within mapping;
-// nothing without a loaded file. A loaded value that differs from the rendered one, or a loaded non-mapping between
-// Within and the leaf, pins the leaf as a hand edit.
-func eachLeaves(b model.Bundle, r resolution, opts Options) ([]Leaf, error) {
+// nothing without a loaded file, nor into a list of skip. A loaded value that differs from the rendered one, or a
+// loaded non-mapping between Within and the leaf, pins the leaf as a hand edit.
+func eachLeaves(b model.Bundle, r resolution, opts Options, skip map[string]bool) ([]Leaf, error) {
 	o := opts.Overrides
 	if o == nil {
 		return nil, nil
@@ -338,7 +338,7 @@ func eachLeaves(b model.Bundle, r resolution, opts Options) ([]Leaf, error) {
 	var leaves []Leaf
 	for _, f := range b.CompiledFoundations() {
 		for i, t := range f.Targets {
-			if t.Each == nil || r.dropped(f, t) || !all(r.answers, t.Refs) || !all(r.answers, t.Requires) {
+			if t.Each == nil || skip[t.Path.String()] || r.dropped(f, t) || !all(r.answers, t.Refs) || !all(r.answers, t.Requires) {
 				continue
 			}
 			n, err := o.Doc.Lookup(slices.Concat(o.Root, t.Path))

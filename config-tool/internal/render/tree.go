@@ -16,6 +16,10 @@ type Tree struct {
 	// Truncated maps each owned list a chosen mode shortened (ADR 0040) to its rendered length; a writer and every
 	// reader of the final values drop the loaded elements at or past it, which would otherwise survive the overlay.
 	Truncated map[string]int `json:"truncated,omitempty"`
+	// Services is what the render did with each row of the services table; empty without a role.
+	Services []ServiceResult `json:"services,omitempty"`
+	// Retired are the tool-written table elements of the loaded file the render drops (ADR 0046, Decision 3).
+	Retired []Retired `json:"retired,omitempty"`
 }
 
 // Leaf is one chart key the render writes. Path is chart-relative.
@@ -43,6 +47,10 @@ type Provenance struct {
 	// Origin is OriginBase or OriginLoaded on a leaf of an element the render keeps but does not own; Foundation
 	// is then the first foundation in bundle order whose element makes the list be written.
 	Origin string `json:"origin,omitempty"`
+	// Row is the id of the services-table row whose element holds the leaf (ADR 0046).
+	Row string `json:"row,omitempty"`
+	// Reason says why a pinned leaf the table no longer writes stays; set only on such a leaf.
+	Reason string `json:"reason,omitempty"`
 }
 
 // MarshalJSON writes the path in roundtrip.ParsePath syntax.

@@ -37,6 +37,7 @@ const (
 	FieldOpen          = "open"
 	FieldSourceFile    = "source.file"
 	FieldSourceSHA256  = "source.sha256"
+	FieldSourceWritten = "source.written"
 	answersFieldPrefix = "answers."
 	secretsFieldPrefix = "secrets."
 )
@@ -92,6 +93,32 @@ type Source struct {
 	// Root is the mapping the chart's values sit under; "" is the whole file, never "detect".
 	Root   string `json:"root" yaml:"root"`
 	SHA256 string `json:"sha256" yaml:"sha256"`
+	// Written are the table elements of the file the tool regards as its own (ADR 0046): hashes, never values.
+	Written []WrittenElement `json:"written,omitempty" yaml:"written,omitempty"`
+}
+
+// The lists a WrittenElement names: the APISIX routes and the verifier's registration services.
+const (
+	WrittenRoutes   = "routes"
+	WrittenServices = "services"
+)
+
+// WrittenElement is one tool-written element of the source file: its list, its key and the SHA-256 of its canonical
+// JSON as it sits in the file.
+type WrittenElement struct {
+	List   string `json:"list" yaml:"list"`
+	Key    string `json:"key" yaml:"key"`
+	SHA256 string `json:"sha256" yaml:"sha256"`
+}
+
+// Holds reports whether s lists the element of list at key with hash sum.
+func (s *Source) Holds(list, key, sum string) bool {
+	return s != nil && slices.Contains(s.Written, WrittenElement{List: list, Key: key, SHA256: sum})
+}
+
+// HoldsKey reports whether s lists an element of list at key, whatever its hash.
+func (s *Source) HoldsKey(list, key string) bool {
+	return s != nil && slices.ContainsFunc(s.Written, func(w WrittenElement) bool { return w.List == list && w.Key == key })
 }
 
 // SecretRef records how a secret is provided, never its value (SECRETS.md rule 1).
@@ -253,6 +280,17 @@ func (s *Source) validate() []FieldError {
 	}
 	if !sha256Hex.MatchString(s.SHA256) {
 		errs = append(errs, FieldError{FieldSourceSHA256, "must be 64 lowercase hex digits"})
+	}
+	for i, w := range s.Written {
+		field := fmt.Sprintf("%s[%d]", FieldSourceWritten, i)
+		switch {
+		case w.List != WrittenRoutes && w.List != WrittenServices:
+			errs = append(errs, FieldError{field, fmt.Sprintf("list must be %s or %s", WrittenRoutes, WrittenServices)})
+		case !sha256Hex.MatchString(w.SHA256):
+			errs = append(errs, FieldError{field, "sha256 must be 64 lowercase hex digits"})
+		case slices.ContainsFunc(s.Written[:i], func(o WrittenElement) bool { return o.List == w.List && o.Key == w.Key }):
+			errs = append(errs, FieldError{field, "repeats an earlier list and key"})
+		}
 	}
 	return errs
 }

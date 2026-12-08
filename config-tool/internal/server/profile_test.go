@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -284,7 +285,7 @@ func TestSaveSourceStatement(t *testing.T) {
 			}
 			if tc.wantSource {
 				want := profile.Source{File: valuesName, Root: "dsc", SHA256: report.SHA256}
-				if *onDisk.Source != want {
+				if !reflect.DeepEqual(*onDisk.Source, want) {
 					t.Errorf("source = %+v, want %+v", *onDisk.Source, want)
 				}
 			}
