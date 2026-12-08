@@ -6,8 +6,9 @@ render writes both the row's APISIX routes under `decentralizedIam.odrlAuthoriza
 service registration under `decentralizedIam.vcAuthentication.vcverifier.registration.services`, so the two cannot
 disagree. Rows for `data.scorpio` and `contract.tmforum` come from bundle seeds while those features are on; own
 services (`data.external`) are added by in-cluster address. New L2 errors fire when a row requires a credential
-type that the data space does not define, or when an enabled seed has no credential at all; a warning flags a kept
-route whose verifier service is not registered.
+type that the data space does not define, or when an enabled seed has no credential and the output does not
+already serve it; a warning flags a kept route whose verifier service is not registered. Without a role the table
+renders nothing, as feature switches do today.
 
 Acceptance (ticket #142):
 - A table with Scorpio, the TMForum API and one own service renders routes and registrations that match
@@ -174,6 +175,11 @@ Acceptance (ticket #142):
      because the routes are what make the feature reachable at all.
    - Deleting a seed row stores `{id, removed: true}`, so it is never silently re-added. *Reset* drops the stored row.
    - Toggling a feature off gates its rows (ADR 0044 §4) but never deletes the stored row, so on again restores the edit.
+   - **No role, no table.** Without a role no feature has a state, and the render already writes no feature switch
+     (`featureLeaves`, `render/features.go`). The table follows that rule. A role-less profile renders no seeds and no
+     stored rows. Loaded routes and registrations stay untouched, because the baseline render is empty as well, so
+     nothing is retired. `credentialType` stays silent. Role-less profiles (`host-collision-no-role`,
+     `production-did-key`, the *no role* case of `TestGenerateFeatureSwitches`) therefore behave exactly as today.
 5. **Gating.**
    - Every element of a row, routes and registration alike, carries `features: [access.policies, access.verification,
      <row.feature>]`. The registration also lies under `access.verification`'s keys (owner gate).
@@ -198,6 +204,16 @@ Acceptance (ticket #142):
        unanswered too, so an enabled seed can never silently render nothing. An error, not a warning: a generated
        file without the route of an enabled feature is broken, and every remedy (pick a type, delete the seed, turn
        the feature off) is one click away.
+       - It is silent when the output already serves the seed. That is the case when a loaded registration with the
+         seed's `id` is kept and an openid-connect route in the output references it (`render.ServiceReferences`).
+         One example: `k3s/provider.yaml` loaded without a profile. `credentialTypes` cannot be back-derived there
+         (US-3.3: no chart key), and its `data-service` elements are kept untouched (decision 3), so the feature is
+         reachable and the rule's reason does not apply.
+       - **User-visible change:** a role whose preset turns on `access.policies`, `access.verification` and a seeded
+         feature (the `provider` preset: `data.scorpio` recommended) cannot generate until Stage 3 defines the
+         seed's credential type, or the user picks another one, deletes the seed or turns the feature off. This is
+         intended: before US-5.6 such a profile generated a provider whose Scorpio no route protected. The ADR's
+         Consequences, the Stage 6 copy and the README (Step 6) say so.
    - New kind `serviceReference`, rule `route-service-unregistered` (warning, stage `configuration`): an
      openid-connect route in the output whose `discovery` names (decision 3, `render.ServiceReferences`) a service id
      that the output's `registration.services` does not hold. The message names the route's host and uri and the id.
@@ -250,8 +266,10 @@ Document the decisions before code.
   baseline without its `each` leaves (every proxied route would count as a hand edit), retiring against the seed
   render without a baseline (it would drop elements the tool never wrote), retiring a registration that a kept
   route references, `client_id` as a reference, a warning instead of an error for a seed without a credential,
+  `service-credential-missing` firing although a loaded file already serves the seed, seeds without a role,
   a warning rule instead of gating rows on `access.verification`, and letting the table own new ingress hosts (two
-  owners of `...ingress.hosts`, decision 10). Consequences state the own-service limit of decision 10. Amend ADR 0032
+  owners of `...ingress.hosts`, decision 10). Consequences state the own-service limit of decision 10 and the
+  blocking `service-credential-missing` for Provider profiles without credential types (decision 7). Amend ADR 0032
   (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
   Add the ADR to the index in `doc/adr/README.md`.
 - Update `doc/config-tool/FEATURE_MODEL.md`:
@@ -383,6 +401,9 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     a `client_id` alone is not, a route without openid-connect is not;
   - no seed renders without credential types, nor when the data space lacks the seed's preferred type (no fallback
     to another type);
+  - without a role (decision 4) nothing renders: no seed and no stored own or edited row. A loaded
+    `k3s/provider.yaml` keeps its routes and registrations verbatim, and `Retired` stays empty with and without a
+    role-less baseline;
   - no secret value appears in output.
 - Acceptance: `go test ./internal/render/...` passes, including the provider test.
 
@@ -394,7 +415,9 @@ Implement decisions 3–6 in `config-tool/internal/render`.
 - `internal/check`: evaluators in a new `check/services.go`, wired into the `Evaluate` switch:
   - `credentialType` iterates `render.EffectiveServices` (rows whose gates are on). `unknown` reports one error per
     unknown type, naming the row id and the type. `missing` reports one error per seed row without a credential,
-    naming the row id, the feature and the preferred type.
+    naming the row id, the feature and the preferred type. It skips a seed whose id the render result holds as a
+    kept registration that `render.ServiceReferences` shows a route referencing (decision 7). Both cases are
+    empty without a role (decision 4).
   - `serviceReference` runs `render.ServiceReferences` over the render result and reports one warning per route
     whose service id is not registered in the output.
 - Bundle rules (stage `configuration`, a doc link each), revision bump in the same commit if step 2's has merged:
@@ -416,6 +439,24 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     unanswered and once with a data space defining only `MembershipCredential` (no `UserCredential` for the
     `data-service` seed); it is silent once a type is picked, the seed is `removed`, `data.scorpio` is off, or
     `access.verification` is off (the row is `gatedOff` instead);
+  - `service-credential-missing` is silent with `role: provider` and no credential types when the loaded file is
+    `k3s/provider.yaml` (kept `data-service` registration and a referencing route). It fires when the loaded file
+    holds the registration but no route referencing it. It is silent for a role-less profile (decision 4);
+  - **existing tests that pin a non-blocking generate for a provider with `data.scorpio` on** gain
+    `dataspace.credentialTypes: [{type: UserCredential}]`. Each one keeps asserting what it asserts today. The
+    affected fixtures and tests (checked on `ticket-142/work`) are:
+    - `internal/cli/testdata/tir-address-seeded.dscprofile.yaml`, used by `TestGenerateTIRAddressForVerification`
+      (*seeded answer*);
+    - `internal/cli/testdata/java-memory-limit.dscprofile.yaml`, used by `TestGenerateFeatureSwitches`
+      (*provider preset*). The *Scorpio off* and *no role* cases stay green without the change, and its header
+      comment gains the credential type next to the TIR address;
+    - `internal/check/testdata/verification-on.dscprofile.yaml`, used by `check_test.go` (the TIR-rule table that
+      wants no findings or exactly one) and `certmanager_test.go`;
+    - the `verificationProfile` helper in `internal/server/render_test.go`, used by `TestRenderTIRAddressFinding`
+      (exact findings list), `TestOpenedProfilePassesTIRRule` (`profile_test.go`, wants none) and
+      `dataspace_test.go`.
+    The blocking tests (`tir-address-missing`, `host-collision`) assert with `Contains`, so they stay green. Step 4
+    runs `go test ./...` and fixes any further exact-findings assertion the same way, never by weakening the rule;
   - `route-service-unregistered` warns for a loaded TPP-style route whose discovery names `tmf-api` when the
     loaded file has no `tmf-api` registration, is silent while the registration is written or kept (decision 3),
     and ignores a discovery URL on another host; it never blocks `generate`;
@@ -460,7 +501,9 @@ Implement decisions 3–6 in `config-tool/internal/render`.
 - Acceptance: `make ui`, `make test` (Go + `npm test`) and `make lint` pass.
 
 ### Step 6: Docs, AGENTS.md and full verification
-- Add a US-5.6 section to `config-tool/README.md` (the table, seeds, gating, the rule, kept rows). Turn the
+- Add a US-5.6 section to `config-tool/README.md` (the table, seeds, gating, the rule, kept rows). It states the
+  user-visible change of decision 7: a Provider cannot generate until Stage 3 defines the seeds' credential types,
+  or the seeds are edited, deleted or turned off. Turn the
   FEATURE_MODEL / USER_JOURNEY Stage 6 text from design to shipped. Add a `doc/release-notes` entry only if the
   config-tool section has one.
 - In `AGENTS.md`, change the US-5.6 line from *planned* to *shipped* and correct any facts that changed during
