@@ -312,10 +312,9 @@ Extend `config-tool/internal/model` and the bundle data. No render changes yet.
 - New question type `serviceTable` (`questions.go`), allowed only without `renders`/`default`/`inheritsFrom`, and a
   type check `checkServiceTable` next to `checkCredentialTypes` (`foundations.go`). The check covers row shape,
   unique `id`, unique `publicHost`, `publicHost` in `protectedServices.hosts` and not the host of a seed that is not
-  `removed`, port 1–65535, a DNS-label host, `address.path` empty or `/<segments>` without a trailing `/`, `path`
-  `/*` or `/<segments>/*` (both over `[A-Za-z0-9._~/-]`), a non-empty
-  `scopes` and non-empty `credentials`, and `format` in
-  {`jwt_vc_json`, `dc+sd-jwt`}. Put the format names, default path `/*` and the `-query` suffix in named constants.
+  `removed`, port 1–65535, a DNS-1123 subdomain host (`svc`, `svc.ns`, `svc.ns.svc.cluster.local`; ADR 0046 § 1),
+  `address.path` empty or `/<segments>` without a trailing `/`, `path` `/*` or `/<segments>/*` (both over
+  `[A-Za-z0-9._~/-]`), a non-empty `scopes` and non-empty `credentials`, and `format` in {`jwt_vc_json`, `dc+sd-jwt`}. Put the format names, default path `/*` and the `-query` suffix in named constants.
 - New `Bundle.ProtectedServices` (`yaml:"protectedServices"`, new file `model/services.go`). Compile it in
   `readBundle` after `lists` and before `questions`:
   - templates are parsed with the reserved row refs `row.*`, `scope.*` and `credential.*`;

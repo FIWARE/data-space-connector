@@ -60,6 +60,10 @@ The table is the synthetic answer `access.policies.services`, a question of the 
   removed: false                   # true deletes a seed (§ 4)
 ```
 
+`address.host` is a DNS-1123 subdomain (lower-case alphanumerics, `-` and `.`, at most 253 characters, each label at
+most 63), so a service in another namespace is written `svc.ns` or `svc.ns.svc.cluster.local`; a single label names a
+Service in the release's namespace. `address.port` is 1–65535.
+
 `address.path` is empty by default. When it is set, the protected route rewrites the public path onto it (§ 2,
 `rewrite`). Both paths are restricted to `[A-Za-z0-9._~/-]`, so they are regex-safe without escaping. A new ingress
 host is the Advanced section's (US-5.7), because the ingress host list is written by index (§ 10).
@@ -213,7 +217,7 @@ written. It is a warning because the route is hand-written and the tool cannot t
 
 Bundle-time and type checks refuse a duplicate row `id`, two rows on one `publicHost` (each host has exactly one
 discovery route), a `publicHost` outside `protectedServices.hosts` or on the host of a seed that is not removed (§ 10),
-a bad address host, port or path, a bad `path`, and an empty scope.
+an address host that is not a DNS-1123 subdomain (§ 1), a bad port or address path, a bad `path`, and an empty scope.
 
 ### 8. No back-derivation of rows
 
