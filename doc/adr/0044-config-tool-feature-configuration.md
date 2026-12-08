@@ -63,6 +63,10 @@ A question's `default` is the chart's own value. The field shows it ("chart defa
 not a derived answer, so an unanswered question writes no key and leaves the chart default in force. An answer equal
 to the default does write its key. A test checks every `default` against the chart's `values.yaml`.
 
+Amended by [ADR 0046 §4](0046-config-tool-protected-services.md#4-seeds-are-derived-rows-an-edit-is-a-stored-row): the
+seeds of the protected-services table render while their feature is on, like a derived host, although no row was
+answered, because the routes are what make the feature reachable.
+
 ### 4. A disabled feature contributes no key
 
 When the profile has a role in the catalogue, `render` drops every target whose `Features` holds a feature that is
