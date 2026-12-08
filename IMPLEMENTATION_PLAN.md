@@ -13,6 +13,9 @@ Acceptance (ticket #142):
   `k3s/provider.yaml` for the same input. A test asserts this.
 - Toggling `data.scorpio` off and on keeps the edited row.
 - The credential-type rule fires for the failure it was written for.
+- Own services can be added by in-cluster address (host, port, path prefix). The address is complete; the public
+  side is deliberately limited until US-5.7 (decision 10): an own row needs a free APISIX host, and the chart's
+  default host list leaves one (`host.contractManagement`), plus the host of any removed seed.
 - `go test ./...`, the UI suite and `make lint` pass.
 
 ### Facts the plan builds on (checked on `ticket-142/work`)
@@ -57,6 +60,11 @@ Acceptance (ticket #142):
   - `trustedParticipantsLists` is `https://tir.127.0.0.1.nip.io`, while `tirAddress` has a trailing `/`.
   - Local issuers are `http://trusted-issuers-list:8080` (TIL `fullnameOverride: trusted-issuers-list`).
   - Every route sets `ssl_verify: false`, which the tool never writes (ADR 0035).
+  - The protected `/*` routes carry no `proxy-rewrite`; only the discovery routes do.
+  - Of the 13 APISIX hosts, 10 carry routes no row renders: `tpp-service` and `tpp-data-service` (TPP), `dsp-*`,
+    `dcp-*`, `identityhub-*`, `identityhub-management-*`, `vault-*`, both `*-management` hosts, and
+    `mp-data-service-consent`. Only `mp-data-service`, `mp-tmf-api` and `contract-management` are free for rows; the
+    last one's extra `priority: 100` route has a key no row produces.
 - **Subchart.** The umbrella chart pulls `decentralized-iam` 3.0.0 (not vendored). Step 2 must read its default
   `apisix.routes` and `vcverifier.registration.services` (`helm pull`) and carry any non-empty default as `base`
   elements, because Helm replaces a list whole.
@@ -64,12 +72,16 @@ Acceptance (ticket #142):
 ### Decisions (to confirm when accepting this plan, recorded in ADR 0046)
 1. **One answer, one table.** The table is the synthetic answer `access.policies.services` (question type
    `serviceTable`, declared under `access.policies.questions`, no `renders`).
-   - Its value is a list of rows `{id, feature, address: {host, port}, path, publicHost, scopes: [{name, credentials:
-     [{type, format?, query?, issuers?}]}], removed?}`.
+   - Its value is a list of rows `{id, feature, address: {host, port, path?}, path, publicHost, scopes: [{name,
+     credentials: [{type, format?, query?, issuers?}]}], removed?}`.
    - `id` is the verifier service id and the route `client_id`. `feature` is the seed's feature or `data.external`.
-   - `publicHost` is the id of one of the APISIX `host.*` foundations, never a literal. A new ingress host is the
-     Advanced section's (US-5.7), because the ingress host list is written by index.
-   - `path` defaults to `/*`. `format` defaults to `jwt_vc_json`, and `query` to the kebab-cased type without
+   - `address.path` is the in-cluster path prefix (ticket: "host/port/path prefix"), empty by default. When it is set,
+     the protected route rewrites the public path onto it (decision 2, `rewrite`); the seeds leave it empty, so their
+     routes match `k3s/provider.yaml`.
+   - `publicHost` is the id of one of the hosts the table may use (decision 10), never a literal. A new ingress host is
+     the Advanced section's (US-5.7), because the ingress host list is written by index.
+   - `path` defaults to `/*`; otherwise it is `/<segments>/*`.
+     `format` defaults to `jwt_vc_json`, and `query` to the kebab-cased type without
      `Credential` plus `-query`. `issuers` is `local` (default, the in-cluster TIL) or `any` (`"*"`).
    - The first scope is `defaultOidcScope`.
 2. **Bundle `protectedServices:` holds the fan-out.** It has these parts:
@@ -82,6 +94,12 @@ Acceptance (ticket #142):
      conditionals: `jwt_vc_json` writes `multiple: true` and `meta.type_values: [[<type>]]`, `dc+sd-jwt` writes
      `multiple: false` and `meta.vct_values: [<type>]` (both as in `k3s/provider.yaml`). Each query template owns
      `id`, `format`, `multiple` and `meta.*`. The row's `format` picks the template.
+   - `rewrite`: a sub-template that Go merges into the protected route only when `address.path` is set (templates
+     have no conditionals, as for `query`). It writes `plugins.proxy-rewrite.regex_uri:
+     ["^{{ .row.pathPrefix }}/(.*)", "{{ .row.address.path }}/$1"]`, where `row.pathPrefix` is a derived row field:
+     `path` without its trailing `/*`, empty for `/*`. Both paths are restricted to `[A-Za-z0-9._~/-]`, so they are
+     regex-safe without escaping.
+   - `hosts`: the allow-list of `host.*` foundation ids that rows may use as `publicHost` (decision 10).
    - Every constant lives in these templates: verifier node `verifier:3000`, OPA host and policy, `jwtInclusion`,
      `authorizationType: DEEPLINK`, `client_secret: unused` and the TIL URL.
    - `seeds`: one row per feature.
@@ -153,7 +171,8 @@ Acceptance (ticket #142):
    - New kind `credentialType` (error, field `answers.access.policies.services`): a rendered row's credential type is
      not among `dataspace.credentialTypes`. It is silent while that answer is unanswered (Stage 3 reports it).
    - Bundle-time and type checks refuse a duplicate row `id`, two rows on the same `publicHost` (each host has exactly
-     one discovery route), a bad address host or port, and an empty scope.
+     one discovery route), a `publicHost` outside `protectedServices.hosts` or on the host of a seed that is not
+     removed (decision 10), a bad address host, port or path, a bad `path`, and an empty scope.
 8. **Load.** There is no back-derivation of rows from a hand-written file in this story; loaded elements are
    adopted, pinned or retired per decision 3. A generated file reloads its rows from the profile, and its row elements
    match the baseline render (with its `each` leaves), so they are adopted and later edits, renames, deletions and
@@ -166,18 +185,35 @@ Acceptance (ticket #142):
    - The BAE SIOP client id is relabelled US-5.7 in the exclusion table.
    - Routes of DSP, DCP, IdentityHub, data-space-configuration, TPP, consent, vault and management stay outside the
      table and stay excluded, each row naming its owning story.
+10. **Public hosts: a deliberate limit until US-5.7.**
+    - A row's public host has to be free: each row writes the host's `/.well-known/openid-configuration` route, and a
+      host that already serves an out-of-table route (DSP's own discovery route on `host.dsp`, for instance) would get
+      a second one. The bundle therefore lists the hosts rows may use in `protectedServices.hosts`, an allow-list:
+      `host.dataService`, `host.tmfApi`, `host.contractManagement` (Facts). A host added to the bundle later is refused
+      until someone puts it on the list.
+    - A seed's host stays reserved to that seed while the seed is not `removed`, toggled off included, so turning the
+      feature back on never collides with an own row. An own row may therefore use `host.contractManagement`, and the
+      host of a removed seed. In practice that is one own service on the chart's default hosts.
+    - Owning new ingress hosts was considered and deferred. The table would have to append to `...ingress.hosts`,
+      which the `host.*` foundations write by index and US-5.7's Advanced section extends. Doing it here would give
+      the list two owners. Once US-5.7 adds hosts, they become selectable by joining the allow-list; the row shape
+      does not change.
+    - ADR 0046 records the limit. Stage 6 says it next to *Add own service* ("Own services need a free public host;
+      more hosts come with the Advanced section"), and *Add own service* is disabled with that reason when no allowed
+      host is free.
 
 ## Steps
 
 ### Step 1: ADR 0046 and design docs
 Document the decisions before code.
-- Add `doc/adr/0046-config-tool-protected-services.md` in the ADR 0044/0045 format (Context, Decision §1–§9 as
+- Add `doc/adr/0046-config-tool-protected-services.md` in the ADR 0044/0045 format (Context, Decision §1–§10 as
   above, Consequences, Alternatives). The alternatives are per-row synthetic answers, Go-coded route shape, a
   literal public host, a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks, pinning every
   differing loaded element (which would silently drop edits to a row the tool itself generated), keeping loaded
   elements at keys the table no longer renders (stale routes after a rename or delete), comparing against the
-  baseline without its `each` leaves (every proxied route would count as a hand edit), and a warning rule instead
-  of gating rows on `access.verification`. Amend ADR 0032
+  baseline without its `each` leaves (every proxied route would count as a hand edit), a warning rule instead
+  of gating rows on `access.verification`, and letting the table own new ingress hosts (two owners of
+  `...ingress.hosts`, decision 10). Consequences state the own-service limit of decision 10. Amend ADR 0032
   (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
   Add the ADR to the index in `doc/adr/README.md`.
 - Update `doc/config-tool/FEATURE_MODEL.md`:
@@ -186,8 +222,9 @@ Document the decisions before code.
   - the sentence "policies and protected services (US-5.6) … come later";
   - the cross-cutting exclusion counts, which state what US-5.6 now writes.
 - Add an `S6c — Feature configuration: policy enforcement` sketch to `doc/config-tool/MOCKUPS.md`: a table with the
-  columns service, in-cluster address, public host and path, credentials (picker), and row states seeded / edited /
-  kept / gated off. Add *Add own service* and *Reset*. Add its ToC entry.
+  columns service, in-cluster address (host, port, path prefix), public host and path, credentials (picker), and
+  row states seeded / edited / kept / gated off. Add *Add own service* with the free-host note of decision 10, its
+  disabled state, and *Reset*. Add its ToC entry.
 - Acceptance: `.github/scripts/check-links.sh` passes, and the anchors and doctoc ToCs are updated
   (`doc/README.md` if a heading is added there).
 
@@ -195,8 +232,10 @@ Document the decisions before code.
 Extend `config-tool/internal/model` and the bundle data. No render changes yet.
 - New question type `serviceTable` (`questions.go`), allowed only without `renders`/`default`/`inheritsFrom`, and a
   type check `checkServiceTable` next to `checkCredentialTypes` (`foundations.go`). The check covers row shape,
-  unique `id`, unique `publicHost`, `publicHost` naming a foundation whose targets write `...apisix.ingress.hosts[i]`,
-  port 1–65535, a DNS-label host, a non-empty `scopes` and non-empty `credentials`, and `format` in
+  unique `id`, unique `publicHost`, `publicHost` in `protectedServices.hosts` and not the host of a seed that is not
+  `removed`, port 1–65535, a DNS-label host, `address.path` empty or `/<segments>` without a trailing `/`, `path`
+  `/*` or `/<segments>/*` (both over `[A-Za-z0-9._~/-]`), a non-empty
+  `scopes` and non-empty `credentials`, and `format` in
   {`jwt_vc_json`, `dc+sd-jwt`}. Put the format names, default path `/*` and the `-query` suffix in named constants.
 - New `Bundle.ProtectedServices` (`yaml:"protectedServices"`, new file `model/services.go`). Compile it in
   `readBundle` after `lists` and before `questions`:
@@ -206,6 +245,9 @@ Extend `config-tool/internal/model` and the bundle data. No render changes yet.
   - every answer a template references must exist;
   - every seed `feature` must exist and the seed rows must pass `checkServiceTable`;
   - `query` must hold exactly one template per allowed format constant;
+  - `rewrite` may reference only `row.pathPrefix` and `row.address.path`;
+  - every `hosts` entry must be a foundation whose targets write `...apisix.ingress.hosts[i]`, and every seed's
+    `publicHost` must be on it;
   - the route and registration list paths must be declared in `lists:`;
   - the owners and gating of the element paths are set as for element targets (`setOwners`).
 - `lists:` entries gain a composite key: `List.Key` accepts a string or a list, and existing entries stay valid.
@@ -213,15 +255,17 @@ Extend `config-tool/internal/model` and the bundle data. No render changes yet.
 - `model/10.16.0/bundle.yaml`:
   - add `lists:` rows for routes (`key: [host, uri, priority]`) and `registration.services` (`key: id`), with `base`
     from the `decentralized-iam` 3.0.0 defaults if any (check with `helm pull` and record the finding in a bundle comment);
-  - add the `protectedServices:` section with templates and the two seeds from the Facts;
+  - add the `protectedServices:` section with templates (including `rewrite`), the `hosts` allow-list and the two
+    seeds from the Facts;
   - add the `access.policies` question `services` (type `serviceTable`, label and help from the MOCKUPS wording);
   - add the `...odrl-pap.additionalEnvVars` list row and a `did.value` element target
     `GENERAL_ORGANIZATION_DID` with `features: [access.policies]`;
   - document the new section in the header comment;
   - bump `revision` to 38.
 - Table-driven tests in `internal/model`: valid and invalid tables (every refusal above), compile errors for a bad
-  template or ref, an undeclared list, an unknown seed feature, a missing or unknown `query` format and
-  composite-key parsing. Existing bundle tests stay green.
+  template or ref, an undeclared list, an unknown seed feature, a missing or unknown `query` format, a `hosts`
+  entry that is not an APISIX host, a seed host off the list, and composite-key parsing.
+  Existing bundle tests stay green.
 - Acceptance: `go test ./internal/model/...` and `make lint` pass, and the bundle loads.
 
 ### Step 3: Render both outputs per row; acceptance against `k3s/provider.yaml`
@@ -231,7 +275,8 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     `seeded`/`edited`/`own`.
   - Rows whose feature gate is off are skipped as in ADR 0044 §4.
   - Each row expands into keyed elements (routes and the registration, with scopes and credentials composed from the
-    sub-templates; the row's `format` picks the `query` template). These feed `composeLists`, so loaded elements with
+    sub-templates; the row's `format` picks the `query` template, and `rewrite` is merged only when
+    `address.path` is set). These feed `composeLists`, so loaded elements with
     other keys are kept. One function renders a profile's rows into elements *with* its `each` leaves applied; it
     produces both the current render and the baseline render (over `Options.Baseline`, or the seed render without
     one). The four cases of decision 3 are decided against those two renders: adopt, pin (reported through
@@ -254,13 +299,20 @@ Implement decisions 3–6 in `config-tool/internal/render`.
     (ADR 0035), the tmf route's `client_id: contract-management` irregularity, the `legal` scope's dcql `claims`
     (US-5.5), and the registration `job.*` keys (US-5.7);
   - the stale-row check must stay active;
-  - drop the ODRL-PAP exclusion, now a target.
+  - drop the ODRL-PAP exclusion, now a target;
+  - assert `protectedServices.hosts` against the file: every allowed host carries no route outside the fixture's rows
+    at a row key, and every other APISIX host carries at least one such route, so the allow-list cannot drift from
+    the routes it protects.
 - New table-driven tests (`render/services_test.go`):
   - seeds appear when the feature is on and vanish when it is off;
   - **toggling `data.scorpio` off and on keeps an edited `data-service` row**, at profile level and in the rendered
     output;
   - `removed` is honoured;
   - own rows render only with `data.external` on;
+  - an own row with `address.path: /api` and `path: /*` writes `regex_uri: ["^/(.*)", "/api/$1"]`, one with
+    `path: /v1/*` writes `["^/v1/(.*)", "/api/$1"]`, and one without `address.path` writes no `proxy-rewrite`;
+  - an own row on `host.dataService` is refused while the `data-service` seed is on or toggled off, and accepted
+    once it is `removed`;
   - with `access.policies` on and `access.verification` off, a row renders neither routes nor registration and is
     `gatedOff` naming `access.verification`;
   - **round trip** (table-driven, every case run once bare and once with the proxy and private-CA answers set, so the
@@ -306,7 +358,7 @@ Implement decisions 3–6 in `config-tool/internal/render`.
 ### Step 5: Server API and Stage 6 table UI
 - `internal/server/configuration.go`:
   - `GET /api/configuration` includes the `serviceTable` question with the selectable `publicHost` foundations
-    (id, label, resolved host) and the seed definitions;
+    (the allow-list: id, label, resolved host, and whether a seed holds it) and the seed definitions;
   - `POST /api/configuration` returns `Page.Services`;
   - `POST /api/render` and the check findings already carry the answer; `POST /api/render` also returns
     `Result.Retired`, which the Review stage lists next to the pins.
@@ -315,14 +367,15 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   render, check and configuration (decision 3); a handler test covers the reload-then-edit round trip.
 - UI:
   - Add `ui/src/stages/ServicesTable.tsx` (one-line JSDoc), used by `QuestionField` for type `serviceTable` on the
-    `access.policies` page. Columns: service id, in-cluster address (host, port), public host (select over the APISIX
-    hosts) and path, scopes with credential types.
+    `access.policies` page. Columns: service id, in-cluster address (host, port, path prefix), public host (select
+    over the free allowed hosts) and path, scopes with credential types.
   - Credential types come from a multi-select over the `dataspace.credentialTypes` answer only, never free text,
     with a link to Stage 3 when it is empty. Format is a select.
   - Row badges: *seeded*, *edited* with *Reset*, *kept from loaded file* (read-only, with the reason and how to
     hand it back to the table: remove the elements from the file and reload), *off: enable <feature>* (the row's
     feature or Credential verification). Delete
-    on a seed stores `removed`. *Add own service* appears only while `data.external` is on.
+    on a seed stores `removed`. *Add own service* appears only while `data.external` is on, and is disabled with the
+    decision 10 reason when no allowed host is free.
   - Inline findings for `service-credential-unknown` and the type-check errors.
   - Reuse the table patterns of `CredentialTypesField` (`DataSpacePanel.tsx`) and the focus-trapped
     `ConfirmDialog` for deleting a seeded row.
@@ -332,7 +385,8 @@ Implement decisions 3–6 in `config-tool/internal/render`.
   - the picker only offers data-space types;
   - the toggle-off row stays in state;
   - the removed seed is not re-added;
-  - the kept row is read-only.
+  - the kept row is read-only;
+  - *Add own service* is disabled once the free host is taken.
 - Acceptance: `make ui`, `make test` (Go + `npm test`) and `make lint` pass.
 
 ### Step 6: Docs, AGENTS.md and full verification
