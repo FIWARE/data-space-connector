@@ -30,7 +30,9 @@ What the tool had before this story:
   US-5.6's.
 
 Helm replaces a list whole, and both lists also hold elements no table row produces: in `k3s/provider.yaml` 12 of the
-18 routes serve DSP, DCP, IdentityHub, TPP, consent, Vault and the management APIs, and the registrations of
+18 route hosts belong to routes for DSP, DCP, IdentityHub, TPP, consent, Vault and the management APIs, or to the
+hand-written `priority: 100` route on `contract-management` (the 19th route, the data space configuration's, has no
+host), and the registrations of
 `tpp-service`, `bae` and `dsp` serve them. A loaded file may hold hand edits of the table's own elements. The story
 therefore has to decide which loaded element the table may replace or drop, and the profile never copies the file's
 content ([ADR 0025](0025-config-tool-profile.md)).
@@ -234,9 +236,11 @@ plain values file is a follow-up.
 ### 10. Public hosts stay limited until the Advanced section
 
 Each row writes its host's `/.well-known/openid-configuration` route, so a row's public host has to be free: a host
-that already serves an out-of-table route (DSP's own discovery route on `host.dsp`, for instance) would get a second
-one. `protectedServices.hosts` is therefore an allow-list: `host.dataService`, `host.tmfApi` and
-`host.contractManagement`, the three APISIX hosts of `k3s/provider.yaml` that no out-of-table route needs. A host added
+that already serves an out-of-table discovery route (DSP's own on `host.dsp`, for instance) would get a second one.
+`protectedServices.hosts` is therefore an allow-list: `host.dataService`, `host.tmfApi` and `host.contractManagement`,
+the three APISIX hosts of `k3s/provider.yaml` that carry no out-of-table route at a key a row produces
+(`[host, /.well-known/openid-configuration, ""]` or `[host, <row path>, ""]`). The hand-written `priority: 100` route
+on `contract-management` has another key, so it does not block the host. A host added
 to the bundle later is refused until it joins the list.
 
 A seed's host stays reserved to that seed while the seed is not removed, toggled off included, so turning the feature
@@ -249,8 +253,10 @@ does not change.
 ## Consequences
 
 - A table with Scorpio, the TMForum API and one own service renders routes and registrations equal to those of
-  `k3s/provider.yaml` for the same input, minus `ssl_verify: false`, which the tool never writes. The exclusion table
-  of `provider_test.go` shrinks to the out-of-table routes and registrations.
+  `k3s/provider.yaml` for the same input, minus `ssl_verify: false` (never written, [ADR 0035](0035-config-tool-proxy-and-private-ca.md)), the tmf route's
+  `client_id: contract-management` (a row writes its own id, `tmf-api`) and the `legal` scope's dcql `claims` (US-5.5),
+  which stay exclusion rows. The exclusion table of `provider_test.go` shrinks to those leaves and the out-of-table
+  routes and registrations.
 - A new seeded service, a change of the route shape or a new credential format is a bundle edit and a `revision` bump.
 - **Own services are limited** to free hosts on the allow-list: one on the chart's default hosts, plus the host of each
   removed seed, until US-5.7 (§ 10).
