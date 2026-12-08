@@ -8,7 +8,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
-// FeatureChoice is the state of one feature next to its preset value; the UI words it (ADR 0018).
+// FeatureChoice is the state of one feature next to its preset value; the UI words it (ADR 0028).
 type FeatureChoice struct {
 	ID      string      `json:"id"`
 	Offer   model.Offer `json:"offer"`
@@ -17,13 +17,13 @@ type FeatureChoice struct {
 	// Deliberate is set when Enabled differs from Preset and the state did not come from the preset; never while excluded.
 	Deliberate bool          `json:"deliberate"`
 	Source     FeatureSource `json:"source"`
-	// ExcludedBy is the dependency whose chosen mode forces the feature off and stops offering it (ADR 0030).
+	// ExcludedBy is the dependency whose chosen mode forces the feature off and stops offering it (ADR 0040).
 	ExcludedBy string `json:"excludedBy,omitempty"`
-	// RequiredBy are the on features that directly require this one, in catalogue order (ADR 0033).
+	// RequiredBy are the on features that directly require this one, in catalogue order (ADR 0043).
 	RequiredBy []string `json:"requiredBy,omitempty"`
 }
 
-// Toggle is ToggleFeature's resolution plus the changes that need the user's consent (ADR 0033).
+// Toggle is ToggleFeature's resolution plus the changes that need the user's consent (ADR 0043).
 type Toggle struct {
 	resolve.Resolution
 	Consent []resolve.Change
@@ -32,7 +32,7 @@ type Toggle struct {
 }
 
 // ToggleFeature records the user's toggle of feature id as source user and closes it over requires and conflicts
-// (ADR 0033): every other change is recorded as source dependency. loaded holds the values file's toggles (nil
+// (ADR 0043): every other change is recorded as source dependency. loaded holds the values file's toggles (nil
 // without one). When a change turns a feature off or moves a toggle the file set and confirm is false, it returns p
 // itself with Pending set: the preview. It never modifies p's maps and touches no field but Features.
 func (p Profile) ToggleFeature(bundles []model.Bundle, id string, on, confirm bool, loaded map[string]bool) (Profile, Toggle, error) {
@@ -116,7 +116,7 @@ func (p Profile) FeatureChoices(bundles []model.Bundle) ([]FeatureChoice, error)
 
 // FeatureStates is the state Stage 5 shows for every feature of catalogue cat, with the exclusion of p's modes of
 // model bundle b; nil when p has no role, ErrUnknownRole when cat lacks it. The render reads it, so the two never
-// drift (ADR 0032).
+// drift (ADR 0042).
 func (p Profile) FeatureStates(cat, b model.Bundle) (map[string]FeatureState, error) {
 	if p.Role == "" {
 		return nil, nil
@@ -143,7 +143,7 @@ func (p Profile) FeatureCatalogue(bundles []model.Bundle) (model.Bundle, error) 
 
 // effectiveState is feature id's recorded state, else role r's preset value (off when r does not list id), and
 // always off while excluded lists id. FeatureChoices, RoleChangeTo and FeatureStates share it, so Stage 5, the
-// role-change summary and the render agree (ADR 0019, ADR 0032).
+// role-change summary and the render agree (ADR 0029, ADR 0042).
 func effectiveState(r *model.Role, id string, recorded map[string]FeatureState, excluded map[string]string) FeatureState {
 	s, ok := recorded[id]
 	if !ok {

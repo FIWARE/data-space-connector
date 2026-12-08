@@ -1,4 +1,4 @@
-# Two modes that write one element over a base element of its key (ADR 0030): a question of each, gated on its mode,
+# Two modes that write one element over a base element of its key (ADR 0040): a question of each, gated on its mode,
 # so the two owners never render together.
 chart: data-space-connector
 version: 1.0.0

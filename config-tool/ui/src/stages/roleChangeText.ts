@@ -1,4 +1,4 @@
-/** UI copy of the role-change summary and its dialog (ADR 0019); the core returns ids and booleans only. */
+/** UI copy of the role-change summary and its dialog (ADR 0029); the core returns ids and booleans only. */
 import type { FeatureSource } from '../api/profile'
 import type { ChartSwitch, FeatureChange } from '../api/roles'
 
@@ -20,7 +20,7 @@ export const KEPT_REASON: Readonly<Record<FeatureSource, string>> = {
 /** Target fields and marks a chart switch keeps. */
 export const CARRIED_FIELDS: readonly string[] = ['Namespace', 'Release name', 'Target type', 'Kube context', 'Environment', 'Open-question marks']
 
-/** A Turns on/off row whose change follows from requires or conflicts, naming the direct cause (ADR 0033). */
+/** A Turns on/off row whose change follows from requires or conflicts, naming the direct cause (ADR 0043). */
 export function resolvedText(change: FeatureChange, title: (id: string) => string): string {
   const feature = title(change.feature)
   const because = title(change.because)

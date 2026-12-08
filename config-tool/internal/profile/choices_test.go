@@ -451,7 +451,7 @@ func TestUserChoicesRoundTrip(t *testing.T) {
 }
 
 // TestFeaturesOn: with p's role in the catalogue an unrecorded feature takes the role's preset, as in Stage 5 and the
-// render (ADR 0032); without one only a recorded state counts.
+// render (ADR 0042); without one only a recorded state counts.
 func TestFeaturesOn(t *testing.T) {
 	m := dscProfile().Model
 	b := *findBundle(shippedBundles(t), m.Chart, m.Version)
@@ -489,7 +489,7 @@ func TestFeaturesOn(t *testing.T) {
 }
 
 // TestFeatureStates: the states the render reads equal Enabled of every Stage 5 choice, including unrecorded
-// required/recommended features (a profile of an older revision) and an exclusion (ADR 0032, Decision 2).
+// required/recommended features (a profile of an older revision) and an exclusion (ADR 0042, Decision 2).
 func TestFeatureStates(t *testing.T) {
 	shipped := shippedBundles(t)
 	bare := preset(t, shipped, model.RoleProvider, nil, nil)

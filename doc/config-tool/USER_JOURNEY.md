@@ -66,7 +66,7 @@ Four entries, one screen ([mockup](MOCKUPS.md#s0--start)):
 | **New configuration** | Stage 1 with an empty answer set |
 | **Open an existing `values.yaml`** | The file is parsed, every key classified (see [Round-trip](FEATURE_MODEL.md#round-trip-and-provenance)), recognized answers pre-filled, unknown keys kept as overrides. Lands on Stage 7 with a summary of what was understood — the user is editing, not re-configuring. Shipped behaviour: [Loading a values.yaml](../../config-tool/README.md#loading-a-valuesyaml) |
 | **Open a profile** (`.dscprofile.yaml`) | The tool's own answer set, saved from an earlier session. Opened by its absolute path, typed into the card's path field, or by a click in the *Recent* list below the cards. The overrides come back from the values file next to the profile. Lands on Stage 7 with the profile's notes. Shipped behaviour: [Profiles](../../config-tool/README.md#profiles) |
-| **Try it locally** | A one-screen path: pick "local trial", get the equivalent of the [Quick Start](../deployment-integration/local-deployment/LOCAL.MD) — trust anchor + provider + consumer profiles for a k3s on this machine. Skips stages 1–6. A prerequisite screen ([mockup](MOCKUPS.md#s0--try-it-locally-prerequisites)) comes first; Stage 7 then lists the three releases with every production warning and writes their three values files ([mockup](MOCKUPS.md#s7--review-local-trial)). Until the renderer exists the values are bundled copies of the `k3s/` files, not rendered answers ([ADR 0016](../adr/0016-config-tool-local-trial.md)). Shipped behaviour: [Try it locally](../../config-tool/README.md#try-it-locally) |
+| **Try it locally** | A one-screen path: pick "local trial", get the equivalent of the [Quick Start](../deployment-integration/local-deployment/LOCAL.md) — trust anchor + provider + consumer profiles for a k3s on this machine. Skips stages 1–6. A prerequisite screen ([mockup](MOCKUPS.md#s0--try-it-locally-prerequisites)) comes first; Stage 7 then lists the three releases with every production warning and writes their three values files ([mockup](MOCKUPS.md#s7--review-local-trial)). Until the renderer exists the values are bundled copies of the `k3s/` files, not rendered answers ([ADR 0026](../adr/0026-config-tool-local-trial.md)). Shipped behaviour: [Try it locally](../../config-tool/README.md#try-it-locally) |
 
 Opening a values file and opening a profile converge on the same in-memory state; a profile
 simply carries more (which questions were answered deliberately vs. left at their default).
@@ -85,7 +85,7 @@ Where this is going, because it changes what can be detected and what must be as
 - **Environment:** `development` · `production`. Drives defaults, not questions: resource
   profile, `did:key` vs `did:web`, self-signed vs ACME issuer, replica counts.
 
-**As shipped (US-4.6, [ADR 0031](../adr/0031-config-tool-cluster-wide-ownership.md)).** *Look for connectors in this
+**As shipped (US-4.6, [ADR 0041](../adr/0041-config-tool-cluster-wide-ownership.md)).** *Look for connectors in this
 cluster* needs only a context: it lists the connector and Trust Anchor releases already there, and proposes a namespace
 and release name that no other release uses (*Use these*), even before anything is typed. A release name must be free
 in the whole cluster, because the subcharts name cluster-scoped objects after it. A collision with an existing release
@@ -115,8 +115,8 @@ features the user has never touched — a feature the user switched by hand keep
 is listed in the change summary ([US-2.3](USER_STORIES.md#epic-2--role-presets)).
 
 The shipped stage differs from this design in five points
-([ADR 0017](../adr/0017-config-tool-role-presets.md), [ADR 0018](../adr/0018-config-tool-deliberate-choices.md),
-[ADR 0019](../adr/0019-config-tool-role-change.md), [Roles](../../config-tool/README.md#roles)):
+([ADR 0027](../adr/0027-config-tool-role-presets.md), [ADR 0028](../adr/0028-config-tool-deliberate-choices.md),
+[ADR 0029](../adr/0029-config-tool-role-change.md), [Roles](../../config-tool/README.md#roles)):
 
 - **Custom deploys `data-space-connector`**, not a chart of the user's choice. Operator already offers every
   trust-anchor feature.
@@ -169,13 +169,13 @@ guide that explains it.
 > is warned about, because the generated configuration depends on it.
 
 The shipped stage differs from this design in the points below, and from the [S3 mockup](MOCKUPS.md#s3--foundations) in the last
-([ADR 0020](../adr/0020-config-tool-foundations-render.md), [Foundations](../../config-tool/README.md#foundations-stage-3)):
+([ADR 0030](../adr/0030-config-tool-foundations-render.md), [Foundations](../../config-tool/README.md#foundations-stage-3)):
 
 - **US-3.1 to US-3.5 have shipped.** *Organization* holds the display name, the DID method (`did:web` or `did:key`,
   each with its note) and the DID, derived as `did:web:<DID document host>` with *Edit* and *Reset to derived*, or asked
   for under `did:key`. *Network* holds the base domain and the derived hosts. A `did:key` in production gets a warning under
   the method and on Review, which never blocks. The rest of the Network and Platform panels come with their own stories.
-- ***Data space*** ([ADR 0022](../adr/0022-config-tool-data-space-parameters.md)) holds the TIR address with a
+- ***Data space*** ([ADR 0032](../adr/0032-config-tool-data-space-parameters.md)) holds the TIR address with a
   *Check* button, an ordered list of credential types (type and optional description), and whether participant
   registration is automatic. Only the TIR address writes a chart key, the verifier's `tirAddress`. The other two are
   answers that later stories read: chart 10.16.0 has no key for automatic registration, and the credential types seed
@@ -186,7 +186,7 @@ The shipped stage differs from this design in the points below, and from the [S3
   them only on *Apply*. No data space publishes these keys yet, the chart's own descriptor included, so today the
   preview says so and the values are typed in. Check and import are the tool's only requests to the network, and each
   runs only on its button.
-- **Each derived host can be overridden** ([ADR 0023](../adr/0023-config-tool-pinned-hosts.md)). A host derives as
+- **Each derived host can be overridden** ([ADR 0033](../adr/0033-config-tool-pinned-hosts.md)). A host derives as
   `<component>.<base>`, the DID document host as the base itself. *Edit* pins a host and *Reset to derived* unpins it.
   A pinned host carries a `pinned` badge and keeps its value when the base domain changes. The diff then lists the
   *Re-derived* hosts and the hosts that are *pinned, not updated*, with the value each would have become, and Review
@@ -195,7 +195,7 @@ The shipped stage differs from this design in the points below, and from the [S3
   pinned or has a finding. There is no path-prefix scheme: every host is a sub-domain of the base domain. The counts
   are measured (76 values in 7 components through the hosts on the base domain, 89 in 10 with the verifier, the DID
   document host and the DID), so the mockup's 41 is illustrative.
-- ***Platform*** holds only the resource profile so far ([ADR 0024](../adr/0024-config-tool-resource-profile.md)),
+- ***Platform*** holds only the resource profile so far ([ADR 0034](../adr/0034-config-tool-resource-profile.md)),
   derived from the environment (*Reset to derived* once picked by hand) above a preview of the requests and limits it
   sets per Java component. In production, a Java component without a memory limit gets a warning that never blocks.
 - **Unlike the S3 mockup, the base domain sits in the Network panel**, above the hosts it derives, as in the list
@@ -238,7 +238,7 @@ Secret holding the credentials — never the credentials themselves.
 > cluster-wide, so when it sees one in the cluster — or when the user says a Trust Anchor
 > already runs there — it selects *already in the cluster* and explains why.
 
-**As shipped (US-4.3, [ADR 0028](../adr/0028-config-tool-cluster-scan.md)).** The scan only reads the cluster (get and
+**As shipped (US-4.3, [ADR 0038](../adr/0038-config-tool-cluster-scan.md)).** The scan only reads the cluster (get and
 list), and Stage 4 says so above the findings. A pre-selection depends on who runs the controller: one installed by the
 target release itself keeps *install with the connector*, so reopening that release never removes its own operator; one
 of another release (or none) selects *already in the cluster*; a served CRD with no controller seen pre-selects nothing,
@@ -247,13 +247,13 @@ answer stays open and the names are offered as suggestions. A pre-selected card 
 `<context>`* until the user edits it, and a re-scan never overrides the user's choice. Without a cluster (File only, no
 context, an unreachable context or a timeout) every mode is offered, nothing new is pre-selected, and the stage says why.
 
-**As shipped (US-4.4, [ADR 0029](../adr/0029-config-tool-prerequisite-recommendations.md)).** When a cluster-wide
+**As shipped (US-4.4, [ADR 0039](../adr/0039-config-tool-prerequisite-recommendations.md)).** When a cluster-wide
 dependency is set to *already in the cluster* but the scan did not see a controller outside this release, or no scan ran,
 its card shows *Install `<name>` first*: the pinned upstream chart, the `helm repo add` and `helm install` lines with
 one copy button, why it lives outside the connector's release, and a link to *Installing the operators once*. The
 commands match that doc, and a test checks them. dsc-config never runs them, and the card says so.
 
-**As shipped (US-4.5, [ADR 0030](../adr/0030-config-tool-external-dependencies.md)).** Vault, Observability and
+**As shipped (US-4.5, [ADR 0040](../adr/0040-config-tool-external-dependencies.md)).** Vault, Observability and
 Keycloak offer *install with the connector* or *existing*; tracing being off is Stage 5's `obs.tracing`, not a mode. An
 existing Vault asks for the address and the Secret and key that hold its token; an existing OTLP endpoint asks for the
 endpoint, protocol, plaintext flag and the Secret with the authorization header; each Secret's keys are shown under
@@ -261,7 +261,7 @@ its question. An existing Keycloak asks for its URL, realm and endpoints, which 
 off the connector's own issuance, wallets and eIDAS: Stage 5 shows them disabled with a link back. Keys the tool does
 not own that still name the in-cluster component are listed as warnings for the user to fix by hand.
 
-**As shipped (US-4.6, [ADR 0031](../adr/0031-config-tool-cluster-wide-ownership.md)).** Four dependencies are
+**As shipped (US-4.6, [ADR 0041](../adr/0041-config-tool-cluster-wide-ownership.md)).** Four dependencies are
 cluster-wide: cert-manager with its fixed-name ClusterIssuers, the PostgreSQL and MongoDB operators, and the
 OpenTelemetry operator, which has its own card (*Auto-instrumentation*) while tracing is on. *Install with the
 connector* is refused for them when another connector or Trust Anchor release runs in the cluster, when another
@@ -284,11 +284,11 @@ Turning a feature on resolves its dependencies and says so in a line under the t
 *"Contract management needs TMForum contract APIs and Policy enforcement — both turned on."* Turning one off that
 another needs asks, and offers to turn both off; so does a change that overrides a setting of the loaded
 values file. A feature whose Stage 4 dependency has no mode says so and links Stage 4
-([ADR 0033](../adr/0033-config-tool-feature-resolution.md), [Resolving toggles](FEATURE_MODEL.md#resolving-toggles)).
+([ADR 0043](../adr/0043-config-tool-feature-resolution.md), [Resolving toggles](FEATURE_MODEL.md#resolving-toggles)).
 
 Features that are enabled but not yet configured carry a ● mark; the line under the feature list reads
 `3 features need configuration`. It counts the Stage 6 pages that have questions and are not *configured*
-([ADR 0034](../adr/0034-config-tool-feature-configuration.md)).
+([ADR 0044](../adr/0044-config-tool-feature-configuration.md)).
 
 ## Stage 6 — Feature configuration
 
@@ -309,10 +309,10 @@ A feature can be left unconfigured: it keeps the chart defaults and is listed at
 Each page is an entry in the rail, and every field has *Ask later*. A question's chart default is shown, never
 pre-filled, so an unanswered question writes no key. A page is *using defaults*, *incomplete* (a required question is
 unanswered) or *configured*. With a role, a feature that is off contributes no key at all, its Stage 3 and Stage 4
-targets included ([ADR 0034](../adr/0034-config-tool-feature-configuration.md),
+targets included ([ADR 0044](../adr/0044-config-tool-feature-configuration.md),
 [Configuring a feature](FEATURE_MODEL.md#configuring-a-feature)). *Advanced* comes with US-5.7.
 
-An inherited field ([ADR 0035](../adr/0035-config-tool-inherited-fields.md),
+An inherited field ([ADR 0045](../adr/0045-config-tool-inherited-fields.md),
 [Inherited fields](FEATURE_MODEL.md#inherited-fields)) shows its value with *inherited from Stage N · <source>*. The
 source label links to that field. While the field follows its source it is written with the source's value, so a
 required inherited question counts as answered. *Override* turns a different value into the field's own answer, which
@@ -331,7 +331,7 @@ Three panes ([mockup](MOCKUPS.md#s7--review-and-generate)):
 
 - **Summary** — role, features on/off, infrastructure modes, open questions, and every pin: overridden hosts and
   inherited fields with *Reset*, plus the hand-edited keys of the loaded file, which are reset by editing the file
-  and loading it again ([ADR 0035](../adr/0035-config-tool-inherited-fields.md#8-leaf-pins-are-reported-not-reset)).
+  and loading it again ([ADR 0045](../adr/0045-config-tool-inherited-fields.md#8-leaf-pins-are-reported-not-reset)).
 - **Validation** — errors (block generation), warnings (do not), information. Four layers:
   schema, cross-field rules, a real `helm template` render, and — with a cluster target —
   cluster preflight. The rules are listed in
@@ -370,7 +370,7 @@ The requirement that shapes the data model. Four ways back in:
 |---|---|---|
 | **Enable a feature later** | Open profile → stage 5 → toggle → configure → review | Renders only the new keys; review shows a diff of ~20 lines, not a new file |
 | **Change a cross-cutting value** (domain moved) | Open → stage 3 → edit domain | Re-renders every place the value fans out to, lists them, and flags the overrides that were pinned by hand so the user can decide per case |
-| **Change the role** | Open → stage 2 | Shows what changes and asks first, then re-applies the preset to untouched features only; answers stay ([ADR 0019](../adr/0019-config-tool-role-change.md)) |
+| **Change the role** | Open → stage 2 | Shows what changes and asks first, then re-applies the preset to untouched features only; answers stay ([ADR 0029](../adr/0029-config-tool-role-change.md)) |
 | **Upgrade the chart** | Open → stage 1 → chart version | Migrates the answer set to the new question model, reports renamed and removed keys, lists what the new version adds ([US-9.3](USER_STORIES.md#epic-9--changing-a-configuration-later)) |
 
 In all four, the answer set is the thing being edited and `values.yaml` is re-rendered. A

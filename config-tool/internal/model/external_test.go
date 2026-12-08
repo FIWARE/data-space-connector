@@ -12,7 +12,7 @@ const switchSuffix = ".enabled"
 // externalDeps are the dependencies US-4.5 adds.
 var externalDeps = []string{"vault", "otlp", "keycloak"}
 
-// TestDependencySwitchOwnership pins ADR 0030's ownership rule: a dependency never writes the switch of a top-level
+// TestDependencySwitchOwnership pins ADR 0040's ownership rule: a dependency never writes the switch of a top-level
 // key a catalogue feature owns, except an external switch to false whose mode excludes that feature or whose
 // dependency is gated on it, a state in which the feature cannot switch the subchart on.
 func TestDependencySwitchOwnership(t *testing.T) {

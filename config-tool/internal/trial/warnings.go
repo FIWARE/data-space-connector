@@ -23,7 +23,7 @@ type Warning struct {
 	Link string `json:"link,omitempty"`
 }
 
-// Evidence proves that a warning applies to one release, so the warning cannot outlive the setting (ADR 0016 §4).
+// Evidence proves that a warning applies to one release, so the warning cannot outlive the setting (ADR 0026 §4).
 // With DefaultKey empty, Text occurs in the release's bundled values. Otherwise the bundled values leave the
 // dotted DefaultKey unset and the chart's own values.yaml sets it to Text.
 type Evidence struct {
@@ -44,7 +44,7 @@ func same(releases []string, text string) []Evidence {
 	return out
 }
 
-// warnings is hard-coded until Epic 6 validates values (ADR 0016 §4).
+// warnings is hard-coded until Epic 6 validates values (ADR 0026 §4).
 var warnings = []Warning{
 	{
 		ID:       "self-signed-certificates",

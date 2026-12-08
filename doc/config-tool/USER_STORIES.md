@@ -61,7 +61,7 @@ this is what we need.
 - One choice on the start screen produces the Quick Start configuration (trust anchor,
   provider, consumer).
 - The tool states its prerequisites (a local cluster, resources) before generating.
-- It links to the [Quick Start guide](../deployment-integration/local-deployment/LOCAL.MD)
+- It links to the [Quick Start guide](../deployment-integration/local-deployment/LOCAL.md)
   rather than duplicating it.
 
 ## Epic 2 — Role presets

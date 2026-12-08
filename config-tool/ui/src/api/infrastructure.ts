@@ -1,4 +1,4 @@
-/** GET /api/infrastructure: Stage 4's dependencies, their modes and the questions each mode asks (ADR 0026). */
+/** GET /api/infrastructure: Stage 4's dependencies, their modes and the questions each mode asks (ADR 0036). */
 import { api } from './client'
 import type { Condition, FoundationOption, FoundationType, TargetRef } from './foundations'
 
@@ -89,7 +89,7 @@ export interface Mode {
   /** The keyed list elements among `keys`, named as a render's `Withheld` names them. */
   elements: ElementRef[]
   questions: InfraQuestion[]
-  /** Features the mode forces off and stops offering, already closed over `requires` (ADR 0030). */
+  /** Features the mode forces off and stops offering, already closed over `requires` (ADR 0040). */
   excludes: string[]
   /** Stage 3 foundations the mode drops. */
   omits: string[]
@@ -104,7 +104,7 @@ export interface Dependency {
   clusterWide: boolean
   /** Hide the dependency on Stage 4 while any is off; display only. */
   features: string[]
-  /** The questions a cluster scan fills; resetting a detected choice removes their answers (ADR 0028). */
+  /** The questions a cluster scan fills; resetting a detected choice removes their answers (ADR 0038). */
   detectAnswers: string[]
   /** What else leaves with the operator when a `bundled` is switched to `cluster`, as a clause; empty for nothing. */
   switchNote: string

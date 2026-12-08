@@ -310,7 +310,7 @@ export type RolePreset = Readonly<Record<string, Offer>>
 export type FeatureAnswers = Pick<Answers, 'role' | 'features'> & { preset?: RolePreset }
 
 /** Whether a feature `f` is gated on is off, which hides it on Stage 3 (display only), as `profile.FeatureOn` in Go.
- *  An `excluded` feature (a Stage 4 mode's, ADR 0030) is always off; nothing else is off while no role is picked. After
+ *  An `excluded` feature (a Stage 4 mode's, ADR 0040) is always off; nothing else is off while no role is picked. After
  *  one, a recorded feature follows its toggle and an unrecorded one its role preset, off while that is not loaded. */
 export function featureOff(f: Pick<Foundation, 'features'>, answers: FeatureAnswers, excluded: ReadonlySet<string> = NO_FEATURES): boolean {
   return f.features.some((id) => excluded.has(id) || (answers.role !== undefined && !featureOn(answers, id)))

@@ -11,7 +11,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
-// Need is a feature of the catalogue whose infrastructure dependency is not met, and why (ADR 0033).
+// Need is a feature of the catalogue whose infrastructure dependency is not met, and why (ADR 0043).
 type Need struct {
 	Feature    string
 	Dependency string

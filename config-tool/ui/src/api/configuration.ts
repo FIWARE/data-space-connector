@@ -1,4 +1,4 @@
-/** GET and POST /api/configuration: Stage 6's question definitions and the pages of a profile (ADR 0034). */
+/** GET and POST /api/configuration: Stage 6's question definitions and the pages of a profile (ADR 0044). */
 import { api } from './client'
 import type { FoundationOption, TargetRef } from './foundations'
 import type { Profile } from './profile'
@@ -21,7 +21,7 @@ export interface Question {
   required: boolean
   docs: string
   renders: TargetRef[]
-  /** The foundation the field follows until overridden (ADR 0035); null for none. */
+  /** The foundation the field follows until overridden (ADR 0045); null for none. */
   inheritsFrom: KnownAnswerLabel | null
 }
 

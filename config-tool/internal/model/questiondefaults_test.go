@@ -33,7 +33,7 @@ func chartValue(t *testing.T, values map[string]any, path string) (any, bool) {
 }
 
 // TestQuestionDefaultsMatchChart keeps each question's displayed default equal to the chart's value at its first
-// renders path, wherever the chart's own values.yaml declares that path (Decision 3 of ADR 0034).
+// renders path, wherever the chart's own values.yaml declares that path (Decision 3 of ADR 0044).
 func TestQuestionDefaultsMatchChart(t *testing.T) {
 	got, err := Versions(bundles.FS)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestQuestionDefaultsMatchChart(t *testing.T) {
 		}
 		for _, f := range b.Features {
 			for _, q := range f.Questions {
-				// An inherited question displays its source's value, not a default of its own (ADR 0035).
+				// An inherited question displays its source's value, not a default of its own (ADR 0045).
 				if q.InheritsFrom != "" {
 					continue
 				}

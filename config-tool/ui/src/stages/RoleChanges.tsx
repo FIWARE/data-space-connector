@@ -1,4 +1,4 @@
-/** S7 Review's record of the role changes applied this session, each reopening its summary read-only (ADR 0019). */
+/** S7 Review's record of the role changes applied this session, each reopening its summary read-only (ADR 0029). */
 import { useId, useState } from 'react'
 import type { RoleCatalogue } from '../api/roles'
 import { useStore } from '../state/context'

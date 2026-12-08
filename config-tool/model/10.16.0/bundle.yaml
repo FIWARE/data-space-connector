@@ -1,8 +1,8 @@
 # Question-model bundle of chart 10.16.0: recognition rules, the feature catalogue and the role presets
-# (ADR 0017). The role guide's component matrix is authoritative; internal/model/rolematrix_test.go
+# (ADR 0027). The role guide's component matrix is authoritative; internal/model/rolematrix_test.go
 # keeps roles and roleMatrix in agreement with it.
 #
-# The foundations list (ADR 0020) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
+# The foundations list (ADR 0030) holds the cross-cutting answers of Stage 3 and the chart keys they reach:
 #   id       dotted answer id (domain.base): the key in the profile's answers, open field answers.<id>
 #   type     string | hostname | domain | did | url | secretName | resourceName | email | dbName (a PostgreSQL
 #            identifier, compared exactly) | mongoDatabase | mongoUser (MongoDB names safe in an unescaped URI) |
@@ -20,15 +20,15 @@
 #            or while it resolves at all
 #   prefix   a template over other answers that the answer, given or derived, must start with
 #   targets  {path, fn, args, sep, requires}; a target referencing an unanswered id, or one whose requires are
-#            not all resolved, writes nothing. The list forms (ADR 0025):
+#            not all resolved, writes nothing. The list forms (ADR 0035):
 #            element {key, value}: one element of a list the lists table declares, found by its key field;
-#              an element whose key is a base element's takes that element's place (ADR 0030)
+#              an element whose key is a base element's takes that element's place (ADR 0040)
 #              mechanism names the elements that render together, or not at all after a unique collision or a
 #              conflict from the mechanisms table
 #            each, within: a key path written into every loaded element of the list at path that holds the
 #              mapping within (default: each's parent); it never creates an element
 #   features feature ids: Stage 3 hides the foundation while any of them is off and, with a role, render and
-#            rules drop its targets (ADR 0034). A host lists the feature whose keys cover its ingress,
+#            rules drop its targets (ADR 0044). A host lists the feature whose keys cover its ingress,
 #            plus, behind APISIX, the feature that deploys the route's upstream. With a role, a target that lies
 #            under features' keys also renders only while one of those features is on
 # Templates are Go text/template holding only text and {{ .id }} actions, plus {{ fullname .ref "chart" }}:
@@ -43,7 +43,7 @@
 # that list whole: indices 0..n-1 and every key of every element. Quote a path in a flow mapping: a plain
 # scalar there cannot hold '[' or ','. internal/render/provider_test.go checks the targets against k3s/provider.yaml.
 #
-# The resources table (ADR 0024) sizes the Java components per value of the choice foundation answer:
+# The resources table (ADR 0034) sizes the Java components per value of the choice foundation answer:
 #   measuredOn  the chart version PREREQUISITES.md#sizing measured the figures on; doc links that guidance
 #   components  {id, label, path, enabledKeys, fallbackPaths?, chartMemoryLimit?}: path is the resources block;
 #               enabledKeys maps every switch that must be true for the component to deploy to its chart default;
@@ -53,7 +53,7 @@
 #   profiles    <option>: {<component id>: {requests: {cpu, memory}, limits: {cpu, memory}}}, every component of
 #               components in every row; an option without a row (custom) sizes nothing
 #
-# The rules list (ADR 0021) holds the L2 rules: a finding on field while every when holds.
+# The rules list (ADR 0031) holds the L2 rules: a finding on field while every when holds.
 #   severity  warning (shown, never blocks) | error (blocks generate)
 #   stage     the stage that shows field; it labels and links the finding
 #   field     target.environment, answers.<foundation id> or infrastructure.<dependency>[.<question>] (its mode, or
@@ -72,7 +72,7 @@
 #             path or chartMemoryLimit, which a loaded null drops). The message may use {{ .components }}
 #   caCoverage {components: [{id, label, enabledKeys, mechanism | paths}], routes: {path, verify, uri, component},
 #             withheldCollision, withheldEdited, withheldConflict, route}, with field and when (set: true takes
-#             answers.<id> only) as its precondition, over the deployed components (ADR 0025). The rule's severity
+#             answers.<id> only) as its precondition, over the deployed components (ADR 0035). The rule's severity
 #             applies to one finding naming every component whose mechanism (all its element targets) or paths are
 #             not in effect: absent, or pinned to another value. The message may use {{ .components }}. A withheld
 #             mechanism is a warning per component (withheld*: {{ .component }}, {{ .element }}, {{ .list }}, and
@@ -89,13 +89,13 @@
 #             row's label) and {{ .field }}
 #   inClusterReference {hosts, except, skip}, with field and when as its precondition: a finding per final-values
 #             location (a string leaf, a map key, a string in a JSON leaf) naming a resolved host as a hostname
-#             (ADR 0030). hosts and except are templates over answers and the reserved refs; an unresolved one is
+#             (ADR 0040). hosts and except are templates over answers and the reserved refs; an unresolved one is
 #             dropped, and a host equal to an except entry's hostname, ignoring case, is not searched. skip lists
 #             chart paths whose subtrees are not searched. The message may use {{ .path }} and {{ .host }}
 #   clusterWideOwner {}, instead of field and when, stage infrastructure, severity error: a finding on
 #             infrastructure.<dependency> per cluster-wide dependency whose bundled mode the scan verifiably refuses
 #             while its effective mode (the stored one, a loaded owner switch, then chartDefault) is bundled
-#             (ADR 0031). clusterWideOwnerUnverified {} is the same for an unverified refusal, severity warning. The
+#             (ADR 0041). clusterWideOwnerUnverified {} is the same for an unverified refusal, severity warning. The
 #             message may use {{ .dependency }} (title), {{ .reasons }} and {{ .releases }} ("name in namespace")
 #   releaseCollision {}, with field target.namespace or target.releaseName and no when, stage target: a finding per
 #             scanned connector or Trust Anchor release that collides with the target, except the same release once
@@ -103,7 +103,7 @@
 #             collision at the rule's field. The message may use {{ .release }}, {{ .namespace }}, {{ .chart }} and
 #             {{ .collision }}
 #
-# The infrastructure list (ADR 0026) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
+# The infrastructure list (ADR 0036) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
 # infra.<dependency>.mode, a choice without a default, and infra.<dependency>.<question> per question, which
 # templates read as {{ .infra.<dependency>.<question> }}. No declared foundation id starts with infra.
 #   id           one id segment (certManager): the key in the profile's infrastructure map
@@ -112,23 +112,23 @@
 #   features     feature ids, as on a foundation: Stage 4 hides the dependency, a row or a question while any of
 #                them is off, a hidden question is not open, and with a role its targets are not rendered
 #   components   [{id, label, note, features, questions, defaults, fixedDefaults, secretKeys, purpose, targets}]:
-#                the rows a mode's perComponent questions expand over (ADR 0027). questions is the subset of
+#                the rows a mode's perComponent questions expand over (ADR 0037). questions is the subset of
 #                perComponent ids the row asks; defaults maps a question id to the row's default, which applies
 #                when no gated default of the question holds or the question is in fixedDefaults; secretKeys and
 #                purpose fill the row's Secret requirement; targets are ordinary targets over the row's answers,
 #                rendered only while the mode that declares perComponent is chosen
-#   detect       {probe, mode, ownRelease, answers}: a cluster scan (ADR 0028) pre-selects mode while the probe sees
+#   detect       {probe, mode, ownRelease, answers}: a cluster scan (ADR 0038) pre-selects mode while the probe sees
 #                only controllers of other releases, and ownRelease while the target release runs the controller.
 #                probe is one that feeds a mode; answers maps a question of mode to a probe attribute
 #                (clusterIssuer), filled only when the scan finds exactly one value
 #   chartDefault {mode, switch}: the mode the chart deploys while the mode is unset and switch, a const true target
 #                of mode and an owner switch, is not false in the values. It renders nothing; the ownership rules judge
-#                this effective mode (ADR 0031). A cluster-wide dependency's owner switches are the paths its bundled
+#                this effective mode (ADR 0041). A cluster-wide dependency's owner switches are the paths its bundled
 #                mode writes const true and its cluster mode const false; it needs at least one
 #   switchNote   what else a release loses with the operator when it switches bundled to cluster, as a clause the
 #                UI appends to its uninstall note (the ClusterIssuers of cert-manager); display only
 #   install      {repo, repoURL, chart, version, release, namespace, set, why, doc}: the upstream chart that installs
-#                a cluster-wide dependency with a cluster mode once, outside the connector (ADR 0029); every such
+#                a cluster-wide dependency with a cluster mode once, outside the connector (ADR 0039); every such
 #                dependency carries one. model.InstallSpec.Commands composes `helm repo add` and `helm install` from
 #                it, set entries in order; {{ .target.namespace }} is the only template content a set entry may hold.
 #                internal/model/prerequisites_doc_test.go keeps the commands verbatim in the doc
@@ -137,11 +137,11 @@
 #                (suitable for development only) needs productionDoc. Every target of a mode, its questions' and rows'
 #                included, renders only while the mode is chosen, so two modes may write one path or one element
 #                key. A mode's, a question's or a row's target may write an element, never each or mechanism. Two
-#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0030).
+#                owners of a key that may render together (one mode, or a mode and an ungated target) are refused (ADR 0040).
 #                A mode target may carry features, which gate it on top of the dependency's, for a key only those
 #                features use (Scorpio's database in the shared operator cluster); never one the mode excludes
 #     excludes   feature ids the chosen mode forces off and stops offering, closed over requires; computed, never
-#                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0030)
+#                stored. The mode's own items ignore them, and so does the dependency's visibility (ADR 0040)
 #     omits      Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns; the
 #                answer stays, and an owned list closes the gap of an omitted element
 #     questions  {id, type, label, help, doc, options, default, defaults, features, when: {question, equals},
@@ -162,7 +162,7 @@
 #   path   the ingress block (keycloak.ingress)
 #   owner  the foundation whose <path>.tls[0].secretName target exists; every such target has a row
 #
-# A feature's questions list (ADR 0034) is its Stage 6 page, in order. Each question compiles into the synthetic
+# A feature's questions list (ADR 0044) is its Stage 6 page, in order. Each question compiles into the synthetic
 # answer <feature id>.<question id> (open field answers.<feature id>.<question id>); only a feature of this chart may
 # declare questions.
 #   id       one id segment, unique within the feature and never enabled (the feature's toggle answer)
@@ -174,7 +174,7 @@
 #   options  an enum's {value, label, note}; only an enum has them
 #   default  the chart's own default, shown in the field and checked against the type; it never becomes an answer,
 #            so an unanswered question without inheritsFrom writes nothing
-#   inheritsFrom  a string-typed Stage 3 or infra.* foundation (ADR 0035), only on a string, url, enum or secretRef
+#   inheritsFrom  a string-typed Stage 3 or infra.* foundation (ADR 0045), only on a string, url, enum or secretRef
 #            question and never with default. Until the question is answered it writes its source's value, once that
 #            resolves; an answer is the override (a pin)
 #   required an unanswered required question leaves the page incomplete
@@ -187,11 +187,11 @@ version: 10.16.0
 revision: 37
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
-  keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, registration,
-  dataSpaceConfig, mongo-operator, managedMongo, marketplace, fdsc-edc, vcCredentials, vc-operator,
-  identityhub, vault, cert-manager, certManagerResources, extraManifests, fdsc-dashboard,
+  keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
+  registration, dataSpaceConfig, mongo-operator, managedMongo, marketplace, fdsc-edc, vcCredentials,
+  vc-operator, identityhub, vault, cert-manager, certManagerResources, extraManifests, fdsc-dashboard,
   prometheus, grafana, tracing, opentelemetry-operator, opentelemetry-collector, tempo,
-  consentManagement, consent-facade, consent-owner-resolver]
+  consent-facade, consent-owner-resolver]
 recognize:
   - {path: 'did.enabled', answer: identity.did.enabled, stage: features, kind: toggle}
   - {path: 'statusListServer.enabled', answer: identity.statuslist.enabled, stage: features, kind: toggle}
@@ -202,10 +202,10 @@ recognize:
   - {path: 'marketplace.enabled', answer: market.local.enabled, stage: features, kind: toggle}
   - {path: 'rainbow.enabled', answer: dsp.rainbow.enabled, stage: features, kind: toggle}
   - {path: 'dataSpaceConfig.enabled', answer: dsp.config.enabled, stage: features, kind: toggle}
-  # A loaded TIR address answers its foundation, so the leaf re-renders instead of being pinned (ADR 0022).
+  # A loaded TIR address answers its foundation, so the leaf re-renders instead of being pinned (ADR 0032).
   - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress', answer: dataspace.tirAddress,
      stage: foundations, kind: value}
-  # Each scalar feature question is read back at its first renders path, so a loaded value re-renders (ADR 0034).
+  # Each scalar feature question is read back at its first renders path, so a loaded value re-renders (ADR 0044).
   - {path: 'statusListServer.signing.enabled', answer: identity.statuslist.signing, stage: configuration, kind: toggle}
   - {path: 'statusListServer.signing.secretName', answer: identity.statuslist.signingSecret, stage: configuration,
      kind: value}
@@ -268,7 +268,7 @@ features:
         type: secretRef
         default: signing-key
         renders: [statusListServer.signing.secretName]
-      # Inherits the status list host until overridden (ADR 0035).
+      # Inherits the status list host until overridden (ADR 0045).
       - id: serverDomain
         label: Status list server domain
         help: The domain the status list server writes into the status list URLs it issues.
@@ -460,7 +460,7 @@ features:
     docs: doc/DSP_INTEGRATION.md
     renders:
       - {path: dataSpaceConfig.enabled, value: true}
-    # Lists are not read back from a loaded file: a hand-written one is kept as it is (ADR 0034).
+    # Lists are not read back from a loaded file: a hand-written one is kept as it is (ADR 0044).
     questions:
       - id: supportedModels
         label: Data models
@@ -514,7 +514,7 @@ features:
     docs: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
     renders:
       - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
-  # Configured by questions once trust-anchor features can have them (ADR 0034 § 6), so it renders no switch.
+  # Configured by questions once trust-anchor features can have them (ADR 0044 § 6), so it renders no switch.
   - id: ta.onboarding
     title: Participant onboarding
     group: operator
@@ -809,7 +809,7 @@ rules:
       DID's host, or reset the DID to derived.
     doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
   # Whether a component deploys is read from its enabledKeys (rendered, loaded, else the chart default). Features
-  # render their switches, so once a role is chosen a feature that is off no longer deploys (ADR 0032, Decision 5).
+  # render their switches, so once a role is chosen a feature that is off no longer deploys (ADR 0042, Decision 5).
   - id: java-memory-limit
     severity: warning
     stage: foundations
@@ -973,7 +973,7 @@ rules:
     message: >-
       The shared layout needs the shared database. Without it, every component keeps a database of its own.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
-  # A feature that is on and needs a dependency with no mode, no chart default and no impliedBy in force (ADR 0033).
+  # A feature that is on and needs a dependency with no mode, no chart default and no impliedBy in force (ADR 0043).
   # A loaded owner switch does not count: the tool does not take the choice from it. Each finding links the dependency.
   - id: feature-needs-dependency
     severity: error
@@ -983,7 +983,7 @@ rules:
       {{ .feature }} needs {{ .dependency }}, and no way to run it is chosen. Choose one in Stage 4; the tool does
       not take the choice from the loaded file.
     doc: doc/deployment-integration/roles/PREREQUISITES.md
-  # A feature turned on deliberately that a chosen mode turns off again; a preset entry does not count (ADR 0033).
+  # A feature turned on deliberately that a chosen mode turns off again; a preset entry does not count (ADR 0043).
   - id: feature-dependency-excluded
     severity: warning
     stage: infrastructure
@@ -992,7 +992,7 @@ rules:
       {{ .feature }} was turned on, but the chosen mode of {{ .dependency }} does not support it, so it stays off.
       Choose another mode, or leave the feature off.
     doc: doc/deployment-integration/roles/PREREQUISITES.md
-  # The effective feature state breaks a requires or a conflict, e.g. a loaded or hand-edited choice (ADR 0033).
+  # The effective feature state breaks a requires or a conflict, e.g. a loaded or hand-edited choice (ADR 0043).
   - id: feature-unsatisfied
     severity: error
     stage: features
@@ -1089,7 +1089,7 @@ rules:
       The components have no OTLP endpoint, so they would send their traces to the in-cluster collector, which this
       mode does not deploy.
     doc: doc/deployment-integration/observability/README.md
-  # A bool takes no default in the bundle, so an open answer keeps the chart's plaintext default (ADR 0030).
+  # A bool takes no default in the bundle, so an open answer keeps the chart's plaintext default (ADR 0040).
   - id: otlp-insecure-unset
     severity: warning
     stage: infrastructure
@@ -1220,7 +1220,7 @@ resources:
       tmforum: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
       til: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
       contractManagement: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
-# Lists keyed element targets write into (ADR 0025). base holds the default elements of the layer that supplies the
+# Lists keyed element targets write into (ADR 0035). base holds the default elements of the layer that supplies the
 # list, the umbrella's values.yaml or the subchart's; internal/render/proxy_test.go pins each against it.
 lists:
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalEnvVars
@@ -1335,7 +1335,7 @@ lists:
   - path: contract-management.deployment.additionalVolumeMounts
     key: name
     unique: [mountPath]
-# The in-cluster services a proxied component calls, which the proxy.no default bypasses by bare name (ADR 0025).
+# The in-cluster services a proxied component calls, which the proxy.no default bypasses by bare name (ADR 0035).
 # name is a template over target.release and target.namespace; overrides are the value paths that rename the
 # service, the first set one wins. Otherwise a set nameOverride replaces the chart name in fullname, as Helm's
 # fullname does. internal/render/noproxy_names_test.go pins every row against the charts. enabledKeys, as in the
@@ -1487,7 +1487,7 @@ infrastructure:
           key: 'tls[0].secretName'
           replaces: true
           requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: The TLS certificate and key of a public host.}
-  # ADR 0027. The external rows' targets are the verified key table there. bundled and cluster keep the Zalando CR the
+  # ADR 0037. The external rows' targets are the verified key table there. bundled and cluster keep the Zalando CR the
   # vc-authentication subchart renders from managedPostgres.config and add Scorpio's and the status list server's
   # role and database, as k3s/provider.yaml does; Scorpio stays on the postgres superuser, which PostGIS needs. Those
   # targets are gated on Scorpio and the status list server, since other features share the cluster.
@@ -1734,7 +1734,7 @@ infrastructure:
             label: Secret
             help: An existing Secret that holds the component's credentials. The tool never asks for a password.
             requirement: {kind: secret}
-  # ADR 0027. external follows LOCAL_MARKETPLACE.md#using-an-existing-mongodb, except generatePasswords: the chart
+  # ADR 0037. external follows LOCAL_MARKETPLACE.md#using-an-existing-mongodb, except generatePasswords: the chart
   # creates the password Secrets only while managedMongo is enabled, so the key has no effect there.
   - id: mongo
     title: MongoDB
@@ -1750,7 +1750,7 @@ infrastructure:
       version: 0.13.0
       release: mongo-operator
       namespace: mongo-operator
-      set: ['operator.watchNamespace="*"', 'database.namespace={{ .target.namespace }}']
+      set: ['operator.watchNamespace="*"']
       why: >-
         The MongoDB operator owns the cluster-wide MongoDBCommunity CRD; a second release that installs it fails on the
         resources the first one owns.
@@ -1825,7 +1825,7 @@ infrastructure:
             help: An existing Secret that holds the component's password. The tool never asks for a password.
             requirement: {kind: secret}
   # Owned by no feature (dsp.edc owns fdsc-edc and identityhub, which use it), so bundled writes the switch, which the
-  # chart defaults to false. external is token-only: the chart has no keys for other auth methods (ADR 0030).
+  # chart defaults to false. external is token-only: the chart has no keys for other auth methods (ADR 0040).
   - id: vault
     title: Secret store (HashiCorp Vault)
     help: >-
@@ -1877,8 +1877,8 @@ infrastructure:
               A Vault token with read and write access to the connector's KV v2 engine, mounted at /v1/secret
               (vault.hashicorp.paths.secret). The engine has to exist already: the bundled Vault's setup does not
               run against an existing one.
-  # obs.tracing renders the collector switch: bundled writes nothing, external overrides it with false (ADR 0032).
-  # So an unset mode runs bundled while obs.tracing is on, which impliedBy says (ADR 0033).
+  # obs.tracing renders the collector switch: bundled writes nothing, external overrides it with false (ADR 0042).
+  # So an unset mode runs bundled while obs.tracing is on, which impliedBy says (ADR 0043).
   # The subchart workloads carry static env elements, which external writes as well; the elements that turn tracing
   # on stay with the feature.
   - id: otlp
@@ -1963,7 +1963,7 @@ infrastructure:
               QUARKUS_OTEL_EXPORTER_OTLP_TRACES_HEADERS (the same value) is read by Scorpio.
               KC_TRACING_HEADER_AUTHORIZATION (Bearer <token>, without the header name) is read by Keycloak. An
               fdsc-edc deployment that sets its own additionalEnvVars replaces the common list, endpoint included.
-  # ADR 0031. The mutation webhook intercepts every pod creation in the cluster, so it is cluster-wide like the CRDs.
+  # ADR 0041. The mutation webhook intercepts every pod creation in the cluster, so it is cluster-wide like the CRDs.
   # The standalone install takes the umbrella's collector image and self-generated webhook certificates, so it needs
   # no cert-manager.
   - id: otelOperator
@@ -2007,7 +2007,7 @@ infrastructure:
         targets:
           - {path: opentelemetry-operator.enabled, fn: const, args: [false]}
   # identity.issuer owns the switch, so bundled writes nothing; external switches it off and excludes that feature.
-  # The tool keeps the issuer's answers for Stage 6 (internal/issuer) and renders none of them (ADR 0030).
+  # The tool keeps the issuer's answers for Stage 6 (internal/issuer) and renders none of them (ADR 0040).
   - id: keycloak
     title: Credential issuer (Keycloak)
     help: The Keycloak that issues the organization's Verifiable Credentials.
@@ -2111,7 +2111,7 @@ foundations:
       The participant's identifier in the data space. Derived from the DID document host for did:web until it is
       edited; an edited DID stays as it is when the host changes.
     doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
-    # Narrower than US-3.2's list of consumers (ADR 0021), each left to the story that owns the surrounding block:
+    # Narrower than US-3.2's list of consumers (ADR 0031), each left to the story that owns the surrounding block:
     #   registration.issuer[0].did and the verifier's TIR curl script (initContainers): lists naming other
     #     participants or k3s-local content, US-3.3
     #   keycloak.signingKey.did: alone it yields a keystore provider without a store, US-5.5 (with the realm's
@@ -2178,7 +2178,7 @@ foundations:
       changed here.
     doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
     # The ingress TLS secret holds the DID key, mounted by the did chart, Keycloak and the status list server, so the
-    # certificate stays with US-8.11 (ADR 0023).
+    # certificate stays with US-8.11 (ADR 0033).
     targets:
       - {path: 'did.ingress.hosts[0].host', fn: copy, args: ["{{ .host.did }}"]}
       - {path: 'did.ingress.hosts[0].paths[0].path', fn: const, args: [/]}
@@ -2210,7 +2210,7 @@ foundations:
       are not changed here.
     doc: doc/deployment-integration/roles/provider/README.md#vcverifier
     # The ingress TLS secret is the verifier's signing key, mounted by additionalVolumes and named in
-    # clientIdentification, so the certificate stays with US-8.11 (ADR 0023).
+    # clientIdentification, so the certificate stays with US-8.11 (ADR 0033).
     targets:
       - {path: 'decentralizedIam.vcAuthentication.vcverifier.ingress.hosts[0].host', fn: copy, args: ["{{ .host.verifier }}"]}
       - {path: 'decentralizedIam.vcAuthentication.vcverifier.ingress.hosts[0].paths[0]', fn: const, args: [/]}
@@ -2475,7 +2475,7 @@ foundations:
     doc: doc/deployment-integration/roles/provider/README.md#vcverifier
     targets:
       - {path: 'decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress', fn: copy, args: ["{{ .dataspace.tirAddress }}"]}
-  # The next two are answers only (ADR 0022). Chart 10.16.0 has no key for registering at the Trust Anchor, and the
+  # The next two are answers only (ADR 0032). Chart 10.16.0 has no key for registering at the Trust Anchor, and the
   # credential types belong to the verifier's service registration list, which US-5.6 pre-seeds from them. US-5.5
   # reads both for the local TIL.
   - id: dataspace.credentialTypes
@@ -2512,7 +2512,7 @@ foundations:
       - value: custom
         label: Custom
         note: Leaves the chart's defaults; you size the components yourself.
-  # The proxy group (ADR 0025): proxy.https switches it, so neither the other two derive nor any target renders
+  # The proxy group (ADR 0035): proxy.https switches it, so neither the other two derive nor any target renders
   # without it. No target renders without proxy.no either, so a proxy never goes out without its NO_PROXY (an
   # unanswered release name or namespace leaves the default underived). Keycloak reads the env vars the umbrella's keycloak.proxy sets only while spiProxyMappings is empty.
   - id: proxy.https
@@ -2561,7 +2561,7 @@ foundations:
         requires: [proxy.https, proxy.no]
       - {path: decentralizedIam.odrlAuthorization.apisix.routes, each: plugins.openid-connect.proxy_opts.http_proxy,
          within: plugins.openid-connect, fn: copy, args: ["{{ .proxy.http }}"], requires: [proxy.https, proxy.no]}
-  # Each client matches NO_PROXY entries differently (ADR 0025), so the default lists every form that one of them
+  # Each client matches NO_PROXY entries differently (ADR 0035), so the default lists every form that one of them
   # reads, then the bare names of the noProxyServices table in its order.
   - id: proxy.no
     stage: foundations
@@ -2590,7 +2590,7 @@ foundations:
         requires: [proxy.https]
       - {path: decentralizedIam.odrlAuthorization.apisix.routes, each: plugins.openid-connect.proxy_opts.no_proxy,
          within: plugins.openid-connect, fn: copy, args: ["{{ .proxy.no }}"], requires: [proxy.https]}
-  # One PEM Secret, key ca.crt, reaches each component through that component's own mechanism (ADR 0025). The
+  # One PEM Secret, key ca.crt, reaches each component through that component's own mechanism (ADR 0035). The
   # element names avoid the vcverifier chart's own caCert names (ca-bundle, custom-ca-volume, add-root-ca).
   - id: ca.privateSecret
     stage: foundations

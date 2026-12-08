@@ -38,14 +38,16 @@ var commands = map[string]map[string][]string{
 			"helm install postgres-operator postgres-operator-charts/postgres-operator --version 1.15.1 --namespace postgres-operator --create-namespace",
 		},
 	},
+	// The MongoDB pods run as a service account of the connector chart's own, so the operator's
+	// database.namespace does not matter and the command is the same with and without a namespace.
 	mongo: {
 		"": {
 			"helm repo add mongodb https://mongodb.github.io/helm-charts",
-			`helm install mongo-operator mongodb/community-operator --version 0.13.0 --namespace mongo-operator --create-namespace --set operator.watchNamespace="*" --set database.namespace=<your_namespace>`,
+			`helm install mongo-operator mongodb/community-operator --version 0.13.0 --namespace mongo-operator --create-namespace --set operator.watchNamespace="*"`,
 		},
 		namespace: {
 			"helm repo add mongodb https://mongodb.github.io/helm-charts",
-			`helm install mongo-operator mongodb/community-operator --version 0.13.0 --namespace mongo-operator --create-namespace --set operator.watchNamespace="*" --set database.namespace=provider`,
+			`helm install mongo-operator mongodb/community-operator --version 0.13.0 --namespace mongo-operator --create-namespace --set operator.watchNamespace="*"`,
 		},
 	},
 	otelOperator: {

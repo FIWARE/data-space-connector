@@ -27,7 +27,7 @@ type featurePath struct {
 	owners []featureOwner
 }
 
-// featureLeaves renders the switches of opts.Catalogue's features of b's chart over p's feature states (ADR 0032,
+// featureLeaves renders the switches of opts.Catalogue's features of b's chart over p's feature states (ADR 0042,
 // Decision 2). It renders nothing without a role or a catalogue, and nothing at a path of active, where a mode target
 // writes instead. It errors when the catalogue does not declare p's role.
 func featureLeaves(b model.Bundle, p profile.Profile, opts Options, active map[string]bool) ([]Leaf, error) {
@@ -68,7 +68,7 @@ func featureLeaves(b model.Bundle, p profile.Profile, opts Options, active map[s
 }
 
 // featurePaths groups the renders of cat's features of chart by path; features of another chart neither write nor
-// clear a key of this one, and owners group by (chart, path) (ADR 0032, Decision 2, chart scope).
+// clear a key of this one, and owners group by (chart, path) (ADR 0042, Decision 2, chart scope).
 func featurePaths(cat model.Bundle, chart string) []featurePath {
 	var out []featurePath
 	at := map[string]int{}

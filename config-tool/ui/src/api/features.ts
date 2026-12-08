@@ -1,4 +1,4 @@
-/** POST /api/features: the user's toggles over the role preset and how each feature stands (ADR 0018). */
+/** POST /api/features: the user's toggles over the role preset and how each feature stands (ADR 0028). */
 import { api } from './client'
 import type { FeatureSource, Profile } from './profile'
 import type { FeatureChange, Offer } from './roles'

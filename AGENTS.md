@@ -23,7 +23,7 @@ produces the chart's `values.yaml`; design in `doc/config-tool/`.
 - Config tool (`config-tool/`): Go (cobra CLI, net/http on 127.0.0.1,
   client-go read-only, later Helm SDK + yaml.v3 node API), React 18 + TypeScript
   + Vite UI embedded via `embed.FS`, optional Wails v2 window. Libraries are
-  fixed by `doc/config-tool/TECH_STACK.md` / ADR 0009 -- deviating needs an ADR.
+  fixed by `doc/config-tool/TECH_STACK.md` / ADR 0019 -- deviating needs an ADR.
 
 ## Project Structure
 ```
@@ -37,7 +37,10 @@ charts/
     templates/                # in-chart manifests (see below)
     tests/                    # helm-unittest suites
       tracing_test.yaml       # OTEL tracing tests (33 tests, 361 asserts)
-  trust-anchor/               # secondary chart for trust-anchor scenarios
+  trust-anchor/               # secondary chart: TIR/TIL, Zalando postgres, and
+                              # the consent authority (consent-manager +
+                              # consent-facade subcharts, NetworkPolicies).
+                              # No values.schema.json; tests in tests/
 
 charts/data-space-connector/templates/
   identityhub-deployment.yaml # EDC IdentityHub (Java, tractusx/identityhub)
@@ -76,8 +79,8 @@ k3s/                          # k3s bootstrap manifests for local dev
   provider.yaml               # 1300 lines, no observability section yet
 helpers/                      # reference assets (e.g. Gaia-X trust anchors)
 schema/                       # JSON schemas used by components
-.github/workflows/            # check.yaml, test.yaml, pre-release.yml,
-                              # release.yml, stale-issues.yaml
+.github/workflows/            # check.yaml, test.yaml, config-tool.yaml,
+                              # pre-release.yml, release.yml, stale-issues.yaml
 pom.xml                       # drives local-deploy + integration tests
 ```
 
@@ -85,7 +88,8 @@ pom.xml                       # drives local-deploy + integration tests
 - Dependency fetch: `helm dependency update charts/data-space-connector`
 - Lint: `helm lint charts/data-space-connector`
 - Render: `helm template test charts/data-space-connector -f <values>.yaml`
-- Unit tests: `helm unittest charts/data-space-connector`
+- Unit tests: `helm unittest charts/data-space-connector` and
+  `helm unittest charts/trust-anchor` (both run in CI)
 - Values schema: `.github/scripts/values-schema.sh` regenerates
   `values.schema.json` from `values.yaml`; `--check` fails when it is stale
   (requires helm-unittest plugin, pinned to v0.6.3 in CI)
@@ -102,9 +106,6 @@ pom.xml                       # drives local-deploy + integration tests
 - Every `values.yaml` key carries a `# --` comment (helm-docs format) so
   the values table in `README.md` regenerates cleanly. Keep new values
   documented the same way.
-- Comment density elsewhere is low: templates are mostly uncommented,
-  workflows carry one short "why" comment block above a job or a pinned
-  version. Match that; do not pad.
 - `values.schema.json` is generated from `values.yaml` and validates this
   chart's own keys: a key that is not in `values.yaml` is refused. Every key
   a template reads must therefore be declared, with a default the template
@@ -133,6 +134,12 @@ pom.xml                       # drives local-deploy + integration tests
   drop ALL capabilities). Any new container must match that.
 - Chart version (`charts/data-space-connector/Chart.yaml` `version:`)
   follows semver; bump minor for additive features.
+- Comment density: values keys get one `# --` line (two-three when a
+  contract needs it); templates explain *why* in `{{- /* ... */}}` blocks
+  above non-obvious logic; helm-unittest suites open with a short header
+  comment and one `it:` per behaviour. Workflows carry one short "why"
+  comment block above a job or a pinned version. Java IT classes carry
+  one-line Javadoc on public constants and step methods. Match that, no more.
 
 ## Pod Scheduling Fields
 - The chart templates 11 workloads of its own (6 Deployments, 5 Jobs). Pods
@@ -179,113 +186,116 @@ pom.xml                       # drives local-deploy + integration tests
   CT-3 (#118) -> CT-4 profiles (#119) -> CT-5 local trial (#120).
 - Doc comments: one-line GoDoc on every exported identifier and package; TSX
   components get a one-line JSDoc. No `@param` echoes.
-- `internal/roundtrip` (CT-2, ADR 0013): keeps the source bytes; the yaml.v3 node tree is only
+- `internal/roundtrip` (CT-2, ADR 0023): keeps the source bytes; the yaml.v3 node tree is only
   an index (Line/Column). Edits are byte patches and `Write` re-parses its output to verify it.
   Never re-encode a `yaml.Node` to write a file, because the encoder is not byte-faithful. The
   corpus is `k3s/*.yaml` plus both charts' `values.yaml`. Five k3s files have no trailing
   newline, and none of them uses anchors, so anchors are covered by fixtures in `testdata/`.
-- CT-3 (#118, ADR 0014): loading lives in core package `internal/load` (classify each
+- CT-3 (#118, ADR 0024): loading lives in core package `internal/load` (classify each
   leaf owned > recognized > unknown, back-derive answers, build the report). Recognition rules are
   data in `model/<version>/bundle.yaml` under `recognize:`. `POST /api/load` takes the uploaded
   bytes. `profile.Profile` stays untouched because CT-4 extends it in parallel.
-- CT-4 (#119, ADR 0015): `.dscprofile.yaml` is struct-encoded
+- CT-4 (#119, ADR 0025): `.dscprofile.yaml` is struct-encoded
   (yaml.v3, strict decode, deterministic) and is not a round-trip file. It references the loaded values file
   via `source` (name, root, sha256) and never copies overrides or secret values. The server reads and writes
   profiles by path (suffix enforced, atomic writes via `internal/atomicfile`). The recent list sits in
   `os.UserConfigDir()/dsc-config`. The open-question count is the union of unanswered and marked fields.
-- CT-5 (#120, ADR 0016): the local trial ships values byte-identical to `k3s/{trust-anchor,provider,consumer}.yaml` in
+- CT-5 (#120, ADR 0026): the local trial ships values byte-identical to `k3s/{trust-anchor,provider,consumer}.yaml` in
   `config-tool/trial/` (embedded, `make trial-sync`). Core `internal/trial` renders and writes them all-or-nothing.
-- E2 roles (#122, shipped, ADR 0017): the feature catalogue (`features:`), the presets (`roles:`) and
+- E2 roles (#122, shipped, ADR 0027): the feature catalogue (`features:`), the presets (`roles:`) and
   the component-to-feature map of the role guide's matrix (`roleMatrix:`) are data in `model/10.16.0/bundle.yaml`. The
   trust-anchor chart gets its own minimal bundle (`model/1.3.6/`, no roles). The HTML matrix in
   `doc/deployment-integration/roles/README.md` is authoritative, and a Go test in `internal/model` checks it against the bundle.
   Profile gains `role` + `features {enabled, source}` (still `format: 1`).
-- US-2.2 (#123, shipped, ADR 0018): a user toggle sets a sticky `source: user`; not-offered
+- US-2.2 (#123, shipped, ADR 0028): a user toggle sets a sticky `source: user`; not-offered
   features may be enabled by `user`/`loaded`. The core (`SetFeature`, `FeatureChoices`) returns values only, and every
   shown text is UI copy or bundle data (`summary`, `consequence`). Stage 5 is a minimal toggle list; `ui/src/chrome/ConfirmDialog.tsx` traps focus.
-- US-2.3 (#124, shipped, ADR 0019): `ApplyPreset` already re-applies; `POST /api/preset`
+- US-2.3 (#124, shipped, ADR 0029): `ApplyPreset` already re-applies; `POST /api/preset`
   has no side effects, so it is the preview too. Core `RoleChangeTo` diffs before/after; answers survive within a chart.
   The Review record of role changes is session state (`AppState.roleChanges`), not a profile field.
-- US-3.1 (#125, shipped, ADR 0020): `foundations:` in the bundle (id, type, default
+- US-3.1 (#125, shipped, ADR 0030): `foundations:` in the bundle (id, type, default
   template, targets with fn `tpl`/`join`/`copy`/`const`); `internal/render` turns answers into a sorted `Tree` with
   provenance, pins non-owned loaded keys. Answer ids are dotted (`domain.base`), open field id `answers.<id>`.
   A given answer overrides its default. `internal/render/provider_test.go` checks targets against `k3s/provider.yaml`
   with an exclusion table, where each row names the story that owns the leaf.
 - US-3.2 (#126, shipped): `did.method`/`did.value` foundations, the first L2 rule
   (`rules:` in the bundle, Go type `CheckRule` because `model.Rule` is `recognize:`; core package `internal/check`,
-  ADR 0021). Findings are warnings or errors, and only errors block `generate`. Of the 14 DID leaves in provider.yaml,
+  ADR 0031). Findings are warnings or errors, and only errors block `generate`. Of the 14 DID leaves in provider.yaml,
   only 4 are owned scalars. The rest sit in lists or JSON strings that other stories own. `dataSpaceConfig`/APISIX
   have no DID key.
-- US-3.3 (#127, shipped, ADR 0022): `dataspace.*` foundations in group `dataspace`
+- US-3.3 (#127, shipped, ADR 0032): `dataspace.*` foundations in group `dataspace`
   (new types `url`, `bool`, `credentialTypes`, the last a list answer). Only `tirAddress` renders (verifier
   `tirAddress`); the chart has no key for auto-registration or credential types, so they stay answers, read via core
   package `internal/dataspace`. Outbound HTTP (TIR check, descriptor import) lives only in `internal/server`, runs only
   on a button press, and goes through the swappable `Server.outbound` transport, so tests never reach the network.
-- US-3.4 (#128, shipped, ADR 0023): a pinned host is just a given `host.*` answer (no
+- US-3.4 (#128, shipped, ADR 0033): a pinned host is just a given `host.*` answer (no
   profile field); `render.HandSet` already lists them. New: `host.verifier`/`host.did`, a display-only `feature:` gate on
   foundations (render gating stays US-5.3), `render.DerivedDiff` (re-derived vs. *pinned, not updated*), and a `distinct`
   rule kind for the `host-collision` error. No path-prefix scheme: `<component>.<base>` only.
-- US-3.5 (#129, shipped, ADR 0024): `resources.profile` (group `platform`, default
+- US-3.5 (#129, shipped, ADR 0034): `resources.profile` (group `platform`, default
   `{{ .target.environment }}`, a reserved read-only ref) plus a bundle `resources:` table compiled into `Only` targets;
   `custom` renders nothing. A `memoryLimit` rule kind (with `when`) warns in production; `check.Evaluate` takes
   `render.Options`. Figures derive from PREREQUISITES.md#sizing (measured on 10.13.2).
-- US-3.6 (#130, shipped, ADR 0025): `proxy.{https,http,no}` and `ca.privateSecret`
+- US-3.6 (#130, shipped, ADR 0035): `proxy.{https,http,no}` and `ca.privateSecret`
   (group `egress`). Most targets are list elements, so the render gains keyed elements (`lists:` table with the chart's
   base elements), `each` targets (APISIX `proxy_opts` in existing routes only), `requires` and the reserved refs
   `target.release`/`target.namespace`. One PEM Secret, key `ca.crt`. Keycloak trusts it via `truststore-paths` (not
   `tls.truststore*`, which is inbound mTLS only). No option ever disables TLS verification.
-- US-4.1 (#131, shipped, ADR 0026): Stage 4's `infrastructure:` (dependency, three modes
+- US-4.1 (#131, shipped, ADR 0036): Stage 4's `infrastructure:` (dependency, three modes
   `bundled`/`cluster`/`external`, per-mode questions and targets) plus an `ingresses:` table, compiled into synthetic
   foundations `infra.<dep>.mode` / `infra.<dep>.<q>` with `When`-gated targets; `external` per-host Secret names
   `replaces` the host foundations' `tls[0].secretName`. Profile: `infrastructure: {<dep>: {mode, answers}}`.
   Synthetic foundations are in `CompiledFoundations()`, never in the Stage 3 `b.Foundations` list.
-- US-4.2 (#132, shipped, ADR 0027): `postgres`/`mongo` deps; a dependency's `components:` rows plus a mode's
+- US-4.2 (#132, shipped, ADR 0037): `postgres`/`mongo` deps; a dependency's `components:` rows plus a mode's
   `perComponent:` questions expand to `infra.<dep>.<q>.<row>` (gated `defaults`, `fixedDefaults`, display-only
   `features`). `external` asks host, port, database, user and an existing Secret per component, never a password
   (`internal/render/credentials_test.go`). Layout `perComponent`/`shared` (a role and schema each; Scorpio and
   IdentityHub keep their own databases). PostGIS is confirmed outside `bundled`; rule kinds `notEquals`, `componentUnset`.
-- US-4.3 (#133, shipped, ADR 0028): read-only cluster scan in `internal/cluster`
+- US-4.3 (#133, shipped, ADR 0038): read-only cluster scan in `internal/cluster`
   (GET-only transport, per-probe failure, release payloads decoded in memory only, errors as categories without
   URLs). Bundle `detect:` maps a probe to a mode; core `internal/detect`; profile `infrastructure.<dep>.source: detected`.
   The scan result is UI session state only (`session.scan`), never in the profile.
-- US-4.4 (#134, shipped, ADR 0029): bundle `install:` per cluster-wide dependency
+- US-4.4 (#134, shipped, ADR 0039): bundle `install:` per cluster-wide dependency
   (structured; `model.InstallSpec.Commands` composes the helm lines). PREREQUISITES.md § *Installing the operators
   once* is the reference and a test asserts the composed commands appear there verbatim. Core `internal/prerequisites`
   (`Missing`: mode `cluster` and probe not found, or no scan), `POST /api/prerequisites`. Nothing runs a command.
   Chart.yaml pins cert-manager `v1.21.3` (the doc said v1.21.2).
-- US-4.5 (#135, shipped, ADR 0030): deps `vault`/`otlp`/`keycloak` (`bundled` +
+- US-4.5 (#135, shipped, ADR 0040): deps `vault`/`otlp`/`keycloak` (`bundled` +
   `external`). Vault is token-only; it writes `vault.hashicorp.*` and the `fdsc-edc.common.config.vault.hashicorp.*` mirror and
   never `token`. OTLP has no chart headers key, so its Secret is a requirement only (`OTEL_EXPORTER_OTLP_HEADERS`). An
   external Keycloak is answers only plus `keycloak.enabled: false`, and its mode `excludes: [identity.issuer]`
   (computed, never stored). Core `internal/issuer` serves Stage 6. Requirement keys may be templates.
-- US-4.6 (#136, shipped, ADR 0031): core `internal/ownership` judges, from the scan
+- US-4.6 (#136, shipped, ADR 0041): core `internal/ownership` judges, from the scan
   (`ReleaseCharts` = every bundled chart, so Trust Anchors count) and the new `target.sharedCluster` answer, whether a
   `clusterWide` dependency's `bundled` mode is refused and why, and suggests a free namespace/release. The probe marks the
   target's own release `OwnRelease`; an own controller always keeps `bundled`. Rule kind `clusterWideOwner` (error);
   `check.Evaluate` and `POST /api/render` take the optional scan like `POST /api/prerequisites`. Fixed-name ClusterIssuers
   (`templates/cert-manager-issuer.yaml`) make `certManagerResources` cluster-wide too.
-- US-5.1 (#137, shipped, ADR 0032): `model.Feature` gains `suggests`/`conflicts`/`needs`/
+- US-5.1 (#137, shipped, ADR 0042): `model.Feature` gains `suggests`/`conflicts`/`needs`/
   `docs`/`since`/`removedIn`, placeholders `questions`/`secrets`, and `renders: [{path, value, whenDisabled, off}]`. `keys` stays the
   owned subtrees, and `renders` are the leaves written. A disabled feature writes nothing unless `whenDisabled: render`, and an excluded
   one never writes. New offer `required` (= matrix *Required*), always checked via `Offer.Recommends()`. `model.ChartKeys` checks every
   key against the schema, falling back to `values.yaml`/Chart.yaml conditions below open subcharts and for trust-anchor.
-- US-5.2 (#138, shipped, ADR 0033): pure core package `internal/resolve` (imports only
+- US-5.2 (#138, shipped, ADR 0043): pure core package `internal/resolve` (imports only
   `model`) closes a toggle over `requires` (transitive, cycle-safe) and `conflicts` and explains each change. Profile source
   `dependency`; `ToggleFeature` returns p unchanged plus the resolution until a change that turns features off is
   confirmed; `ApplyPreset` settles through the same resolver. Toggles never touch `answers`/`infrastructure`. A `needs`
   rule kind in `internal/check` reports an unmet dependency (no mode, no chart default) and links Stage 4; never switches a mode.
-- US-5.3 (#139, shipped, ADR 0034): feature `questions:` compile into synthetic answers
+- US-5.3 (#139, shipped, ADR 0044): feature `questions:` compile into synthetic answers
   `<feature>.<question>` (`copy` targets, `default` display-only, so an unanswered question writes no key). With a role,
   a target whose `features` holds an off feature is dropped from render and rules (only the `whenDisabled: render` switch
   stays). Core `internal/configuration` orders one Stage 6 page per enabled feature (`resolve.Graph.Order`) with status
   `defaults`/`incomplete`/`configured`.
-- US-5.4 (#140, planned, ADR 0035): question `inheritsFrom: <foundation id>` compiles to the derived default
+- US-5.4 (#140, planned, ADR 0045): question `inheritsFrom: <foundation id>` compiles to the derived default
   `{{ .<id> }}`, so render/`HandSet`/`DerivedDiff` treat it like a US-3.4 host: a given answer is the pin (no profile
   field), deleting it resets. An unanswered inherited question writes its key. `render.Pins` replaces `HandSet` as the
   one pin report (answer pins + loaded leaf pins). Bundle use: `identity.statuslist.serverDomain` ← `host.statusList`.
 
 ## Documentation
-
+- Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
+  relative link and `#anchor` in Markdown must resolve. `doc/README.md` keeps a
+  doctoc ToC between the `START doctoc`/`END doctoc` markers -- update it
+  when adding a heading.
 - Every architectural decision should be documented in the ADR format in the folder doc/adr
 - Every new/modified feature should be documented in the README.md or its corresponding markdown document in doc/
 
@@ -337,11 +347,112 @@ post-26.4 OID4VCI model. Hard-won gotchas (full detail in `doc/release-notes/10-
 - **Wallet preset + per-user VCs:** `keycloak.realm.wallets` (Lissi/EUDI clients);
   `wallets.issueCredentialsToUsers: true` auto-assigns realm VCs to declared users.
 
+## Consent Management (ticket-109)
+Migrated from the Prometheus-X consent-manager (Node, MongoDB, shared consent
+key, authority APISIX facade routes) to `dsc-consent-manager` (Java,
+PostgreSQL, validates VCVerifier JWTs itself; chart
+`oci://quay.io/fiware/helm-charts/dsc-consent-manager`, API base `/v1`,
+ports 8080 API / 9090 management).
+- Pieces: trust-anchor chart (manager, authority consent-facade,
+  NetworkPolicies, setup Job, DB); DSC chart only wires the provider side
+  (`consent-facade`, `consent-owner-resolver`) and has no `consentManagement`
+  key of its own.
+- The consent-manager's database comes from the Zalando operator
+  (`managedPostgres.config.databases`), which creates it on every sync, on a
+  fresh cluster and an existing volume alike. The setup Job only owns the two
+  Secrets (`consent-manager-env`, `consent-manager-signing-keys`); its
+  ServiceAccount and RBAC are optional
+  (`consentManagement.setup.serviceAccount` / `.rbac`).
+- k3s scenario: `k3s/consent-trust-anchor.yaml` (2nd DSC release
+  `consent-authority` in ns `trust-anchor`: keycloak issuer, VCVerifier
+  service `consent-manager`), `k3s/consent-trust-anchor-components.yaml`
+  (trust-anchor chart values), `k3s/consent-provider.yaml` (APISIX
+  consent-filter plugin, image `quay.io/seamware/consent-plugin`).
+  Run: `mvn clean deploy -Pconsent`; IT:
+  `mvn clean integration-test -Ptest,consent,consent-test`.
+- IT: `it/src/test/java/.../components/Consent{Environment,StepDefinitions}.java`,
+  `it/src/test/resources/it/consent_management.feature` (tag `@consent`).
+- Docs: `doc/CONSENT_MANAGEMENT.md`, ADR `doc/adr/0008` (which supersedes
+  `0001`-`0005`) + index `doc/adr/README.md`.
+- The consent-filter plugin source is NOT in this repo; only its tag and
+  route config live here.
+
+## Data Space Eventing (ticket-97 epic)
+- Docs: `doc/eventing/architecture.md` is the non-normative "how it works"
+  (§3 events, §4 trust, §5 delivery, §6 detection, §7-§9 attribution, reaction,
+  reconciliation); the decisions are ADRs 0010-0018, not a register in it. The
+  design-phase `ticket.md`/`questions.md` were removed in ticket-106.
+- Wire contract of record: FIWARE/contract-management `api/dataspace-events.yaml`
+  (`POST`/`OPTIONS /events`, `POST /subscriptions`,
+  `DELETE /subscriptions/{subscriptionId}`), code in `org.fiware.iam.dataspace.*`.
+  It wins over `specification.md`, which wins over `architecture.md`.
+- Interop spec: `doc/eventing/specification.md`.
+- Participant side in this chart (ticket-102): CM config lives at `contract-management.dataspace.events`
+  (Micronaut tree, kebab-case, verbatim). The CM subchart renders it into its own refreshable ConfigMap
+  (no `subPath`); the umbrella never templates it. Feature needs CM ≥ 3.5.4: 3.5.3 sends
+  `scopeType=DATASPACE_MEMBERSHIP`, which the TIL rejects with 400, and runs no reconciliation.
+- TIL `POST /issuer?scope=&scopeType=` -- `scopeType` enum is `dataspace-membership`.
+- APISIX routes are a subchart list (`decentralizedIam.odrlAuthorization.apisix.routes`): the
+  umbrella cannot inject a gated route, so the events route is a documented snippet.
+- CI runs `helm unittest` without `helm dependency build`: suites can only target `templates/`.
+- Trust anchor side (ticket-106): the publisher is the `contract-management` of the
+  `consent-authority` release (DSC chart, ns `trust-anchor`, identity `did:web:dataspace-authority.org`,
+  key secret `dataspace-authority.org-tls`, OperatorCredential in secret `vc-operator-credential`).
+- CM 3.5.4 publisher gotchas: chart `notification.enabled: false` does not disable notifications (set
+  env `NOTIFICATION_ENABLED=false`, copying the OTEL `additionalEnvVars` list); the TIR watcher reads
+  the Micronaut service `services.trusted-issuers-registry` (no URL key under `tir-watcher`); CM trusts
+  `X-Userinfo`, so `/subscriptions` needs a gateway route like `/events`. Management port 9090 serves
+  `POST /events` (manual publish, returns `subscriptions` count), `GET /participants-removed`
+  (report) and `POST /refresh`; there is no reconcile trigger (it runs once after
+  `participant-removed.reconcile.initial-delay`, then every `interval`).
+- IT: `StandardStepDefinitions`' `@Before("not @consent and not @eidas")` wipes the provider TIL;
+  every new tag must be excluded there. In-cluster, `*.127.0.0.1.nip.io` resolves to Traefik (coredns).
+
+## fdsc-edc 2.x multi-dataspace (ticket-202)
+- fdsc-edc 2.x runs `controlplane-dcp` as EDC virtual participant contexts,
+  with no legacy mode (no `fdsc.participants.*` means DSP returns 404).
+  `controlplane-oid4vc` is unchanged: keep its v3 management API and
+  `/api/dsp/2025-1`.
+- The fdsc-edc chart (umbrella pins `0.7.10`, appVersion 1.8.7) has no 2.x
+  chart published, so the image is pinned through
+  `fdsc-edc.common.deployment.image.tag: "2.1.1"` -- the oldest 2.x the DSP
+  flows work on. The chart has no keys for the new properties. Set them
+  via `fdsc-edc.deployment.dcp.config.additionalProperties`: a string rendered
+  without indent, so each continuation line needs exactly 4 leading spaces. A
+  per-deployment value replaces the `common` one (mergeOverwrite).
+- Context id = participant DID, so the IdentityHub STS alias
+  `<did>-sts-client-secret` is reused. DSP: `/api/dsp/<ctx>/<profile>/...`;
+  management: `.../v5beta/participants/<ctx>/...` with an OAuth2 JWT
+  (`edc.iam.oauth2.issuer`/`jwks.url`, scopes `management-api:*`).
+- Upstream reference: SEAMWARE/fdsc-edc `docs/multi-dataspace.md`.
+
+## TMForum storage backend (ticket-208)
+- Default: chart `tm-forum-api` image 2.x on Scorpio (`defaultConfig.ngsiLd.url`,
+  `GENERAL_NGSILD*` env). Opt-in: 3.x on PostgreSQL via values only -- the
+  subchart (0.19.7, appVersion 3.0.1) has no Postgres keys.
+- 3.x picks the backend by `MICRONAUT_ENVIRONMENTS` (`postgresql`|`scorpio`|`orion-ld`
+  + `in-memory`|`redis`); **none named = PostgreSQL**, and broker settings
+  without a named broker abort startup. The chart already renders
+  `MICRONAUT_ENVIRONMENTS=in-memory`; an `additionalEnvVars` entry comes later and wins.
+- Postgres env: `POSTGRES_HOST/PORT/DB/USER/PASSWORD`, `POSTGRES_POOL_*`; Flyway
+  creates schema `tmforum` (user must own the DB). Image tags:
+  `allInOne.image.tag` (k3s) and `defaultConfig.image.tag`.
+- `additionalEnvVars` is a list: overlays replace it whole, so restate the OTEL
+  entries; `[4]` is `OTEL_SDK_DISABLED` and is referenced by index in docs.
+- Plan and fact list: `IMPLEMENTATION_PLAN.md`.
+
 ## Important Files
 - `charts/data-space-connector/Chart.yaml` -- dependency graph (current
-  version 10.16.0).
+  version 10.24.6).
 - `charts/data-space-connector/values.yaml` -- ~4190-line config surface;
-  `grep -n '^[a-z]' values.yaml` lists the top-level sections.
+  top-level sections start at these approximate line numbers:
+  `decentralizedIam` (26), `scorpio` (268), `keycloak` (410),
+  `tm-forum-api` (1427), `rainbow` (1820), `contract-management` (1911),
+  `dataSpaceConfig` (2079), `managedMongo` (2133), `marketplace` (2152),
+  `fdsc-edc` (2362), `identityhub` (2973), `tracing` (3752),
+  `opentelemetry-collector` (3878), `consent-facade` (4134),
+  `consent-owner-resolver` (4161).
+- `charts/trust-anchor/Chart.yaml` -- trust-anchor chart (version 2.0.0).
 - `charts/data-space-connector/templates/_helpers.tpl` -- shared Helm
   partials (`dsc.labels`, `dsc.otel.*`, etc.).
 - `charts/data-space-connector/templates/identityhub-deployment.yaml` --
@@ -349,8 +460,8 @@ post-26.4 OID4VCI model. Hard-won gotchas (full detail in `doc/release-notes/10-
 - `charts/data-space-connector/templates/rainbow-deployment.yaml` --
   simpler deployment with init container pattern.
 - `pom.xml` + `it/` -- integration test harness.
-- `doc/release-notes/9-x.md` -- follow existing format when adding entries.
+- `doc/release-notes/10-x.md` -- follow existing format when adding entries.
 - `doc/deployment-integration/observability/README.md` -- OTEL tracing docs.
-- `doc/config-tool/TECH_STACK.md`, `doc/adr/0009-config-tool-stack.md` --
+- `doc/config-tool/TECH_STACK.md`, `doc/adr/0019-config-tool-stack.md` --
   config tool architecture, libraries, layout; `MOCKUPS.md` + `mockups/prototype.html`
   for screen layout and wording (take wording, not code, from the prototype).

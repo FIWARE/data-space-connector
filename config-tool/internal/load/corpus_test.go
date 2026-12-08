@@ -72,8 +72,18 @@ func TestCorpus(t *testing.T) {
 // monitoringFile replaces two of the env lists US-4.5's otlp external mode writes, with keys it does not write.
 const monitoringFile = "monitoring.yaml"
 
+// monitoringClassified are the only leaves of monitoringFile a target writes: the logic proxy's HTTPS_PROXY
+// element, which the egress proxy of US-3.6 writes. Its sibling elements and every otlp element stay unknown.
+var monitoringClassified = []string{
+	"marketplace.bizEcosystemLogicProxy.additionalEnvVars[2].name",
+	"marketplace.bizEcosystemLogicProxy.additionalEnvVars[2].value",
+}
+
+// monitoringAnswer is the answer monitoringClassified derives.
+const monitoringAnswer = "proxy.https"
+
 // TestLoadMonitoringClasses pins that the otlp elements leave monitoring.yaml's classes alone: the classifier only
-// touches elements whose key a target writes, and none of its env elements is one.
+// touches elements whose key a target writes, and of its env elements only the egress proxy's is one.
 func TestLoadMonitoringClasses(t *testing.T) {
 	embedded, err := model.Versions(bundles.FS)
 	if err != nil {
@@ -84,8 +94,18 @@ func TestLoadMonitoringClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := res.Report
-	if len(r.Owned) > 0 || len(r.Recognized) > 0 || len(r.Answers) > 0 {
-		t.Errorf("owned = %v, recognized = %v, answers = %v; want every leaf unknown", r.Owned, r.Recognized, r.Answers)
+	var owned []string
+	for _, e := range r.Owned {
+		owned = append(owned, e.Path)
+	}
+	if !slices.Equal(owned, monitoringClassified) {
+		t.Errorf("owned = %v, want %v", owned, monitoringClassified)
+	}
+	if len(r.Recognized) > 0 {
+		t.Errorf("recognized = %v, want none", r.Recognized)
+	}
+	if len(r.Answers) != 1 || r.Answers[0].ID != monitoringAnswer {
+		t.Errorf("answers = %v, want only %s", r.Answers, monitoringAnswer)
 	}
 	for _, e := range r.Unknown {
 		if e.Note != "" {

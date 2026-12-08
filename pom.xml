@@ -52,8 +52,12 @@
              when it mounts something a later release creates -->
         <deploy.trustAnchor.args></deploy.trustAnchor.args>
         <deploy.consentAuthority.values></deploy.consentAuthority.values>
+        <!-- the same switch for the template path, which only takes a skip flag -->
+        <deploy.consentAuthority.template.skip>true</deploy.consentAuthority.template.skip>
         <deploy.provider.values>${main.basedir}/k3s/provider.yaml</deploy.provider.values>
         <deploy.consumer.values>${main.basedir}/k3s/consumer.yaml</deploy.consumer.values>
+        <!-- manifests applied in the provider namespace before its release (Secrets, volumes) -->
+        <deploy.provider.manifests>${main.basedir}/k3s/provider</deploy.provider.manifests>
         <deploy.prometheus.values></deploy.prometheus.values>
         <deploy.gaiaxInfra>false</deploy.gaiaxInfra>
         <!-- the same switch for the k3s-maven-plugin, which only takes a skip flag -->
@@ -244,6 +248,21 @@
                             <additionalArguments>--name-template=consumer --namespace=consumer --include-crds -f ${deploy.consumer.values} --skip-tests</additionalArguments>
                         </configuration>
                     </execution>
+                    <!-- the consent authority, a second connector release in the trust-anchor
+                         namespace; switched on by the `consent` and `eventing` profiles -->
+                    <execution>
+                        <id>template-consent-authority</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>template</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${deploy.consentAuthority.template.skip}</skip>
+                            <templateGenerateName>true</templateGenerateName>
+                            <templateOutputDir>${project.build.directory}/rendered/participants/consent-authority</templateOutputDir>
+                            <additionalArguments>--name-template=consent-authority --namespace=trust-anchor --include-crds -f ${deploy.consentAuthority.values} --skip-tests</additionalArguments>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>
@@ -358,7 +377,7 @@
                         </goals>
                         <configuration>
                             <skipApply>${deploy.template.skip}</skipApply>
-                            <manifests>${main.basedir}/k3s/provider</manifests>
+                            <manifests>${deploy.provider.manifests}</manifests>
                         </configuration>
                     </execution>
                     <execution>
@@ -454,6 +473,7 @@
                                     <env key="TRUST_ANCHOR_ARGS" value="${deploy.trustAnchor.args}" />
                                     <env key="CONSENT_AUTHORITY_VALUES" value="${deploy.consentAuthority.values}" />
                                     <env key="PROVIDER_VALUES" value="${deploy.provider.values}" />
+                                    <env key="PROVIDER_MANIFESTS" value="${deploy.provider.manifests}" />
                                     <env key="CONSUMER_VALUES" value="${deploy.consumer.values}" />
                                     <env key="PROMETHEUS_VALUES" value="${deploy.prometheus.values}" />
                                     <env key="GAIA_X_INFRA" value="${deploy.gaiaxInfra}" />
@@ -517,36 +537,19 @@
             <properties>
                 <deploy.skip>false</deploy.skip>
                 <deploy.trustAnchor.values>${main.basedir}/k3s/trust-anchor.yaml,${main.basedir}/k3s/consent-trust-anchor-components.yaml</deploy.trustAnchor.values>
-                <!-- the consent components of the trust anchor mount secrets that the
-                     consent-authority release creates, and consent-authority needs the TIR
-                     and the consent-manager secret of the trust anchor. Do not wait for the
-                     trust anchor here; deploy.sh waits for every release at the end. -->
+                <!-- the consent-facade of the trust anchor mounts secrets that the
+                     consent-authority release creates, and the consent-manager only gets
+                     Ready once that release's verifier serves discovery and JWKS, while
+                     consent-authority needs the TIR of the trust anchor. Do not wait for the
+                     trust anchor here; deploy.sh waits for every release at the end. The
+                     consent-manager's setup Job waits for the trust anchor's own Postgres. -->
                 <deploy.trustAnchor.args>--wait=false</deploy.trustAnchor.args>
                 <deploy.consentAuthority.values>${main.basedir}/k3s/consent-trust-anchor.yaml</deploy.consentAuthority.values>
+                <deploy.consentAuthority.template.skip>${deploy.template.skip}</deploy.consentAuthority.template.skip>
                 <deploy.provider.values>${main.basedir}/k3s/provider.yaml,${main.basedir}/k3s/consent-provider.yaml</deploy.provider.values>
             </properties>
             <build>
                 <plugins>
-                    <plugin>
-                        <groupId>io.kokuwa.maven</groupId>
-                        <artifactId>helm-maven-plugin</artifactId>
-                        <executions>
-                            <!-- template path: the consent authority, applied with the participants -->
-                            <execution>
-                                <id>template-consent-authority</id>
-                                <phase>package</phase>
-                                <goals>
-                                    <goal>template</goal>
-                                </goals>
-                                <configuration>
-                                    <skip>${deploy.template.skip}</skip>
-                                    <templateGenerateName>true</templateGenerateName>
-                                    <templateOutputDir>${project.build.directory}/rendered/participants/consent-authority</templateOutputDir>
-                                    <additionalArguments>--name-template=consent-authority --namespace=trust-anchor --include-crds -f ${deploy.consentAuthority.values} --skip-tests</additionalArguments>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-compiler-plugin</artifactId>
@@ -564,6 +567,30 @@
                     </plugin>
                 </plugins>
             </build>
+        </profile>
+        <profile>
+            <!-- Local deploy of the data space eventing scenario: the consent deployment of the
+                 trust anchor plus the event publisher, the contract-management of the
+                 consent-authority release (k3s/eventing-trust-anchor.yaml), which announces the
+                 participants removed from the TIR. See doc/eventing/. Like the other scenario
+                 profiles it only selects values files and is combined with `local`:
+                 `mvn clean deploy -Plocal,eventing`.
+                 Not combinable with `consent`: this profile is declared later and overrides the
+                 values files that `consent` sets, without notice. -->
+            <id>eventing</id>
+            <properties>
+                <!-- the authority APISIX reads the consent-manager secret of the trust anchor's
+                     consent components, so the trust anchor is deployed as in `consent`,
+                     without waiting for it (see there) -->
+                <deploy.trustAnchor.values>${main.basedir}/k3s/trust-anchor.yaml,${main.basedir}/k3s/consent-trust-anchor-components.yaml</deploy.trustAnchor.values>
+                <deploy.trustAnchor.args>--wait=false</deploy.trustAnchor.args>
+                <deploy.consentAuthority.values>${main.basedir}/k3s/consent-trust-anchor.yaml,${main.basedir}/k3s/eventing-trust-anchor.yaml</deploy.consentAuthority.values>
+                <deploy.consentAuthority.template.skip>${deploy.template.skip}</deploy.consentAuthority.template.skip>
+                <!-- listener + subscriber at both participants. The consumer needs the set with
+                     contract-management, gateway, verifier and TIL, as in `central`. -->
+                <deploy.provider.values>${main.basedir}/k3s/provider.yaml,${main.basedir}/k3s/eventing-provider.yaml</deploy.provider.values>
+                <deploy.consumer.values>${main.basedir}/k3s/consumer.yaml,${main.basedir}/k3s/consumer-auth.yaml,${main.basedir}/k3s/consumer-tmf.yaml,${main.basedir}/k3s/eventing-consumer.yaml</deploy.consumer.values>
+            </properties>
         </profile>
         <profile>
             <id>eidas</id>
@@ -627,26 +654,59 @@
                      it itself on the helm-install path -->
                 <deploy.gaiaxInfra.skip>${deploy.template.skip}</deploy.gaiaxInfra.skip>
             </properties>
+        </profile>
+        <!-- The reference profiles (charts/*/examples), deployed as a user deploys them: their
+             placeholders filled in with the values of k3s/reference/*.env, plus the local test
+             plumbing of k3s/reference/*-local.yaml. The provider runs with the marketplace. -->
+        <profile>
+            <id>reference</id>
+            <properties>
+                <deploy.reference.dir>${main.basedir}/target/reference</deploy.reference.dir>
+                <deploy.trustAnchor.values>${deploy.reference.dir}/trust-anchor.yaml</deploy.trustAnchor.values>
+                <deploy.provider.values>${deploy.reference.dir}/provider.yaml,${deploy.reference.dir}/provider-marketplace.yaml,${main.basedir}/k3s/reference/provider-local.yaml</deploy.provider.values>
+                <deploy.consumer.values>${deploy.reference.dir}/consumer.yaml,${main.basedir}/k3s/reference/consumer-local.yaml</deploy.consumer.values>
+                <deploy.provider.manifests>${main.basedir}/k3s/reference/provider</deploy.provider.manifests>
+            </properties>
             <build>
                 <plugins>
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-antrun-plugin</artifactId>
-                        <version>1.8</version>
                         <executions>
                             <execution>
-                                <id>prepare-gaia-x</id>
-                                <phase>generate-test-sources</phase>
+                                <id>fill-reference-profiles</id>
+                                <phase>generate-resources</phase>
                                 <goals>
                                     <goal>run</goal>
                                 </goals>
                                 <configuration>
-                                    <tasks>
-                                        <exec executable="/bin/bash">
-                                            <arg value="${main.basedir}/helpers/certs/generate-certs.sh" />
-                                            <arg value="${main.basedir}/k3s" />
+                                    <skip>${deploy.skip}</skip>
+                                    <target>
+                                        <exec executable="/bin/bash" failonerror="true">
+                                            <arg value="${main.basedir}/k3s/reference/fill-placeholders.sh" />
+                                            <arg value="${main.basedir}/k3s/reference/trust-anchor.env" />
+                                            <arg value="${main.basedir}/charts/trust-anchor/examples/trust-anchor.yaml" />
+                                            <arg value="${deploy.reference.dir}/trust-anchor.yaml" />
                                         </exec>
-                                    </tasks>
+                                        <exec executable="/bin/bash" failonerror="true">
+                                            <arg value="${main.basedir}/k3s/reference/fill-placeholders.sh" />
+                                            <arg value="${main.basedir}/k3s/reference/provider.env" />
+                                            <arg value="${main.basedir}/charts/data-space-connector/examples/provider.yaml" />
+                                            <arg value="${deploy.reference.dir}/provider.yaml" />
+                                        </exec>
+                                        <exec executable="/bin/bash" failonerror="true">
+                                            <arg value="${main.basedir}/k3s/reference/fill-placeholders.sh" />
+                                            <arg value="${main.basedir}/k3s/reference/provider.env" />
+                                            <arg value="${main.basedir}/charts/data-space-connector/examples/provider-marketplace.yaml" />
+                                            <arg value="${deploy.reference.dir}/provider-marketplace.yaml" />
+                                        </exec>
+                                        <exec executable="/bin/bash" failonerror="true">
+                                            <arg value="${main.basedir}/k3s/reference/fill-placeholders.sh" />
+                                            <arg value="${main.basedir}/k3s/reference/consumer.env" />
+                                            <arg value="${main.basedir}/charts/data-space-connector/examples/consumer.yaml" />
+                                            <arg value="${deploy.reference.dir}/consumer.yaml" />
+                                        </exec>
+                                    </target>
                                 </configuration>
                             </execution>
                         </executions>

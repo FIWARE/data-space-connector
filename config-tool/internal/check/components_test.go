@@ -137,7 +137,7 @@ func TestNotEquals(t *testing.T) {
 }
 
 // TestUnrecordedFeatureCounts: an unrecorded feature the role recommends or requires (a profile of an older bundle
-// revision) counts as on, as in Stage 5 and the render, so its component still needs a database host (ADR 0032).
+// revision) counts as on, as in Stage 5 and the render, so its component still needs a database host (ADR 0042).
 func TestUnrecordedFeatureCounts(t *testing.T) {
 	const (
 		rule           = "postgres-host-unresolved"

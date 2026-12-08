@@ -1,4 +1,4 @@
-/** Stage 4's detection panel: the read-only cluster scan, its findings and the degraded paths (ADR 0028). */
+/** Stage 4's detection panel: the read-only cluster scan, its findings and the degraded paths (ADR 0038). */
 import { ProbeId, ProbeStatus, type ProbeResult, type ScanResult } from '../api/scan'
 import { INFRA_SOURCE_DETECTED, INFRA_SOURCE_REFUSED } from '../state/answers'
 import { useStore } from '../state/context'
@@ -69,7 +69,7 @@ export function ScanPanel() {
   const { state } = useStore()
   const scanKey = scanKeyOf(state.answers, state.session)
   const key = 'key' in scanKey ? scanKey.key : undefined
-  // Stage 4 applies the scan's suggestions through ownership, which merges them with the refusals (ADR 0031).
+  // Stage 4 applies the scan's suggestions through ownership, which merges them with the refusals (ADR 0041).
   const rescan = useScan(key)
   const scan = key && scannedFor(state.session.scan, key) ? state.session.scan : undefined
   const cluster = !('blocker' in scanKey) || (scanKey.blocker !== ScanBlocker.File && scanKey.blocker !== ScanBlocker.NoTarget)

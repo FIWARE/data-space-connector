@@ -1,4 +1,4 @@
-/** Stage 4's ownership answer: refused cluster-wide dependencies and the suggestions that select `cluster` (ADR 0031). */
+/** Stage 4's ownership answer: refused cluster-wide dependencies and the suggestions that select `cluster` (ADR 0041). */
 import { useEffect, useRef, useState } from 'react'
 import { fetchOwnership, type Ownership } from '../api/ownership'
 import { toProfile } from '../api/profile'

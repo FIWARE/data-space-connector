@@ -20,7 +20,7 @@ export interface PinEdit {
 
 /**
  * The derived value with its badge and an edit button while no answer is given, else `editor` with the pinned badge,
- * the value a reset returns to and the reset button (ADR 0023, 0035). `set('')` drops the answer.
+ * the value a reset returns to and the reset button (ADR 0033, 0045). `set('')` drops the answer.
  * Only a value that differs from the derived one becomes an answer, so the field keeps following its source.
  * `id` is the element of both the editor's input and the shown value; `source` sits next to the value in both views.
  */

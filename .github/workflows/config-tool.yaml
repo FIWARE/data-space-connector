@@ -104,7 +104,7 @@ jobs:
       - name: helm template
         run: DSC_CONFIG_REQUIRE_HELM=1 go test ./internal/trial -run TestRenderedValuesTemplate -v
 
-  # One job for all five targets, so CI and `make cross` share the target list and ldflags (ADR 0011).
+  # One job for all five targets, so CI and `make cross` share the target list and ldflags (ADR 0021).
   build:
     needs: test
     runs-on: ubuntu-latest

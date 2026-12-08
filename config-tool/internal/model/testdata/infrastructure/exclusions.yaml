@@ -1,4 +1,4 @@
-# Exclusions and omissions (ADR 0030): issuer gates the keycloak dependency, whose external mode excludes it and so
+# Exclusions and omissions (ADR 0040): issuer gates the keycloak dependency, whose external mode excludes it and so
 # also wallets (requires issuer) and eidas (requires wallets); vault, gated on wallets, has an external mode that omits
 # host.vault, and one of whose bundled targets carries tracing of its own. certs writes per ingress, so its keycloak row's items carry the owner host.keycloak's issuer too.
 chart: data-space-connector

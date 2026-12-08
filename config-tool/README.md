@@ -28,7 +28,7 @@ CI (`.github/workflows/config-tool.yaml`) runs the lint, tests and build, `make 
 smoke test on every change under `config-tool/`, and compiles the window build without blocking.
 
 Release binaries are pure Go and open a browser tab. The native window is the opt-in `wails`
-build tag ([ADR 0011](../doc/adr/0011-config-tool-window-build-tag.md)); build it on the target
+build tag ([ADR 0021](../doc/adr/0021-config-tool-window-build-tag.md)); build it on the target
 OS with its webview SDK (`libwebkit2gtk-4.1-dev` on Linux) and, except on Windows, CGO. When Wails
 reports a failed start (an error, or a panic such as no display), the binary says so on stderr
 and opens a browser tab instead; some Wails start-up failures exit the process on their own. The
@@ -62,7 +62,7 @@ renders over it like the GUI. As on reopening the profile in the GUI, a changed 
 and a missing or broken one gives a warning and renders the answers alone. It then renders the answers, so bundle and profile errors surface, and
 prints every [finding](#rules-and-findings) to stderr (`warning: Stage 3 Foundations, answers.did.method: ...`), fails
 on an error finding only, and otherwise stops with "writing values.yaml lands with US-7.1". An existing output file is refused until the render
-epic decides how rendered keys merge with overrides (ADR 0015).
+epic decides how rendered keys merge with overrides (ADR 0025).
 
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
 [local trial](#try-it-locally).
@@ -93,7 +93,7 @@ epic decides how rendered keys merge with overrides (ADR 0015).
   panel: *Check* (one GET to the TIR address) and *Import* (one GET of a data space's descriptor). Both live in
   `internal/server`, take the proxy from `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`, time out after 10 s and never put the
   URL into an error. The import reads at most 64 KiB and follows up to 5 redirects, none that changes the scheme
-  ([ADR 0022](../doc/adr/0022-config-tool-data-space-parameters.md#8-outbound-calls)). With no button pressed the tool
+  ([ADR 0032](../doc/adr/0032-config-tool-data-space-parameters.md#8-outbound-calls)). With no button pressed the tool
   works offline.
 
 ## Package layout
@@ -105,21 +105,21 @@ internal/cli        front end: cobra commands
 internal/launcher   front end: browser tab, or the window under the wails tag
 internal/version    core: build identity stamped through -ldflags
 internal/model      core: question-model bundles per chart version
-internal/profile    core: the answer set and its .dscprofile.yaml format (ADR 0015)
+internal/profile    core: the answer set and its .dscprofile.yaml format (ADR 0025)
 internal/atomicfile core: temp-file-and-rename writes that keep the file mode
-internal/cluster    core: kube context names from kubeconfig files, and the read-only cluster scan (ADR 0028)
-internal/detect     core: scan findings to Stage 4 mode suggestions, from the bundle's detect: (ADR 0028)
-internal/prerequisites core: missing cluster-wide prerequisites and their install commands, never run (ADR 0029)
-internal/ownership  core: who may bundle a cluster-wide operator, target collisions and free names (ADR 0031)
-internal/render     core: answers to a values tree with provenance, fan-out and diff (ADR 0020)
+internal/cluster    core: kube context names from kubeconfig files, and the read-only cluster scan (ADR 0038)
+internal/detect     core: scan findings to Stage 4 mode suggestions, from the bundle's detect: (ADR 0038)
+internal/prerequisites core: missing cluster-wide prerequisites and their install commands, never run (ADR 0039)
+internal/ownership  core: who may bundle a cluster-wide operator, target collisions and free names (ADR 0041)
+internal/render     core: answers to a values tree with provenance, fan-out and diff (ADR 0030)
 internal/roundtrip  core: parse / classify / merge / write of a values.yaml, byte-preserving
 internal/load       core: owned / recognized / unknown classification and the load report
-internal/check      core: L2 rules of the bundle into warnings and blocking errors (ADR 0021)
-internal/dataspace  core: data space descriptor parse and import preview, credential types for later stories (ADR 0022)
+internal/check      core: L2 rules of the bundle into warnings and blocking errors (ADR 0031)
+internal/dataspace  core: data space descriptor parse and import preview, credential types for later stories (ADR 0032)
 internal/validate   core: values against the chart's schema
 internal/trial      core: local trial descriptor, rendered outputs, production warnings, all-or-nothing write
 model/<version>/    question-model bundles, embedded
-trial/              local trial descriptor and k3s/ values copies, embedded (ADR 0016)
+trial/              local trial descriptor and k3s/ values copies, embedded (ADR 0026)
 ui/                 React/TypeScript SPA, built into ui/dist and embedded
 ```
 
@@ -131,7 +131,7 @@ when one does (directly; client-go pulls it in transitively).
 `internal/roundtrip` loads a `values.yaml` and writes it back byte for byte: comments, blank
 lines, quoting, anchors, indentation, a BOM, CRLF and a missing final newline all stay. Edits are
 byte patches over the source, and `Write` re-parses its own output and returns
-`ErrPatchVerification` instead of a wrong file ([ADR 0013](../doc/adr/0013-config-tool-roundtrip-byte-patches.md)).
+`ErrPatchVerification` instead of a wrong file ([ADR 0023](../doc/adr/0023-config-tool-roundtrip-byte-patches.md)).
 The only generated part is the header, `# Generated by dsc-config <version> for chart <version>
 from <profile> — profile hash <hash>` plus one fixed line; a loaded header is kept as it is
 until a new one is set. `Merge` deep-merges overrides; a map over a key inherited through `<<`
@@ -146,7 +146,7 @@ every `k3s/*.yaml` and both charts' `values.yaml`, and edits each of their scala
 *Open an existing values.yaml* on S0 uploads the chosen file's bytes, never a path or decoded
 text, to `POST /api/load?name=<basename>`. The body is capped at 8 MiB (413 above it), and a file
 `roundtrip` refuses gives 422. `internal/load` classifies every leaf in this order
-([ADR 0014](../doc/adr/0014-config-tool-load-classification.md)):
+([ADR 0024](../doc/adr/0024-config-tool-load-classification.md)):
 
 - **owned**: under a `# dsc-config:owned <id>[,<id>...]` marker. The marker sits in the head
   comment of a mapping key and owns that key's subtree and the following siblings, until a blank
@@ -180,14 +180,14 @@ latest load in memory as the overrides layer, and a saved [profile](#profiles) r
 load itself writes nothing to disk.
 
 Derived answers of stage `foundations` (today the TIR address, recognized at the verifier's `tirAddress`) are
-seeded into the profile as given answers (`load.SeedAnswers`, ADR 0022 Decision 7): the UI copies them from the report
+seeded into the profile as given answers (`load.SeedAnswers`, ADR 0032 Decision 7): the UI copies them from the report
 on load, and `POST /api/profile/open` seeds the profile it returns. An answer the profile already holds always wins.
 The value then lives in the saved `.dscprofile.yaml`, so the CLI sees it too. A profile saved by an earlier build lacks
 it, and a CLI `generate` on it stops at the TIR rule (see [Rules and findings](#rules-and-findings)) until the profile
 is opened and saved once in the GUI.
 
 A seeded value of an [inherited question](#inherited-fields) that equals the value it inherits would pin nothing, so it
-is not seeded ([ADR 0035](../doc/adr/0035-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
+is not seeded ([ADR 0045](../doc/adr/0045-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
 `render.InheritedAnswers` alone decides this. It judges only the answers the seed adds, against the merged answers, so
 a saved override always survives open. `POST /api/load` marks those report answers `inherited: true`, judged against
 the file's own answers, and the UI skips them on a fresh load only. A root-change re-read seeds every answer not given
@@ -197,7 +197,7 @@ sources resolve.
 ## Profiles
 
 A `.dscprofile.yaml` is the tool's whole state: the answers, the open questions and a reference to
-the values file the overrides came from ([ADR 0015](../doc/adr/0015-config-tool-profile.md)).
+the values file the overrides came from ([ADR 0025](../doc/adr/0025-config-tool-profile.md)).
 `internal/profile` encodes it from Go structs, unlike a `values.yaml`, which goes through
 `internal/roundtrip`. The output is deterministic: fixed key order, `open` sorted, 2-space indent,
 no timestamp and no tool version, so saving twice without a change gives the same bytes. Comments
@@ -292,7 +292,7 @@ A configuration without a role has one open question on Role.
 
 ## Roles
 
-Stage 2 offers five presets ([ADR 0017](../doc/adr/0017-config-tool-role-presets.md)): **Consumer**,
+Stage 2 offers five presets ([ADR 0027](../doc/adr/0027-config-tool-role-presets.md)): **Consumer**,
 **Provider** and **Consumer + Provider** deploy `data-space-connector`, **Operator** deploys `trust-anchor`, and
 **Custom** deploys `data-space-connector` with nothing recommended. A role rates each catalogue feature:
 `required` (on, a component the role guide's matrix marks *Required*), `recommended` (on), `available` (off) or
@@ -326,7 +326,7 @@ group ids in display order, for a target. `POST /api/preset` takes `profile`,
   request.
 - **User toggles win over both** and survive a role switch within the chart. A chart switch drops them, and the
   notice names them (`chartSwitch.droppedChoices`).
-- **The preset settles over `requires` and `conflicts`** ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)).
+- **The preset settles over `requires` and `conflicts`** ([ADR 0043](../doc/adr/0043-config-tool-feature-resolution.md)).
   User entries and every loaded toggle, also an unrecorded not-offered `false`, are fixed and never moved; what the
   settle moves is recorded as `source: dependency`. A `dependency` entry that differs from the loaded file's value is
   a confirmed override from Stage 5 and is kept and fixed across the re-apply; every other one is re-derived. A
@@ -334,14 +334,14 @@ group ids in display order, for a target. `POST /api/preset` takes `profile`,
 - **Answers survive a role change within the chart**, also those of a feature that goes off. A chart switch keeps
   the target fields except chart and version, every open-question mark, and the answers a `recognize:` rule of the
   old bundle places in Target or Foundations (by a `recognize:` rule or its `foundations:`) that the new bundle also
-  declares in `foundations:` (ADR 0020 §9); a dropped answer loses its open-question mark too. `chartSwitch.carriedAnswers` and `chartSwitch.droppedAnswers` list the
+  declares in `foundations:` (ADR 0030 §9); a dropped answer loses its open-question mark too. `chartSwitch.carriedAnswers` and `chartSwitch.droppedAnswers` list the
   answer ids it kept and dropped, sorted.
 - **`change` summarises a role change** when the request profile already has a role (null on the first pick):
   `enabled` and `disabled` list the features whose effective state flips, and `kept` lists the user, loaded and
   dependency toggles that keep it, each with its `source`. `resolved` lists the settle's changes
   (`{feature, on, because, relation}`), which the summary words as *X turned on because Y needs it*. It holds ids only, in catalogue order. The effective state is the
   one Stage 5 shows: the recorded state, else the role's preset value. The call writes no server state, so the UI
-  sends it again as the preview of a change ([ADR 0019](../doc/adr/0019-config-tool-role-change.md)).
+  sends it again as the preview of a change ([ADR 0029](../doc/adr/0029-config-tool-role-change.md)).
 
 Changing the role of a configuration that already has one asks first. The dialog shows the summary under *Turns
 on*, *Turns off* and *Kept as they are* (with "you set it" or "from your values.yaml"), and for a chart switch
@@ -357,7 +357,7 @@ applies the same revision rules to it.
 
 ## Foundations (Stage 3)
 
-Stage 3 asks the cross-cutting answers of the target's bundle once ([ADR 0020](../doc/adr/0020-config-tool-foundations-render.md)).
+Stage 3 asks the cross-cutting answers of the target's bundle once ([ADR 0030](../doc/adr/0030-config-tool-foundations-render.md)).
 A foundation's `group` picks its panel. *Organization* holds the display name and the DID, *Data space* the data
 space's parameters (below), *Network* `domain.base` and the hosts derived from it, with a link to the resolve-inside-the-cluster prerequisite,
 *Platform* the resource profile and *Egress* the forward proxy and the private CA (both below).
@@ -367,7 +367,7 @@ components* button that lists its targets. Every answer change renders the profi
 edit, with a hand-edited leaf of the loaded file flagged *pinned, not updated* next to its kept and would-be value.
 
 A host derives as `<component>.<base>`, and `host.did` (the DID document host) as the base itself. Every host can be
-overridden ([ADR 0023](../doc/adr/0023-config-tool-pinned-hosts.md)). *Edit* opens the input, and a text that differs
+overridden ([ADR 0033](../doc/adr/0033-config-tool-pinned-hosts.md)). *Edit* opens the input, and a text that differs
 from the derived value pins the host: it becomes a given answer in the profile, shows a `pinned` badge and keeps its
 value when the base domain changes. *Reset to derived* drops the answer and shows the derived value again. Pinning
 needs no profile field, so it survives save and open. After a base change the diff lists the *Re-derived* answers
@@ -385,7 +385,7 @@ the method drops a hand-set DID of the other method. The DID reaches the verifie
 issuer and the `fdsc-edc.common` participant, issuer, STS client and holder ids; [FEATURE_MODEL.md](../doc/config-tool/FEATURE_MODEL.md#cross-cutting-values)
 lists the DID keys left to other stories.
 
-The *Data space* panel holds three answers ([ADR 0022](../doc/adr/0022-config-tool-data-space-parameters.md)):
+The *Data space* panel holds three answers ([ADR 0032](../doc/adr/0032-config-tool-data-space-parameters.md)):
 
 - `dataspace.tirAddress` (type `url`): the Trust Anchor's TIR. It is the only one that renders, to the verifier's
   `decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress`. *Check* sends one GET to it and shows
@@ -416,14 +416,14 @@ empty preview today, which says so and asks for the values by hand. `POST /api/d
 returns `{status, httpStatus?, error?}`; the import takes `{url, profile}` and returns `{url, preview}`, with 502 when
 the fetch or the parse fails.
 
-The *Platform* panel asks `resources.profile` (`development`, `production` or `custom`; [ADR 0024](../doc/adr/0024-config-tool-resource-profile.md)).
+The *Platform* panel asks `resources.profile` (`development`, `production` or `custom`; [ADR 0034](../doc/adr/0034-config-tool-resource-profile.md)).
 It derives from Stage 1's environment and stays pending while no environment is chosen. Picking another profile pins it,
 and *Reset to derived* follows the environment again. Below the choice, a table shows the requests and limits the
 resolved profile sets on Keycloak, Scorpio, the TMForum API, the Trusted Issuers List and contract-management, with
 the chart version the figures were measured on and a link to the [sizing guidance](../doc/deployment-integration/roles/PREREQUISITES.md#sizing).
 `custom` sets nothing, so the chart's defaults stay in force.
 
-The *Egress* panel declares the forward proxy and the private CA once ([ADR 0025](../doc/adr/0025-config-tool-proxy-and-private-ca.md)).
+The *Egress* panel declares the forward proxy and the private CA once ([ADR 0035](../doc/adr/0035-config-tool-proxy-and-private-ca.md)).
 Each component gets them through its own mechanism: the verifier, Keycloak, the marketplace logic proxy, the
 vc-operator and APISIX. Contract Management gets the private CA too, but no proxy.
 
@@ -477,7 +477,7 @@ or two targets on one path (except the table's `Only` targets, below) fails to l
 `answers.<id>` for them. `internal/render/provider_test.go` measures the targets against `k3s/provider.yaml`: every
 leaf that carries the domain is a target or a row of an exclusion table naming the story that owns it.
 
-Lists that other stories also fill take keyed elements instead ([ADR 0025](../doc/adr/0025-config-tool-proxy-and-private-ca.md)):
+Lists that other stories also fill take keyed elements instead ([ADR 0035](../doc/adr/0035-config-tool-proxy-and-private-ca.md)):
 `{path, element: {key, value}}` writes the one element whose `name` is `key`, into a list declared in the top-level
 `lists:` table with its key field, the fields that must stay `unique` (`mountPath`) and the chart's `base` elements.
 The render keeps the loaded elements, replaces the owned ones in place and appends the missing ones; without a loaded
@@ -521,7 +521,7 @@ render, and `secrets` (`{namespace, name, keys, purpose}`, from `requirements.Se
 derives from other answers and whose value moved since the previous render: `rederived` (`{id, before, after}`, not
 given) and `pinned` (`{id, kept, before, after}`, given, so kept), each with its `label` and `stage`. Its baseline is
 dropped on a load, a profile open, a source change and a model change, which return empty lists. `pins`
-(`render.Pins`, ADR 0035) lists the answer pins in `FoundationOrder` and then the leaf pins in tree order, each
+(`render.Pins`, ADR 0045) lists the answer pins in `FoundationOrder` and then the leaf pins in tree order, each
 `{kind: answer|leaf, id|path, value, inherited, sources, foundation, label, stage}`, with every source as
 `{id, label, stage}`. An answer pin is a given answer of a foundation whose default reads other answers (`infra.*`
 excluded); `sources` holds those refs, reserved ones and condition ids included, so an answered `resources.profile`
@@ -529,11 +529,11 @@ is a pin of `target.environment`. A leaf pin's `sources` are the answers its tar
 pins skip a foundation the render silences (every one of its targets dropped by a feature gate); its answer stays
 given. The diff groups `added`, `changed`, `removed` and `pinned` entries by foundation, against the
 previous render of the same source. A load, a profile open or a render of another source resets that baseline. A
-pinned leaf is reported only when its rendered value changes (ADR 0020 §7-8).
+pinned leaf is reported only when its rendered value changes (ADR 0030 §7-8).
 
 ### Rules and findings
 
-A bundle's `rules:` are L2 checks across answers ([ADR 0021](../doc/adr/0021-config-tool-l2-rules.md)). Each rule has
+A bundle's `rules:` are L2 checks across answers ([ADR 0031](../doc/adr/0031-config-tool-l2-rules.md)). Each rule has
 an `id`, a `severity` (`warning` or `error`), the `stage` and open `field` it points at, `when` conditions
 (`{field, equals}`, all must hold, read on the resolved answers so a derived default counts), a `message` and a `doc`
 path. Core package `internal/check` evaluates them into findings. Stage 3 shows a finding under its field, Review lists
@@ -541,24 +541,24 @@ it with a link back, and `generate` prints it. A warning never blocks; only an e
 
 A `when` may also address a feature as `features.<feature id>` with `equals: "on"` or `"off"`, and may use
 `unset: true` instead of `equals`, which holds while the resolved answer, given or derived, is absent. Each condition
-has exactly one of `equals` and `unset` (ADR 0022 Decision 6).
+has exactly one of `equals` and `unset` (ADR 0032 Decision 6).
 
-Two more rule kinds, each used instead of `field` and `when` ([ADR 0023](../doc/adr/0023-config-tool-pinned-hosts.md)).
+Two more rule kinds, each used instead of `field` and `when` ([ADR 0033](../doc/adr/0033-config-tool-pinned-hosts.md)).
 `distinct: {prefix}` is an error per pair of foundations under the prefix that resolve to the same host (ignoring case
 and a trailing dot); its `message` may use only `{{ .first }}`, `{{ .second }}` (the labels) and `{{ .host }}`.
 `didWebHost: {did, host}` fires when a `did:web` DID's host (percent-decoded, without port, before the document path)
 is not the resolved host foundation. Neither reads `features`, because every host renders whatever the role. Their
 findings point at one field and name the other in `related`, so Stage 3 and Review link both.
 
-`memoryLimit: {components}` ([ADR 0024](../doc/adr/0024-config-tool-resource-profile.md#6-rule-kind-memorylimit)) keeps
+`memoryLimit: {components}` ([ADR 0034](../doc/adr/0034-config-tool-resource-profile.md#6-rule-kind-memorylimit)) keeps
 `field` and `when` as its precondition and yields one finding naming every listed table component that deploys (each
 of its `enabledKeys` true in the render, else the loaded file, else the chart default) and ends up without a memory
 limit (none rendered, loaded or at a fallback path, and no `chartMemoryLimit`, which a loaded `null` drops). Its
 `message` may use only `{{ .components }}`. Once a role is chosen, [features render their switches](#the-catalogue-in-the-bundle),
 so the component of a feature that is off is not named; with no role the chart defaults decide
-([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md#5-deployment-follows-the-switches)). `check.Evaluate` takes the loaded overrides as `render.Options`.
+([ADR 0042](../doc/adr/0042-config-tool-feature-catalogue.md#5-deployment-follows-the-switches)). `check.Evaluate` takes the loaded overrides as `render.Options`.
 
-`caCoverage`, `noProxyCoverage` and `valueSet` ([ADR 0025](../doc/adr/0025-config-tool-proxy-and-private-ca.md#10-l2-rules-and-the-no-insecure-guard))
+`caCoverage`, `noProxyCoverage` and `valueSet` ([ADR 0035](../doc/adr/0035-config-tool-proxy-and-private-ca.md#10-l2-rules-and-the-no-insecure-guard))
 check the egress fan-out against the final values. The 10.16.0 bundle's rules include the following; the Stage 4 rules
 are listed under [Infrastructure](#infrastructure-stage-4) and [Cluster-wide ownership](#cluster-wide-ownership):
 
@@ -583,13 +583,13 @@ are listed under [Infrastructure](#infrastructure-stage-4) and [Cluster-wide own
 `unless` is given, do not set `true` at `unless`.
 
 `clusterWideOwner: {}` and `clusterWideOwnerUnverified: {}`
-([ADR 0031](../doc/adr/0031-config-tool-cluster-wide-ownership.md)) take no `field` or `when`; stage `infrastructure`,
+([ADR 0041](../doc/adr/0041-config-tool-cluster-wide-ownership.md)) take no `field` or `when`; stage `infrastructure`,
 severity fixed to `error` and `warning`; one finding per refused cluster-wide dependency whose effective mode is
 `bundled`, on `infrastructure.<dep>`; the message may use `{{ .dependency }}`, `{{ .reasons }}`, `{{ .releases }}`.
 `releaseCollision: {}` takes `field` `target.namespace` or `target.releaseName`, no `when`, stage `target`; the message
 may use `{{ .release }}`, `{{ .namespace }}`, `{{ .chart }}`, `{{ .collision }}`.
 
-`needs: {reason}` and `featureConsistency: {conflictMessage}` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md#7-rule-kinds-needs-and-featureconsistency))
+`needs: {reason}` and `featureConsistency: {conflictMessage}` ([ADR 0043](../doc/adr/0043-config-tool-feature-resolution.md#7-rule-kinds-needs-and-featureconsistency))
 take no `field` or `when`. `needs` yields one finding per feature and dependency from `check.Unmet`, on
 `infrastructure.<dep>` with the dependency's `doc`, so the link lands on Stage 4; its message may use
 `{{ .feature }}` and `{{ .dependency }}` (titles). Reason `off`: the feature is on and the dependency has no chosen
@@ -604,7 +604,7 @@ replaces `mongo-for-local-marketplace`.
 ## Infrastructure (Stage 4)
 
 Stage 4 asks how each dependency the chart shares with the cluster is met
-([ADR 0026](../doc/adr/0026-config-tool-infrastructure-modes.md)). A dependency has up to three modes: `bundled`
+([ADR 0036](../doc/adr/0036-config-tool-infrastructure-modes.md)). A dependency has up to three modes: `bundled`
 (installed with the connector), `cluster` (already in the cluster) and `external` (provided by hand). The screen shows
 one card per dependency with its modes as a radio group, each mode's note, the chosen mode's warning, its questions
 and a *writes N keys* disclosure. Every text is bundle data. A mode nobody chose emits no key, so a profile that
@@ -627,7 +627,7 @@ once in *Create before installing* and NEXT_STEPS.md with the keys `tls.crt` and
 ### PostgreSQL and MongoDB
 
 PostgreSQL (`postgres`) and MongoDB (`mongo`) follow
-[ADR 0027](../doc/adr/0027-config-tool-databases.md). MongoDB is shown only while `market.local` is on.
+[ADR 0037](../doc/adr/0037-config-tool-databases.md). MongoDB is shown only while `market.local` is on.
 
 | Dependency | `bundled` | `cluster` | `external` |
 |---|---|---|---|
@@ -736,7 +736,7 @@ question ids (`issuer`, `secret.keycloak`), never in `answers`. Validation refus
 dependency does not offer and a question no mode declares, and checks each value against its question's type. The
 answers of an inactive mode stay, so switching back restores them; only the active mode renders.
 
-A cluster scan (ADR 0028) can pre-select a mode. The bundle's `detect: {probe, mode, ownRelease, answers}` on a
+A cluster scan (ADR 0038) can pre-select a mode. The bundle's `detect: {probe, mode, ownRelease, answers}` on a
 dependency maps a probe of `internal/cluster` to it: `ownRelease` while the target release runs the controller,
 `mode` while only other releases' controllers are seen, and an answer from a probe attribute found exactly once. Core
 `internal/detect.Suggest` turns a scan into `set`, `clear` or `keep` per dependency. A pre-selected choice is saved
@@ -776,7 +776,7 @@ open. The answers travel in the profile, so `PUT /api/profile` validates them an
 ### Cluster detection
 
 When the target is a cluster and a context, release name and namespace are chosen on Target, Stage 4 scans that context
-on entry and on *Scan again* ([ADR 0028](../doc/adr/0028-config-tool-cluster-scan.md)). A finding pre-selects a
+on entry and on *Scan again* ([ADR 0038](../doc/adr/0038-config-tool-cluster-scan.md)). A finding pre-selects a
 dependency's mode and marks the card *pre-selected by detection in `<context>`*; every pre-selection stays editable.
 
 **What is probed.** Each probe fails on its own (`found`, `notFound`, `denied`, `failed`):
@@ -802,7 +802,7 @@ hold this: `TestProbesOnlyGetAndList` (every fake-clientset action is `get` or `
 `TestScanThroughConnectIsReadOnlyAndPrivate` (a full scan against an `httptest` API server sees only `GET`) and
 `TestNoWriteCallsInPackage` (an AST check refuses `Create`/`Update`/`Patch`/`Delete`/`Apply`/`Watch` in the package).
 Release payloads are decoded in memory, page by page, into name, namespace, revision, status, chart name and
-version and the one `postgres` CR switch of [ADR 0031](../doc/adr/0031-config-tool-cluster-wide-ownership.md) only; they are never kept, returned or logged. Errors are categories (`unreachable`, `unauthorized`,
+version and the one `postgres` CR switch of [ADR 0041](../doc/adr/0041-config-tool-cluster-wide-ownership.md) only; they are never kept, returned or logged. Errors are categories (`unreachable`, `unauthorized`,
 `forbidden`, `timeout`, `failed`) with fixed texts, never client-go's error text.
 
 **Minimal `ClusterRole`.** Discovery and `/version` need no extra rights. This role lets every probe but `releases` run:
@@ -886,7 +886,7 @@ kind delete cluster --name dsc-scan
 ### Missing prerequisites
 
 A cluster-wide dependency in mode `cluster` has to be installed once, outside the connector's release
-([ADR 0029](../doc/adr/0029-config-tool-prerequisite-recommendations.md)). When it is missing, its card shows
+([ADR 0039](../doc/adr/0039-config-tool-prerequisite-recommendations.md)). When it is missing, its card shows
 *Install `<title>` first*. The panel holds the upstream `repo/chart` link with the pinned version, the `helm repo add` and
 `helm install` lines in one block with a *Copy commands* button, the reason, the bundle's `why` line with a link to
 [installing the operators once](../doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once),
@@ -922,7 +922,7 @@ parsing a string.
 **API.** `POST /api/prerequisites` takes `{profile, scan}`, where `scan` is the UI's last `GET /api/cluster/scan` result
 (absent or `null` without one; unknown fields are refused). It returns `{prerequisites: [{dependency, title, reason,
 probe, install, commands}]}` in bundle order, never `null`. A malformed body or scan gives 400, and a profile that does
-not validate gives 422. The scan stays UI session state (ADR 0028). Stage 4 calls the endpoint, debounced, whenever a
+not validate gives 422. The scan stays UI session state (ADR 0038). Stage 4 calls the endpoint, debounced, whenever a
 choice, a feature, the namespace or the scan changes, and drops stale answers. A failed call shows no panel and does
 not block the stage.
 
@@ -931,7 +931,7 @@ not block the stage.
 Four dependencies are `clusterWide: true`: `certManager` (its `bundled` also renders the fixed-name ClusterIssuers of
 `templates/cert-manager-issuer.yaml`), `postgres`, `mongo` and `otelOperator` (the `opentelemetry-operator` subchart,
 modes `bundled` and `cluster`, shown while `obs.tracing` is on). Only one release may install each of them
-([ADR 0031](../doc/adr/0031-config-tool-cluster-wide-ownership.md)). Core `internal/ownership` refuses `bundled` for
+([ADR 0041](../doc/adr/0041-config-tool-cluster-wide-ownership.md)). Core `internal/ownership` refuses `bundled` for
 these reasons, unless the dependency's probe saw a controller of the target release itself:
 
 | Reason | When |
@@ -997,7 +997,7 @@ only `target.sharedCluster` and the `refused` source.
 ### Vault, tracing and Keycloak
 
 Vault (`vault`), the OTLP collector (`otlp`) and Keycloak (`keycloak`) follow
-[ADR 0030](../doc/adr/0030-config-tool-external-dependencies.md). Each has `bundled` and `external`, and no `cluster`
+[ADR 0040](../doc/adr/0040-config-tool-external-dependencies.md). Each has `bundled` and `external`, and no `cluster`
 mode: an existing in-cluster Vault or collector is an `external` one with a Service URL. Vault is shown while `dsp.edc`
 is on, tracing while `obs.tracing` is on, and Keycloak while `identity.issuer` is on or its `external` mode is chosen.
 
@@ -1010,7 +1010,7 @@ is on, tracing while `obs.tracing` is on, and Keycloak while `identity.issuer` i
 `bundled` of `otlp` and `keycloak` writes nothing, because the subchart switch belongs to `obs.tracing` and
 `identity.issuer` ([Features](#the-catalogue-in-the-bundle)), and `external` writes `false` only where the feature cannot switch it on again.
 So `otlp` declares `impliedBy: {mode: bundled, features: [obs.tracing]}`: while its mode is unset and `obs.tracing` is
-on, it runs `bundled`, and Stage 4 and the `needs` findings say so ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)). Vault
+on, it runs `bundled`, and Stage 4 and the `needs` findings say so ([ADR 0043](../doc/adr/0043-config-tool-feature-resolution.md)). Vault
 `external` uses token auth only; the chart has no keys for AppRole or Kubernetes auth. `token` is never written, and
 the chart's `"root"` default stays inert, because every template prefers `existingSecret`. The unsealer
 (`vault.unattended.*`) is untouched. Vault `external` also `omits` the Stage 3 foundation `host.vault`: its APISIX
@@ -1086,10 +1086,10 @@ Revision 26 adds the dependency `otelOperator` with its `install:` entry, the ru
 ## Features (Stage 5)
 
 Stage 5 lists every feature of the chart the role deploys, and only those
-([ADR 0018](../doc/adr/0018-config-tool-deliberate-choices.md)). Features of the other chart never appear, because
+([ADR 0028](../doc/adr/0028-config-tool-deliberate-choices.md)). Features of the other chart never appear, because
 their keys do not exist in the target chart. The features are grouped by capability (Identity, Access, Data,
 Contracts, Marketplace, Interoperability, Consent, Trust anchor, Observability) in the order of `groups`
-([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md)). Each row has a checkbox, the title, the one-line
+([ADR 0042](../doc/adr/0042-config-tool-feature-catalogue.md)). Each row has a checkbox, the title, the one-line
 `summary` (which names no component) and a badge: *required*, *recommended*, *optional* or *not offered for <Role>*,
 followed by one *needs …* hint naming the `needs` dependencies by their Stage 4 titles (their ids until Stage 4 has
 loaded), e.g. *needs PostgreSQL and Vault*. An on feature whose step 6 page has questions shows `⚙ n`, where n
@@ -1099,7 +1099,7 @@ feature that is off shows none. A *Values keys* disclosure, closed by default, l
 off*. The footer counts *n of m features on* for the target chart.
 
 - A toggle is recorded as `source: user` and stays so, also on a role switch within the chart. It is closed over
-  `requires` and `conflicts` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md),
+  `requires` and `conflicts` ([ADR 0043](../doc/adr/0043-config-tool-feature-resolution.md),
   [Resolving toggles](../doc/config-tool/FEATURE_MODEL.md#resolving-toggles)): every other feature it moves is
   recorded as `source: dependency`, and a `role="status"` line under the row says what changed and why, e.g.
   *Contract management needs TMForum contract APIs and Policy enforcement — both turned on.* An on `dependency` row
@@ -1137,14 +1137,14 @@ and every sentence shown is UI copy or bundle data. A catalogue feature may set 
 ### The catalogue in the bundle
 
 `features:` in `model/<version>/bundle.yaml` holds one entry per feature
-([ADR 0032](../doc/adr/0032-config-tool-feature-catalogue.md)). Decoding is strict, so an unknown field fails the bundle.
+([ADR 0042](../doc/adr/0042-config-tool-feature-catalogue.md)). Decoding is strict, so an unknown field fails the bundle.
 
 | Field | Meaning |
 |---|---|
 | `id`, `title`, `summary` | `summary` is one line in the user's words; a test refuses any component name in it (matrix components, chart top-level keys, dependency names and aliases) |
 | `group` | `identity`, `access`, `data`, `contracts`, `marketplace`, `interop`, `consent`, `operator` or `observability` |
 | `chart` | The chart the feature belongs to; only that chart's roles offer it and only its render writes it |
-| `requires`, `suggests`, `conflicts` | Other feature ids, never the feature itself, and never one id in both `requires` and `conflicts`. A toggle resolves `requires` and `conflicts` ([ADR 0033](../doc/adr/0033-config-tool-feature-resolution.md)); a closure holding a conflict, or a role preset not closed under `requires` or not free of conflicts, fails the bundle |
+| `requires`, `suggests`, `conflicts` | Other feature ids, never the feature itself, and never one id in both `requires` and `conflicts`. A toggle resolves `requires` and `conflicts` ([ADR 0043](../doc/adr/0043-config-tool-feature-resolution.md)); a closure holding a conflict, or a role preset not closed under `requires` or not free of conflicts, fails the bundle |
 | `needs` | `infrastructure:` dependency ids of the feature's chart, shown as *needs …* |
 | `keys` | The owned subtrees, as `roundtrip` paths without `*`. Load, the Stage 4 exclusions and the disclosure read them, and with a role a target below them renders only while one of its owning features is on ([Feature gating](#feature-gating)) |
 | `renders` | The leaves the feature writes: `{path, value, whenDisabled, off}` |
@@ -1200,7 +1200,7 @@ names and moves the matrix's *Required* cells to `required`.
 ## Feature configuration (Stage 6)
 
 Stage 6 has one page per enabled feature of the target chart
-([ADR 0034](../doc/adr/0034-config-tool-feature-configuration.md)), in dependency order over `requires` with catalogue
+([ADR 0044](../doc/adr/0044-config-tool-feature-configuration.md)), in dependency order over `requires` with catalogue
 order as the tie-break (`resolve.Graph.Order`). Each page is an entry under *Configuration* in the rail, and the
 footer steps through the pages. A page lists the feature's questions in declared order, each with *Ask later*, the
 chart default as a hint (never pre-filled), and *Use the chart default*, which clears the answer. A `secretRef` field
@@ -1233,7 +1233,7 @@ takes `profile` and `sourceSha256` and returns `pages` (`feature`, `questions`, 
 ### Inherited fields
 
 A question with `inheritsFrom` follows a Stage 3 or Stage 4 answer
-([ADR 0035](../doc/adr/0035-config-tool-inherited-fields.md)). The loader compiles it into the derived default
+([ADR 0045](../doc/adr/0045-config-tool-inherited-fields.md)). The loader compiles it into the derived default
 `{{ .<source> }}`, so it renders, diffs and pins like a derived host (`ui/src/chrome/PinnableField.tsx` serves both).
 The field shows the value with *inherited from Stage N · <source>*, a link to the source field. *Override* makes a
 different value the question's answer (the pin, with a `pinned` badge and *would be … if inherited*), and
@@ -1245,7 +1245,7 @@ A kept loaded value shows as a plain *kept* field.
 - **Pages and Review.** A page lists `inherited` and `overridden` questions, and Review's *Feature configuration*
   section names them. Review's pin list (`Pins.tsx`) shows answer pins and the hand-edited leaves of the loaded file,
   each with source links and *go ↗*. An answer pin has *Reset*. A leaf pin says *kept from the loaded file — change or
-  remove the key there and load it again*, because the profile never copies the file's overrides (ADR 0015).
+  remove the key there and load it again*, because the profile never copies the file's overrides (ADR 0025).
   A source maps to its field: a reserved ref to Stage 1 (`target.release` → the release name), `infra.*` to Stage 4,
   any other id to its answer field.
 - **Gated.** While the question's feature is off, its override is neither diffed nor listed, but stays in the
@@ -1310,7 +1310,7 @@ renders the same file.
 
 ## Try it locally
 
-The fourth S0 card produces the values of the [Quick Start](../doc/deployment-integration/local-deployment/LOCAL.MD#quick-start):
+The fourth S0 card produces the values of the [Quick Start](../doc/deployment-integration/local-deployment/LOCAL.md#quick-start):
 three releases, in the order `k3s/deploy.sh` installs them. The tool only writes the values files; the namespaces,
 operators, CA and infrastructure the Quick Start applies first, and the install itself, stay with the Quick Start.
 
@@ -1331,13 +1331,13 @@ by default the one of the latest recent profile.
 `dsc-config generate --trial [--output-dir <dir>]` does the same without the GUI (`.` by default); `--trial` excludes
 `--profile` and `--output`. It prints one line per written file and the Quick Start link.
 
-**The values are bundled, not rendered** ([ADR 0016](../doc/adr/0016-config-tool-local-trial.md)): the renderer that
+**The values are bundled, not rendered** ([ADR 0026](../doc/adr/0026-config-tool-local-trial.md)): the renderer that
 turns answers into values does not exist yet. `trial/` holds the descriptor `trial.yaml` and byte-identical copies of
 the three `k3s/` files, because `go:embed` cannot reach above the module. A test fails when they drift, or when a
 release's `chartVersion` differs from its `charts/*/Chart.yaml`; `make trial-sync` copies the `k3s/` files over them. Each output is the bundled file behind the generated header (profile
 `local-trial`) and a two-line development banner naming chart, version and source file. Only the provider and
 consumer files can be reopened with *Open values.yaml*: the trust-anchor header carries no chart version, because
-loading reads that version as a `data-space-connector` one (ADR 0016 §6).
+loading reads that version as a `data-space-connector` one (ADR 0026 §6).
 
 **Nothing is overwritten.** If any of the three files exists, symlinks included, none is written: the CLI fails and
 `POST /api/trial/write` answers 409, both naming every existing file. A failure halfway removes the files the run
@@ -1375,7 +1375,7 @@ chart has no release bundled. The layout holds one bundle per version, so two ch
 a version number yet.
 
 A bundle's `recognize:` list maps chart keys back to answers when an existing `values.yaml` is
-opened (ADR 0014). Each rule has an exact `path`, an `answer` id, a `stage`, a `kind` (`toggle`
+opened (ADR 0024). Each rule has an exact `path`, an `answer` id, a `stage`, a `kind` (`toggle`
 for a `!!bool`, `value` for any scalar) and, on `value` rules only, an optional `pattern` with
 one capture group. Rules that share an answer must agree on its `stage` and `kind`. A bundle with
 an unknown key, an invalid rule or a duplicate path fails to load, and a test checks every
@@ -1384,7 +1384,7 @@ shipped rule path against the chart's `values.yaml`.
 under another chart's key. When it is set, every rule must start with one of them, and a test
 keeps the latest bundle's list equal to the chart's `values.yaml`.
 `revision` (a positive integer, required) counts changes to a bundle within one chart version.
-A profile records `chart`, `version` and `revision` of the bundle it was built with (ADR 0015 §6).
+A profile records `chart`, `version` and `revision` of the bundle it was built with (ADR 0025 §6).
 `features:`, `roles:` and `roleMatrix:` hold the [role presets](#roles).
 `foundations:` holds the [cross-cutting answers](#foundations-stage-3) and the chart keys they reach.
 `roles:` rate the features of `features:`, and `roleMatrix:` needs `roles:`.

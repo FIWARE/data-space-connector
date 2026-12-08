@@ -158,7 +158,7 @@ const choiceOf = (dep: string) => probe.state.answers.infrastructure[dep]
 const send = (action: Action) => act(() => probe.dispatch(action))
 const scanDone = () => waitFor(() => expect(probe.state.session.scan?.status).toBe('done'))
 
-describe('Infrastructure: cluster-wide ownership (ADR 0031)', () => {
+describe('Infrastructure: cluster-wide ownership (ADR 0041)', () => {
   it('disables a verified bundled with the other-release and controller lines and pre-selects cluster as refused', async () => {
     renderStage({ ownership: () => layoutOwnership() })
     await waitFor(() => expect(choiceOf('certManager')).toEqual({ mode: 'cluster', source: INFRA_SOURCE_REFUSED, answers: {} }))

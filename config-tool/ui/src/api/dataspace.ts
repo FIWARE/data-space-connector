@@ -1,4 +1,4 @@
-/** POST /api/dataspace/check and /api/dataspace/import: the only outbound calls, each sent on a button press (ADR 0022). */
+/** POST /api/dataspace/check and /api/dataspace/import: the only outbound calls, each sent on a button press (ADR 0032). */
 import type { AnswerValue } from '../state/answers'
 import { api } from './client'
 import type { Profile } from './profile'

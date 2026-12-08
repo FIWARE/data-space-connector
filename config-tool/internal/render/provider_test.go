@@ -101,7 +101,7 @@ var providerExclusions = []exclusion{
 	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.tpp\.transfers\.host$`), domainOnly,
 		"US-5.7", "no question covers it, so the DSP page's Advanced section; TPP's in-cluster back-channel to Rainbow, which local k3s reaches through nip.io"},
 	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.deployment\.initContainers\[\d+\]\.args\[\d+\]$`), didOnly,
-		"US-3.3", "a k3s-local registration at the in-cluster TIR; no chart key, see ADR 0022"},
+		"US-3.3", "a k3s-local registration at the in-cluster TIR; no chart key, see ADR 0032"},
 	{regexp.MustCompile(`^registration\.issuer\[\d+\]\.did$`), didOnly,
 		"US-5.5", "local TIL entries, which also name other participants"},
 	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.odrl-pap\.additionalEnvVars\[\d+\]\.value$`), didOnly,
@@ -512,7 +512,7 @@ func TestProviderDIDMethod(t *testing.T) {
 }
 
 // TestChartOnlyTargetsUngated pins that, without a role, the fdsc-edc DID targets ignore the dsp.edc feature
-// (ADR 0034 § 4); TestFeatureGate in gating_test.go covers the gated case.
+// (ADR 0044 § 4); TestFeatureGate in gating_test.go covers the gated case.
 func TestChartOnlyTargetsUngated(t *testing.T) {
 	p := profile.Profile{
 		Answers:  map[string]any{domainBase: referenceDomain, didValueID: referenceDID},

@@ -15,7 +15,7 @@ const (
 	markerIDSep = ","
 )
 
-// OwnedMarker is an owned marker and the keys in its scope (ADR 0014).
+// OwnedMarker is an owned marker and the keys in its scope (ADR 0024).
 // Path is the marked key; Scope is Path followed by the sibling keys it also owns, each with its
 // subtree. Line is the marker's file line.
 type OwnedMarker struct {

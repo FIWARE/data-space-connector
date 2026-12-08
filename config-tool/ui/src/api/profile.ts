@@ -1,4 +1,4 @@
-/** Save, open and list `.dscprofile.yaml` profiles through the loopback API (ADR 0015). */
+/** Save, open and list `.dscprofile.yaml` profiles through the loopback API (ADR 0025). */
 import { emptyAnswers, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type InfraSource, type Target } from '../state/answers'
 import { withoutInvalidQuestions } from '../state/configuration'
 import { reservedRefs, validAnswers } from '../state/foundations'

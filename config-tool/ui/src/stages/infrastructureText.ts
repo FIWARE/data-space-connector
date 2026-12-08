@@ -1,4 +1,4 @@
-/** The Infrastructure stage's copy (ADR 0026); every dependency, mode and question text is bundle data. */
+/** The Infrastructure stage's copy (ADR 0036); every dependency, mode and question text is bundle data. */
 import { Reason } from '../api/prerequisites'
 import { DEPLOYMENTS_RESOURCE, FindingKind, ProbeId, ProbeStatus, type ProbeResult, type ScanFinding, type ScanReason, type ScanResult } from '../api/scan'
 
@@ -34,7 +34,7 @@ export function pendingIngressesText(labels: readonly string[]): string {
   return `Asked once the host is known (Stage 3): ${labels.join(', ')}.`
 }
 
-/** The detection panel's copy (ADR 0028); names, namespaces and versions come from the scan. */
+/** The detection panel's copy (ADR 0038); names, namespaces and versions come from the scan. */
 export const DETECTION_HEADING = 'Detected in the cluster'
 export const READ_ONLY_LINE = 'Detection only reads the cluster (get and list). Nothing is written to it until you press Install.'
 export const SCAN_AGAIN = 'Scan again'
@@ -194,7 +194,7 @@ export function detectionLine(result: ScanResult | undefined, dependency: string
   return probe?.status === ProbeStatus.Found ? foundText(probe) : undefined
 }
 
-/** The missing-prerequisite panel's copy (ADR 0029); chart, version, commands and the why line are bundle data. */
+/** The missing-prerequisite panel's copy (ADR 0039); chart, version, commands and the why line are bundle data. */
 export const PREREQUISITE_NEVER_RUNS = 'dsc-config never runs this command. It is yours to run before installing the connector.'
 export const PREREQUISITE_COPY = 'Copy commands'
 export const PREREQUISITE_RUN = 'Run this for me'
@@ -234,7 +234,7 @@ export function pendingKeyText(label: string): string {
   return `named in "${label}"`
 }
 
-/** The note below a mode that excludes features (ADR 0030); the titles are bundle data. */
+/** The note below a mode that excludes features (ADR 0040); the titles are bundle data. */
 export function excludesText(titles: readonly string[]): string {
   return `This turns off ${titles.join(', ')}: the existing service provides the issuance, and Stage 5 no longer offers them.`
 }
@@ -242,7 +242,7 @@ export function excludesText(titles: readonly string[]): string {
 /** The heading over the list elements of a mode that the loaded file keeps from being written (`Tree.Withheld`). */
 export const WITHHELD_HEADING = 'Not written because of the loaded file:'
 
-/** The badge on a card whose mode was switched to `cluster` because `bundled` was refused (ADR 0031). */
+/** The badge on a card whose mode was switched to `cluster` because `bundled` was refused (ADR 0041). */
 export const REFUSED_BADGE = 'pre-selected because this operator already runs in the cluster or another participant runs here'
 /** The marking of a `bundled` the loaded values file turns on without a stored mode. */
 export const LOADED_BUNDLED_BADGE = 'turned on in the loaded values file'

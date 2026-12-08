@@ -12,7 +12,7 @@ GO_FILES     = $(wildcard $(shell git ls-files --cached --others --exclude-stand
 UI_DIR       := ui
 # npm ci writes this file, so make reinstalls only when the lockfile changes.
 UI_DEPS      := $(UI_DIR)/node_modules/.package-lock.json
-# Release targets: pure Go, so one job cross-compiles them all (ADR 0011).
+# Release targets: pure Go, so one job cross-compiles them all (ADR 0021).
 CROSS_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 # The native window needs the OS webview SDK, and CGO except on Windows (go-webview2 is pure Go);
 # desktop,production are Wails' own tags.
@@ -27,7 +27,7 @@ ifeq ($(HOST_GOOS),windows)
 WINDOW_CGO   := 0
 endif
 EXE          := $(if $(filter windows,$(HOST_GOOS)),.exe,)
-# go:embed cannot reach above the module, so the trial carries copies of these (ADR 0016).
+# go:embed cannot reach above the module, so the trial carries copies of these (ADR 0026).
 TRIAL_RELEASES := trust-anchor provider consumer
 
 .PHONY: ui build build-window cross test lint trial-sync

@@ -1,4 +1,4 @@
-/** Stage 1's other participants: the shared-cluster answer, the releases found, collisions and free names (ADR 0031). */
+/** Stage 1's other participants: the shared-cluster answer, the releases found, collisions and free names (ADR 0041). */
 import { Collision, type Ownership, type TargetCollision } from '../api/ownership'
 import { ProbeId, ProbeStatus } from '../api/scan'
 import { useStore } from '../state/context'

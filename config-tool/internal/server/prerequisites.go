@@ -12,7 +12,7 @@ import (
 )
 
 // prerequisitesRequest is the body of POST /api/prerequisites; Scan is the UI's last cluster.Result, absent or
-// null when there was none (ADR 0028 keeps the scan session state).
+// null when there was none (ADR 0038 keeps the scan session state).
 type prerequisitesRequest struct {
 	Profile profile.Profile `json:"profile"`
 	Scan    json.RawMessage `json:"scan"`

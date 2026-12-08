@@ -51,11 +51,11 @@ export interface AppState {
   chartSwitch?: ChartSwitch
   /** One-shot notice of a role cleared by a chart change on Stage 1; any stage jump drops it. */
   roleCleared?: RoleCleared
-  /** Role changes applied since this configuration was started or opened; session history Review lists (ADR 0019). */
+  /** Role changes applied since this configuration was started or opened; session history Review lists (ADR 0029). */
   roleChanges: readonly AppliedRoleChange[]
   /** The foundations of the target chart once fetched; Review names marked answers by their labels. */
   foundations?: readonly Foundation[]
-  /** Stage 6's question definitions per feature of the target chart, loaded with the foundations (ADR 0034). */
+  /** Stage 6's question definitions per feature of the target chart, loaded with the foundations (ADR 0044). */
   questions?: readonly FeatureQuestions[]
   /** The Stage 6 pages of the current profile in dependency order, as the server last listed them. */
   pages?: readonly Page[]
@@ -70,7 +70,7 @@ export interface AppState {
   /** The last TIR check of this session; read it through `tirCheckOf`, which tells a stale one apart. */
   tirCheck?: TirCheck
   /** The user confirmed that the scanned release of this namespace and name is the one being reconfigured; session
-   *  state, dropped with the scan whenever the target changes (ADR 0031). */
+   *  state, dropped with the scan whenever the target changes (ADR 0041). */
   reconfigure?: ReleaseRef
 }
 
@@ -248,7 +248,7 @@ function roleApplied(state: AppState, { profile, chartSwitch, change }: Extract<
 
 // Every role deploys exactly one chart, so a chart change drops the role rather than leave one the server refuses.
 // The answers go too: which ids the new chart declares is only known once its foundations arrive, and an undeclared
-// one would make every profile request a 422. A role pick that switches charts carries them (ADR 0019).
+// one would make every profile request a 422. A role pick that switches charts carries them (ADR 0029).
 function setTarget(state: AppState, change: Partial<Target>): AppState {
   return scanTargetChanged(state.answers.target, targetSet(state, change))
 }
@@ -294,7 +294,7 @@ function targetKeyChanged(state: AppState): AppState {
 }
 
 // Any change of the scan's key makes the scan stale, so ownership is never judged against an old release. Detected
-// choices belong to the cluster that produced them: another context or target type resets them (ADR 0028 decision 7).
+// choices belong to the cluster that produced them: another context or target type resets them (ADR 0038 decision 7).
 // The lookup answers for the cluster alone, so only another cluster drops it.
 function scanTargetChanged(before: Target, next: AppState): AppState {
   const after = next.answers.target
@@ -387,8 +387,8 @@ function loadedAnswers(report: LoadReport): Answers {
 }
 
 /**
- * Adds the foundation and question answers a report derives to values, as the server seeds an opened profile (ADR 0022,
- * 0034).
+ * Adds the foundation and question answers a report derives to values, as the server seeds an opened profile (ADR 0032,
+ * 0044).
  * A given answer wins; values is returned unchanged when nothing is added, so the saved profile does not go stale.
  * `skipInherited` leaves out the answers the server flagged as equal to their inherited value, which it judged
  * against the file's own answers only.

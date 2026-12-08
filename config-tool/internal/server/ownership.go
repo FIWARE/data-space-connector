@@ -12,7 +12,7 @@ import (
 )
 
 // ownershipRequest is the body of POST /api/ownership; SourceSHA256 names the loaded slot as on render, and Scan is
-// the UI's last cluster.Result or names-free lookup, absent or null when there was none (ADR 0028, ADR 0031).
+// the UI's last cluster.Result or names-free lookup, absent or null when there was none (ADR 0038, ADR 0041).
 type ownershipRequest struct {
 	Profile      profile.Profile `json:"profile"`
 	SourceSHA256 string          `json:"sourceSha256"`

@@ -17,7 +17,7 @@ import (
 
 // renderRequest is the body of POST /api/render; SourceSHA256 names the loaded slot as on save, and
 // empty renders without overrides whatever the server holds. Scan is the UI's last cluster.Result, absent or null
-// when there was none (ADR 0028); Reconfigure confirms the target's same-named release is the one reopened (ADR 0031).
+// when there was none (ADR 0038); Reconfigure confirms the target's same-named release is the one reopened (ADR 0041).
 type renderRequest struct {
 	Profile      profile.Profile `json:"profile"`
 	SourceSHA256 string          `json:"sourceSha256"`
@@ -25,7 +25,7 @@ type renderRequest struct {
 	Reconfigure  bool            `json:"reconfigure,omitempty"`
 }
 
-// renderResponse is the tree of POST /api/render, its change against the previous render, the pins (ADR 0035),
+// renderResponse is the tree of POST /api/render, its change against the previous render, the pins (ADR 0045),
 // the L2 findings, which never fail the request, and the Secrets the values reference but the tool never creates.
 type renderResponse struct {
 	Tree render.Tree     `json:"tree"`

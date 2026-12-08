@@ -18,7 +18,7 @@ var inClusterReferenceKeys = []string{MessagePath, MessageHost}
 const urlScheme = "://"
 
 // RuleInClusterReference finds each final-values location that names one of Hosts as a hostname: the in-cluster
-// addresses of a component a chosen mode no longer deploys, in keys the tool does not own (ADR 0030).
+// addresses of a component a chosen mode no longer deploys, in keys the tool does not own (ADR 0040).
 type RuleInClusterReference struct {
 	// Hosts are templates over answers and the reserved refs; one whose refs do not resolve is dropped.
 	Hosts []string `yaml:"hosts"`

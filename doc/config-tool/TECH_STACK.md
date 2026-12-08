@@ -1,7 +1,7 @@
 # Tech stack
 
 What the tool is built with, and why. The decision itself is recorded as
-[ADR 0009](../adr/0009-config-tool-stack.md); this document carries the reasoning, the
+[ADR 0019](../adr/0019-config-tool-stack.md); this document carries the reasoning, the
 architecture and the libraries.
 
 <!-- ToC -->
@@ -42,7 +42,7 @@ good validation messages.
 **A Go backend with an embedded TypeScript/React single-page front end, shipped as one
 binary per platform.** The binary serves the UI on `127.0.0.1` and opens it in a native
 window (Wails) or, as a fallback, in the default browser. Release binaries open the browser;
-the window is an opt-in build tag, see [ADR 0011](../adr/0011-config-tool-window-build-tag.md).
+the window is an opt-in build tag, see [ADR 0021](../adr/0021-config-tool-window-build-tag.md).
 
 ```
   dsc-config                       → opens the GUI
@@ -138,12 +138,12 @@ keeps `dsc-config generate` honest and makes the core testable without a browser
 |---|---|---|
 | Helm | `helm.sh/helm/v3/pkg/{action,chart,chartutil,engine,downloader}` | Render, schema validation, dependency update, install/upgrade |
 | Kubernetes | `k8s.io/client-go`, `k8s.io/apimachinery` | Discovery for detection; apply for install |
-| YAML round-trip | `gopkg.in/yaml.v3` node API | The parse index only: edits are byte patches over the source, never a re-encode ([ADR 0013](../adr/0013-config-tool-roundtrip-byte-patches.md)); `sigs.k8s.io/yaml` for the schema path, since Helm uses it |
+| YAML round-trip | `gopkg.in/yaml.v3` node API | The parse index only: edits are byte patches over the source, never a re-encode ([ADR 0023](../adr/0023-config-tool-roundtrip-byte-patches.md)); `sigs.k8s.io/yaml` for the schema path, since Helm uses it |
 | Versions | `github.com/Masterminds/semver/v3` | Orders the model bundles; the library Helm compares chart versions with |
 | JSON Schema | `santhosh-tekuri/jsonschema/v6` | Draft-07, what the chart's schema is |
 | Sealed Secrets | `github.com/bitnami-labs/sealed-secrets/pkg/crypto` | Seals in process (AES-256-GCM session key wrapped with RSA-OAEP); `kubeseal` is used only to fetch a certificate when it is on the PATH |
 | Secret generation | `crypto/rand`, `crypto/ecdsa`, `go-jose` for JWKs | See [Generation](SECRETS.md#generation) |
-| Desktop window | `github.com/wailsapp/wails/v2` | OS webview; opt-in `wails` build tag, release binaries open the browser ([ADR 0011](../adr/0011-config-tool-window-build-tag.md)) |
+| Desktop window | `github.com/wailsapp/wails/v2` | OS webview; opt-in `wails` build tag, release binaries open the browser ([ADR 0021](../adr/0021-config-tool-window-build-tag.md)) |
 | CLI | `spf13/cobra` | `generate`, `validate`, `install` |
 | Front end | React 18, TypeScript, Vite | Built into `embed.FS` at compile time |
 | Editor / diff | CodeMirror 6 with the YAML mode | Expert mode and the diff pane |

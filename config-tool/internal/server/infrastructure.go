@@ -23,7 +23,7 @@ type dependencyBody struct {
 	ClusterWide bool   `json:"clusterWide"`
 	// Features hide the dependency on Stage 4 while any is off; display only.
 	Features []string `json:"features"`
-	// DetectAnswers are the questions a cluster scan fills; resetting a detected choice removes them (ADR 0028).
+	// DetectAnswers are the questions a cluster scan fills; resetting a detected choice removes them (ADR 0038).
 	DetectAnswers []string `json:"detectAnswers"`
 	// SwitchNote is what else leaves with the operator when a bundled is switched to cluster; empty for nothing.
 	SwitchNote string     `json:"switchNote"`
@@ -43,7 +43,7 @@ type modeBody struct {
 	// Elements are the keyed list elements among Keys, so a withheld element is shown on its own mode's card only.
 	Elements  []render.ElementRef `json:"elements"`
 	Questions []questionBody      `json:"questions"`
-	// Excludes are the features the chosen mode forces off, already closed over requires (ADR 0030).
+	// Excludes are the features the chosen mode forces off, already closed over requires (ADR 0040).
 	Excludes []string `json:"excludes"`
 	// Omits are the Stage 3 foundations the chosen mode drops.
 	Omits []string `json:"omits"`

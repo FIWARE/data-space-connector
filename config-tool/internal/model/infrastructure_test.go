@@ -473,7 +473,7 @@ func TestDependencyGated(t *testing.T) {
 }
 
 // TestModeQuestionElement pins that a question of each of two modes may write one keyed element over a base element
-// (ADR 0030): checkElements accepts the two owners because each is gated on its own mode.
+// (ADR 0040): checkElements accepts the two owners because each is gated on its own mode.
 func TestModeQuestionElement(t *testing.T) {
 	b := loadFixture(t, "../render/testdata/elements-over-base-mode.yaml")
 	for id, mode := range map[string]string{"infra.otlp.endpoint": ModeExternal, "infra.otlp.collector": ModeBundled} {

@@ -1,4 +1,4 @@
-# dsc-config local trial: the Quick Start releases of k3s/deploy.sh, in install order (ADR 0016).
+# dsc-config local trial: the Quick Start releases of k3s/deploy.sh, in install order (ADR 0026).
 releases:
   - role: trust-anchor
     source: k3s/trust-anchor.yaml

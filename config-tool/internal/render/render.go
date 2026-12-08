@@ -1,5 +1,5 @@
-// Package render turns profile answers into a values tree whose leaves carry provenance (ADR 0020); with a role, a
-// target gated on a feature that is off, or whose owning features are all off, writes nothing (ADR 0034).
+// Package render turns profile answers into a values tree whose leaves carry provenance (ADR 0030); with a role, a
+// target gated on a feature that is off, or whose owning features are all off, writes nothing (ADR 0044).
 package render
 
 import (
@@ -46,7 +46,7 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	replaced := map[string]bool{}
 	// blocks maps a leaf's path to the block its target writes as one unit.
 	blocks := map[string]roundtrip.Path{}
-	// removed maps an owned list to the indices of its elements whose targets were dropped (ADR 0030).
+	// removed maps an owned list to the indices of its elements whose targets were dropped (ADR 0040).
 	removed := map[string]map[int]bool{}
 	// active holds the paths of targets whose When holds; a mode target there wins over a feature render.
 	active := map[string]bool{}
@@ -149,8 +149,8 @@ type resolution struct {
 	ownersOff func(owners []string) bool
 }
 
-// dropped reports whether target t of foundation f configures a component a chosen mode removes (ADR 0030) or is
-// gated on a feature that is off (ADR 0034).
+// dropped reports whether target t of foundation f configures a component a chosen mode removes (ADR 0040) or is
+// gated on a feature that is off (ADR 0044).
 func (r resolution) dropped(f model.CompiledFoundation, t model.CompiledTarget) bool {
 	return r.exclusion.Drops(t.Features, f.ID) || r.gatedOff(t)
 }
@@ -369,7 +369,7 @@ func unpinned(leaves []Leaf, truncated map[string]int) {
 	}
 }
 
-// edit is a hand edit of the loaded file: an unknown or skipped leaf (ADR 0014 §4).
+// edit is a hand edit of the loaded file: an unknown or skipped leaf (ADR 0024 §4).
 type edit struct {
 	path string
 	// emptyMap is set for an empty mapping, which a path needing a mapping there merges into.

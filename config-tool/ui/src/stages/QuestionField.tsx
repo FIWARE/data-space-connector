@@ -1,4 +1,4 @@
-/** One Stage 6 question's field: an input per question type, its notes and "ask later" (ADR 0034). */
+/** One Stage 6 question's field: an input per question type, its notes and "ask later" (ADR 0044). */
 import { useState, type ReactNode } from 'react'
 import type { Page, Question } from '../api/configuration'
 import type { LoadReport } from '../api/load'
@@ -158,7 +158,7 @@ function inputFor(q: Question, id: string, value: AnswerValue | undefined, set: 
 // Stage 6's words for a pinnable field.
 const INHERITED_COPY: PinCopy = { badge: INHERITED_BADGE, edit: OVERRIDE_LABEL, reset: RESET_INHERITED_LABEL, pinned: PINNED_BADGE, returnsTo: wouldInherit }
 
-/** An inherited question (ADR 0035): its source's value with *Override* until answered, then the input with *Reset to
+/** An inherited question (ADR 0045): its source's value with *Override* until answered, then the input with *Reset to
  *  inherited*. The source link focuses the field the source is asked in. */
 function InheritedField({ q, source, id, describedBy, notes }: { q: Question; source: KnownAnswerLabel; id: string; describedBy: string; notes: ReactNode }) {
   const { state, dispatch } = useStore()

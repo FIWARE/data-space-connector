@@ -110,7 +110,7 @@ interface Written {
 }
 
 /** Provides the save action to the chrome, binds ⌘S / Ctrl+S and shows the dialog.
- *  Format errors do not block a save: a half-finished configuration is saved as typed (ADR 0015 §5). */
+ *  Format errors do not block a save: a half-finished configuration is saved as typed (ADR 0025 §5). */
 export function SaveProvider({ children }: { children: ReactNode }) {
   const { state, dispatch } = useStore()
   const [dialog, setDialog] = useState<DialogState>()

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// featuresTextFile holds the UI's group titles, which the core does not ship (ADR 0018).
+// featuresTextFile holds the UI's group titles, which the core does not ship (ADR 0028).
 const featuresTextFile = "stages/featuresText.ts"
 
 var (

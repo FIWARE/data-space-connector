@@ -1,5 +1,5 @@
 // Package issuer tells Stage 6 (US-5.5) which existing Keycloak to configure credential issuance against, from the
-// keycloak dependency's external answers (ADR 0030). It never touches the network.
+// keycloak dependency's external answers (ADR 0040). It never touches the network.
 package issuer
 
 import (

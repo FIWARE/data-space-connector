@@ -11,7 +11,7 @@ export const PINS_HINT = 'These values keep what they were set to when the answe
 export const PINNED_LABEL = 'pinned, not updated'
 /** The button that drops an answer pin, so the value follows its sources again. */
 export const RESET_PIN_LABEL = 'Reset'
-/** Why a leaf pin has no reset: the loaded file keeps it, and the profile never copies the file's overrides (ADR 0015). */
+/** Why a leaf pin has no reset: the loaded file keeps it, and the profile never copies the file's overrides (ADR 0025). */
 export const LEAF_PIN_HINT = 'kept from the loaded file — change or remove the key there and load it again'
 /** The prefix of the sources a pin would follow. */
 export const SOURCES_LABEL = 'from'

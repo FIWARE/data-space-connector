@@ -50,7 +50,7 @@ type Feature struct {
 	Chart    string   `yaml:"chart"`
 	Requires []string `yaml:"requires"`
 	// Keys are roundtrip paths, each naming its whole subtree; features may share keys. With a role, a target below
-	// them renders only while one of its owners is on (CompiledTarget.Owners, ADR 0034).
+	// them renders only while one of its owners is on (CompiledTarget.Owners, ADR 0044).
 	Keys []string `yaml:"keys"`
 	// Consequence is shown when the user turns off a feature the role recommends; optional, Summary stands in.
 	Consequence string `yaml:"consequence"`
@@ -65,9 +65,9 @@ type Feature struct {
 	// Since and RemovedIn are the chart versions (semver) that add and drop the feature; empty when unbounded.
 	Since     string `yaml:"since"`
 	RemovedIn string `yaml:"removedIn"`
-	// Renders are the leaves the feature writes, each under one of Keys (ADR 0032).
+	// Renders are the leaves the feature writes, each under one of Keys (ADR 0042).
 	Renders []Render `yaml:"renders"`
-	// Questions are the feature's Stage 6 page, in order, each compiled into the answer <id>.<question id> (ADR 0034).
+	// Questions are the feature's Stage 6 page, in order, each compiled into the answer <id>.<question id> (ADR 0044).
 	Questions []FeatureQuestion `yaml:"questions"`
 	// Secrets is reserved for US-5.5/5.6 and Epic 8: decoded, not yet used.
 	Secrets []string `yaml:"secrets"`
@@ -440,7 +440,7 @@ type renderOwner struct {
 
 // checkSharedRenders makes every owner of a render path agree on value, and every owner that writes off on off, and
 // refuses a render path of a chart that is nested in another one of the same chart, within a feature or across them.
-// Owners group by chart and path, since the same path of two charts names two unrelated keys (ADR 0032).
+// Owners group by chart and path, since the same path of two charts names two unrelated keys (ADR 0042).
 func checkSharedRenders(features []Feature) error {
 	owners := map[string]*renderOwner{}
 	byChart := map[string][]*renderOwner{}
@@ -715,7 +715,7 @@ func renderOwners(features []Feature) map[string][]string {
 
 // checkRenderCollisions refuses a render path of f that overlaps a foundation target of ref, unless the target sits
 // at that exact path and is gated on an infrastructure mode that excludes an owner of it or whose dependency lists one
-// (ADR 0032).
+// (ADR 0042).
 func checkRenderCollisions(f Feature, owners map[string][]string, ref Bundle) error {
 	for i, r := range f.Renders {
 		// checkRenders has parsed every path already.

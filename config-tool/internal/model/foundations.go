@@ -84,7 +84,7 @@ const (
 	GroupEgress       FoundationGroup = "egress"
 )
 
-// Fn is a target function: how a target's value is made from answers (ADR 0020).
+// Fn is a target function: how a target's value is made from answers (ADR 0030).
 type Fn string
 
 // Target functions; the bundle header documents each.
@@ -180,7 +180,7 @@ var (
 	secretKey  = regexp.MustCompile(secretKeyPattern)
 )
 
-// Reserved refs seeded from the Stage 1 target besides FieldTargetEnvironment (ADR 0025).
+// Reserved refs seeded from the Stage 1 target besides FieldTargetEnvironment (ADR 0035).
 const (
 	RefTargetRelease   = "target.release"
 	RefTargetNamespace = "target.namespace"
@@ -212,7 +212,7 @@ type Foundation struct {
 	Doc     string   `yaml:"doc"`
 	Targets []Target `yaml:"targets"`
 	// Features are feature ids; while any is off, Stage 3 hides the foundation and, with a role, render and rules
-	// drop it (ADR 0034).
+	// drop it (ADR 0044).
 	Features []string `yaml:"features"`
 }
 
@@ -233,7 +233,7 @@ func (c Condition) Holds(answers map[string]any) bool {
 	return ok && v == any(c.Equals)
 }
 
-// TargetCondition holds while the resolved answer ID equals Equals; an unset answer never holds (ADR 0026).
+// TargetCondition holds while the resolved answer ID equals Equals; an unset answer never holds (ADR 0036).
 type TargetCondition struct {
 	ID     string `json:"id"`
 	Equals string `json:"equals"`
@@ -261,7 +261,7 @@ type Target struct {
 	// Args are templates for tpl, join and copy, and the one scalar of const.
 	Args []any  `yaml:"args"`
 	Sep  string `yaml:"sep"`
-	// Element makes the target one keyed element of a list the lists table declares; it takes no fn (ADR 0025).
+	// Element makes the target one keyed element of a list the lists table declares; it takes no fn (ADR 0035).
 	Element *Element `yaml:"element"`
 	// Each is a key path written into every loaded element of the list that holds its Within mapping.
 	Each string `yaml:"each"`
@@ -294,7 +294,7 @@ type CompiledFoundation struct {
 	AskedWhen []TargetCondition
 	Options   []Option
 	Targets   []CompiledTarget
-	// Features gate the foundation's display and, with a role, its render and rules (ADR 0034); nil when it is
+	// Features gate the foundation's display and, with a role, its render and rules (ADR 0044); nil when it is
 	// always shown. A feature question's is its own feature.
 	Features []string
 	// Minimum is the smallest answer a number or integer accepts; nil without a bound.
@@ -430,14 +430,14 @@ type CompiledTarget struct {
 	Requires []string
 	// Mechanism is withheld as a whole when one of its elements collides with a foreign one; empty for none.
 	Mechanism string
-	// When must all hold for the target to render; nil for a declared foundation's target (ADR 0026).
+	// When must all hold for the target to render; nil for a declared foundation's target (ADR 0036).
 	When []TargetCondition
 	// Replaces writes over the unconditional target at the same path, which then does not render.
 	Replaces bool
 	// Features are the features gating the foundation, question or row the target was compiled from; nil when none.
 	Features []string
 	// Owners are the chart's features whose keys hold the target's path; with a role the target renders only while one
-	// is on (ADR 0034). Nil when no feature owns the path.
+	// is on (ADR 0044). Nil when no feature owns the path.
 	Owners  []string
 	tpls    []*template.Template
 	argRefs [][]string
@@ -913,7 +913,7 @@ func (f *CompiledFoundation) updateRefs() {
 
 // setOwners records on each compiled target (declared, infrastructure and question) the features of b's chart whose
 // keys hold its path, so a target writing into a feature's subtree stops when that feature is off. A feature the
-// target's mode excludes is no owner: that mode takes the feature's paths over (ADR 0030).
+// target's mode excludes is no owner: that mode takes the feature's paths over (ADR 0040).
 func setOwners(b *Bundle) {
 	excluded := map[TargetCondition][]string{}
 	for _, d := range b.Infrastructure {

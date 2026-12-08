@@ -24,7 +24,7 @@ func chartKeys(t *testing.T, chart string) *ChartKeys {
 	return k
 }
 
-// TestChartKeysHas pins the resolution rule of ADR 0032, Decision 3, on the shipped charts.
+// TestChartKeysHas pins the resolution rule of ADR 0042, Decision 3, on the shipped charts.
 func TestChartKeysHas(t *testing.T) {
 	tests := []struct {
 		name, chart, path string

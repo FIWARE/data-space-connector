@@ -1,4 +1,4 @@
-/** GET /api/roles and POST /api/preset: the role presets of the model bundle (ADR 0017). */
+/** GET /api/roles and POST /api/preset: the role presets of the model bundle (ADR 0027). */
 import { api } from './client'
 import type { FeatureSource, Profile } from './profile'
 
@@ -58,7 +58,7 @@ export interface Feature {
   /** What turning the feature off costs; empty when the bundle names none. */
   consequence: string
   chart: string
-  /** The values subtrees the feature owns (ADR 0032). */
+  /** The values subtrees the feature owns (ADR 0042). */
   keys: string[]
   renders: FeatureRender[]
   /** Ids of the Stage 4 dependencies the feature uses. */
@@ -98,7 +98,7 @@ export interface KeptFeature {
   source: FeatureSource
 }
 
-/** Why a feature changed along with another one, mirroring `resolve.Relation` (ADR 0033). */
+/** Why a feature changed along with another one, mirroring `resolve.Relation` (ADR 0043). */
 export type Relation = 'requires' | 'requiredBy' | 'conflicts'
 
 /** One consequence of a toggle or preset, mirroring `resolve.Change`; `because` is the direct parent in the chain. */
@@ -109,7 +109,7 @@ export interface FeatureChange {
   relation: Relation
 }
 
-/** The summary of a role change, mirroring `profile.RoleChange` (ADR 0019): ids only, in catalogue order. */
+/** The summary of a role change, mirroring `profile.RoleChange` (ADR 0029): ids only, in catalogue order. */
 export interface RoleChange {
   fromRole: string
   toRole: string
@@ -117,7 +117,7 @@ export interface RoleChange {
   enabled: string[]
   disabled: string[]
   kept: KeptFeature[]
-  /** Why entries of `enabled`/`disabled` follow from requires and conflicts (ADR 0033). */
+  /** Why entries of `enabled`/`disabled` follow from requires and conflicts (ADR 0043). */
   resolved: FeatureChange[]
 }
 

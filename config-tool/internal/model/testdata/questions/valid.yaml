@@ -1,4 +1,4 @@
-# Feature questions (ADR 0034): one of each type on tracing, one recognize rule at the first render path of every
+# Feature questions (ADR 0044): one of each type on tracing, one recognize rule at the first render path of every
 # scalar question, none for the stringList; host.scorpio is a declared foundation the invalid cases collide with.
 chart: data-space-connector
 version: 1.0.0

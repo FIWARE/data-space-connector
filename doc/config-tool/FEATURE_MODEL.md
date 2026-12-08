@@ -33,7 +33,7 @@ values.yaml  =  render(profile)  ⊕  overrides        (⊕ = deep merge, overri
 
 `overrides` is referenced, not copied: the `.dscprofile.yaml` records only the values file's name,
 root and SHA-256 under `source`, because unowned keys may hold plaintext secrets. Reopening reads the
-file next to the profile again ([ADR 0015](../adr/0015-config-tool-profile.md)).
+file next to the profile again ([ADR 0025](../adr/0025-config-tool-profile.md)).
 
 A **feature** is a capability a user wants, not a component. One feature may enable several
 subcharts (`market.local` turns on the BAE, MongoDB and the TMForum API); one subchart may
@@ -49,7 +49,7 @@ A feature declares:
 | `requires` / `suggests` / `conflicts` | Other features; a toggle resolves `requires` and `conflicts` ([Resolving toggles](#resolving-toggles)) |
 | `needs` | Ids of the chart's Stage 4 infrastructure dependencies (`postgres`, `mongo`, `vault`, `otlp`, `certManager`, …); the bundle refuses any other id |
 | `keys` | The chart subtrees it owns |
-| `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0032](../adr/0032-config-tool-feature-catalogue.md)) |
+| `renders` | The leaves it writes: `{path, value, whenDisabled: omit\|render, off}`; `off` is written while the feature is off and `whenDisabled: render` ([ADR 0042](../adr/0042-config-tool-feature-catalogue.md)) |
 | `secrets` | The Secrets it needs: name, keys, class (bootstrap / external / identity) and the chart switch that owns them, see [Secret handling](SECRETS.md#what-a-connector-needs) |
 | `questions` | The ordered fields of its Stage 6 page; each answer is `<feature>.<question>` ([Configuring a feature](#configuring-a-feature)) |
 | `docs` | Deep link into the guide that explains the feature |
@@ -62,13 +62,13 @@ components on by default for the local demo, the tool starts from the role.
 
 The tables below are the design view. The shipped catalogue is `features:` in
 [`model/10.16.0/bundle.yaml`](../../config-tool/model/10.16.0/bundle.yaml), with the exact `keys`, `renders` and
-`needs` per feature; [ADR 0032](../adr/0032-config-tool-feature-catalogue.md) fixes the render rule and the
+`needs` per feature; [ADR 0042](../adr/0042-config-tool-feature-catalogue.md) fixes the render rule and the
 [tool README](../../config-tool/README.md#the-catalogue-in-the-bundle) lists every field. A test checks every key and
 render path against the chart's `values.schema.json` and `values.yaml`.
 
 The bundle writes `x.*` as `x`, because a key names its whole subtree, and lists concrete paths instead of
 qualifiers such as "+ ingress". Features may share keys (`grafana`, `contract-management`).
-A shared key is needed while any feature that lists it is enabled ([ADR 0017](../adr/0017-config-tool-role-presets.md)).
+A shared key is needed while any feature that lists it is enabled ([ADR 0027](../adr/0027-config-tool-role-presets.md)).
 *Needs* lists Stage 4 dependencies (`needs:` in the bundle), *Requires* lists other features (`requires:`).
 
 ### Identity
@@ -138,7 +138,7 @@ A shared key is needed while any feature that lists it is enabled ([ADR 0017](..
 ### Resolving toggles
 
 A toggle in Stage 5 is closed over the catalogue's relations by core package `internal/resolve`
-([ADR 0033](../adr/0033-config-tool-feature-resolution.md)). Every feature it moves besides the clicked one is
+([ADR 0043](../adr/0043-config-tool-feature-resolution.md)). Every feature it moves besides the clicked one is
 recorded as `source: dependency`, and the line under the row says which and why.
 
 | Relation | Turning A on | Turning A off |
@@ -170,7 +170,7 @@ feature turned on again finds its configuration where it left it.
 ### Configuring a feature
 
 Each feature that is on gets one Stage 6 page, in dependency order over `requires`
-([ADR 0034](../adr/0034-config-tool-feature-configuration.md)). Its `questions:` are typed fields (`string`, `url`, `bool`,
+([ADR 0044](../adr/0044-config-tool-feature-configuration.md)). Its `questions:` are typed fields (`string`, `url`, `bool`,
 `number`, `integer`, `enum`, `stringList`, `secretRef`), each copied to the `renders` paths under the feature's
 `keys`. The answer id is `<feature>.<question>`, e.g. `obs.tracing.sampler`. A question's `default` is the chart's own
 value and only shown: an unanswered question writes no key, so a feature nobody configured keeps the chart defaults and
@@ -199,7 +199,7 @@ Trust-anchor features (`ta.*`) have no questions yet; issuance (US-5.5), policie
 
 ### Inherited fields
 
-A question may declare `inheritsFrom: <foundation id>` ([ADR 0035](../adr/0035-config-tool-inherited-fields.md)). It
+A question may declare `inheritsFrom: <foundation id>` ([ADR 0045](../adr/0045-config-tool-inherited-fields.md)). It
 then derives its value from that Stage 3 or Stage 4 answer, as a host derives from the base domain: unanswered, it
 writes the source's value, so the exception to "an unanswered question writes no key" is deliberate. The field shows
 the value as *inherited from Stage N · <source>* with a link to the source. *Override* turns a different value into
@@ -212,13 +212,13 @@ the inherited one pins nothing, while a different value loads as an override. Th
 Review lists every pin in one list: derived hosts, inherited fields and the hand-edited leaves of the loaded file, each
 with its value, what it would be without the pin, and links to its sources. Answer pins have *Reset*. A leaf pin is
 reset by changing or removing the key in the file and loading it again, because the profile never copies the file's
-overrides ([ADR 0015](../adr/0015-config-tool-profile.md)). A pin whose feature is off is not listed, but its answer is
+overrides ([ADR 0025](../adr/0025-config-tool-profile.md)). A pin whose feature is off is not listed, but its answer is
 kept and listed again once the feature is back on.
 
 ## Role presets
 
 `Req` required on, `R` recommended on, `o` available off, `–` not offered (off, but the user may turn it on when the
-feature belongs to the role's chart, [ADR 0018](../adr/0018-config-tool-deliberate-choices.md)).
+feature belongs to the role's chart, [ADR 0028](../adr/0028-config-tool-deliberate-choices.md)).
 
 | Feature | Consumer | Provider | Consumer + Provider | Operator | Custom |
 |---|---|---|---|---|---|
@@ -255,10 +255,10 @@ maps to (`data.scorpio`, `market.*`, `obs.*`, ...) follow this document.
 
 A role offers only features of the chart it deploys. Operator deploys `trust-anchor`, so it offers the three
 trust-anchor features and nothing else, `dsp.config` and `obs.*` included. Custom deploys `data-space-connector`:
-it offers all of that chart's features and recommends none ([ADR 0017](../adr/0017-config-tool-role-presets.md)).
+it offers all of that chart's features and recommends none ([ADR 0027](../adr/0027-config-tool-role-presets.md)).
 
 Changing the role re-applies the new preset only to features whose state came from the old preset: a toggle set by
-the user or by a loaded values file keeps its state, and answers stay ([ADR 0019](../adr/0019-config-tool-role-change.md)).
+the user or by a loaded values file keeps its state, and answers stay ([ADR 0029](../adr/0029-config-tool-role-change.md)).
 
 ## Cross-cutting values
 
@@ -266,11 +266,11 @@ Asked in [Stage 3](USER_JOURNEY.md#stage-3--foundations). The "fans out to" coun
 against [`k3s/provider.yaml`](../../k3s/provider.yaml), which is what a fully configured
 provider looks like today.
 
-The rows down to the data space's, and the proxy and private CA rows, are shipped as `foundations:` in the bundle ([ADR 0020](../adr/0020-config-tool-foundations-render.md)),
+The rows down to the data space's, and the proxy and private CA rows, are shipped as `foundations:` in the bundle ([ADR 0030](../adr/0030-config-tool-foundations-render.md)),
 and `internal/render/provider_test.go` measures their counts. That test accounts for every leaf of provider.yaml that
 carries the domain: it is either a target or a row of an exclusion table naming the owning story. The TIR address is
 the `dataspace.tirAddress` target, which carries the domain without deriving from it. The excluded rows are the
-verifier's trusted participant lists (8, US-5.6, [ADR 0022](../adr/0022-config-tool-data-space-parameters.md#1-only-the-tir-address-renders)),
+verifier's trusted participant lists (8, US-5.6, [ADR 0032](../adr/0032-config-tool-data-space-parameters.md#1-only-the-tir-address-renders)),
 the APISIX `routes[*].host` (18, US-5.6), the realm clients (2, US-5.5), the dashboard's provider issuer and TPP's
 in-cluster transfer host (1 each, US-5.7: no question covers them, so they stay chart keys for the Advanced section).
 The other rows are design.
@@ -279,7 +279,7 @@ The other rows are design.
 |---|---|---|
 | `org.displayName` | `MP Operations` | **1 key** shipped: the Keycloak realm's `displayNameHtml` (provider.yaml sets none) |
 | `domain.base` | `mp-operations.org` | **76 keys in 7 components** of the provider profile, through the 22 derived hosts on it: every ingress host and its TLS `secretName` and host list, every `cert-manager.io/*` annotation, public URLs (Keycloak `frontendUrl`, the status list, the dashboard). The other 31 of the 107 leaves that carry the domain are the TIR address and leaves of later stories (see above). The verifier and DID document hosts sit on `mp-operations.org` in provider.yaml; through them and the DID the UI counts 89 keys in 10 components |
-| `host.<component>` | `keycloak.mp-operations.org` | derived from `domain.base` as `<component>.<base>` (`host.did` as the base itself); each can be overridden, which pins it: a base change re-derives the others and lists the pinned ones as *pinned, not updated* ([ADR 0023](../adr/0023-config-tool-pinned-hosts.md)). Two hosts on one name are an error; **6 keys** for Keycloak. `host.verifier` and `host.did` leave their TLS certificate to US-8.11 |
+| `host.<component>` | `keycloak.mp-operations.org` | derived from `domain.base` as `<component>.<base>` (`host.did` as the base itself); each can be overridden, which pins it: a base change re-derives the others and lists the pinned ones as *pinned, not updated* ([ADR 0033](../adr/0033-config-tool-pinned-hosts.md)). Two hosts on one name are an error; **6 keys** for Keycloak. `host.verifier` and `host.did` leave their TLS certificate to US-8.11 |
 | `did.method` / `did.value` | `did:web:mp-operations.org` | **8 keys in 4 components** shipped: verifier `did`, contract-management `did`, Keycloak `issuerDid`, and under `fdsc-edc.common.config` the participant id, `issuerId`, the STS `oauth.clientId` and `secretAlias` (`<did>-sts-client-secret`) and `oid4vp.holder.id`. `did.value` derives `did:web:<host.did>` while the method is `did:web` and must start with `<method>:`. The DID keys left to other stories are listed below the table |
 | `dataspace.tirAddress` | `https://tir.dataspace.org` | **1 key** shipped: the verifier's `tirAddress`. A loaded file's value is recognized and back-derives the answer. The service registration's `trustedParticipantsLists` are US-5.6's; the verifier's k3s-only TIR registration script has no chart key |
 | `dataspace.credentialTypes` | `MembershipCredential`, `UserCredential` | shipped as an **answer only**: the chart key, `...registration.services[*].oidcScopes.*.credentials[*].type`, sits in the service registration list that US-5.6 owns and pre-seeds from it. Also read for Keycloak client scopes and protocol mappers, local TIL entries (US-5.5) and ODRL policies |
@@ -288,16 +288,16 @@ The other rows are design.
 | `ingress.className` + `ingress.annotations` | `nginx` | every Ingress of the chart and of 6 subcharts |
 | `dns.mode` | external-dns annotations, or manual | Ingress annotations |
 | `storage.className` | `gp3` | PostgreSQL, MongoDB, Vault, APISIX etcd |
-| `resources.profile` | `production` | `resources` of Scorpio, the TMForum API, the TIL, contract-management, Keycloak — the [sizing guidance](../deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components) applied, not re-explained. Shipped ([ADR 0024](../adr/0024-config-tool-resource-profile.md)): defaults to the Stage 1 environment (`development` or `production`); `custom` writes no key and leaves the chart's defaults |
+| `resources.profile` | `production` | `resources` of Scorpio, the TMForum API, the TIL, contract-management, Keycloak — the [sizing guidance](../deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components) applied, not re-explained. Shipped ([ADR 0034](../adr/0034-config-tool-resource-profile.md)): defaults to the Stage 1 environment (`development` or `production`); `custom` writes no key and leaves the chart's defaults |
 | `images.pullSecrets`, `images.registryMirror` | | `imagePullSecrets` of every component, `keycloak.tokenStatusList.plugin.mavenBaseUrl` |
-| `proxy.https`, `proxy.http`, `proxy.no` | `http://proxy.infra.svc.cluster.local:3128` | shipped ([ADR 0025](../adr/0025-config-tool-proxy-and-private-ca.md)): **8, 5 and 8 targets** in 5 components: the verifier, BAE logic proxy and vc-operator `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` env elements, Keycloak `proxy.*`, and APISIX `proxy_opts` in each existing openid-connect route. `proxy.https` switches the group; `proxy.http` follows it; `proxy.no` derives from the release and namespace and lists every in-cluster form the five clients read |
+| `proxy.https`, `proxy.http`, `proxy.no` | `http://proxy.infra.svc.cluster.local:3128` | shipped ([ADR 0035](../adr/0035-config-tool-proxy-and-private-ca.md)): **8, 5 and 8 targets** in 5 components: the verifier, BAE logic proxy and vc-operator `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` env elements, Keycloak `proxy.*`, and APISIX `proxy_opts` in each existing openid-connect route. `proxy.https` switches the group; `proxy.http` follows it; `proxy.no` derives from the release and namespace and lists every in-cluster form the five clients read |
 | `ca.privateSecret` | `corp-ca` (key `ca.crt`) | shipped: **22 targets** in 6 components, one PEM Secret for all: the verifier CA init container, volumes and mount, APISIX `ssl.enabled`/`existingCASecret`/`certCAFilename` plus `ssl_verify: true` on each route, Keycloak `KC_TRUSTSTORE_PATHS` with its volume and mount, BAE `NODE_EXTRA_CA_CERTS`, vc-operator `SSL_CERT_DIR`, Contract Management `JDK_JAVA_OPTIONS` with an init container that imports `ca.crt` into a copy of the JDK trust store |
 
-`provider.yaml` names the DID on 15 lines, one a comment. The DID keys that are not `did.value` targets (US-3.2, [ADR 0021](../adr/0021-config-tool-l2-rules.md#7-the-did-targets-narrow-the-story)):
+`provider.yaml` names the DID on 15 lines, one a comment. The DID keys that are not `did.value` targets (US-3.2, [ADR 0031](../adr/0031-config-tool-l2-rules.md#7-the-did-targets-narrow-the-story)):
 
 - the TIL issuer list `registration.issuer[0].did`: US-5.5, the local TIL entries, which also name other participants;
 - the verifier's TIR registration script (`initContainers[*].args[*]`): US-3.3 leaves it out, because it is a
-  k3s-local registration at the in-cluster TIR with no chart key ([ADR 0022](../adr/0022-config-tool-data-space-parameters.md#1-only-the-tir-address-renders));
+  k3s-local registration at the in-cluster TIR with no chart key ([ADR 0032](../adr/0032-config-tool-data-space-parameters.md#1-only-the-tir-address-renders));
 - `dataSpaceConfig` and APISIX: none, chart 10.16.0 has no DID key there;
 - `keycloak.signingKey.did`: US-5.5, the keystore block; emitted alone it breaks the realm key provider;
 - `identityhub.bootstrap.did` and `fdsc-edc.*.config.oid4vp.holder.kid`: US-8.11, because the chart's
@@ -335,7 +335,7 @@ Rules the tool enforces:
 - An **operator is cluster-wide**: if the tool detects one, or the user says another release
   of the connector or a Trust Anchor runs in this cluster, `bundled` is refused with the
   reason and `cluster` is selected ([PREREQUISITES](../deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once)).
-  As shipped ([ADR 0031](../adr/0031-config-tool-cluster-wide-ownership.md)): the four cluster-wide dependencies are
+  As shipped ([ADR 0041](../adr/0041-config-tool-cluster-wide-ownership.md)): the four cluster-wide dependencies are
   cert-manager, whose `bundled` also creates the fixed-name ClusterIssuers, the PostgreSQL and MongoDB operators and
   the OpenTelemetry operator. A controller of the target release always keeps `bundled`. The refusal selects `cluster`
   with `source: refused`, never over a choice the user made. The rules judge the effective mode: an unset PostgreSQL
@@ -354,17 +354,17 @@ install command and offers to run it (iteration 2) — it never silently install
 
 cert-manager's `cluster` mode references a ClusterIssuer by name; a namespaced `Issuer` is not
 offered. How the modes compile into chart keys is recorded in
-[ADR 0026](../adr/0026-config-tool-infrastructure-modes.md).
+[ADR 0036](../adr/0036-config-tool-infrastructure-modes.md).
 
 Vault, Observability and Keycloak have no `cluster` mode and register their Secrets by name and keys only; keys the
 tool does not own that still name the in-cluster component raise a warning instead of being rewritten
-([ADR 0030](../adr/0030-config-tool-external-dependencies.md)).
+([ADR 0040](../adr/0040-config-tool-external-dependencies.md)).
 
 ## Round-trip and provenance
 
 Loading an arbitrary `values.yaml` and writing it back without damage is the single property
 the tool is trusted or distrusted for.
-[ADR 0014](../adr/0014-config-tool-load-classification.md) fixes the marker's scope and the
+[ADR 0024](../adr/0024-config-tool-load-classification.md) fixes the marker's scope and the
 precedence *owned* > *recognized* > *unknown* that loading applies.
 
 1. **Parse** into a comment-preserving YAML document.
@@ -426,7 +426,7 @@ already refuses a key that is not in `values.yaml`, so this is the same gate CI 
 The L2 rules live in the bundle's `rules:` list (`model/<version>/bundle.yaml`), not in a separate
 `rules.yaml`: each is a warning or an error on one open field, raised while all of its `field equals value`
 conditions hold over the resolved answers. Only errors block `generate`
-([ADR 0021](../adr/0021-config-tool-l2-rules.md)).
+([ADR 0031](../adr/0031-config-tool-l2-rules.md)).
 
 The secret-specific rules are listed in full in
 [Secret handling](SECRETS.md#validation).
@@ -454,7 +454,7 @@ config-tool/model/
     foundations.yaml     cross-cutting values and their render functions
     infrastructure.yaml  the dependencies and their three modes
     secrets.yaml         the Secrets per feature, their keys and the chart switch that owns them
-    rules.yaml           the L2 rules (shipped as bundle.yaml rules:, ADR 0021)
+    rules.yaml           the L2 rules (shipped as bundle.yaml rules:, ADR 0031)
     migrations.yaml      how answers move from 10.x to 10.16.0
 ```
 

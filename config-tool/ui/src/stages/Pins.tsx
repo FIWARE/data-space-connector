@@ -1,4 +1,4 @@
-/** S7 Review's "Set by hand" section: every value that no longer follows what it derives from (ADR 0035). */
+/** S7 Review's "Set by hand" section: every value that no longer follows what it derives from (ADR 0045). */
 import { PinKind, type Pin } from '../api/render'
 import { useStore } from '../state/context'
 import { answerFieldId, sourceFieldId } from '../state/openQuestions'

@@ -21,7 +21,7 @@ const (
 // DeploymentsResource names the Deployment list in a probe's Denied parts; when present, the scan could not look for a controller.
 const DeploymentsResource = "deployments.apps"
 
-// Upstream signatures of the operators, verified in ADR 0028.
+// Upstream signatures of the operators, verified in ADR 0038.
 const (
 	postgresGroupVersion = "acid.zalan.do/v1"
 	postgresResource     = "postgresqls"

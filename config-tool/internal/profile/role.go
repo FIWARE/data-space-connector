@@ -18,11 +18,11 @@ const (
 	featuresFieldPrefix = "features."
 )
 
-// FeatureSource says who decided a feature's state (ADR 0015 §7).
+// FeatureSource says who decided a feature's state (ADR 0025 §7).
 type FeatureSource string
 
 // Feature sources; a role change re-applies the preset only to features of SourcePreset (US-2.3).
-// SourceDependency marks a feature the resolver moved because another one requires or conflicts with it (ADR 0033).
+// SourceDependency marks a feature the resolver moved because another one requires or conflicts with it (ADR 0043).
 const (
 	SourcePreset     FeatureSource = "preset"
 	SourceLoaded     FeatureSource = "loaded"
@@ -67,7 +67,7 @@ var (
 	ErrUnknownFeature = errors.New("unknown feature")
 	// ErrFeatureOfOtherChart means the feature sets values of another chart than the role deploys.
 	ErrFeatureOfOtherChart = errors.New("the feature sets values of another chart than the role deploys")
-	// ErrFeatureExcluded means a chosen Stage 4 mode forces the feature off (ADR 0030).
+	// ErrFeatureExcluded means a chosen Stage 4 mode forces the feature off (ADR 0040).
 	ErrFeatureExcluded = errors.New("the feature is excluded")
 )
 
@@ -75,10 +75,10 @@ var (
 const msgOlderRevision = "the profile was saved with revision %d of bundle %s@%s; this build ships revision %d"
 
 // ApplyPreset sets role and its preset features; toggles from the loaded values file win over the preset,
-// and user toggles win over both (ADR 0018). It expects a normalised Model, never modifies p's maps and returns p unchanged with any error.
-// Answers are kept within a chart; a chart switch keeps only those of carriedStages the new bundle declares (ADR 0019, 0020)
-// and drops every infrastructure choice (ADR 0026). The preset then settles over requires and conflicts without moving a
-// user, loaded or confirmed dependency toggle; the resolution's changes are recorded as source dependency (ADR 0033).
+// and user toggles win over both (ADR 0028). It expects a normalised Model, never modifies p's maps and returns p unchanged with any error.
+// Answers are kept within a chart; a chart switch keeps only those of carriedStages the new bundle declares (ADR 0029, 0030)
+// and drops every infrastructure choice (ADR 0036). The preset then settles over requires and conflicts without moving a
+// user, loaded or confirmed dependency toggle; the resolution's changes are recorded as source dependency (ADR 0043).
 func (p Profile) ApplyPreset(bundles []model.Bundle, role string, loaded map[string]bool) (Profile, *ChartSwitch, resolve.Resolution, error) {
 	cat, err := CatalogueBundle(bundles, p.Model, p.Catalogue)
 	if err != nil {
@@ -230,7 +230,7 @@ func splitAnswers(bundles []model.Bundle, from, to ModelRef, answers map[string]
 	return carried, dropped
 }
 
-// CatalogueBundle is the bundle a profile reads roles from (ADR 0015 §7): the model's bundle when it
+// CatalogueBundle is the bundle a profile reads roles from (ADR 0025 §7): the model's bundle when it
 // declares roles, else a held catalogue that is shipped, declares roles and is of the fallback's chart,
 // else the model.RoleCatalogue fallback. ApplyPreset, Validate and the server's save path share it.
 func CatalogueBundle(bundles []model.Bundle, m ModelRef, held *ModelRef) (model.Bundle, error) {
@@ -244,7 +244,7 @@ func CatalogueBundle(bundles []model.Bundle, m ModelRef, held *ModelRef) (model.
 	return c, nil
 }
 
-// inScope reports whether catalogue feature id sets values of the chart role r deploys (ADR 0018).
+// inScope reports whether catalogue feature id sets values of the chart role r deploys (ADR 0028).
 func inScope(cat model.Bundle, r *model.Role, id string) bool {
 	return featureChart(cat, id) == r.Chart
 }

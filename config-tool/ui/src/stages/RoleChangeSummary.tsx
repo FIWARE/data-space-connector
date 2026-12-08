@@ -1,4 +1,4 @@
-/** What a role change turns on, turns off and keeps, and what a chart switch carries over (ADR 0019). */
+/** What a role change turns on, turns off and keeps, and what a chart switch carries over (ADR 0029). */
 import { useId } from 'react'
 import type { Dependency } from '../api/infrastructure'
 import type { ChartSwitch, RoleCatalogue, RoleChange } from '../api/roles'

@@ -1,4 +1,4 @@
-# Inherited questions (ADR 0035): serverDomain inherits the Stage 3 host.scorpio, secret the Stage 4
+# Inherited questions (ADR 0045): serverDomain inherits the Stage 3 host.scorpio, secret the Stage 4
 # infra.database.credentials; plain and public are the sources the invalid cases point at.
 chart: data-space-connector
 version: 1.0.0

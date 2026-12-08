@@ -1,4 +1,4 @@
-/** A missing cluster-wide prerequisite: the upstream chart and the exact commands to install it once (ADR 0029). */
+/** A missing cluster-wide prerequisite: the upstream chart and the exact commands to install it once (ADR 0039). */
 import { useRef } from 'react'
 import type { Prerequisite } from '../api/prerequisites'
 import { CopyButton } from '../chrome/CopyButton'

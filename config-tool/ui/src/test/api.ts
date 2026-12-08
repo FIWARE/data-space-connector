@@ -485,7 +485,7 @@ const egressFoundation = (f: Pick<Foundation, 'id' | 'type' | 'label' | 'default
   ...f,
 })
 
-/** The egress group of the 10.16.0 bundle: proxy.https switches the other two proxy answers (ADR 0025). */
+/** The egress group of the 10.16.0 bundle: proxy.https switches the other two proxy answers (ADR 0035). */
 export const EGRESS: Foundation[] = [
   egressFoundation({ id: 'proxy.https', type: 'url', label: 'HTTPS proxy', default: '', defaultWhen: null }),
   egressFoundation({ id: 'proxy.http', type: 'url', label: 'HTTP proxy', default: '{{ .proxy.https }}', defaultWhen: { id: 'proxy.https', equals: '', set: true } }),

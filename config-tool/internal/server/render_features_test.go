@@ -37,7 +37,7 @@ func presetRenderProfile(t *testing.T, role string, toggles map[string]bool) pro
 	return p
 }
 
-// TestRenderFeatureSwitches pins that POST /api/render passes the role catalogue to the render (ADR 0032): the
+// TestRenderFeatureSwitches pins that POST /api/render passes the role catalogue to the render (ADR 0042): the
 // feature switches reach the tree with feature provenance, and no role renders none.
 func TestRenderFeatureSwitches(t *testing.T) {
 	tests := []struct {

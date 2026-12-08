@@ -35,7 +35,7 @@ type Env struct {
 	Reconfigure bool
 }
 
-// EffectiveMode is the mode d runs with under p and the values v (ADR 0031): a stored tool suggestion yields to an
+// EffectiveMode is the mode d runs with under p and the values v (ADR 0041): a stored tool suggestion yields to an
 // owner switch the loaded file sets true, and an unset mode falls back to that switch, then to DefaultMode.
 // on reports the effective feature state; nil means every feature is off.
 func EffectiveMode(d model.Dependency, p profile.Profile, on func(string) bool, v render.Values) (string, Origin) {

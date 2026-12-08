@@ -34,7 +34,7 @@ const (
 	MessagePath = "path"
 )
 
-// RuleCACoverage checks that every deployed component trusts the private CA through its mechanism (ADR 0025).
+// RuleCACoverage checks that every deployed component trusts the private CA through its mechanism (ADR 0035).
 // The rule's severity applies to a mechanism not in effect and to a route that does not verify; a withheld mechanism
 // is a warning, since the tool cannot tell whether a hand-made setup trusts the CA.
 type RuleCACoverage struct {

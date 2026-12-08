@@ -12,7 +12,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
 
-// questionsResponse is GET /api/configuration: every feature of the bundle's chart, in catalogue order (ADR 0034).
+// questionsResponse is GET /api/configuration: every feature of the bundle's chart, in catalogue order (ADR 0044).
 type questionsResponse struct {
 	Features []featureQuestionsBody `json:"features"`
 }

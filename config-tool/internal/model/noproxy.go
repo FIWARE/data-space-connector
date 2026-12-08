@@ -13,7 +13,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// NoProxyService is an in-cluster service a proxied component calls, which NO_PROXY must bypass (ADR 0025).
+// NoProxyService is an in-cluster service a proxied component calls, which NO_PROXY must bypass (ADR 0035).
 type NoProxyService struct {
 	// Name is a template over the reserved target refs only: the service name the chart defaults give.
 	Name string `yaml:"name"`

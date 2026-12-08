@@ -15,7 +15,7 @@ const (
 )
 
 // InstallSpec is the upstream chart that installs a cluster-wide dependency once, outside any connector release.
-// Commands composes the command lines from it; nothing in the tool runs them (ADR 0029).
+// Commands composes the command lines from it; nothing in the tool runs them (ADR 0039).
 type InstallSpec struct {
 	Repo      string `yaml:"repo" json:"repo"`
 	RepoURL   string `yaml:"repoURL" json:"repoURL"`

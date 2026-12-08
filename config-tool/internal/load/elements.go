@@ -27,7 +27,7 @@ const (
 	noteConflict     = "%s is withheld: the chart writes its own while %s are set"
 )
 
-// elementRule is a loaded node an owned element or each target writes (ADR 0025): a list element whose key field
+// elementRule is a loaded node an owned element or each target writes (ADR 0035): a list element whose key field
 // matches the target's key, or the each leaf below one loaded element. At is absolute.
 type elementRule struct {
 	at         roundtrip.Path
@@ -39,7 +39,7 @@ type elementRule struct {
 	// key leaf, or on the each leaf.
 	inactive string
 	// base is set on an element equal to the chart's base element of its key, which the owned element replaces
-	// (ADR 0030): it matches the chart, so it is neither a hand edit nor a source for an answer.
+	// (ADR 0040): it matches the chart, so it is neither a hand edit nor a source for an answer.
 	base bool
 }
 
@@ -143,7 +143,7 @@ func unresolved(b model.Bundle, t model.CompiledTarget, foundation string, resol
 		}
 	}
 	for _, o := range targets {
-		// The load derives no mode (ADR 0026), so a mode-gated element only holds once its mode is answered. The
+		// The load derives no mode (ADR 0036), so a mode-gated element only holds once its mode is answered. The
 		// When goes first: a row element's refs only derive under its mode, so the mode is what the note names.
 		for _, c := range o.When {
 			if !c.Holds(resolved) {
@@ -274,7 +274,7 @@ func groupOf(foundation string, t model.CompiledTarget) string {
 
 // resolvable mirrors the render's resolve over what the seeded profile will hold: the foundations-stage answers,
 // plus every default whose refs resolve. A default's value is unknown here (nil), and a reserved ref counts as
-// resolved, as the load does not know the Stage 1 target (ADR 0025).
+// resolved, as the load does not know the Stage 1 target (ADR 0035).
 func resolvable(b model.Bundle, answers map[string]*Answer) map[string]any {
 	out := map[string]any{}
 	for _, a := range answers {

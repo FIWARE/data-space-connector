@@ -9,7 +9,7 @@ import (
 )
 
 // InheritedAnswers lists the ids of r's answers to inheritsFrom questions that p does not answer and whose loaded
-// value equals the value they inherit, so seeding them would pin nothing (ADR 0035). The inherited value is derived
+// value equals the value they inherit, so seeding them would pin nothing (ADR 0045). The inherited value is derived
 // over p with r's answers seeded as load.SeedAnswers merges them, given answers winning; an unresolved source is
 // never equal, so its answer is seeded as a pin.
 func InheritedAnswers(b model.Bundle, p profile.Profile, r load.Report) ([]string, error) {

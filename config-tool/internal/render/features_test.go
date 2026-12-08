@@ -125,7 +125,7 @@ func featureWritten(l Leaf) bool {
 	return strings.HasPrefix(l.Provenance.Foundation, FeaturePrefix)
 }
 
-// TestFeatureRender covers ADR 0032 Decision 2: enabling a feature renders its paths, disabling removes them or
+// TestFeatureRender covers ADR 0042 Decision 2: enabling a feature renders its paths, disabling removes them or
 // writes off.
 func TestFeatureRender(t *testing.T) {
 	bs := shippedBundles(t)

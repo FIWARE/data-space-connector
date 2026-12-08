@@ -1,5 +1,5 @@
 // Package load opens an existing values.yaml: it classifies every leaf as owned, recognized or
-// unknown, back-derives answers and builds the load report (ADR 0014). It never edits the document.
+// unknown, back-derives answers and builds the load report (ADR 0024). It never edits the document.
 package load
 
 import (

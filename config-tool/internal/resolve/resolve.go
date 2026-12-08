@@ -1,5 +1,5 @@
 // Package resolve closes a feature toggle over the catalogue's requires and conflicts and explains each change
-// (US-5.2, ADR 0033). It knows nothing about profiles or sources: callers pass plain on/off maps.
+// (US-5.2, ADR 0043). It knows nothing about profiles or sources: callers pass plain on/off maps.
 package resolve
 
 import (

@@ -1,4 +1,4 @@
-/** The session's cluster scan and the one merge of ownership's suggestions into Stage 4's choices (ADR 0028, 0031). */
+/** The session's cluster scan and the one merge of ownership's suggestions into Stage 4's choices (ADR 0038, 0041). */
 import type { Dependency } from '../api/infrastructure'
 import type { RenderCluster } from '../api/render'
 import type { ReleaseRef } from './reducer'

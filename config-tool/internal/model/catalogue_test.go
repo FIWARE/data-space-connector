@@ -25,7 +25,7 @@ var summaryAllowedTerms = []string{
 // bundledDatabaseKeys are the keys a mode target writes when the connector bundles a database for other features.
 var bundledDatabaseKeys = []string{"managedPostgres", "managedMongo"}
 
-// permittedModeOverlaps are the render paths a Stage 4 mode target writes too (ADR 0032, Decision 2).
+// permittedModeOverlaps are the render paths a Stage 4 mode target writes too (ADR 0042, Decision 2).
 var permittedModeOverlaps = []string{"keycloak.enabled", "opentelemetry-collector.enabled"}
 
 // chartDependencies lists the names and aliases of a chart's Chart.yaml dependencies.

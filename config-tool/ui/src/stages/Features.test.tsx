@@ -129,7 +129,7 @@ function serverFeatures({ deferred = false, refuse = false } = {}) {
 }
 
 /** POST /api/features under an external Keycloak: the issuer and the wallets it requires excluded, as the server
- *  closes the mode's `excludes` over `requires` (ADR 0030). */
+ *  closes the mode's `excludes` over `requires` (ADR 0040). */
 function excludingIssuer(body: FeaturesBody): FeaturesResult {
   const result = recordToggle(body)
   const wallets: FeatureChoice = { id: WALLETS.id, offer: 'available', preset: false, enabled: true, source: 'user', deliberate: true, needs: [] }

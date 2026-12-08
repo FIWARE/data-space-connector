@@ -1,5 +1,5 @@
 // Package configuration lays out Stage 6: one page per feature whose questions render, in dependency order, each with
-// its status (US-5.3, ADR 0034).
+// its status (US-5.3, ADR 0044).
 package configuration
 
 import (
@@ -16,7 +16,7 @@ import (
 // Status says how far a page is configured.
 type Status string
 
-// Page statuses (ADR 0034, Decision 5).
+// Page statuses (ADR 0044, Decision 5).
 const (
 	// StatusDefaults: no question answered or kept, or no questions at all; the chart defaults apply.
 	StatusDefaults Status = "defaults"
@@ -37,7 +37,7 @@ type Page struct {
 	// Underived are the questions a loaded marker lists but no leaf derived; they count as unanswered.
 	Underived []string `json:"underived"`
 	// Inherited are the unanswered inherited questions whose source resolves; they satisfy Required but do not
-	// configure the page (ADR 0035).
+	// configure the page (ADR 0045).
 	Inherited []string `json:"inherited"`
 	// Overridden are the answered inherited questions, a subset of Answered.
 	Overridden []string `json:"overridden"`

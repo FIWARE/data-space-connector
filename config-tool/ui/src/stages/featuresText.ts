@@ -1,5 +1,5 @@
 /** UI copy of Stage 5: group titles, badges, the counter, the exclusion note and the resolver's explanations
- *  (ADR 0018, 0030, 0032, 0033); the core returns ids and offers only. */
+ *  (ADR 0028, 0040, 0042, 0043); the core returns ids and offers only. */
 import type { NeedReason } from '../api/features'
 import type { FeatureChange, FeatureGroup, Offer } from '../api/roles'
 
@@ -21,7 +21,7 @@ export function groupTitle(group: string): string {
   return GROUP_TITLES[group as FeatureGroup] ?? group
 }
 
-// Why a Stage 4 dependency's chosen mode turned a feature off, keyed by dependency id (ADR 0030).
+// Why a Stage 4 dependency's chosen mode turned a feature off, keyed by dependency id (ADR 0040).
 const EXCLUDED_BY: Record<string, string> = { keycloak: 'Provided by the existing Keycloak' }
 
 /** The note under a feature that `dependency`'s Stage 4 mode excludes; the link to Stage 4 follows it. */
@@ -29,7 +29,7 @@ export function excludedText(dependency: string): string {
   return EXCLUDED_BY[dependency] ?? 'Turned off by a choice'
 }
 
-// How a preset offers a feature, before the role title (ADR 0032 Decision 4).
+// How a preset offers a feature, before the role title (ADR 0042 Decision 4).
 const OFFER_WORDS: Record<Offer, string> = {
   required: 'required',
   recommended: 'recommended',
@@ -145,7 +145,7 @@ export function onBecauseText(requiredBy: readonly string[]): string {
   return `On because ${joinTitles(requiredBy)} ${needVerb(requiredBy.length)} it`
 }
 
-// Why an infrastructure need is unmet, keyed by `NeedReason` (ADR 0033).
+// Why an infrastructure need is unmet, keyed by `NeedReason` (ADR 0043).
 const NEED_REASONS: Record<Exclude<NeedReason, ''>, string> = {
   off: 'no mode chosen yet',
   excluded: 'its chosen mode cannot run this feature',

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// hostStatusList is the source serverDomainID inherits from (ADR 0035).
+	// hostStatusList is the source serverDomainID inherits from (ADR 0045).
 	hostStatusList   = "host.statusList"
 	serverDomainID   = "identity.statuslist.serverDomain"
 	serverDomainPath = "statusListServer.env.serverDomain"
@@ -166,7 +166,7 @@ func TestInheritedPins(t *testing.T) {
 	}
 }
 
-// TestSilencedNotListed: an answer whose every target the render drops is neither diffed nor hand-set (ADR 0035).
+// TestSilencedNotListed: an answer whose every target the render drops is neither diffed nor hand-set (ADR 0045).
 func TestSilencedNotListed(t *testing.T) {
 	bs := shippedBundles(t)
 	b := providerBundle(t)

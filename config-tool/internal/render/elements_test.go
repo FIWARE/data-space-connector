@@ -593,7 +593,7 @@ func TestLoadRenderRoundTrip(t *testing.T) {
 			if !reflect.DeepEqual(second.Nested(), first.Nested()) {
 				t.Errorf("round trip:\n got %v\nwant %v\nloaded\n%s", second.Nested(), first.Nested(), src)
 			}
-			// Scalar targets are owned only through owned markers (ADR 0020), which Marshal does not write.
+			// Scalar targets are owned only through owned markers (ADR 0030), which Marshal does not write.
 			for _, l := range second.Leaves {
 				if l.Provenance.Pinned && len(lists(l.Path)) > 0 {
 					t.Errorf("%s pinned after a round trip", l.Path)

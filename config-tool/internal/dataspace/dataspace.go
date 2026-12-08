@@ -1,5 +1,5 @@
 // Package dataspace reads a data space's descriptor into a preview of the dataspace.* answers and gives later
-// stories typed access to those answers (ADR 0022). It never touches the network; internal/server fetches.
+// stories typed access to those answers (ADR 0032). It never touches the network; internal/server fetches.
 package dataspace
 
 import (
@@ -25,7 +25,7 @@ const (
 	AutoRegistrationID = "dataspace.autoRegistration"
 )
 
-// Descriptor keys the tool imports (ADR 0022, Decision 4).
+// Descriptor keys the tool imports (ADR 0032, Decision 4).
 const (
 	KeyTIRAddress              = "tir_address"
 	KeyCredentialTypes         = "credential_types"

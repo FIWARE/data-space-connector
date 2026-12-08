@@ -2,7 +2,7 @@
 
 What a Kubernetes cluster needs before any role of the FIWARE Data Space Connector is installed in it: the operators the charts rely on, the network the components expect, and the resources they use. It applies to every role - [Consumer](consumer/README.md), [Provider](provider/README.md) and [Operator](operator/README.md) - and to the [local marketplace](provider/LOCAL_MARKETPLACE.md).
 
-The [local deployment](../local-deployment/LOCAL.MD) sets all of this up on its own, for a test environment on a single machine; this page is for clusters that are set up by hand.
+The [local deployment](../local-deployment/LOCAL.md) sets all of this up on its own, for a test environment on a single machine; this page is for clusters that are set up by hand.
 
 <!-- ToC -->
 - [Cluster Prerequisites](#cluster-prerequisites)
@@ -73,7 +73,7 @@ An operator is cluster-wide: its CustomResourceDefinitions, ClusterRoles and web
 
 ### MongoDB deployed by the charts
 
-`managedMongo` creates a `MongoDBCommunity` resource, handled by the MongoDB Community Operator or its successor, MongoDB Controllers for Kubernetes, which has to be installed beforehand. The connector chart can also install the Community Operator (`mongo-operator.enabled`, chart 0.13.0, off by default). [Running a local marketplace](provider/LOCAL_MARKETPLACE.md#mongodb) explains the installation options, including the database namespace and its service account.
+`managedMongo` creates a `MongoDBCommunity` resource, handled by the MongoDB Community Operator or its successor, MongoDB Controllers for Kubernetes, which has to be installed beforehand. The connector chart can also install the Community Operator (`mongo-operator.enabled`, chart 0.13.0, off by default). [Running a local marketplace](provider/LOCAL_MARKETPLACE.md#mongodb) explains how to install it.
 
 ### Installing the operators once
 
@@ -87,14 +87,13 @@ helm install postgres-operator postgres-operator-charts/postgres-operator \
   --version 1.15.1 --namespace postgres-operator --create-namespace
 ```
 
-The MongoDB Community Operator, only for a MongoDB deployed by the chart (`managedMongo`). `database.namespace` is the connector's namespace, where the operator creates the database's service account; [Running a local marketplace](provider/LOCAL_MARKETPLACE.md#mongodb) explains that choice and the alternative:
+The MongoDB Community Operator, only for a MongoDB deployed by the chart (`managedMongo`). `watchNamespace: "*"` lets it manage databases outside its own namespace; [Running a local marketplace](provider/LOCAL_MARKETPLACE.md#mongodb) explains the service account the databases run as:
 
 ```shell
 helm repo add mongodb https://mongodb.github.io/helm-charts
 helm install mongo-operator mongodb/community-operator \
   --version 0.13.0 --namespace mongo-operator --create-namespace \
-  --set operator.watchNamespace="*" \
-  --set database.namespace=<your_namespace>
+  --set operator.watchNamespace="*"
 ```
 
 cert-manager, if the TLS certificates come from it (see [cert-manager](#cert-manager)):
@@ -135,7 +134,7 @@ helm install opentelemetry-operator open-telemetry/opentelemetry-operator \
 
 With the operator installed this way, keep `tracing.autoInstrumentation.enabled` off in every participant's release. The chart's post-install hook waits for the webhook Service `<release>-opentelemetry-operator-webhook` in the release's own namespace, which only an operator installed with that release creates, so the install or upgrade would fail at the Helm timeout. dsc-config reports this combination as the error `otel-auto-instrumentation-without-own-operator`.
 
-The local deployment follows the same pattern with the connector chart itself: [`k3s/operators.yaml`](../../../k3s/operators.yaml) installs the Postgres and MongoDB operators and cert-manager as a release of their own, with every other component disabled, and the participants' profiles turn them off. It is a test setup; in a production cluster, the upstream charts keep the operators' lifecycle independent of the connector's.
+The local deployment follows the same pattern with the connector chart itself: [`k3s/operators.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/operators.yaml) installs the Postgres and MongoDB operators and cert-manager as a release of their own, with every other component disabled, and the participants' profiles turn them off. It is a test setup; in a production cluster, the upstream charts keep the operators' lifecycle independent of the connector's.
 
 Release names must differ across namespaces too: the subcharts name cluster-scoped objects (ClusterRoles, webhooks, PriorityClasses) after the release, so two releases called `provider` collide even in different namespaces. When another connector or Trust Anchor runs in the cluster, [dsc-config](../../../config-tool/README.md#cluster-wide-ownership) pre-selects the operator already in the cluster for each of these. It blocks installing one with the connector only when its scan shows that another release runs it; otherwise it warns. It never switches off an operator that the loaded values file turns on, so reopening the release that owns them is safe. When no operator runs yet, it shows the install command above, and it suggests a namespace and release name that are free.
 
@@ -209,7 +208,7 @@ One Secret in the release namespace serves every mechanism below: its key `ca.cr
 | Component | How to trust the CA |
 |---|---|
 | APISIX | `apisix.ssl.enabled: true` with `apisix.ssl.existingCASecret` and `certCAFilename: ca.crt`, and `ssl_verify: true` in the `openid-connect` plugin of every route, see [Trusting a private CA](provider/README.md#trusting-a-private-ca). `ssl.enabled` also opens the HTTPS listener, which needs nothing more while TLS ends at the Ingress. APISIX then trusts **only** that bundle, not the public roots: when a route calls a publicly signed provider, append the public roots to `ca.crt` |
-| VCVerifier | An init container that appends the CA to the image's bundle (`/etc/ssl/cert.pem`) in a shared volume mounted over it, as [`k3s/provider.yaml`](../../../k3s/provider.yaml) does. The chart's `serverCertificates.caCert` only takes effect when other init containers are configured too |
+| VCVerifier | An init container that appends the CA to the image's bundle (`/etc/ssl/cert.pem`) in a shared volume mounted over it, as [`k3s/provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/provider.yaml) does. The chart's `serverCertificates.caCert` only takes effect when other init containers are configured too |
 | Marketplace logic proxy | `NODE_EXTRA_CA_CERTS`, see [Running a local marketplace](provider/LOCAL_MARKETPLACE.md) |
 | vc-operator | `SSL_CERT_DIR` pointing to the directory the Secret is mounted in (`extraVolumes`/`extraVolumeMounts`). Go then loads its default bundle plus that directory. `SSL_CERT_FILE` would replace the default bundle and break calls to publicly signed hosts |
 | Keycloak | `truststore-paths` (`KC_TRUSTSTORE_PATHS`) pointing to the PEM file, mounted under `/opt/keycloak/conf/truststores/` with `extraVolumes`/`extraVolumeMounts`. Not `tls.truststoreEnabled`/`tls.truststoreExistingSecret`: they only validate inbound mTLS clients and need a JKS truststore |
@@ -217,7 +216,7 @@ One Secret in the release namespace serves every mechanism below: its key `ca.cr
 
 ## Sizing
 
-The figures below were measured with chart 10.13.2 (trust-anchor 1.3.0) and the local deployment's profiles ([`k3s/`](../../../k3s/)), one release per role on a single k3s node, after the components had settled and **without load**. They give the floor a role needs, not its capacity: plan the headroom for your traffic on top of them.
+The figures below were measured with chart 10.13.2 (trust-anchor 1.3.0) and the local deployment's profiles ([`k3s/`](https://github.com/FIWARE/data-space-connector/tree/main/k3s)), one release per role on a single k3s node, after the components had settled and **without load**. They give the floor a role needs, not its capacity: plan the headroom for your traffic on top of them.
 
 | Role | Memory in use | CPU in use | Images (compressed) | Disk for images |
 |---|---|---|---|---|

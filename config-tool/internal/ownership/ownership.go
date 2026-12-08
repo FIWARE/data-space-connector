@@ -1,5 +1,5 @@
 // Package ownership judges, from a cluster scan and the user's own answer, which release may own the cluster-wide
-// dependencies and which namespace and release name are free (US-4.6, ADR 0031). It never writes anything.
+// dependencies and which namespace and release name are free (US-4.6, ADR 0041). It never writes anything.
 package ownership
 
 import (

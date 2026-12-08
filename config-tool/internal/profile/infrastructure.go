@@ -13,16 +13,16 @@ type InfraSource string
 
 // The tool's own sources; any user edit of the dependency drops them, and each requires a Mode.
 const (
-	// SourceDetected marks a mode a cluster scan pre-selected (ADR 0028).
+	// SourceDetected marks a mode a cluster scan pre-selected (ADR 0038).
 	SourceDetected InfraSource = "detected"
-	// SourceRefused marks the cluster mode selected because bundled was refused for a cluster-wide dependency (ADR 0031).
+	// SourceRefused marks the cluster mode selected because bundled was refused for a cluster-wide dependency (ADR 0041).
 	SourceRefused InfraSource = "refused"
 )
 
 // toolSources are the InfraSource values other than the user's empty one.
 var toolSources = []InfraSource{SourceDetected, SourceRefused}
 
-// InfraChoice is the stored state of one Stage 4 dependency (ADR 0026).
+// InfraChoice is the stored state of one Stage 4 dependency (ADR 0036).
 // Answers is keyed by local question id and keeps the answers of inactive modes, so switching back restores them.
 type InfraChoice struct {
 	// Mode is the chosen mode id; "" while none is chosen.

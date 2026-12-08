@@ -7,7 +7,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/resolve"
 )
 
-// RoleChange is the summary shown before a role change is applied (US-2.3, ADR 0019); it holds ids only.
+// RoleChange is the summary shown before a role change is applied (US-2.3, ADR 0029); it holds ids only.
 // Its slices are never nil and follow the new role's catalogue order, unknown ids sorted after it.
 type RoleChange struct {
 	FromRole string `json:"fromRole"`
@@ -18,7 +18,7 @@ type RoleChange struct {
 	// Kept are the user, loaded and dependency toggles of the new profile that keep their state. A feature excluded on
 	// both sides is in no list: it is off throughout and its recorded toggle stays stored.
 	Kept []KeptFeature `json:"kept"`
-	// Resolved explains entries of Enabled and Disabled: the settle changes over requires and conflicts (ADR 0033)
+	// Resolved explains entries of Enabled and Disabled: the settle changes over requires and conflicts (ADR 0043)
 	// whose state differs from the profile before the change. Never nil.
 	Resolved []resolve.Change `json:"resolved"`
 }

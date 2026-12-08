@@ -1,4 +1,4 @@
-/** Stage 1's ownership answer: other releases, collisions and free names for the current target (ADR 0031). */
+/** Stage 1's ownership answer: other releases, collisions and free names for the current target (ADR 0041). */
 import { useEffect, useRef, useState } from 'react'
 import { fetchOwnership, type Ownership } from '../api/ownership'
 import { toProfile } from '../api/profile'

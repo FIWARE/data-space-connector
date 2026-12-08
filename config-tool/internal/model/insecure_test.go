@@ -110,7 +110,7 @@ func TestInsecurePatterns(t *testing.T) {
 }
 
 // TestNoInsecureOption fails when a bundle, the UI source or the CLI offers or writes an option that disables
-// certificate verification (ADR 0025). Reword a legitimate line rather than allow-listing it.
+// certificate verification (ADR 0035). Reword a legitimate line rather than allow-listing it.
 func TestNoInsecureOption(t *testing.T) {
 	files, err := filepath.Glob(bundleGlob)
 	if err != nil {

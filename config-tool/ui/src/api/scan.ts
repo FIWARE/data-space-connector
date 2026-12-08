@@ -1,4 +1,4 @@
-/** GET /api/cluster/scan: a read-only scan of a kube context and the Stage 4 modes it suggests (ADR 0028). */
+/** GET /api/cluster/scan: a read-only scan of a kube context and the Stage 4 modes it suggests (ADR 0038). */
 import { api, type ProgressEvent } from './client'
 import type { RefusalReason } from './ownership'
 

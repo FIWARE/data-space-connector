@@ -1,4 +1,4 @@
-/** The data space answers' ids and the session record of the TIR reachability check (ADR 0022, Decision 5). */
+/** The data space answers' ids and the session record of the TIR reachability check (ADR 0032, Decision 5). */
 import type { Reachability } from '../api/dataspace'
 import type { AppState } from './reducer'
 

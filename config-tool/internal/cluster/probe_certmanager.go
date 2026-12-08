@@ -9,7 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-// Upstream signature of cert-manager, verified in ADR 0028.
+// Upstream signature of cert-manager, verified in ADR 0038.
 const (
 	certManagerGroup        = "cert-manager.io"
 	certManagerVersion      = "v1"

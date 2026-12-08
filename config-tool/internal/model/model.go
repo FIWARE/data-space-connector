@@ -28,7 +28,7 @@ const (
 type Bundle struct {
 	Chart   string `yaml:"chart"`
 	Version string `yaml:"version"`
-	// Revision counts changes to the bundle within one chart version; a profile records it (ADR 0015 §6).
+	// Revision counts changes to the bundle within one chart version; a profile records it (ADR 0025 §6).
 	Revision int `yaml:"revision"`
 	// TopLevelKeys are the chart's top-level values keys; a load finds the chart's values by them
 	// when another chart wraps them under a key of its own.
@@ -41,21 +41,21 @@ type Bundle struct {
 	Roles []Role `yaml:"roles"`
 	// RoleMatrix maps the role guide's component matrix to Features; nil when not declared.
 	RoleMatrix *RoleMatrix `yaml:"roleMatrix"`
-	// Foundations are the cross-cutting answers and the chart keys they fan out to (ADR 0020).
+	// Foundations are the cross-cutting answers and the chart keys they fan out to (ADR 0030).
 	Foundations []Foundation `yaml:"foundations"`
-	// Resources is the resource-profile table (ADR 0024); nil when the bundle sizes nothing.
+	// Resources is the resource-profile table (ADR 0034); nil when the bundle sizes nothing.
 	Resources *ResourceTable `yaml:"resources"`
-	// Checks are the L2 rules, written as rules: in the bundle (ADR 0021); Rules is taken by Recognize.
+	// Checks are the L2 rules, written as rules: in the bundle (ADR 0031); Rules is taken by Recognize.
 	Checks []CheckRule `yaml:"rules"`
-	// Lists declares the lists element targets write into, with their base elements (ADR 0025).
+	// Lists declares the lists element targets write into, with their base elements (ADR 0035).
 	Lists []List `yaml:"lists"`
-	// NoProxyServicesTable lists the in-cluster services the proxy.no default bypasses (ADR 0025).
+	// NoProxyServicesTable lists the in-cluster services the proxy.no default bypasses (ADR 0035).
 	NoProxyServicesTable []NoProxyService `yaml:"noProxyServices"`
-	// RequirementsTable lists the Secrets the rendered values reference and the user creates (ADR 0025).
+	// RequirementsTable lists the Secrets the rendered values reference and the user creates (ADR 0035).
 	RequirementsTable []Requirement `yaml:"requirements"`
-	// MechanismsTable declares when a mechanism is withheld for what the chart templates itself (ADR 0025).
+	// MechanismsTable declares when a mechanism is withheld for what the chart templates itself (ADR 0035).
 	MechanismsTable []Mechanism `yaml:"mechanisms"`
-	// Infrastructure lists the Stage 4 dependencies, compiled into synthetic infra.* foundations (ADR 0026).
+	// Infrastructure lists the Stage 4 dependencies, compiled into synthetic infra.* foundations (ADR 0036).
 	Infrastructure []Dependency `yaml:"infrastructure"`
 	// Ingresses lists every ingress whose TLS the tool owns; per-ingress targets and questions expand over it.
 	Ingresses []Ingress `yaml:"ingresses"`
@@ -376,7 +376,7 @@ func checkRuleRoots(rules []CompiledRule, keys []string) error {
 
 // checkRecognizedFoundations refuses a rule that answers a foundation with another stage, or with a kind that
 // cannot read its type: toggle for a bool, value for a string type or a number, nothing for a list. infra.* answers are never
-// back-derived (ADR 0026), so no rule may answer one.
+// back-derived (ADR 0036), so no rule may answer one.
 func checkRecognizedFoundations(rules []CompiledRule, fs []CompiledFoundation) error {
 	for i, r := range rules {
 		if IsInfraID(r.Answer) {

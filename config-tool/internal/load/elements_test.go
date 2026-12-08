@@ -10,7 +10,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// elementsBundle is the render package's keyed-element fixture (ADR 0025).
+// elementsBundle is the render package's keyed-element fixture (ADR 0035).
 const elementsBundle = "../render/testdata/elements.yaml"
 
 func elementFixture(t *testing.T) model.Bundle {
@@ -232,7 +232,7 @@ func TestLoadElements(t *testing.T) {
 }
 
 // TestLoadComponentElementWithoutMode pins that a row's element is foreign while its mode is not answered, as the
-// load derives no mode (ADR 0026).
+// load derives no mode (ADR 0036).
 func TestLoadComponentElementWithoutMode(t *testing.T) {
 	data, err := os.ReadFile("../render/testdata/components-element.yaml")
 	if err != nil {
@@ -299,7 +299,7 @@ func TestLoadElementOverBase(t *testing.T) {
 }
 
 // TestLoadModeElementOverBase pins two modes' elements of one key over a base element. The load derives no mode
-// (ADR 0026), so both are gated: a base-equal loaded element matches the chart and gets no note, another one is a
+// (ADR 0036), so both are gated: a base-equal loaded element matches the chart and gets no note, another one is a
 // foreign leaf that names both modes, and neither derives an answer; the render replaces or pins them under a mode.
 func TestLoadModeElementOverBase(t *testing.T) {
 	const other = "http://collector:4318"

@@ -1,4 +1,4 @@
-/** GET /api/trial and POST /api/trial/write: the bundled local trial (ADR 0016). */
+/** GET /api/trial and POST /api/trial/write: the bundled local trial (ADR 0026). */
 import { api } from './client'
 
 /** One release of the trial, in install order; `values` is the full rendered file, header and banner included. */

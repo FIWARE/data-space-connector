@@ -64,7 +64,7 @@ func sampleAnswer(t *testing.T, q model.FeatureQuestion) any {
 }
 
 // TestQuestionsRender renders every question of the shipped bundle with its feature on: unanswered it writes no key,
-// and an answer, the chart default included, is copied to every renders path with its type (ADR 0034, Decision 3).
+// and an answer, the chart default included, is copied to every renders path with its type (ADR 0044, Decision 3).
 func TestQuestionsRender(t *testing.T) {
 	bs := shippedBundles(t)
 	b := providerBundle(t)
@@ -130,7 +130,7 @@ func renderLoaded(t *testing.T, bs []model.Bundle, p profile.Profile, src []byte
 	return NewValues(tree, res)
 }
 
-// TestQuestionsLoadedHandWritten loads hand-written question values (ADR 0034, Decision 7): the recognized scalar
+// TestQuestionsLoadedHandWritten loads hand-written question values (ADR 0044, Decision 7): the recognized scalar
 // re-renders from its answer, and the list, which no rule reads back, is pinned whole even once it is answered.
 func TestQuestionsLoadedHandWritten(t *testing.T) {
 	bs := shippedBundles(t)

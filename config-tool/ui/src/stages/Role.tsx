@@ -1,4 +1,4 @@
-/** S2 Role: a preset that decides which features step 5 starts from (ADR 0017). */
+/** S2 Role: a preset that decides which features step 5 starts from (ADR 0027). */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { toProfile } from '../api/profile'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'

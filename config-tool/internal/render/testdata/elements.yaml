@@ -1,4 +1,4 @@
-# Keyed elements, mechanisms, an each target and the requires/defaultWhen-set gates (ADR 0025), with no 10.16.0 content.
+# Keyed elements, mechanisms, an each target and the requires/defaultWhen-set gates (ADR 0035), with no 10.16.0 content.
 chart: data-space-connector
 version: 1.0.0
 revision: 1

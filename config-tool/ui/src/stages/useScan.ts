@@ -1,4 +1,4 @@
-/** The read-only cluster scan as a hook, shared by Stage 4's scan and Stage 1's names-free lookup (ADR 0028, 0031). */
+/** The read-only cluster scan as a hook, shared by Stage 4's scan and Stage 1's names-free lookup (ADR 0038, 0041). */
 import { useEffect, useRef, useState } from 'react'
 import { connectProgress } from '../api/client'
 import { fetchScan, scanNonce, scanProgressOf } from '../api/scan'

@@ -1,4 +1,4 @@
-/** POST /api/prerequisites: the cluster-wide prerequisites a profile needs but the last scan did not find (ADR 0029). */
+/** POST /api/prerequisites: the cluster-wide prerequisites a profile needs but the last scan did not find (ADR 0039). */
 import { api } from './client'
 import type { Profile } from './profile'
 import { clusterResult, type ScanResult } from './scan'

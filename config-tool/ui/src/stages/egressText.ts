@@ -1,4 +1,4 @@
-/** The Egress panel's copy (ADR 0025). */
+/** The Egress panel's copy (ADR 0035). */
 export const EGRESS_PANEL = 'Egress: proxy and private CA'
 export const PREVIEW_HEADING = 'What each component gets'
 export const COMPONENT_HEADER = 'Component'

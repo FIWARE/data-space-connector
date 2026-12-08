@@ -50,11 +50,11 @@ var targetFields = []string{
 	FieldReleaseName, FieldChart, FieldChartVersion, FieldEnvironment,
 }
 
-// Profile is the answer set stored in a .dscprofile.yaml (ADR 0015). It never holds a secret value.
+// Profile is the answer set stored in a .dscprofile.yaml (ADR 0025). It never holds a secret value.
 type Profile struct {
 	Format int      `json:"format" yaml:"format"`
 	Model  ModelRef `json:"model" yaml:"model"`
-	// Catalogue is the bundle the role presets came from; nil when that is Model (ADR 0015 §7).
+	// Catalogue is the bundle the role presets came from; nil when that is Model (ADR 0025 §7).
 	Catalogue *ModelRef `json:"catalogue,omitempty" yaml:"catalogue,omitempty"`
 	Target    Target    `json:"target" yaml:"target"`
 	Role      string    `json:"role,omitempty" yaml:"role,omitempty"`
@@ -146,7 +146,7 @@ func Unmarshal(data []byte) (Profile, error) {
 	return p, nil
 }
 
-// Validate returns the structural errors that make save and open refuse p (ADR 0015 §5).
+// Validate returns the structural errors that make save and open refuse p (ADR 0025 §5).
 // Per-field format and "is required" errors of Target are left to the stage, so a half-finished
 // profile is valid.
 func (p Profile) Validate(bundles []model.Bundle) []FieldError {

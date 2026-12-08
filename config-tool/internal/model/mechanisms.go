@@ -9,7 +9,7 @@ import (
 )
 
 // Mechanism declares when the render withholds a mechanism for something the chart templates itself, which no
-// list's unique check sees (ADR 0025).
+// list's unique check sees (ADR 0035).
 type Mechanism struct {
 	ID string `yaml:"id"`
 	// Conflicts each name what the chart templates and the mechanism would duplicate; any one of them withholds it.

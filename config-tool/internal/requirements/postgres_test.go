@@ -56,7 +56,7 @@ func TestPostgresSecrets(t *testing.T) {
 }
 
 // TestSecretsFeatureGate pins that, with a role, an external postgres row of a feature that is off lists no Secret,
-// and that without a role the feature state leaves the list alone (ADR 0034).
+// and that without a role the feature state leaves the list alone (ADR 0044).
 func TestSecretsFeatureGate(t *testing.T) {
 	const (
 		release = "dsc"

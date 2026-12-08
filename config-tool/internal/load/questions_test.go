@@ -19,7 +19,7 @@ const (
 // modelLeaves are the index leaves roundtrip walks the loaded supportedModels list into.
 var modelLeaves = []string{questionsModel + "[0]", questionsModel + "[1]"}
 
-// TestLoadQuestions loads feature question values (ADR 0034, Decision 7): a scalar question is read back through
+// TestLoadQuestions loads feature question values (ADR 0044, Decision 7): a scalar question is read back through
 // its recognize rule, owned or hand-written; a list question never is, so a generated list is underived on its
 // marker and a hand-written one stays unknown, which pins it.
 func TestLoadQuestions(t *testing.T) {

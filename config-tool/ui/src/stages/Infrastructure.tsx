@@ -1,4 +1,4 @@
-/** S4 Infrastructure: per dependency, how it is provided (three modes) and what the chosen mode asks (ADR 0026). */
+/** S4 Infrastructure: per dependency, how it is provided (three modes) and what the chosen mode asks (ADR 0036). */
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Foundation } from '../api/foundations'
 import { ModeId, type Dependency, type InfraQuestion, type Mode, type QuestionComponent, type QuestionRequirement } from '../api/infrastructure'

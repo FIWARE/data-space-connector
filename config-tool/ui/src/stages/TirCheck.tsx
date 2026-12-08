@@ -1,4 +1,4 @@
-/** The TIR reachability outcome as icon and text, and the information line Review shows for it (ADR 0022, Decision 5). */
+/** The TIR reachability outcome as icon and text, and the information line Review shows for it (ADR 0032, Decision 5). */
 import { useStore } from '../state/context'
 import { tirCheckOf, type TirCheck } from '../state/dataspace'
 import { OUTCOME_ICONS, outcomeText, TIR_REVIEW_HEADING, TIR_REVIEW_HINT } from './dataSpaceText'

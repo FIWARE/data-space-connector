@@ -1,4 +1,4 @@
-// Package check evaluates a bundle's L2 rules over a profile (ADR 0021); only error findings block generate.
+// Package check evaluates a bundle's L2 rules over a profile (ADR 0031); only error findings block generate.
 package check
 
 import (
@@ -39,7 +39,7 @@ const (
 // Evaluate returns the findings of b's rules over p, sorted by severity, stage and rule id; a rule's own
 // findings keep foundation order. Rules read resolved answers, so a derived default counts, and read features only
 // through a when on features.<id>, in componentUnset, which skips the rows Stage 4 hides, and in needs and
-// featureConsistency (ADR 0033). The precondition kinds
+// featureConsistency (ADR 0043). The precondition kinds
 // read the tree rendered with opts over the loaded file, the ownership kinds also env. p is settled
 // first (ownership.Settle). It errors when the answers do not resolve or the render fails.
 func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env ownership.Env) ([]Finding, error) {
@@ -117,7 +117,7 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 }
 
 // droppedFoundations reports per foundation id whether the rules ignore it: it configures a component a chosen mode
-// removes (ADR 0030) or, with p's role in cat, is gated on a feature that is off (ADR 0034). A dependency's mode
+// removes (ADR 0040) or, with p's role in cat, is gated on a feature that is off (ADR 0044). A dependency's mode
 // question is never dropped, so the user can switch the excluding mode back.
 func droppedFoundations(b, cat model.Bundle, p profile.Profile) func(id string) bool {
 	ex, gated := p.Exclusion(b), p.FeatureGated(cat, b)

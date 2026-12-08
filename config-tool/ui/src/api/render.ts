@@ -1,4 +1,4 @@
-/** POST /api/render: the values tree the answers render to and its change since the last render (ADR 0020). */
+/** POST /api/render: the values tree the answers render to and its change since the last render (ADR 0030). */
 import { api } from './client'
 import type { StageId } from '../state/stageIds'
 import type { Profile } from './profile'
@@ -65,7 +65,7 @@ export type KnownAnswerLabel = AnswerLabel & { stage: StageId }
 export const PinKind = { Answer: 'answer', Leaf: 'leaf' } as const
 export type PinKind = (typeof PinKind)[keyof typeof PinKind]
 
-/** One value that no longer follows what it derives from, mirroring the server's `pinBody` (ADR 0035). `id` is set on
+/** One value that no longer follows what it derives from, mirroring the server's `pinBody` (ADR 0045). `id` is set on
  *  an answer pin, `path` on a leaf pin; `inherited` is what applies without the pin, "" when nothing derives. */
 export interface Pin {
   kind: PinKind
@@ -101,7 +101,7 @@ export interface AnswerDiff {
   pinned: PinnedAnswer[]
 }
 
-/** How much an L2 finding weighs; only an error blocks generate (ADR 0021). */
+/** How much an L2 finding weighs; only an error blocks generate (ADR 0031). */
 export type Severity = 'error' | 'warning'
 
 /** One bundle rule that holds for the profile, mirroring `check.Finding`; `field` is the open-field id it points at. */
@@ -117,7 +117,7 @@ export interface Finding {
   doc: string
 }
 
-/** A mechanism none of whose targets rendered, mirroring `render.Withheld` (ADR 0025); `field`, `value` and
+/** A mechanism none of whose targets rendered, mirroring `render.Withheld` (ADR 0035); `field`, `value` and
  *  `foreignKey` are set for a collision only, `conflict` for a conflict only. */
 export interface Withheld {
   reason: 'collision' | 'edited' | 'conflict'
@@ -150,7 +150,7 @@ export interface RenderResult {
   secrets: RequiredSecret[]
 }
 
-/** The session's cluster view a render checks the cluster rules against (ADR 0031); both parts are optional. */
+/** The session's cluster view a render checks the cluster rules against (ADR 0041); both parts are optional. */
 export interface RenderCluster {
   scan?: ScanResult
   /** The user confirmed the scanned release of the target's namespace and name is the one being reopened. */

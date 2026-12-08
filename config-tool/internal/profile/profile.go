@@ -77,7 +77,7 @@ type Target struct {
 	Chart           string      `json:"chart" yaml:"chart"`
 	ChartVersion    string      `json:"chartVersion" yaml:"chartVersion"`
 	Environment     Environment `json:"environment" yaml:"environment"`
-	// SharedCluster is the user's answer that another connector or Trust Anchor already runs in the cluster (ADR 0031).
+	// SharedCluster is the user's answer that another connector or Trust Anchor already runs in the cluster (ADR 0041).
 	SharedCluster bool `json:"sharedCluster,omitempty" yaml:"sharedCluster,omitempty"`
 }
 

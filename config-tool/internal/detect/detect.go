@@ -1,4 +1,4 @@
-// Package detect turns a cluster scan into per-dependency mode suggestions (ADR 0028).
+// Package detect turns a cluster scan into per-dependency mode suggestions (ADR 0038).
 // It only decides; merging a suggestion into the choices is the UI reducer's job.
 package detect
 

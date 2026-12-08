@@ -1,4 +1,4 @@
-/** S3's Platform panel: the resource profile and what it sets on each component (ADR 0024). */
+/** S3's Platform panel: the resource profile and what it sets on each component (ADR 0034). */
 import { resourceRows, type Foundation, type ResourceQuantities, type ResourceTable } from '../api/foundations'
 import type { Finding } from '../api/render'
 import { repositoryDocUrl } from '../links'

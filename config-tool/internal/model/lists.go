@@ -20,7 +20,7 @@ const (
 	templateOpen = "{{"
 )
 
-// List declares a list that keyed element targets write into (ADR 0025).
+// List declares a list that keyed element targets write into (ADR 0035).
 type List struct {
 	Path string `yaml:"path"`
 	// Key is the field that identifies an element, such as name.
@@ -111,7 +111,7 @@ func (l CompiledList) KeyOf(e any) (string, bool) {
 }
 
 // IsBase reports whether e equals the base element of its key, which an owned element of that key replaces as
-// unedited (ADR 0030).
+// unedited (ADR 0040).
 func (l CompiledList) IsBase(e any) bool {
 	key, ok := l.KeyOf(e)
 	if !ok {
@@ -122,7 +122,7 @@ func (l CompiledList) IsBase(e any) bool {
 }
 
 // Collision returns the first unique field of l whose value in owned a foreign element shares, and that element's
-// index in foreign. The render and the load both decide with it whether a mechanism is withheld (ADR 0025).
+// index in foreign. The render and the load both decide with it whether a mechanism is withheld (ADR 0035).
 func (l CompiledList) Collision(owned map[string]any, foreign []any) (string, int, bool) {
 	for _, u := range l.Unique {
 		v, ok := owned[u]
@@ -288,7 +288,7 @@ func compileValue(name string, v any, refs map[string]bool) (any, error) {
 // checkElements ties element and each targets to the lists table: an element writes into a declared list, under
 // a key no other element that may render with it has, without its key field in the value and without sharing a
 // unique value with another owned or a base element; an element over a base element's key replaces it in place
-// (ADR 0030); each is refused on a declared list; every list has an element; a mechanism's targets all write elements.
+// (ADR 0040); each is refused on a declared list; every list has an element; a mechanism's targets all write elements.
 func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 	type owned struct {
 		key, where, foundation string

@@ -1,4 +1,4 @@
-# Feature renders next to Stage 4 mode targets (ADR 0032): keycloak's external mode excludes issuer, otlp lists tracing
+# Feature renders next to Stage 4 mode targets (ADR 0042): keycloak's external mode excludes issuer, otlp lists tracing
 # in its features, so both modes may write the switch the feature renders; host.grafana writes below metrics' key.
 chart: data-space-connector
 version: 1.0.0

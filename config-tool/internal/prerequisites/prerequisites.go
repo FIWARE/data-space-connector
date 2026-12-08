@@ -1,5 +1,5 @@
 // Package prerequisites lists the cluster-wide prerequisites to install before the connector (US-4.4).
-// It never runs or writes anything: the scan comes in as a value and the commands go out as text (ADR 0029).
+// It never runs or writes anything: the scan comes in as a value and the commands go out as text (ADR 0039).
 package prerequisites
 
 import (

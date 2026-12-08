@@ -19,7 +19,7 @@ var (
 	yaml11False = []string{"n", "N", "no", "No", "NO", "off", "Off", "OFF"}
 )
 
-// Values are the values the chart receives: the rendered tree over the loaded file (ADR 0031). Read through them,
+// Values are the values the chart receives: the rendered tree over the loaded file (ADR 0041). Read through them,
 // never through the tree, because the tree lacks loaded keys no answered foundation writes.
 type Values struct {
 	tree   Tree

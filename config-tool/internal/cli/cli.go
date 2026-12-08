@@ -276,7 +276,7 @@ func writeOutput(stdout io.Writer, path string, data []byte) error {
 	}
 	// TODO(render): replace an existing file through replaceOutput once the render epic decides
 	// (a) the precedence: overrides win, only owned or absent keys are written (FEATURE_MODEL,
-	// ADR 0014), so a blind roundtrip.Merge is wrong; and (b) how the rendered output reaches
+	// ADR 0024), so a blind roundtrip.Merge is wrong; and (b) how the rendered output reaches
 	// Merge: Render returns a map[string]any, or its bytes are decoded with yaml.v3 into one.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, roundtrip.ValuesFileMode)
 	if errors.Is(err, fs.ErrExist) {
@@ -296,7 +296,7 @@ func writeOutput(stdout io.Writer, path string, data []byte) error {
 }
 
 // replaceOutput applies edit to the existing values file at path and replaces it atomically,
-// keeping its mode and every byte edit does not touch (ADR 0013). A symlink is refused.
+// keeping its mode and every byte edit does not touch (ADR 0023). A symlink is refused.
 func replaceOutput(path string, edit func(*roundtrip.Document) error) error {
 	info, err := os.Lstat(path)
 	if err != nil {

@@ -1,4 +1,4 @@
-/** S3's Egress panel: the forward proxy and the private CA Secret, and what each component gets from them (ADR 0025). */
+/** S3's Egress panel: the forward proxy and the private CA Secret, and what each component gets from them (ADR 0035). */
 import type { ReactNode } from 'react'
 import type { Foundation } from '../api/foundations'
 import type { Finding, Leaf, RequiredSecret, Withheld } from '../api/render'

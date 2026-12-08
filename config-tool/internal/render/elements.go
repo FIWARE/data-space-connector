@@ -15,7 +15,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// Origins of a leaf in a list the render writes keyed elements into but whose element it does not own (ADR 0025).
+// Origins of a leaf in a list the render writes keyed elements into but whose element it does not own (ADR 0035).
 const (
 	// OriginBase marks an element of the list's lists-table base, written because Helm replaces lists.
 	OriginBase = "base"
@@ -200,7 +200,7 @@ func loadedList(o *load.Result, p roundtrip.Path) (listState, []any) {
 // compose is the list written for l: the loaded elements with owned keys replaced in place and the other owned
 // elements appended, or, when nothing is loaded there, the base with owned keys replaced in place followed by the
 // other owned elements in bundle order. A loaded element equal to the base element of its key is no hand edit, so
-// the owned element replaces it instead of being pinned (ADR 0030).
+// the owned element replaces it instead of being pinned (ADR 0040).
 func compose(l model.CompiledList, state listState, loaded []any, owned []*ownedElement) []entry {
 	var out []entry
 	placed := map[string]bool{}

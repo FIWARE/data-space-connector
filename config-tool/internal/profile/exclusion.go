@@ -6,7 +6,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 )
 
-// Exclusion is what p's chosen Stage 4 modes remove from the output (ADR 0030); the zero value removes nothing.
+// Exclusion is what p's chosen Stage 4 modes remove from the output (ADR 0040); the zero value removes nothing.
 // It is computed and never stored, so leaving the mode restores the recorded feature states.
 type Exclusion struct {
 	// Features maps every excluded feature, closed over requires, to the dependency excluding it.
@@ -69,7 +69,7 @@ func (p Profile) FeatureOn(cat, b model.Bundle) func(id string) bool {
 }
 
 // FeatureGated reports per item gated on features whether one of them is off as FeatureOn says, which drops the item
-// from render and rules (ADR 0034). Without a role or a catalogue nothing is gated.
+// from render and rules (ADR 0044). Without a role or a catalogue nothing is gated.
 func (p Profile) FeatureGated(cat, b model.Bundle) func(features []string) bool {
 	if p.Role == "" || cat.Chart == "" {
 		return func([]string) bool { return false }
@@ -81,7 +81,7 @@ func (p Profile) FeatureGated(cat, b model.Bundle) func(features []string) bool 
 }
 
 // OwnersOff reports per target whether it has owners and every one is off as FeatureOn says, which drops it from the
-// render (model.CompiledTarget.Owners, ADR 0034). Without a role or a catalogue nothing is dropped.
+// render (model.CompiledTarget.Owners, ADR 0044). Without a role or a catalogue nothing is dropped.
 func (p Profile) OwnersOff(cat, b model.Bundle) func(owners []string) bool {
 	if p.Role == "" || cat.Chart == "" {
 		return func([]string) bool { return false }

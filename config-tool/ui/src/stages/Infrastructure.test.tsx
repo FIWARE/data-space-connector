@@ -724,7 +724,7 @@ describe('Infrastructure: cluster detection', () => {
   })
 })
 
-describe('Infrastructure: external endpoints (ADR 0030)', () => {
+describe('Infrastructure: external endpoints (ADR 0040)', () => {
   const ISSUER = 'identity.issuer'
   const EXTERNAL_KEYCLOAK = 'Use an existing Keycloak'
   const PG_EXTERNAL = 'Use an existing PostgreSQL server'

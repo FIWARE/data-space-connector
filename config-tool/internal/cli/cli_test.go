@@ -244,7 +244,7 @@ rules:
 	}
 }
 
-// TestGenerateTIRAddressForVerification pins the CLI side of ADR 0022: generate sees a loaded TIR address only once
+// TestGenerateTIRAddressForVerification pins the CLI side of ADR 0032: generate sees a loaded TIR address only once
 // it is saved in the profile, and names the field when it is not.
 func TestGenerateTIRAddressForVerification(t *testing.T) {
 	const tirField = "answers.dataspace.tirAddress"
@@ -286,7 +286,7 @@ func TestGenerateJavaMemoryLimit(t *testing.T) {
 }
 
 // TestGenerateFeatureSwitches pins that generate renders the role's feature switches before it evaluates the
-// findings (ADR 0032, Decision 5): Scorpio counts as deployed by the chart default, by the preset, and not once off.
+// findings (ADR 0042, Decision 5): Scorpio counts as deployed by the chart default, by the preset, and not once off.
 func TestGenerateFeatureSwitches(t *testing.T) {
 	const (
 		profilePath = "testdata/java-memory-limit.dscprofile.yaml"
@@ -719,7 +719,7 @@ func TestGenerateCertManagerModes(t *testing.T) {
 	}
 }
 
-// TestGenerateClusterWideOwner pins the CLI side of ADR 0031: without a scan only the declared shared cluster
+// TestGenerateClusterWideOwner pins the CLI side of ADR 0041: without a scan only the declared shared cluster
 // refuses, so a bundled operator, stored, defaulted by the chart or loaded, only ever warns.
 func TestGenerateClusterWideOwner(t *testing.T) {
 	const (

@@ -1,4 +1,4 @@
-// Package trialdata embeds the local trial: its descriptor and the bundled values of each release (ADR 0016).
+// Package trialdata embeds the local trial: its descriptor and the bundled values of each release (ADR 0026).
 package trialdata
 
 import "embed"

@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Probe ids of the read-only cluster scan (ADR 0028). internal/cluster implements exactly these.
+// Probe ids of the read-only cluster scan (ADR 0038). internal/cluster implements exactly these.
 const (
 	ProbeCertManager      = "certManager"
 	ProbePostgresOperator = "postgresOperator"
@@ -40,7 +40,7 @@ var DetectProbes = map[string]DetectProbe{
 	ProbeReleases:         {},
 }
 
-// Detect maps a cluster-scan probe to the mode of the dependency that declares it (ADR 0028).
+// Detect maps a cluster-scan probe to the mode of the dependency that declares it (ADR 0038).
 type Detect struct {
 	Probe string `yaml:"probe"`
 	// Mode is pre-selected while only controllers of other releases, or unmanaged ones, are seen.

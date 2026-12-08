@@ -1,4 +1,4 @@
-/** GET /api/foundations: the cross-cutting answers of a chart version and where each lands (ADR 0020). */
+/** GET /api/foundations: the cross-cutting answers of a chart version and where each lands (ADR 0030). */
 import { api } from './client'
 
 /** Answer type, mirroring `model.FoundationType`; a choice is checked against its options, every other type with a pattern. */
@@ -95,7 +95,7 @@ export interface ResourceComponent {
   path: string
 }
 
-/** The bundle's resources table as the server's `resourcesBody` previews it (ADR 0024). */
+/** The bundle's resources table as the server's `resourcesBody` previews it (ADR 0034). */
 export interface ResourceTable {
   /** The choice foundation whose resolved value selects a profile. */
   answer: string

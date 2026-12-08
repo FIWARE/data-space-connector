@@ -1,4 +1,4 @@
-/** POST /api/load: uploads an existing values.yaml and returns its load report (ADR 0014). */
+/** POST /api/load: uploads an existing values.yaml and returns its load report (ADR 0024). */
 import { api } from './client'
 
 /** Content type of the upload; set explicitly because the client defaults a body to JSON. */
@@ -44,7 +44,7 @@ export interface DerivedAnswer {
   value: boolean | string | number
   paths: string[]
   from: Origin
-  /** The value equals the one its question inherits (ADR 0035); a fresh load does not seed it, so it stays unpinned. */
+  /** The value equals the one its question inherits (ADR 0045); a fresh load does not seed it, so it stays unpinned. */
   inherited?: boolean
 }
 

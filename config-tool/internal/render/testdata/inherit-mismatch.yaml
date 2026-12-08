@@ -1,4 +1,4 @@
-# Inherited questions whose type refuses the source's value (ADR 0035): a hostname is no absolute URL and no offered
+# Inherited questions whose type refuses the source's value (ADR 0045): a hostname is no absolute URL and no offered
 # option, so neither question writes a key.
 chart: data-space-connector
 version: 1.0.0

@@ -37,7 +37,7 @@ type dataspaceCheckRequest struct {
 	URL string `json:"url"`
 }
 
-// dataspaceCheckResponse is the result of one GET; it is session state, never a profile field (ADR 0022).
+// dataspaceCheckResponse is the result of one GET; it is session state, never a profile field (ADR 0032).
 type dataspaceCheckResponse struct {
 	Status string `json:"status"`
 	// HTTPStatus is the response's status code; absent when no response arrived.

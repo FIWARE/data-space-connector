@@ -20,7 +20,7 @@ const (
 	chartFile       = "Chart.yaml"
 )
 
-// ChartKeys tells which values keys a chart declares (ADR 0032, Decision 3). It does no I/O after it is built.
+// ChartKeys tells which values keys a chart declares (ADR 0042, Decision 3). It does no I/O after it is built.
 type ChartKeys struct {
 	// schema is nil when the chart ships no values.schema.json.
 	schema     map[string]any

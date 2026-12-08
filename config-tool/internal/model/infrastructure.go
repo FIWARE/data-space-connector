@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// InfraIDPrefix starts the id of every synthetic foundation the infrastructure list compiles into (ADR 0026).
+	// InfraIDPrefix starts the id of every synthetic foundation the infrastructure list compiles into (ADR 0036).
 	InfraIDPrefix = "infra."
 	// ModeQuestion is the reserved local id of a dependency's mode: its answer is infra.<dependency>.mode.
 	ModeQuestion = "mode"
@@ -47,7 +47,7 @@ type Dependency struct {
 	Detect *Detect `yaml:"detect"`
 	// Install, on a cluster-wide dependency with a cluster mode, is the upstream chart that installs it once.
 	Install *InstallSpec `yaml:"install"`
-	// ChartDefault, when set, is the mode the chart runs while the user chose none (ADR 0031).
+	// ChartDefault, when set, is the mode the chart runs while the user chose none (ADR 0041).
 	ChartDefault *ChartDefault `yaml:"chartDefault"`
 	// ImpliedBy, when set, is the mode d runs in while its mode is unset and one of the features deploying it is on.
 	ImpliedBy *ImpliedBy `yaml:"impliedBy"`
@@ -89,7 +89,7 @@ type Mode struct {
 	PerComponent []Question `yaml:"perComponent"`
 	// Requirements apply only while the mode is chosen.
 	Requirements []Requirement `yaml:"requirements"`
-	// Excludes are the feature ids the chosen mode forces off and stops offering (ADR 0030).
+	// Excludes are the feature ids the chosen mode forces off and stops offering (ADR 0040).
 	Excludes []string `yaml:"excludes"`
 	// Omits are the Stage 3 foundation ids whose items the chosen mode drops, for a component no feature owns.
 	Omits []string `yaml:"omits"`
@@ -217,7 +217,7 @@ func (d Dependency) Mode(id string) (Mode, bool) {
 }
 
 // OwnerSwitches lists the paths d's bundled mode writes const true and its cluster mode const false, in target order:
-// the switches that install the dependency with the release (ADR 0031). Nil when d lacks either mode.
+// the switches that install the dependency with the release (ADR 0041). Nil when d lacks either mode.
 func (d Dependency) OwnerSwitches() []roundtrip.Path {
 	bundled, okB := d.Mode(ModeBundled)
 	cluster, okC := d.Mode(ModeCluster)

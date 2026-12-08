@@ -11,7 +11,7 @@ import (
 // QuestionType is the declared type of a feature question; each maps onto the FoundationType of its answer.
 type QuestionType string
 
-// Question types (ADR 0034).
+// Question types (ADR 0044).
 const (
 	QuestionString     QuestionType = "string"
 	QuestionURL        QuestionType = "url"
@@ -59,7 +59,7 @@ type FeatureQuestion struct {
 	Options []Option `yaml:"options"`
 	// Default is the chart's own default, shown in the field. Display only: it never becomes an answer or a key.
 	Default any `yaml:"default"`
-	// InheritsFrom is the string foundation whose answer derives this one until it is overridden (ADR 0035).
+	// InheritsFrom is the string foundation whose answer derives this one until it is overridden (ADR 0045).
 	InheritsFrom string `yaml:"inheritsFrom"`
 	// Minimum bounds a number or integer answer from below; nil without a bound.
 	Minimum *float64 `yaml:"minimum"`

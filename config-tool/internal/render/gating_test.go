@@ -37,7 +37,7 @@ func gatedLeaves(b model.Bundle, tree Tree, feature string) []Leaf {
 }
 
 // TestFeatureGate renders the provider preset with a feature on and off: off, no target gated on it writes, and only
-// its whenDisabled switch may remain; without a role the feature state changes nothing (ADR 0034, Decision 4).
+// its whenDisabled switch may remain; without a role the feature state changes nothing (ADR 0044, Decision 4).
 func TestFeatureGate(t *testing.T) {
 	bs := shippedBundles(t)
 	b := providerBundle(t)
@@ -126,7 +126,7 @@ func ownedBy(t *testing.T, feature model.Feature, p string) bool {
 
 // TestDisabledFeatureWritesNoKey turns each feature of the provider preset off in turn, over several Stage 4 settings:
 // no leaf a target writes lies under the keys of a feature that is off, unless a feature that is on owns it too. Only a
-// feature's own switch and a base element of a chart list are exempt (ADR 0034, Decision 4).
+// feature's own switch and a base element of a chart list are exempt (ADR 0044, Decision 4).
 func TestDisabledFeatureWritesNoKey(t *testing.T) {
 	bs := shippedBundles(t)
 	b := providerBundle(t)
@@ -186,7 +186,7 @@ func disableEachFeature(t *testing.T, bs []model.Bundle, b model.Bundle, base pr
 					if on(f.ID) {
 						ownedByOn = true
 					} else if _, ok := excluded[f.ID]; !ok {
-						// A mode that excludes a feature takes its paths over (ADR 0030).
+						// A mode that excludes a feature takes its paths over (ADR 0040).
 						offOwners = append(offOwners, f.ID)
 					}
 				}

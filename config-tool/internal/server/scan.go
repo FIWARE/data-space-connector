@@ -98,7 +98,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkScanQuery returns why the scan parameters are refused, or "". Release and namespace follow profile.Target,
-// except that both may be empty: Stage 1's names-free lookup, which marks nothing as the target's own (ADR 0031).
+// except that both may be empty: Stage 1's names-free lookup, which marks nothing as the target's own (ADR 0041).
 func checkScanQuery(id, kubeContext, release, namespace string) string {
 	switch {
 	case len(id) > maxScanIDLength || !scanIDPattern.MatchString(id):

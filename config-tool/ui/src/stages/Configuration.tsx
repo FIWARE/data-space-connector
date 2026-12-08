@@ -1,4 +1,4 @@
-/** Stage 6: one page per enabled feature, its questions in declared order (ADR 0034). */
+/** Stage 6: one page per enabled feature, its questions in declared order (ADR 0044). */
 import { useEffect } from 'react'
 import { repositoryDocUrl } from '../links'
 import { currentPage, shownPage } from '../state/configuration'

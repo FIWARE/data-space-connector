@@ -39,8 +39,8 @@ chart and reads this chart's schema, so the two change together.
 | [TECH_STACK.md](TECH_STACK.md) | Which stack, why, and how the pieces fit |
 | [SECRETS.md](SECRETS.md) | Which credentials a connector needs, who creates them, and how the tool generates, applies, seals or merely references them |
 | [USER_STORIES.md](USER_STORIES.md) | The cases to be solved, as stories with acceptance criteria, cut into iterations |
-| [ADR 0009](../adr/0009-config-tool-stack.md) | The stack decision as an ADR |
-| [ADR 0010](../adr/0010-config-tool-secret-handling.md) | The secret-handling decision as an ADR |
+| [ADR 0019](../adr/0019-config-tool-stack.md) | The stack decision as an ADR |
+| [ADR 0020](../adr/0020-config-tool-secret-handling.md) | The secret-handling decision as an ADR |
 
 ## The four ideas the design rests on
 

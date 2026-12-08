@@ -136,7 +136,7 @@ func (m matrix) rowOf(compCol int, component string) []string {
 	return nil
 }
 
-// offer translates a matrix cell (decision 2 of ADR 0017); "Built into X" takes row X's cell in the same column.
+// offer translates a matrix cell (decision 2 of ADR 0027); "Built into X" takes row X's cell in the same column.
 func (m matrix) offer(compCol, col int, row []string) (Offer, error) {
 	text := row[col]
 	if host, ok := strings.CutPrefix(text, cellBuiltIntoPre); ok {
@@ -268,7 +268,7 @@ func TestRoleMatrixAgreesWithBundle(t *testing.T) {
 	}
 }
 
-// TestCustomOffersItsWholeChart pins decision 3 of ADR 0017: custom offers its chart's features, recommends none.
+// TestCustomOffersItsWholeChart pins decision 3 of ADR 0027: custom offers its chart's features, recommends none.
 func TestCustomOffersItsWholeChart(t *testing.T) {
 	b := latestRolesBundle(t)
 	i := slices.IndexFunc(b.Roles, func(r Role) bool { return r.ID == RoleCustom })

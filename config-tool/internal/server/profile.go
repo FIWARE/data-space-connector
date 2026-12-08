@@ -22,7 +22,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// Notes returned next to a saved, opened or listed profile (ADR 0015).
+// Notes returned next to a saved, opened or listed profile (ADR 0025).
 const (
 	noteNotNext        = "overrides will not be restored on reopen: %s is not next to the profile"
 	noteDiffers        = "overrides will not be restored on reopen: %s differs from the loaded one"
@@ -68,7 +68,7 @@ type recentResponse struct {
 	Notes      []string       `json:"notes"`
 }
 
-// handleSaveProfile writes the profile to the requested path (ADR 0015 §2, §3, §5).
+// handleSaveProfile writes the profile to the requested path (ADR 0025 §2, §3, §5).
 func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
 	var req saveRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -202,7 +202,7 @@ func checkProfilePath(path string) (string, error) {
 	return path, nil
 }
 
-// saveModel picks the bundle a save records (ADR 0015 §5): the target's chart version, else the
+// saveModel picks the bundle a save records (ADR 0025 §5): the target's chart version, else the
 // held model of the same chart, else the latest bundle of the chart. The revision is the shipped one.
 // Without a shipped bundle it returns a reference Validate refuses.
 func saveModel(bundles []model.Bundle, t profile.Target, held profile.ModelRef) profile.ModelRef {
@@ -249,7 +249,7 @@ func findBundle(bundles []model.Bundle, chart, version string) *model.Bundle {
 	return &bundles[i]
 }
 
-// prepareProfile sets the fields a save owns (ADR 0015 §5) and validates p, as save and preset share it.
+// prepareProfile sets the fields a save owns (ADR 0025 §5) and validates p, as save and preset share it.
 // It returns the loaded slot sha names, or writes the refusal and returns false.
 func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p *profile.Profile, sha string) (*load.Result, bool) {
 	p.Format = profile.FormatVersion
@@ -273,7 +273,7 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 	return res, true
 }
 
-// slot returns the loaded slot when sha names it; empty sha means none (ADR 0015 §2).
+// slot returns the loaded slot when sha names it; empty sha means none (ADR 0025 §2).
 func (s *Server) slot(sha string) (*load.Result, error) {
 	if sha == "" {
 		return nil, nil
@@ -355,7 +355,7 @@ func (s *Server) addRecent(path string, p profile.Profile) []string {
 }
 
 // defaultDir is where the UI proposes to save: the newest entry's directory, else the home
-// directory, else the working directory, which for a GUI launcher is often / (ADR 0015 §3).
+// directory, else the working directory, which for a GUI launcher is often / (ADR 0025 §3).
 func defaultDir(entries []recent.Entry) string {
 	if len(entries) > 0 {
 		return filepath.Dir(entries[0].Path)

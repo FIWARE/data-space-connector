@@ -1,4 +1,4 @@
-/** Stage 6: the feature questions, their format checks and each page's status over the current answers (ADR 0034). */
+/** Stage 6: the feature questions, their format checks and each page's status over the current answers (ADR 0044). */
 import { PageStatus, type FeatureQuestions, type Page, type Question, type QuestionType } from '../api/configuration'
 import type { AnswerValue } from './answers'
 import type { FoundationType } from '../api/foundations'

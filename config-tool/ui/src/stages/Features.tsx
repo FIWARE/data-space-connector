@@ -1,5 +1,5 @@
 /** S5 Features: one toggle per feature of the target chart, grouped by capability, starting from the role preset;
- *  a toggle that turns others off or overrides the values file is previewed until confirmed (ADR 0018, 0032, 0033). */
+ *  a toggle that turns others off or overrides the values file is previewed until confirmed (ADR 0028, 0042, 0043). */
 import { useEffect, useRef, useState } from 'react'
 import { fetchFeatures, type FeatureChoice, type FeatureToggle } from '../api/features'
 import { toProfile, type FeatureState, type Profile } from '../api/profile'

@@ -1,5 +1,5 @@
-# Keyed elements, an each target and requires (ADR 0025): ca.secret fans out to one mechanism over two lists.
-# realms.path replaces base elements in place (ADR 0030), sharing its own base element's unique mountPath.
+# Keyed elements, an each target and requires (ADR 0035): ca.secret fans out to one mechanism over two lists.
+# realms.path replaces base elements in place (ADR 0040), sharing its own base element's unique mountPath.
 chart: data-space-connector
 version: 1.0.0
 revision: 1

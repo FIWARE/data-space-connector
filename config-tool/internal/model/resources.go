@@ -22,7 +22,7 @@ const (
 // ResourceWildcard is the one path segment that stands for every key of a map, allowed only in an unsized path.
 const ResourceWildcard = "*"
 
-// ResourceTable is the bundle's resources: section, the figures a resource profile renders (ADR 0024).
+// ResourceTable is the bundle's resources: section, the figures a resource profile renders (ADR 0034).
 type ResourceTable struct {
 	// Answer is the choice foundation whose resolved value selects a row of Profiles.
 	Answer string `yaml:"answer"`

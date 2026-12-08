@@ -1,4 +1,4 @@
-/** POST /api/ownership: other releases, refused cluster-wide dependencies, collisions and free names (ADR 0031). */
+/** POST /api/ownership: other releases, refused cluster-wide dependencies, collisions and free names (ADR 0041). */
 import { api } from './client'
 import type { Profile } from './profile'
 import { clusterResult, type ScanFinding, type ScanResult, type Suggestion as DetectSuggestion } from './scan'

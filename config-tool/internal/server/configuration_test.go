@@ -206,7 +206,7 @@ func TestConfigurationPages(t *testing.T) {
 	if got.NeedConfiguration != len(three)-1 {
 		t.Errorf("needConfiguration = %d, want %d", got.NeedConfiguration, len(three)-1)
 	}
-	// An answer equal to the default still renders (ADR 0034).
+	// An answer equal to the default still renders (ADR 0044).
 	if v, ok := leafAt(ps.mustRender(answered, ""), allInOnePath); !ok || v != false {
 		t.Errorf("%s = %v (present %t), want false", allInOnePath, v, ok)
 	}
@@ -252,7 +252,7 @@ func TestConfigurationPagesWithRole(t *testing.T) {
 	}
 }
 
-// Without a role nothing is gated, so an answered question renders and gets its page (ADR 0034).
+// Without a role nothing is gated, so an answered question renders and gets its page (ADR 0044).
 func TestConfigurationPagesWithoutRole(t *testing.T) {
 	ps := newProfileSession(t)
 	p := domainProfile(renderDomain)

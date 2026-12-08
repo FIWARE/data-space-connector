@@ -1,4 +1,4 @@
-// Package trial loads the local trial descriptor and renders its releases into values files (ADR 0016).
+// Package trial loads the local trial descriptor and renders its releases into values files (ADR 0026).
 package trial
 
 import (
@@ -134,7 +134,7 @@ func Render(t Trial, fsys fs.FS, toolVersion string) ([]Output, error) {
 			return nil, fmt.Errorf("trial: %w", err)
 		}
 		h := roundtrip.Header{ToolVersion: toolVersion, Profile: TrialProfileName}
-		// Loading reads the header's chart version as a DefaultChart version (ADR 0016 §6).
+		// Loading reads the header's chart version as a DefaultChart version (ADR 0026 §6).
 		if r.Target.Chart == load.DefaultChart {
 			h.ChartVersion = r.Target.ChartVersion
 		}

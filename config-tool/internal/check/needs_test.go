@@ -91,7 +91,7 @@ func features(source profile.FeatureSource, states map[string]bool) map[string]p
 	return out
 }
 
-// TestNeeds pins the needs and featureConsistency kinds (ADR 0033): a need is met by a chosen mode, the chart
+// TestNeeds pins the needs and featureConsistency kinds (ADR 0043): a need is met by a chosen mode, the chart
 // default or an impliedBy, never by a loaded owner switch; only a deliberate choice is reported as excluded.
 func TestNeeds(t *testing.T) {
 	const (

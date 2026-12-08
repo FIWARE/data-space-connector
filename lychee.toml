@@ -19,9 +19,3 @@ exclude_path = [
   "^charts/[^/]+/charts/",
   "(^|/)node_modules/",
 ]
-
-# The minimal values these links point to do not exist yet; remove this entry
-# once they are added.
-exclude = [
-  "doc/deployment-integration/quick-start/values/",
-]

@@ -201,7 +201,7 @@ func TestRenderReopensConnectors(t *testing.T) {
 	}
 	reopened := 0
 	for _, o := range render(t) {
-		// No trust-anchor model bundle exists, so that output is not meant to be reopened (ADR 0016 §6).
+		// No trust-anchor model bundle exists, so that output is not meant to be reopened (ADR 0026 §6).
 		if o.Release.Target.Chart != load.DefaultChart {
 			continue
 		}

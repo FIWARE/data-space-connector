@@ -25,7 +25,7 @@ const (
 type rolesResponse struct {
 	Roles    []roleBody    `json:"roles"`
 	Features []featureBody `json:"features"`
-	// Groups are the feature group ids in display order; their titles are UI copy (ADR 0018).
+	// Groups are the feature group ids in display order; their titles are UI copy (ADR 0028).
 	Groups []model.Group `json:"groups"`
 }
 
@@ -54,12 +54,12 @@ type featureBody struct {
 	// Consequence is empty when the bundle names none; the UI then shows Summary.
 	Consequence string `json:"consequence"`
 	Chart       string `json:"chart"`
-	// Keys are the owned subtrees, Renders the leaves the feature writes (ADR 0032).
+	// Keys are the owned subtrees, Renders the leaves the feature writes (ADR 0042).
 	Keys    []string            `json:"keys"`
 	Renders []featureRenderBody `json:"renders"`
 	Needs   []string            `json:"needs"`
 	Docs    string              `json:"docs"`
-	// Questions counts the feature's Stage 6 questions (ADR 0034).
+	// Questions counts the feature's Stage 6 questions (ADR 0044).
 	Questions int `json:"questions"`
 }
 
@@ -96,7 +96,7 @@ type featuresRequest struct {
 type featureToggle struct {
 	Feature string `json:"feature"`
 	Enabled bool   `json:"enabled"`
-	// Confirm consents to the changes a previous call listed under the resolution's consent (ADR 0033).
+	// Confirm consents to the changes a previous call listed under the resolution's consent (ADR 0043).
 	Confirm bool `json:"confirm"`
 }
 
@@ -115,7 +115,7 @@ type resolutionBody struct {
 	NeedsConsent bool             `json:"needsConsent"`
 }
 
-// featureChoiceBody is a choice plus how its infrastructure needs stand (ADR 0033).
+// featureChoiceBody is a choice plus how its infrastructure needs stand (ADR 0043).
 type featureChoiceBody struct {
 	profile.FeatureChoice
 	Needs []needBody `json:"needs"`
@@ -188,8 +188,8 @@ func featureBodyOf(f model.Feature) featureBody {
 	}
 }
 
-// handlePreset applies a role preset to the profile after the same preparation a save does (ADR 0015 §7).
-// It writes no server state, so the UI uses the same call as the preview of a role change (ADR 0019).
+// handlePreset applies a role preset to the profile after the same preparation a save does (ADR 0025 §7).
+// It writes no server state, so the UI uses the same call as the preview of a role change (ADR 0029).
 func (s *Server) handlePreset(w http.ResponseWriter, r *http.Request) {
 	var req presetRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -224,7 +224,7 @@ func (s *Server) handlePreset(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleFeatures records an optional user toggle and lists the feature choices of the profile's role (ADR 0018).
+// handleFeatures records an optional user toggle and lists the feature choices of the profile's role (ADR 0028).
 func (s *Server) handleFeatures(w http.ResponseWriter, r *http.Request) {
 	var req featuresRequest
 	if err := decodeJSON(w, r, &req); err != nil {

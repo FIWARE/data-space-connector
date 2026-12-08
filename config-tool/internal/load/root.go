@@ -27,11 +27,13 @@ const (
 	RootRequested RootSource = "requested"
 )
 
-// helmGlobalKey is the key Helm passes to every chart; any root may hold it besides the chart's own.
-const helmGlobalKey = "global"
+// genericKeys are keys every Helm chart may carry, so holding one is no evidence that a mapping
+// holds this chart's values: `global`, which Helm passes to every chart, and the two name
+// overrides, which a subchart's own values declare as readily as the umbrella's.
+var genericKeys = map[string]bool{"global": true, "nameOverride": true, "fullnameOverride": true}
 
-// candidate is a mapping that may hold the chart's values: score of its keys, global aside, are
-// chart keys.
+// candidate is a mapping that may hold the chart's values: score of its keys, the generic ones
+// aside, are chart keys.
 type candidate struct {
 	path  roundtrip.Path
 	score int
@@ -42,7 +44,7 @@ type candidate struct {
 func (c candidate) margin() int { return 2*c.score - c.keys }
 
 // chartKeys are the keys that mark the chart's values: the bundle's top-level keys and the
-// first key of every rule.
+// first key of every rule. genericKeys among them carry no weight; see rootCandidates.
 func chartKeys(b model.Bundle) map[string]bool {
 	keys := map[string]bool{}
 	for _, k := range b.TopLevelKeys {
@@ -81,14 +83,14 @@ func rootCandidates(leaves []roundtrip.Leaf, chart map[string]bool) []candidate 
 					index[prefix] = i
 					list = append(list, candidate{path: slices.Clone(l.Path[:d])})
 				}
-				if k != helmGlobalKey {
+				if !genericKeys[k] {
 					list[i].keys++
-				}
-				if chart[k] {
-					list[i].score++
+					if chart[k] {
+						list[i].score++
+					}
 				}
 			}
-			if chart[k] {
+			if chart[k] && !genericKeys[k] {
 				break
 			}
 		}

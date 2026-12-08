@@ -17,7 +17,7 @@ import (
 
 // caCoverage returns, over the deployed components of r in table order, one finding naming every component whose
 // CA mechanism is not in effect, one warning per withheld mechanism, and one finding per route whose final verify
-// key is false (ADR 0025).
+// key is false (ADR 0035).
 func caCoverage(b model.Bundle, r model.CheckRule, tree render.Tree, v chartValues) ([]Finding, error) {
 	k := r.CACoverage
 	var missing []string

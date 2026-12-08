@@ -9,7 +9,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 )
 
-// TestFeatureSwitchDecidesDeployment pins ADR 0032 Decision 5: once a role is chosen, identity.issuer off renders
+// TestFeatureSwitchDecidesDeployment pins ADR 0042 Decision 5: once a role is chosen, identity.issuer off renders
 // keycloak.enabled: false and Keycloak drops out of every deployment-reading finding; with no role nothing renders,
 // so the chart default keeps Keycloak deployed.
 func TestFeatureSwitchDecidesDeployment(t *testing.T) {

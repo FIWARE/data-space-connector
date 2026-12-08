@@ -27,7 +27,7 @@ func withMode(p profile.Profile, dep, mode string) profile.Profile {
 	return p
 }
 
-// TestExclusionDropsFindings pins that what a chosen mode removes takes no part in the rules (ADR 0030).
+// TestExclusionDropsFindings pins that what a chosen mode removes takes no part in the rules (ADR 0040).
 func TestExclusionDropsFindings(t *testing.T) {
 	b := shipped(t)
 	collide := func(id string) profile.Profile {
@@ -79,7 +79,7 @@ func TestExcludedFeatureField(t *testing.T) {
 }
 
 // TestFeatureGateDropsFindings pins that, with a role, a foundation gated on a feature that is off takes no part in
-// the rules, the host collision included; without a role nothing is gated (ADR 0034).
+// the rules, the host collision included; without a role nothing is gated (ADR 0044).
 func TestFeatureGateDropsFindings(t *testing.T) {
 	const (
 		scorpio = "data.scorpio"

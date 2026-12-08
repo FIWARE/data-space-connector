@@ -522,7 +522,7 @@ func TestPresetRoleChangeWithLoadedFileRefusesSwitch(t *testing.T) {
 	}
 }
 
-// TestPresetHasNoSideEffects pins that the preview call writes no server state (ADR 0019).
+// TestPresetHasNoSideEffects pins that the preview call writes no server state (ADR 0029).
 func TestPresetHasNoSideEffects(t *testing.T) {
 	ps := newProfileSession(t)
 	p := ps.mustPreset(profile.Profile{Target: completeTarget()}, model.RoleConsumer).Profile
@@ -658,7 +658,7 @@ const (
 	featureWallets     = "identity.wallets"
 )
 
-// TestFeaturesResolution covers the preview/confirm contract of POST /api/features (ADR 0033): a toggle that needs
+// TestFeaturesResolution covers the preview/confirm contract of POST /api/features (ADR 0043): a toggle that needs
 // consent and lacks it answers the prepared request profile byte for byte.
 func TestFeaturesResolution(t *testing.T) {
 	provider := profile.Profile{Target: completeTarget(), Role: model.RoleProvider}

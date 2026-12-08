@@ -17,7 +17,7 @@ const (
 	PinLeaf PinKind = "leaf"
 )
 
-// Pin is one value that no longer follows what it derives from (ADR 0035).
+// Pin is one value that no longer follows what it derives from (ADR 0045).
 type Pin struct {
 	Kind PinKind `json:"kind"`
 	// ID is set on an answer pin, Path on a leaf pin.

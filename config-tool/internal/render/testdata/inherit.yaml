@@ -1,4 +1,4 @@
-# Inherited questions (ADR 0035): data.scorpio's serverDomain inherits the Stage 3 host.scorpio, secret the Stage 4
+# Inherited questions (ADR 0045): data.scorpio's serverDomain inherits the Stage 3 host.scorpio, secret the Stage 4
 # infra.database.credentials and name the release-derived name.scorpio. host.scorpio is read
 # back from its ingress host. The broker's external mode excludes data.scorpio.
 chart: data-space-connector

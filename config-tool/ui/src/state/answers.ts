@@ -31,7 +31,7 @@ export interface Target {
   sharedCluster?: boolean
 }
 
-/** Who decided a feature's state; `dependency` is set by resolving another toggle (ADR 0015 §7, ADR 0033). */
+/** Who decided a feature's state; `dependency` is set by resolving another toggle (ADR 0025 §7, ADR 0043). */
 export type FeatureSource = 'preset' | 'loaded' | 'user' | 'dependency'
 
 /** The recorded state of one catalogue feature, mirroring `profile.FeatureState`. */
@@ -61,9 +61,9 @@ export interface InfraChoice {
   answers: Record<string, AnswerValue>
 }
 
-/** `profile.SourceDetected`: a mode a cluster scan pre-selected (ADR 0028). */
+/** `profile.SourceDetected`: a mode a cluster scan pre-selected (ADR 0038). */
 export const INFRA_SOURCE_DETECTED = 'detected'
-/** `profile.SourceRefused`: mode cluster selected because `bundled` was refused for a cluster-wide dependency (ADR 0031). */
+/** `profile.SourceRefused`: mode cluster selected because `bundled` was refused for a cluster-wide dependency (ADR 0041). */
 export const INFRA_SOURCE_REFUSED = 'refused'
 export type InfraSource = typeof INFRA_SOURCE_DETECTED | typeof INFRA_SOURCE_REFUSED
 

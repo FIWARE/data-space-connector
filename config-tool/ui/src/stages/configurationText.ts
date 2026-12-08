@@ -1,4 +1,4 @@
-/** Stage 6 copy: page headings, field hints, the notes on values a loaded file keeps or loses and Review's page summary (ADR 0034). */
+/** Stage 6 copy: page headings, field hints, the notes on values a loaded file keeps or loses and Review's page summary (ADR 0044). */
 import { PageStatus } from '../api/configuration'
 import { joinTitles } from './featuresText'
 
@@ -49,7 +49,7 @@ export function keptFromFileText(labels: readonly string[]): string {
   return `Kept from the loaded file: ${joinTitles(labels)}`
 }
 
-/** Review's line naming a page's unanswered questions that follow their source (ADR 0035). */
+/** Review's line naming a page's unanswered questions that follow their source (ADR 0045). */
 export function inheritedText(labels: readonly string[]): string {
   return `Inherited: ${joinTitles(labels)}`
 }
@@ -78,7 +78,7 @@ export function inheritedFromText(stage: number): string {
   return `inherited from Stage ${stage} ·`
 }
 
-/** Review's line naming a page's questions a loaded marker lists but the load could not read back (ADR 0034). */
+/** Review's line naming a page's questions a loaded marker lists but the load could not read back (ADR 0044). */
 export function underivedText(labels: readonly string[]): string {
   return `${joinTitles(labels)}: set in the loaded file but not read back. Answer ${labels.length === 1 ? 'it' : 'them'} on this page, or the value is dropped from the generated file.`
 }

@@ -1,4 +1,4 @@
-# An owned element over a base element of its key (ADR 0030): it replaces the base element in place.
+# An owned element over a base element of its key (ADR 0040): it replaces the base element in place.
 chart: data-space-connector
 version: 1.0.0
 revision: 1

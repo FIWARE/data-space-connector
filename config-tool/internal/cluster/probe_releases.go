@@ -44,7 +44,7 @@ var (
 	errReleaseCorrupt  = errors.New("release payload cannot be decoded")
 )
 
-// Charts whose releases render the Zalando CR postgres, the only value a release probe reads (ADR 0031).
+// Charts whose releases render the Zalando CR postgres, the only value a release probe reads (ADR 0041).
 const (
 	ChartConnector   = "data-space-connector"
 	ChartTrustAnchor = "trust-anchor"

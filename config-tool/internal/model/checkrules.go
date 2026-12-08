@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Severity says whether an L2 finding blocks generate (ADR 0021).
+// Severity says whether an L2 finding blocks generate (ADR 0031).
 type Severity string
 
 // Severities, most severe first.
@@ -32,7 +32,7 @@ const (
 	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; only a when addresses it.
 	FeatureFieldPrefix = "features."
 	// InfrastructureFieldPrefix starts the field id of a Stage 4 answer: infrastructure.<dependency> is its mode,
-	// infrastructure.<dependency>.<question> a question (ADR 0026).
+	// infrastructure.<dependency>.<question> a question (ADR 0036).
 	InfrastructureFieldPrefix = "infrastructure."
 )
 
@@ -62,7 +62,7 @@ const (
 // MessageComponents is the key a memoryLimit message template may use: the labels of the unlimited components.
 const MessageComponents = "components"
 
-// The keys a clusterWideOwner or clusterWideOwnerUnverified message template may use (ADR 0031).
+// The keys a clusterWideOwner or clusterWideOwnerUnverified message template may use (ADR 0041).
 const (
 	// MessageDependency is the title of the refused dependency.
 	MessageDependency = "dependency"
@@ -76,7 +76,7 @@ const (
 	MessageClusterLabel = "clusterLabel"
 )
 
-// The keys a needs or featureConsistency message template may use (ADR 0033); a needs message also uses
+// The keys a needs or featureConsistency message template may use (ADR 0043); a needs message also uses
 // MessageDependency, the dependency's title.
 const (
 	// MessageFeature is the title of the feature the finding concerns.
@@ -85,7 +85,7 @@ const (
 	MessageOther = "other"
 )
 
-// NeedReason says why a feature's infrastructure dependency is not met (ADR 0033).
+// NeedReason says why a feature's infrastructure dependency is not met (ADR 0043).
 type NeedReason string
 
 // The reasons a needs rule reports.
@@ -96,7 +96,7 @@ const (
 	NeedExcluded NeedReason = "excluded"
 )
 
-// The keys a releaseCollision message template may use (ADR 0031).
+// The keys a releaseCollision message template may use (ADR 0041).
 const (
 	// MessageRelease, MessageNamespace and MessageChart describe the existing release.
 	MessageRelease   = "release"
@@ -170,17 +170,17 @@ type CheckRule struct {
 	NoProxyCoverage *RuleNoProxyCoverage `yaml:"noProxyCoverage"`
 	ValueSet        *RuleValueSet        `yaml:"valueSet"`
 	ComponentUnset  *RuleComponentUnset  `yaml:"componentUnset"`
-	// InClusterReference finds final values that still name a component a mode no longer deploys (ADR 0030).
+	// InClusterReference finds final values that still name a component a mode no longer deploys (ADR 0040).
 	InClusterReference *RuleInClusterReference `yaml:"inClusterReference"`
-	// ClusterWideOwner finds a bundled cluster-wide dependency whose refusal the scan verifies; an error (ADR 0031).
+	// ClusterWideOwner finds a bundled cluster-wide dependency whose refusal the scan verifies; an error (ADR 0041).
 	ClusterWideOwner *RuleClusterWideOwner `yaml:"clusterWideOwner"`
 	// ClusterWideOwnerUnverified finds a bundled cluster-wide dependency whose refusal is unverified; a warning.
 	ClusterWideOwnerUnverified *RuleClusterWideOwner `yaml:"clusterWideOwnerUnverified"`
 	// ReleaseCollision finds each scanned release that collides with the target.
 	ReleaseCollision *RuleReleaseCollision `yaml:"releaseCollision"`
-	// Needs finds each feature whose infrastructure dependency is unmet for its reason (ADR 0033).
+	// Needs finds each feature whose infrastructure dependency is unmet for its reason (ADR 0043).
 	Needs *RuleNeeds `yaml:"needs"`
-	// FeatureConsistency finds each requires or conflicts the effective feature state breaks (ADR 0033).
+	// FeatureConsistency finds each requires or conflicts the effective feature state breaks (ADR 0043).
 	FeatureConsistency *RuleFeatureConsistency `yaml:"featureConsistency"`
 	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset,
 	// inClusterReference or standalone rule, where it is a template over the keys its kind documents.
@@ -216,10 +216,10 @@ type RuleComponentUnset struct {
 	Question   string `yaml:"question"`
 }
 
-// RuleClusterWideOwner has no settings: the refusals and the effective modes decide (ADR 0031).
+// RuleClusterWideOwner has no settings: the refusals and the effective modes decide (ADR 0041).
 type RuleClusterWideOwner struct{}
 
-// RuleReleaseCollision has no settings: the scan's releases decide (ADR 0031).
+// RuleReleaseCollision has no settings: the scan's releases decide (ADR 0041).
 type RuleReleaseCollision struct{}
 
 // RuleNeeds reports the features whose dependency is unmet for Reason.
