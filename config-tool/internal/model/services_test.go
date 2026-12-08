@@ -27,6 +27,9 @@ const (
 	registration  = "element: {id: \"{{ .row.id }}\", defaultOidcScope: \"{{ .row.defaultScope }}\"}"
 	hostsLine     = "hosts: [host.dataService, host.tmfApi, host.contractManagement]"
 	otherTargets  = "targets: [{path: scorpio.ingress.host, fn: copy, args: [\"{{ .host.other }}\"]}]"
+	switchPath    = "decentralizedIam.vcAuthentication.vcverifier.registration.enabled"
+	switchLine    = "    enabled: " + switchPath + "\n"
+	verifierKeys  = "    keys: [decentralizedIam.vcAuthentication]\n"
 )
 
 // servicesBundle loads servicesFixture with each old string replaced by its new one.
@@ -64,6 +67,9 @@ func TestServicesCompile(t *testing.T) {
 	}
 	if !reflect.DeepEqual(c.RouteOwners, []string{"access.policies"}) || !reflect.DeepEqual(c.RegistrationOwners, []string{"access.verification"}) {
 		t.Errorf("owners = %v / %v", c.RouteOwners, c.RegistrationOwners)
+	}
+	if c.RegistrationSwitch.String() != switchPath {
+		t.Errorf("RegistrationSwitch = %s, want %s", c.RegistrationSwitch, switchPath)
 	}
 	routes, _ := b.List(c.RoutesList)
 	if !routes.Table || routes.KeyName() != "host,uri,priority" {
@@ -140,6 +146,15 @@ func TestServicesValidation(t *testing.T) {
 		{"template does not parse", []string{`uri: "{{ .row.path }}"`, `uri: "{{ .row.path "`}, "routes.protected"},
 		{"undeclared list", []string{"    list: decentralizedIam.vcAuthentication.vcverifier.registration.services",
 			"    list: decentralizedIam.vcAuthentication.other"}, "is not declared in the lists table"},
+		{"registration switch missing", []string{switchLine, ""}, "registration.enabled is missing"},
+		{"registration switch inside the list", []string{switchLine, "    enabled: decentralizedIam.vcAuthentication.vcverifier.registration.services.on\n"},
+			"overlaps the table list"},
+		{"registration switch of another owner", []string{switchLine, "    enabled: decentralizedIam.odrlAuthorization.registration\n"},
+			"is owned by [access.policies], the registration list by [access.verification]"},
+		{"registration switch also a target", []string{otherTargets, "targets: [{path: " + switchPath + ", fn: copy, args: [\"{{ .host.other }}\"]}]"},
+			"is also written by host.other"},
+		{"registration switch also a render", []string{verifierKeys, verifierKeys + "    renders: [{path: " + switchPath + ", value: true}]\n"},
+			"is also rendered by feature access.verification"},
 		{"element without key field", []string{registration, `element: {name: "{{ .row.id }}"}`}, "holds none of its list's key fields id"},
 		{"registration sets oidcScopes", []string{registration, `element: {id: "{{ .row.id }}", oidcScopes: {}}`}, "oidcScopes is composed"},
 		{"rewrite overwrites the route", []string{rewriteLine, `      openid-connect: {client_id: x}`}, "client_id is already set where it is merged"},

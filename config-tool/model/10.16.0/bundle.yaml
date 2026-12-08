@@ -1359,7 +1359,8 @@ lists:
 #   answer, ownFeature  the serviceTable question, and the feature that gates every row no seed owns
 #   hostList, hosts     the APISIX ingress host list, and the host foundations writing one of its hosts that a row may
 #                       take as publicHost; a seed's host is reserved to it until the seed is removed
-#   routes, registration  element templates per row, written into lists the lists table declares
+#   routes, registration  element templates per row, written into lists the lists table declares; registration.enabled
+#                       is the verifier's registration switch, written true whenever a registration renders
 #   scope, credential, issuers, query  compose into the registration's oidcScopes.<name>, its credentials (issuers
 #                       merged by the credential's issuers) and its dcql.credentials (query picked by format)
 #   rewrite             merged into the protected route when the row's address has a path
@@ -1397,6 +1398,9 @@ protectedServices:
         opa: {host: "http://localhost:8181", policy: policy/main, with_body: true}
   registration:
     list: decentralizedIam.vcAuthentication.vcverifier.registration.services
+    # The verifier only runs its registration Job with this on (chart and subchart default false); the render writes
+    # it true whenever a registration element renders.
+    enabled: decentralizedIam.vcAuthentication.vcverifier.registration.enabled
     element: {id: "{{ .row.id }}", defaultOidcScope: "{{ .row.defaultScope }}", authorizationType: DEEPLINK}
   # oidcScopes.<scope.name>: the scope, its credentials and the dcql query of each credential.
   scope: {}

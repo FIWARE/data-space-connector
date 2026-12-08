@@ -139,6 +139,8 @@ type ServiceRoutes struct {
 type ServiceRegistration struct {
 	List    string         `yaml:"list"`
 	Element map[string]any `yaml:"element"`
+	// Enabled is the chart switch that runs the verifier's registration Job: without it the list registers nothing.
+	Enabled string `yaml:"enabled"`
 }
 
 // CompiledServices is a validated ProtectedServices.
@@ -147,6 +149,8 @@ type CompiledServices struct {
 	Hosts              []string
 	RoutesList         roundtrip.Path
 	RegistrationList   roundtrip.Path
+	// RegistrationSwitch is written true whenever a registration element renders; nothing else writes it.
+	RegistrationSwitch roundtrip.Path
 	Discovery          ServiceTemplate
 	Protected          ServiceTemplate
 	Registration       ServiceTemplate
@@ -160,6 +164,8 @@ type CompiledServices struct {
 	// RouteOwners and RegistrationOwners are the features whose keys hold the lists; a row's own feature gates only
 	// its rows, so it is none.
 	RouteOwners, RegistrationOwners []string
+	// switchOwners hold RegistrationSwitch; checkRegistrationSwitch wants them to be RegistrationOwners.
+	switchOwners []string
 	// Refs are the answer ids the templates read, sorted.
 	Refs     []string
 	hostList roundtrip.Path
@@ -599,6 +605,17 @@ func compileProtectedServices(ps ProtectedServices, b *Bundle) (CompiledServices
 	if slices.Equal(c.RoutesList, c.RegistrationList) {
 		return c, fmt.Errorf("registration.list is routes.list")
 	}
+	if ps.Registration.Enabled == "" {
+		return c, fmt.Errorf("registration.enabled is missing")
+	}
+	if c.RegistrationSwitch, err = roundtrip.ParsePath(ps.Registration.Enabled); err != nil {
+		return c, fmt.Errorf("registration.enabled: %w", err)
+	}
+	for _, l := range []roundtrip.Path{c.RoutesList, c.RegistrationList} {
+		if hasPathPrefix(c.RegistrationSwitch, l) || isUnder(l, c.RegistrationSwitch) {
+			return c, fmt.Errorf("registration.enabled %s overlaps the table list %s", c.RegistrationSwitch, l)
+		}
+	}
 	if err := checkMerge("rewrite", ps.Routes.Protected, ps.Rewrite); err != nil {
 		return c, err
 	}
@@ -934,4 +951,36 @@ func setServiceOwners(c *CompiledServices, owners func(roundtrip.Path) []string)
 	}
 	c.RouteOwners = slices.DeleteFunc(owners(c.RoutesList), row)
 	c.RegistrationOwners = slices.DeleteFunc(owners(c.RegistrationList), row)
+	c.switchOwners = slices.DeleteFunc(owners(c.RegistrationSwitch), row)
+}
+
+// checkRegistrationSwitch refuses a registration switch that another feature owns than the registration list, or
+// that a foundation target or feature render writes too: the table's render is its only writer.
+func checkRegistrationSwitch(b *Bundle) error {
+	c := b.services
+	if c == nil {
+		return nil
+	}
+	if !slices.Equal(c.switchOwners, c.RegistrationOwners) {
+		return fmt.Errorf("protectedServices: registration.enabled is owned by %v, the registration list by %v",
+			c.switchOwners, c.RegistrationOwners)
+	}
+	overlaps := func(p roundtrip.Path) bool {
+		return hasPathPrefix(p, c.RegistrationSwitch) || isUnder(c.RegistrationSwitch, p)
+	}
+	for _, f := range b.foundations {
+		for _, t := range f.Targets {
+			if overlaps(t.Path) {
+				return fmt.Errorf("protectedServices: registration.enabled %s is also written by %s", c.RegistrationSwitch, f.ID)
+			}
+		}
+	}
+	for _, f := range b.Features {
+		for _, r := range f.Renders {
+			if p, err := roundtrip.ParsePath(r.Path); err == nil && overlaps(p) {
+				return fmt.Errorf("protectedServices: registration.enabled %s is also rendered by feature %s", c.RegistrationSwitch, f.ID)
+			}
+		}
+	}
+	return nil
 }

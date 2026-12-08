@@ -95,6 +95,7 @@ protectedServices:
           discovery: "https://{{ .host.verifier }}/services/{{ .row.id }}/.well-known/openid-configuration"
   registration:
     list: decentralizedIam.vcAuthentication.vcverifier.registration.services
+    enabled: decentralizedIam.vcAuthentication.vcverifier.registration.enabled
     element: {id: "{{ .row.id }}", defaultOidcScope: "{{ .row.defaultScope }}"}
   scope: {}
   credential:

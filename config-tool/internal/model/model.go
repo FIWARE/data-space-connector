@@ -348,6 +348,9 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
 	setOwners(&b)
+	if err := checkRegistrationSwitch(&b); err != nil {
+		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	}
 	if err := checkRecognizedFoundations(b.rules, b.foundations); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}

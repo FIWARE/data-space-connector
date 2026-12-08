@@ -95,13 +95,15 @@ type SubchartOnlyKey struct {
 	Default any
 }
 
-// SubchartOnlyKeys are the feature paths of the shipped bundles that ChartKeys cannot resolve. Each was checked by hand
+// SubchartOnlyKeys are the feature and registration-switch paths of the shipped bundles that ChartKeys cannot resolve. Each was checked by hand
 // against the subchart release it names; re-check on a dependency bump. Tests in model and render read them.
 var SubchartOnlyKeys = []SubchartOnlyKey{
 	{Chart: "data-space-connector", Path: "decentralizedIam.odrlAuthorization.apisix.routes",
 		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4"},
 	{Chart: "data-space-connector", Path: "decentralizedIam.odrlAuthorization.apisix.enabled",
 		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4", Default: true},
+	{Chart: "data-space-connector", Path: "decentralizedIam.vcAuthentication.vcverifier.registration.enabled",
+		Subchart: "vcverifier (in decentralized-iam 3.0.0)", Version: "4.17.2", Default: false},
 	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.til", Subchart: "trusted-issuers-list", Version: "0.19.2"},
 }
 
