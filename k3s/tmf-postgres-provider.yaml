@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# TMForum API on PostgreSQL for the provider (M&P Operations), layered on
+# k3s/provider.yaml by the `tmf-postgres` and `tmf-postgres-central` profiles:
+#   -f k3s/provider.yaml -f k3s/tmf-postgres-provider.yaml
+#
+# Runs tmforum-api 3.0.1 on its own database in the provider's operator-managed
+# cluster `postgres` instead of on Scorpio 2.x. Scorpio stays: it still serves the
+# provider's data service. Background: doc/TMFORUM_STORAGE.md.
+# ---------------------------------------------------------------------------
+
+decentralizedIam:
+  vcAuthentication:
+    managedPostgres:
+      config:
+        # maps merge into the base file's config: the operator creates the user, the database it
+        # owns and the secret tmforum.postgres.credentials.postgresql.acid.zalan.do
+        users:
+          tmforum: []
+        databases:
+          tmforum: tmforum
+
+tm-forum-api:
+  allInOne:
+    image:
+      tag: "3.0.1"
+  defaultConfig:
+    image:
+      tag: "3.0.1"
+    # Replaces the chart default list whole. The broker-only GENERAL_* entries are gone and
+    # their slots 1-3 reused, so OTEL_SDK_DISABLED stays at [4]. The backend is named in
+    # JAVA_TOOL_OPTIONS: the subchart renders its own MICRONAUT_ENVIRONMENTS (the cache).
+    additionalEnvVars:
+      - name: API_EXTENSION_ENABLED
+        value: "true"
+      - name: JAVA_TOOL_OPTIONS
+        value: "-Dmicronaut.environments=postgresql"
+      - name: POSTGRES_HOST
+        value: "postgres"
+      - name: POSTGRES_PORT
+        value: "5432"
+      - name: OTEL_SDK_DISABLED
+        value: "true"
+      - name: OTEL_SERVICE_NAME
+        value: "tm-forum-api"
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: ""
+      - name: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: "grpc"
+      - name: OTEL_TRACES_SAMPLER
+        value: "parentbased_traceidratio"
+      - name: OTEL_TRACES_SAMPLER_ARG
+        value: "1.0"
+      - name: OTEL_PROPAGATORS
+        value: "tracecontext,baggage"
+      - name: OTEL_METRICS_EXPORTER
+        value: "none"
+      - name: OTEL_LOGS_EXPORTER
+        value: "none"
+      - name: POSTGRES_DB
+        value: "tmforum"
+      # owner of the tmforum database (operator-managed), so Flyway can create schema `tmforum`
+      - name: POSTGRES_USER
+        valueFrom:
+          secretKeyRef:
+            name: tmforum.postgres.credentials.postgresql.acid.zalan.do
+            key: username
+      - name: POSTGRES_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: tmforum.postgres.credentials.postgresql.acid.zalan.do
+            key: password
