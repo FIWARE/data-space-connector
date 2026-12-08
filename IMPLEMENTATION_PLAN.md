@@ -1,0 +1,273 @@
+# Implementation Plan: [E5 Features] US-5.6 — Policies and protected services (one table, two outputs)
+
+## Overview
+The `access.policies` Stage 6 page gains one table of protected services. Each row is a single answer from which the
+render writes both the row's APISIX routes under `decentralizedIam.odrlAuthorization.apisix.routes` and its verifier
+service registration under `decentralizedIam.vcAuthentication.vcverifier.registration.services`, so the two cannot
+disagree. Rows for `data.scorpio` and `contract.tmforum` come from bundle seeds while those features are on; own
+services (`data.external`) are added by in-cluster address. A new L2 error fires when a row requires a credential
+type that the data space does not define.
+
+Acceptance (ticket #142):
+- A table with Scorpio, the TMForum API and one own service renders routes and registrations that match
+  `k3s/provider.yaml` for the same input. A test asserts this.
+- Toggling `data.scorpio` off and on keeps the edited row.
+- The credential-type rule fires for the failure it was written for.
+- `go test ./...`, the UI suite and `make lint` pass.
+
+### Facts the plan builds on (checked on `ticket-142/work`)
+- **Bundle.** `model/10.16.0/bundle.yaml` is at revision 37.
+  - `access.policies` has `keys: [decentralizedIam.odrlAuthorization]`.
+  - `data.external` has `keys: [...apisix.routes]` and no questions or renders.
+  - `data.scorpio` has `questions: []`.
+  - The APISIX ingress hosts are the foundations `host.dataService` (hosts[0]), `host.tppDataService`, `host.tppService`,
+    `host.tmfApi` (hosts[3]), `host.contractManagement` (hosts[4]), `host.dsp` … `host.consentDataService`.
+  - `host.verifier` exists. `dataspace.credentialTypes` is a list answer (`[]any` of `{type, description}`) with no targets.
+  - The `lists:` table has no entry for routes or registration services.
+  - US-3.6's `each` targets write `proxy_opts.*` and `ssl_verify` into every *loaded* openid-connect route only.
+- **Model.** A keyed element's key must be a literal (`model/lists.go` `compileElementTarget`). Values may be nested
+  maps and lists (`compileValue`, `expand`, `flattenElement`). Templates hold only text, `{{ .id }}` and `fullname`.
+  Questions compile into synthetic foundations (`model/questions.go` `compileQuestions`), and a question's `renders`
+  paths may not hold a list index.
+- **Profile, render, configuration.**
+  - `profile.Answers` is `map[string]any`, and a list answer is `[]any` of `map[string]any`.
+  - `render.Render(b, p, Options)` (`render.go`) gates with `resolution.dropped`/`gatedOff`. Keyed elements compose
+    in `composeLists` (`elements.go`), `eachLeaves` handles `each` targets, and the pin report is `render.Pins` (`pins.go`).
+  - `configuration.Pages` (`configuration.go`) classifies answered, kept, underived, inherited and missing questions.
+  - Check kinds are a pointer-field switch in `check.Evaluate` (`check/check.go`). The bundle-time validation is
+    `model/checkrules.go`.
+- **Acceptance test.** `internal/render/provider_test.go` excludes these leaves today as `US-5.6`:
+  `registration.services[*]...trustedParticipantsLists[*]` (8), `apisix.routes[*].host` (18),
+  `apisix.routes[*].plugins.openid-connect.discovery`, and the ODRL-PAP `additionalEnvVars[*].value` (the DID in
+  `GENERAL_ORGANIZATION_DID`). The BAE SIOP client id is also labelled `US-5.6`.
+- **`k3s/provider.yaml`, data-service** (Scorpio, `data-service-scorpio:9090`, host `mp-data-service.*`):
+  - Routes: `/.well-known/openid-configuration` is proxied to `verifier:3000` with proxy-rewrite
+    `/services/data-service/...`. `/*` runs openid-connect (`client_id: data-service`, discovery
+    `https://<host.verifier>/services/data-service/.well-known/openid-configuration`, `bearer_only`, `use_jwks`,
+    `client_secret: unused`) and `opa {host: http://localhost:8181, policy: policy/main, with_body: true}`.
+  - Registration: `data-service` with scopes `default` (UserCredential, jwt_vc_json), `legal` (LegalPersonCredential,
+    dc+sd-jwt with claims) and `operator` (OperatorCredential).
+- **`k3s/provider.yaml`, the other two rows.**
+  - tmf-api: `tm-forum-api-svc:8080` on `mp-tmf-api.*`, the same shape. Its route's `client_id` is
+    `contract-management` (an irregularity), and the registration is `tmf-api`, scope `default`, OperatorCredential.
+  - The own service in the test is `contract-management:8080` on `contract-management.*`, scope
+    `external-marketplace`, MarketplaceCredential, `trustedIssuersLists: ["*"]`, dcql id `mc-query`. That host also
+    carries a second `/*` route (`priority: 100`, `vars`, proxied to the verifier). It is hand-written and not a row.
+- **Other values in `k3s/provider.yaml`.**
+  - `trustedParticipantsLists` is `https://tir.127.0.0.1.nip.io`, while `tirAddress` has a trailing `/`.
+  - Local issuers are `http://trusted-issuers-list:8080` (TIL `fullnameOverride: trusted-issuers-list`).
+  - Every route sets `ssl_verify: false`, which the tool never writes (ADR 0035).
+- **Subchart.** The umbrella chart pulls `decentralized-iam` 3.0.0 (not vendored). Step 2 must read its default
+  `apisix.routes` and `vcverifier.registration.services` (`helm pull`) and carry any non-empty default as `base`
+  elements, because Helm replaces a list whole.
+
+### Decisions (to confirm when accepting this plan, recorded in ADR 0046)
+1. **One answer, one table.** The table is the synthetic answer `access.policies.services` (question type
+   `serviceTable`, declared under `access.policies.questions`, no `renders`).
+   - Its value is a list of rows `{id, feature, address: {host, port}, path, publicHost, scopes: [{name, credentials:
+     [{type, format?, query?, issuers?}]}], removed?}`.
+   - `id` is the verifier service id and the route `client_id`. `feature` is the seed's feature or `data.external`.
+   - `publicHost` is the id of one of the APISIX `host.*` foundations, never a literal. A new ingress host is the
+     Advanced section's (US-5.7), because the ingress host list is written by index.
+   - `path` defaults to `/*`. `format` defaults to `jwt_vc_json`, and `query` to the kebab-cased type without
+     `Credential` plus `-query`. `issuers` is `local` (default, the in-cluster TIL) or `any` (`"*"`).
+   - The first scope is `defaultOidcScope`.
+2. **Bundle `protectedServices:` holds the fan-out.** It has these parts:
+   - `routes`: element templates per row. One is the discovery route, the other the protected route with
+     openid-connect and opa.
+   - `registration`: one element template for a `services` element.
+   - `scope`, `credential` and `query`: sub-templates that Go composes into `oidcScopes.<name>`,
+     `.credentials[]` and `.dcql.credentials[]`.
+   - Every constant lives in these templates: verifier node `verifier:3000`, OPA host and policy, `jwtInclusion`,
+     `authorizationType: DEEPLINK`, `client_secret: unused` and the TIL URL.
+   - `seeds`: one row per feature.
+   Templates read answers (`{{ .host.verifier }}`) and row fields (`{{ .row.id }}`, `{{ .scope.name }}`,
+   `{{ .credential.type }}`), and may template map keys (`"{{ .row.address.host }}:{{ .row.address.port }}": 1`).
+   They gain one function, `trimSlash`, for `trustedParticipantsLists: ["{{ trimSlash .dataspace.tirAddress }}"]`.
+   Go owns only the iteration (rows × scopes × credentials). The shape of a route is data.
+3. **Element identity.**
+   - The `lists:` table gains a composite key (`key: [host, uri, priority]`, where a missing field compares as empty)
+     for `...apisix.routes`, and `key: id` for `...registration.services`.
+   - Rows render through the existing keyed-element path (`composeLists`), so loaded routes with other keys are kept
+     and base elements stay.
+   - A loaded element whose key a row also renders and whose content differs is pinned (as `render.pin` does). The
+     row is then reported *kept* (ADR 0044 §7 semantics), and the tool does not overwrite it.
+4. **Seeds are derived rows; an edit is a stored row.**
+   - The effective table is the bundle seeds of features that are on, overlaid by stored rows with the same `id`,
+     plus stored own rows.
+   - Seeds: `data.scorpio` gives `data-service` on `host.dataService` at `data-service-scorpio:9090`, and
+     `contract.tmforum` gives `tmf-api` on `host.tmfApi` at `tm-forum-api-svc:8080`.
+   - Each seed has one scope `default` whose credential is the seed's preferred type (`UserCredential`,
+     `OperatorCredential`) when the data space defines it, or else the first data-space type. With no types it is
+     incomplete and renders nothing.
+   - A seed renders like a derived host (ADR 0033): this is the deliberate exception to "unanswered writes no key",
+     because the routes are what make the feature reachable at all.
+   - Deleting a seed row stores `{id, removed: true}`, so it is never silently re-added. *Reset* drops the stored row.
+   - Toggling a feature off gates its rows (ADR 0044 §4) but never deletes the stored row, so on again restores the edit.
+5. **Gating.**
+   - Route elements carry `features: [access.policies, <row.feature>]`.
+   - The registration element additionally lies under `access.verification`'s keys, so it drops with verification off
+     (owner gate).
+   - Own rows render only while `data.external` is on. The page offers *Add own service* only then, with a link to
+     Stage 5.
+6. **US-3.6 `each` targets also reach rendered elements.** `proxy_opts.*` and the CA's `ssl_verify: true` are written
+   into every openid-connect route, generated or loaded, so a proxied provider matches `k3s/provider.yaml`. The tool
+   still never writes `ssl_verify: false`.
+7. **Rules.**
+   - New kind `credentialType` (error, field `answers.access.policies.services`): a rendered row's credential type is
+     not among `dataspace.credentialTypes`. It is silent while that answer is unanswered (Stage 3 reports it).
+   - Bundle-time and type checks refuse a duplicate row `id`, two rows on the same `publicHost` (each host has exactly
+     one discovery route), a bad address host or port, and an empty scope.
+8. **Load.** There is no back-derivation of rows from a hand-written file in this story; loaded elements are kept or
+   pinned per decision 3. A generated file reloads its rows from the profile. Recognizing rows from a plain values
+   file is a follow-up and is named in the ADR.
+9. **Scope edges.**
+   - The ODRL-PAP `GENERAL_ORGANIZATION_DID` env element becomes a `did.value` element target (`lists:` entry
+     `...odrl-pap.additionalEnvVars`, key `name`), gated on `access.policies`.
+   - The BAE SIOP client id is relabelled US-5.7 in the exclusion table.
+   - Routes of DSP, DCP, IdentityHub, data-space-configuration, TPP, consent, vault and management stay outside the
+     table and stay excluded, each row naming its owning story.
+
+## Steps
+
+### Step 1: ADR 0046 and design docs
+Document the decisions before code.
+- Add `doc/adr/0046-config-tool-protected-services.md` in the ADR 0044/0045 format (Context, Decision §1–§9 as
+  above, Consequences, Alternatives). The alternatives are per-row synthetic answers, Go-coded route shape, a
+  literal public host, and a `name`-keyed route list, which would add leaves `k3s/provider.yaml` lacks. Amend ADR 0032
+  (who seeds `trustedParticipantsLists`), ADR 0035 (`each` on rendered elements) and ADR 0044 (§3 seed exception).
+  Add the ADR to the index in `doc/adr/README.md`.
+- Update `doc/config-tool/FEATURE_MODEL.md`:
+  - the *Configuring a feature* question table (`access.policies` → protected services table; `data.external` →
+    rows on the Policy enforcement page);
+  - the sentence "policies and protected services (US-5.6) … come later";
+  - the cross-cutting exclusion counts, which state what US-5.6 now writes.
+- Add an `S6c — Feature configuration: policy enforcement` sketch to `doc/config-tool/MOCKUPS.md`: a table with the
+  columns service, in-cluster address, public host and path, credentials (picker), and row states seeded / edited /
+  kept / gated off. Add *Add own service* and *Reset*. Add its ToC entry.
+- Acceptance: `.github/scripts/check-links.sh` passes, and the anchors and doctoc ToCs are updated
+  (`doc/README.md` if a heading is added there).
+
+### Step 2: Model: `serviceTable` answer, `protectedServices:` bundle section, composite list keys
+Extend `config-tool/internal/model` and the bundle data. No render changes yet.
+- New question type `serviceTable` (`questions.go`), allowed only without `renders`/`default`/`inheritsFrom`, and a
+  type check `checkServiceTable` next to `checkCredentialTypes` (`foundations.go`). The check covers row shape,
+  unique `id`, unique `publicHost`, `publicHost` naming a foundation whose targets write `...apisix.ingress.hosts[i]`,
+  port 1–65535, a DNS-label host, a non-empty `scopes` and non-empty `credentials`, and `format` in
+  {`jwt_vc_json`, `dc+sd-jwt`}. Put the format names, default path `/*` and the `-query` suffix in named constants.
+- New `Bundle.ProtectedServices` (`yaml:"protectedServices"`, new file `model/services.go`). Compile it in
+  `readBundle` after `lists` and before `questions`:
+  - templates are parsed with the reserved row refs `row.*`, `scope.*` and `credential.*`;
+  - map-key templates are allowed only here;
+  - `trimSlash` is added to the template func map;
+  - every answer a template references must exist;
+  - every seed `feature` must exist and the seed rows must pass `checkServiceTable`;
+  - the route and registration list paths must be declared in `lists:`;
+  - the owners and gating of the element paths are set as for element targets (`setOwners`).
+- `lists:` entries gain a composite key: `List.Key` accepts a string or a list, and existing entries stay valid.
+  Update `checkElements` and element matching accordingly.
+- `model/10.16.0/bundle.yaml`:
+  - add `lists:` rows for routes (`key: [host, uri, priority]`) and `registration.services` (`key: id`), with `base`
+    from the `decentralized-iam` 3.0.0 defaults if any (check with `helm pull` and record the finding in a bundle comment);
+  - add the `protectedServices:` section with templates and the two seeds from the Facts;
+  - add the `access.policies` question `services` (type `serviceTable`, label and help from the MOCKUPS wording);
+  - add the `...odrl-pap.additionalEnvVars` list row and a `did.value` element target
+    `GENERAL_ORGANIZATION_DID` with `features: [access.policies]`;
+  - document the new section in the header comment;
+  - bump `revision` to 38.
+- Table-driven tests in `internal/model`: valid and invalid tables (every refusal above), compile errors for a bad
+  template or ref, an undeclared list, an unknown seed feature and composite-key parsing. Existing bundle tests stay
+  green.
+- Acceptance: `go test ./internal/model/...` and `make lint` pass, and the bundle loads.
+
+### Step 3: Render both outputs per row; acceptance against `k3s/provider.yaml`
+Implement decisions 3–6 in `config-tool/internal/render`.
+- New `render/services.go`:
+  - `EffectiveServices(b, p)` returns the seeds of on-features overlaid by stored rows, minus `removed`, each tagged
+    `seeded`/`edited`/`own`.
+  - Rows whose feature gate is off are skipped as in ADR 0044 §4.
+  - Each row expands into keyed elements (routes and the registration, with scopes and credentials composed from the
+    sub-templates). These feed `composeLists`, so loaded elements with other keys are kept and same-key loaded elements
+    that differ are pinned and reported through `render.Pins`.
+  - Provenance names the answer `access.policies.services` and the row id.
+- `eachLeaves` also applies to the rendered route elements (decision 6), and composition order puts elements first,
+  then `each`.
+- `internal/render/provider_test.go`:
+  - add a fixture table of three rows (data-service with its 3 scopes, tmf-api, own `contract-management`) plus
+    `dataspace.credentialTypes`, `dataspace.tirAddress` and the proxy answers, and assert the rendered routes and
+    registrations leaf-by-leaf against `k3s/provider.yaml`;
+  - narrow the US-5.6 exclusion rows to the elements no row renders, matched by element key and not by index
+    (DSP, DCP, IdentityHub, dsconfig, TPP, consent, vault, management, the contract-management `priority: 100` route,
+    the BAE and DSP registrations), each relabelled to its owning story;
+  - add explicit exclusion rows with reasons for the leaves the tool deliberately does not write: `ssl_verify: false`
+    (ADR 0035), the tmf route's `client_id: contract-management` irregularity, the `legal` scope's dcql `claims`
+    (US-5.5), and the registration `job.*` keys (US-5.7);
+  - the stale-row check must stay active;
+  - drop the ODRL-PAP exclusion, now a target.
+- New table-driven tests (`render/services_test.go`):
+  - seeds appear when the feature is on and vanish when it is off;
+  - **toggling `data.scorpio` off and on keeps an edited `data-service` row**, at profile level and in the rendered
+    output;
+  - `removed` is honoured;
+  - own rows render only with `data.external` on;
+  - the registration drops with `access.verification` off;
+  - a pinned loaded route stays verbatim;
+  - no seed renders without credential types;
+  - no secret value appears in output.
+- Acceptance: `go test ./internal/render/...` passes, including the provider test.
+
+### Step 4: L2 rule `credentialType`, page status and kept rows
+- `internal/model/checkrules.go`: a new `CheckRule.CredentialType` kind (standalone, with bundle-time validation that
+  its field is a `serviceTable` answer). `internal/check`: an evaluator in a new `check/credentials.go` that iterates
+  `render.EffectiveServices` (gated rows only) and reports one error per unknown type, naming the row id and the type.
+  Wire it into the `Evaluate` switch.
+- Bundle rule `service-credential-unknown` (severity `error`, stage `configuration`, a message with `{{ .service }}`
+  and `{{ .type }}`, a doc link), revision bump in the same commit if step 2's has merged.
+- `internal/configuration`: the services question counts as answered when a stored row exists and as kept when a row
+  is pinned by a loaded element. The `Page` gains `Services []ServiceRow` (effective rows with state
+  `seeded|edited|own|kept|gatedOff`) so that Stage 6 and Review show exactly what renders (ADR 0044 §5). A seed row
+  without credentials makes the page `incomplete`.
+- Tests (table-driven):
+  - the rule fires for a row requiring `MarketplaceCredential` when the data space only defines
+    `MembershipCredential`, `UserCredential`;
+  - it is silent when the type is added, the row's feature is off, or credential types are unanswered;
+  - it blocks `generate` (error);
+  - the page status and row states are correct for each case.
+- Acceptance: `go test ./...` and `make lint` pass.
+
+### Step 5: Server API and Stage 6 table UI
+- `internal/server/configuration.go`:
+  - `GET /api/configuration` includes the `serviceTable` question with the selectable `publicHost` foundations
+    (id, label, resolved host) and the seed definitions;
+  - `POST /api/configuration` returns `Page.Services`;
+  - `POST /api/render` and the check findings already carry the answer.
+  Add handler tests (token required, no side effects).
+- UI:
+  - Add `ui/src/stages/ServicesTable.tsx` (one-line JSDoc), used by `QuestionField` for type `serviceTable` on the
+    `access.policies` page. Columns: service id, in-cluster address (host, port), public host (select over the APISIX
+    hosts) and path, scopes with credential types.
+  - Credential types come from a multi-select over the `dataspace.credentialTypes` answer only, never free text,
+    with a link to Stage 3 when it is empty. Format is a select.
+  - Row badges: *seeded*, *edited* with *Reset*, *kept from loaded file* (read-only), *off: enable <feature>*. Delete
+    on a seed stores `removed`. *Add own service* appears only while `data.external` is on.
+  - Inline findings for `service-credential-unknown` and the type-check errors.
+  - Reuse the table patterns of `CredentialTypesField` (`DataSpacePanel.tsx`) and the focus-trapped
+    `ConfirmDialog` for deleting a seeded row.
+  - The `data.external` page shows a pointer to the Policy enforcement table.
+- Vitest/RTL tests:
+  - add, edit and reset rows;
+  - the picker only offers data-space types;
+  - the toggle-off row stays in state;
+  - the removed seed is not re-added;
+  - the kept row is read-only.
+- Acceptance: `make ui`, `make test` (Go + `npm test`) and `make lint` pass.
+
+### Step 6: Docs, AGENTS.md and full verification
+- Add a US-5.6 section to `config-tool/README.md` (the table, seeds, gating, the rule, kept rows). Turn the
+  FEATURE_MODEL / USER_JOURNEY Stage 6 text from design to shipped. Add a `doc/release-notes` entry only if the
+  config-tool section has one.
+- In `AGENTS.md`, change the US-5.6 line from *planned* to *shipped* and correct any facts that changed during
+  implementation (keys, file names, revision).
+- Run `make ui && make build && make test && make lint` in `config-tool/`, plus `.github/scripts/check-links.sh`.
+  Fix whatever fails.
+- Acceptance: every check in the ticket's Acceptance list passes, and `k3s/provider.yaml` is unchanged.
