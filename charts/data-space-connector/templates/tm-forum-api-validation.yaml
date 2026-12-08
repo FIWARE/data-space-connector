@@ -21,7 +21,8 @@ the cache environment. Each workload is resolved the way the subchart resolves i
 {{- $javaToolOptions := "JAVA_TOOL_OPTIONS" }}
 {{- $micronautEnvironments := "MICRONAUT_ENVIRONMENTS" }}
 {{- $environmentsFlag := "-Dmicronaut.environments=" }}
-{{- $doc := "doc/TMFORUM_STORAGE.md" }}
+{{- /* Published URL: the user hitting this usually installed from a registry and has no checkout. */ -}}
+{{- $doc := "https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md#render-time-guard" }}
 {{- $defaultConfig := index $tmf "defaultConfig" | default dict }}
 {{- $defaultEnvKey := "tm-forum-api.defaultConfig.additionalEnvVars" }}
 {{- $defaultEnv := index $defaultConfig "additionalEnvVars" | default list }}

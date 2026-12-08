@@ -108,6 +108,29 @@ tests:
       - failedTemplate:
           errorPattern: 'defaults to PostgreSQL'
 
+  - it: fails on 3.x with a JAVA_TOOL_OPTIONS from valueFrom, which cannot be inspected
+    set:
+      tm-forum-api:
+        defaultConfig:
+          image:
+            tag: "3.0.1"
+          additionalEnvVars:
+            - name: JAVA_TOOL_OPTIONS
+              valueFrom:
+                configMapKeyRef:
+                  name: tmf-jvm
+                  key: options
+    asserts:
+      - failedTemplate:
+          errorPattern: 'defaults to PostgreSQL.*a valueFrom entry cannot be checked'
+
+  - it: points the error at the published guide
+    set:
+      tm-forum-api.defaultConfig.image.tag: "3.0.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'see https://github\.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE\.md#render-time-guard$'
+
   - it: fails on 3.x with an additional MICRONAUT_ENVIRONMENTS, even with JAVA_TOOL_OPTIONS set
     set:
       tm-forum-api:
@@ -142,4 +165,17 @@ tests:
         defaultConfig:
           image:
             tag: "3.0.1"
+    asserts: *passes
+
+  - it: passes the shipped k3s overlay on the per-API path
+    values:
+      - ../../../k3s/tmf-postgres.yaml
+    asserts: *passes
+
+  - it: passes the shipped k3s overlays on the all-in-one path, as the profiles deploy them
+    values:
+      - ../../../k3s/tmf-postgres.yaml
+      - ../../../k3s/tmf-postgres-consumer.yaml
+    set:
+      tm-forum-api.allInOne.enabled: true
     asserts: *passes

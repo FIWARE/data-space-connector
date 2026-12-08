@@ -767,7 +767,9 @@ ones).
 **Recommendation:** When enabling auto-instrumentation for a workload,
 remove the static `OTEL_*` env vars from that workload's
 `additionalEnvVars`, keeping only non-OTEL entries (e.g.,
-`API_EXTENSION_ENABLED` for tm-forum-api, `LOGGER_LEVELS_ROOT` for
+`API_EXTENSION_ENABLED` for tm-forum-api (plus `JAVA_TOOL_OPTIONS` and
+`POSTGRES_*` on tmforum-api 3.x, see
+[TMForum API storage backend](../../TMFORUM_STORAGE.md)), `LOGGER_LEVELS_ROOT` for
 contract-management). See `k3s/monitoring.yaml` for a working example.
 
 ### Which Approach to Use
@@ -900,7 +902,9 @@ ones).
 **Recommendation:** When enabling auto-instrumentation for a workload,
 remove the static `OTEL_*` env vars from that workload's
 `additionalEnvVars`, keeping only non-OTEL entries (e.g.,
-`API_EXTENSION_ENABLED` for tm-forum-api, `LOGGER_LEVELS_ROOT` for
+`API_EXTENSION_ENABLED` for tm-forum-api (plus `JAVA_TOOL_OPTIONS` and
+`POSTGRES_*` on tmforum-api 3.x, see
+[TMForum API storage backend](../../TMFORUM_STORAGE.md)), `LOGGER_LEVELS_ROOT` for
 contract-management). See `k3s/monitoring.yaml` for a working example.
 
 ### Which Approach to Use

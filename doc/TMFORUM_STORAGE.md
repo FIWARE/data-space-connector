@@ -23,6 +23,7 @@ what earlier 10.x releases rendered. Running 3.x is a values-only opt-in; the re
   - [The database](#the-database)
   - [Why the whole list is restated](#why-the-whole-list-is-restated)
   - [Why the backend goes into JAVA_TOOL_OPTIONS](#why-the-backend-goes-into-java_tool_options)
+  - [With OpenTelemetry auto-instrumentation](#with-opentelemetry-auto-instrumentation)
   - [One database for all APIs](#one-database-for-all-apis)
 - [Render-time guard](#render-time-guard)
 - [Differences from 2.x](#differences-from-2x)
@@ -98,7 +99,10 @@ The remaining settings and their defaults in the application are `POSTGRES_HOST`
 `POSTGRES_POOL_MAX_SIZE` and `POSTGRES_STATEMENT_TIMEOUT`. On PostgreSQL the readiness check is a
 `SELECT 1`; neither a broker nor `defaultConfig.contextUrl` is used. The chart still renders the
 broker URL from `defaultConfig.ngsiLd.url`; with the backend named explicitly, 3.x only logs a
-warning about it.
+warning about it. If Scorpio only backed the TMForum API, which is the case in a central
+marketplace with no NGSI-LD data service, disable it with `scorpio.enabled: false`. The broker URL
+the chart still renders then points nowhere, which 3.x on PostgreSQL ignores apart from the
+warning. Keep Scorpio when it also serves your data service, as on a provider.
 
 ### The database
 
@@ -163,6 +167,18 @@ and the cache keeps following `tm-forum-api.redis.enabled` unchanged. Put any ot
 need into the same value, separated by spaces. The container log shows
 `Picked up JAVA_TOOL_OPTIONS` and `postgresql is selected as storage backend`.
 
+### With OpenTelemetry auto-instrumentation
+
+The OpenTelemetry Operator adds its Java agent to an existing `JAVA_TOOL_OPTIONS` value, so the
+backend flag and the agent coexist. Keep `JAVA_TOOL_OPTIONS` a literal `value`: the operator does
+not inject into a `valueFrom` entry, and the guard does not accept one. If you follow the
+[observability guide](./deployment-integration/observability/README.md#interaction-with-static-otel-env-vars)
+and drop the static `OTEL_*` entries, keep `API_EXTENSION_ENABLED`, `JAVA_TOOL_OPTIONS` and all
+`POSTGRES_*` entries. `--set ...additionalEnvVars[4]` then no longer points at
+`OTEL_SDK_DISABLED`, and you don't need it, because the operator configures tracing. Do not copy
+the `tm-forum-api` list of `k3s/monitoring.yaml` onto a 3.x tag: it restates the 2.x list, so it
+drops `JAVA_TOOL_OPTIONS` and `POSTGRES_*` and the guard refuses it.
+
 ### One database for all APIs
 
 With `allInOne.enabled: false` (the default) the subchart deploys one Deployment per API, and
@@ -197,7 +213,12 @@ it checked. Only a literal `value` of `JAVA_TOOL_OPTIONS` is inspected: an entry
 (`POST /hub`, delivered from an outbox, at least once). Clients should expect these differences:
 
 - **References are stored inline.** A `*Ref` is stored as sent and no longer filled in from the
-  referenced entity when it is read.
+  referenced entity when it is read. Everything in it except the `id` (`name`, `href`, embedded
+  attributes) is therefore whatever the writer sent, including a consumer creating a
+  `productOrder` through the marketplace route. Readers that act on stored entities (contract
+  management, the marketplace UI, policies that inspect TMF data) must load the target by `id` and
+  must not trust or follow the other fields of a ref. Whether contract management does so has not
+  been verified yet; see the follow-up in [ADR 0019](./adr/0019-tmforum-postgres-opt-in.md#follow-up).
 - **Versioned references are checked.** A `*Ref` that carries a `version` must name the current
   version of its target.
 - **Duplicate hub registrations get `409`.** 3.0.1 refuses a second registration with the same
@@ -218,13 +239,15 @@ Two Maven profiles deploy the local data space with tmforum-api 3.0.1 on the ope
 cluster `postgres` (see [Local Deployment](./deployment-integration/local-deployment/LOCAL.md)):
 
 - `tmf-postgres` runs the provider's TMForum API on PostgreSQL
-  ([k3s/tmf-postgres-provider.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres-provider.yaml));
+  ([k3s/tmf-postgres.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres.yaml));
   the consumer keeps its defaults. Deploy with `mvn clean deploy -Plocal,tmf-postgres`; run the
   local tests with `mvn clean integration-test -Ptest,tmf-postgres,local-test`.
 - `tmf-postgres-central` does the same for both the provider and the consumer's central
   marketplace
-  ([k3s/tmf-postgres-consumer.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres-consumer.yaml)),
-  where Scorpio only backed the TMForum API and is disabled. Run the central tests with
+  (the same file, plus
+  [k3s/tmf-postgres-consumer.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres-consumer.yaml)
+  on the consumer, where Scorpio only backed the TMForum API and is disabled). Deploy with
+  `mvn clean deploy -Plocal,tmf-postgres-central`; run the central tests with
   `mvn clean integration-test -Ptest,tmf-postgres-central,central-test`. It sets the same properties as `central` and
   `tmf-postgres`, so do not combine it with either.
 

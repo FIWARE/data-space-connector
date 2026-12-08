@@ -146,7 +146,7 @@ When a TMForum `ProductOrder` is completed, Contract Management inspects the `re
 
 **2. Enable the TMForum API and its NGSI-LD backend**
 
-The TMForum API hosts the shared catalog, orders and parties. It runs in `allInOne` mode on top of a Scorpio Context Broker that is not exposed publicly.
+The TMForum API hosts the shared catalog, orders and parties. It runs in `allInOne` mode on top of a Scorpio Context Broker that is not exposed publicly. tmforum-api 3.x can store the catalogue in PostgreSQL instead, in which case Scorpio is not needed here; see [TMForum API storage backend](../../../TMFORUM_STORAGE.md).
 
 ```yaml
 tm-forum-api:

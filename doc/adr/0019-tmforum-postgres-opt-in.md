@@ -69,3 +69,9 @@ so data written by 2.x would need a backfill before 3.x serves it correctly.
 
 First-class PostgreSQL and backend keys in the upstream `tm-forum-api` chart would remove both the
 `JAVA_TOOL_OPTIONS` workaround and the need to restate the env list.
+
+On 3.x a `*Ref` returns the fields its writer sent instead of the target's data. Before the opt-in
+is recommended for production, confirm that contract management (>= 3.5.4) and the marketplace
+resolve every ref by `id` and never use or follow its `name`, `href` or embedded fields, and add an
+integration test to the `tmf-postgres*` scenarios that orders with a forged ref `name`/`href` and
+checks that the resulting policy and TIL entry use the real offering.

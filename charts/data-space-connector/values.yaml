@@ -1432,7 +1432,8 @@ tm-forum-api:
     enabled: false
     image:
       # -- pinned to keep the broker-backed tmforum-api 2.x the default. 3.x needs its backend
-      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see doc/TMFORUM_STORAGE.md.
+      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see
+      # https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md
       tag: "2.2.1"
 
   # -- distributed-tracing configuration for the tm-forum-api subchart.
@@ -1459,7 +1460,8 @@ tm-forum-api:
   defaultConfig:
     image:
       # -- pinned to keep the broker-backed tmforum-api 2.x the default. 3.x needs its backend
-      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see doc/TMFORUM_STORAGE.md.
+      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see
+      # https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md
       tag: "2.2.1"
     # --  ngsi-ld broker connection information
     ngsiLd:

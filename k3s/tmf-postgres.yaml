@@ -1,11 +1,13 @@
 # ---------------------------------------------------------------------------
-# TMForum API on PostgreSQL for the provider (M&P Operations), layered on
-# k3s/provider.yaml by the `tmf-postgres` and `tmf-postgres-central` profiles:
-#   -f k3s/provider.yaml -f k3s/tmf-postgres-provider.yaml
+# TMForum API on PostgreSQL, shared by the provider and the consumer's central
+# marketplace. Layered last on the base files by the `tmf-postgres` and
+# `tmf-postgres-central` profiles:
+#   -f k3s/provider.yaml -f k3s/tmf-postgres.yaml
+#   -f k3s/consumer.yaml -f k3s/consumer-auth.yaml -f k3s/consumer-tmf.yaml \
+#   -f k3s/tmf-postgres.yaml -f k3s/tmf-postgres-consumer.yaml
 #
-# Runs tmforum-api 3.0.1 on its own database in the provider's operator-managed
-# cluster `postgres` instead of on Scorpio 2.x. Scorpio stays: it still serves the
-# provider's data service. Background: doc/TMFORUM_STORAGE.md.
+# Runs tmforum-api 3.0.1 on its own database in the release's operator-managed
+# cluster `postgres` instead of on Scorpio 2.x. Background: doc/TMFORUM_STORAGE.md.
 # ---------------------------------------------------------------------------
 
 decentralizedIam:
