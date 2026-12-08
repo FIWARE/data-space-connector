@@ -23,6 +23,10 @@ and CI runs the existing `@local` and `@central` integration tests against it.
     entry, and the kubelet uses the later one. Both `deploy-all-in-one.yaml` and
     `deployment.yaml` read `defaultConfig.additionalEnvVars`.
   - Per-API `apis[].additionalEnvVars` **replaces** that list instead of merging with it.
+  - Per-API images: `deployment.yaml` (rendered only when `allInOne.enabled` is false) uses
+    `apis[].repository`/`apis[].tag` when `apis[].repository` is set, otherwise
+    `defaultConfig.image.tag | default .Chart.AppVersion`. The all-in-one uses
+    `allInOne.image.tag | default .Chart.AppVersion`.
 - Postgres env vars and their defaults:
   - `POSTGRES_HOST` (`localhost`), `POSTGRES_PORT` (`5432`), `POSTGRES_DB` (`tmforum`),
     `POSTGRES_USER` (`tmforum`), `POSTGRES_PASSWORD` (`tmforum`).
@@ -65,19 +69,30 @@ Files: `charts/data-space-connector/Chart.yaml`, `charts/data-space-connector/va
   these pins the rendered default manifests are identical to the current ones (same image, same
   env), so the automatic dependency bump bot becomes a no-op as well.
 - Do **not** add `MICRONAUT_ENVIRONMENTS` to the default env list: 2.x does not need it.
-  - New entries never go in front of the existing ones. The tracing docs address
-    `additionalEnvVars[4]` (`OTEL_SDK_DISABLED`) by index, so that index must not move.
+  - New entries never go in front of the existing ones. The `tm-forum-api.tracing` comment in
+    `values.yaml` (~line 1443) documents `--set ...additionalEnvVars[4].value=false`, so index
+    `[4]` must stay `OTEL_SDK_DISABLED` in the default list **and in every overlay or example**
+    (see the slot layout in Step 2).
 - Below the `additionalEnvVars` list, add a commented example of the Postgres variant (the env
-  entries from Step 2, with `secretKeyRef` for the password), following the style of the
-  commented exporter examples under `opentelemetry-collector`. Note there that the overlay must
-  restate the whole list.
+  list from Step 2 in exactly its slot layout, with `secretKeyRef` for the password), following
+  the style of the commented exporter examples under `opentelemetry-collector`. Note there that
+  the overlay must restate the whole list and keep `OTEL_SDK_DISABLED` at `[4]`.
 - Add the guard `templates/tm-forum-api-validation.yaml`, gated on `tm-forum-api.enabled`, with no
-  output other than a `fail`. It fails when `allInOne.image.tag` or `defaultConfig.image.tag` is
-  a non-empty semver `>= 3.0.0-0` (`semverCompare`; ignore tags that are not semver) and
-  `defaultConfig.additionalEnvVars` has no `MICRONAUT_ENVIRONMENTS` entry naming one of
-  `postgresql` / `scorpio` / `orion-ld`.
-  - Put the backend names and the version constraint in `$`-variables at the top of the file:
-    named constants, no magic strings.
+  output other than a `fail`. It resolves the *effective* tag and env list of every workload the
+  subchart would render, the same way the subchart does, and fails when an effective tag is a
+  semver `>= 3.0.0-0` (`semverCompare`; ignore tags that are not semver, e.g. `latest`) and the
+  matching env list has no `MICRONAUT_ENVIRONMENTS` entry naming one of `postgresql` /
+  `scorpio` / `orion-ld`:
+  - `allInOne.enabled`: tag `allInOne.image.tag`, env `defaultConfig.additionalEnvVars`.
+  - otherwise, for each `apis[]` entry: tag `apis[].tag` when `apis[].repository` is set, else
+    `defaultConfig.image.tag`; env `apis[].additionalEnvVars` when set, else
+    `defaultConfig.additionalEnvVars`. The `fail` message names the offending API.
+  - An empty tag resolves to `$chartAppVersion := "3.0.1"`, the appVersion of the pinned
+    `tm-forum-api` dependency, with a comment that it must be bumped together with the
+    `Chart.yaml` dependency version. This catches a cleared pin (`image.tag: ""`) or an older
+    values file, which would otherwise silently run 3.x with the broker settings.
+  - Put the backend names, the version constraint and `$chartAppVersion` in `$`-variables at
+    the top of the file: named constants, no magic strings.
   - The message points to the new doc from Step 4 (`doc/TMFORUM_STORAGE.md`).
   - Add a `{{- /* ... */}}` comment explaining *why*: 3.x defaults to Postgres and aborts
     startup with the broker settings.
@@ -86,6 +101,9 @@ Files: `charts/data-space-connector/Chart.yaml`, `charts/data-space-connector/va
   behaviour:
   - defaults render (no documents);
   - 3.x tag without the env fails (allInOne tag and defaultConfig tag, one `it:` each);
+  - empty tag (resolving to `$chartAppVersion`) without the env fails;
+  - a per-API `repository`/`tag` of 3.x without the env fails, and passes when that API's own
+    `additionalEnvVars` names `postgresql`;
   - 3.x with `postgresql,in-memory` passes;
   - 3.x with `scorpio,in-memory` passes;
   - a non-semver tag (e.g. `latest`) passes;
@@ -99,6 +117,8 @@ Files: `charts/data-space-connector/Chart.yaml`, `charts/data-space-connector/va
   - `values-schema.sh --check` passes.
   - `helm template` with default values renders the tm-forum-api image `...:2.2.1` and the
     same env list as before (diff the render against `main`).
+  - `additionalEnvVars[4]` is still `OTEL_SDK_DISABLED` in the default list and in the
+    commented Postgres example.
 
 ### Step 2: k3s overlays and Maven profiles for the Postgres-backed TMForum
 Files: new `k3s/tmf-postgres-provider.yaml`, new `k3s/tmf-postgres-consumer.yaml`, `pom.xml`
@@ -108,18 +128,24 @@ Files: new `k3s/tmf-postgres-provider.yaml`, new `k3s/tmf-postgres-consumer.yaml
     `...databases.tmforum: tmforum`.
   - Set `tm-forum-api.allInOne.image.tag` and `tm-forum-api.defaultConfig.image.tag` to
     `"3.0.1"`.
-  - Restate `tm-forum-api.defaultConfig.additionalEnvVars` in full: keep `API_EXTENSION_ENABLED`
-    and every OTEL entry in their current order, drop the broker-only `GENERAL_NGSILD*` and
-    `GENERAL_ENCLOSEQUERY` entries, then append:
-    - `MICRONAUT_ENVIRONMENTS=postgresql,in-memory`;
-    - `POSTGRES_HOST=postgres`, `POSTGRES_PORT=5432`, `POSTGRES_DB=tmforum`;
-    - `POSTGRES_USER` and `POSTGRES_PASSWORD` via `secretKeyRef` on
-      `tmforum.postgres.credentials.postgresql.acid.zalan.do` (keys `username` and `password`).
+  - Restate `tm-forum-api.defaultConfig.additionalEnvVars` in full. The broker-only
+    `GENERAL_NGSILD*` / `GENERAL_ENCLOSEQUERY` entries (slots 1-3) are dropped and their slots
+    reused, so the documented `[4]` index still hits `OTEL_SDK_DISABLED`:
+    - `[0]` `API_EXTENSION_ENABLED=true` (unchanged);
+    - `[1]` `MICRONAUT_ENVIRONMENTS=postgresql,in-memory`;
+    - `[2]` `POSTGRES_HOST=postgres`;
+    - `[3]` `POSTGRES_PORT=5432`;
+    - `[4]`-`[12]` every OTEL entry, unchanged and in its current order (`[4]` =
+      `OTEL_SDK_DISABLED`);
+    - appended: `POSTGRES_DB=tmforum`, then `POSTGRES_USER` and `POSTGRES_PASSWORD` via
+      `secretKeyRef` on `tmforum.postgres.credentials.postgresql.acid.zalan.do` (keys
+      `username` and `password`).
   - Scorpio stays: it is still the provider's data service.
   - Put a short header comment at the top of the file saying what it does and with which
     profile it is used.
 - `k3s/tmf-postgres-consumer.yaml`, layered after `consumer.yaml`, `consumer-auth.yaml` and
-  `consumer-tmf.yaml`: the same TMF and Postgres keys for the consumer's central-marketplace TMF.
+  `consumer-tmf.yaml`: the same TMF and Postgres keys, in the same slot layout, for the consumer's
+  central-marketplace TMF.
   `consumer-tmf.yaml` enables Scorpio only as the TMF backend, so set `scorpio.enabled: false`
   here. First check that nothing else on the consumer (`grep -n scorpio k3s/consumer*.yaml`, and
   the CM and marketplace values) points at the consumer's Scorpio; keep Scorpio enabled if
@@ -139,7 +165,8 @@ Files: new `k3s/tmf-postgres-provider.yaml`, new `k3s/tmf-postgres-consumer.yaml
   - `helm template` of the provider and the consumer with the new value stacks renders:
     - a `postgresql` CR with the `tmforum` user and database;
     - the tm-forum-api all-in-one with image `3.0.1` and a later `MICRONAUT_ENVIRONMENTS` entry;
-    - no `GENERAL_NGSILD*` env.
+    - no `GENERAL_NGSILD*` env;
+    - `additionalEnvVars[4]` is `OTEL_SDK_DISABLED` in both overlays.
   - The Step 1 guard does not fire.
   - `mvn clean deploy -Plocal,tmf-postgres` brings the provider up with tm-forum-api Ready and
     Flyway having created schema `tmforum`, if the container can run k3s; otherwise say so in
@@ -182,8 +209,10 @@ Files: new `doc/TMFORUM_STORAGE.md`, new `doc/adr/0019-tmforum-postgres-opt-in.m
   - the two backends and the default;
   - the exact values needed for Postgres (image tags, the env list, a Zalando user/database or
     an external DB, the schema privileges);
-  - why the whole env list has to be restated;
-  - the guard error and what to do about it;
+  - why the whole env list has to be restated, and the slot layout that keeps
+    `OTEL_SDK_DISABLED` at `[4]`;
+  - the guard error and what to do about it, including that an empty tag counts as the
+    dependency's appVersion (3.x) and that per-API `tag`/`additionalEnvVars` are checked too;
   - the behavioural differences from 2.x (inline refs, versioned refs, hub `409`, `/callback`
     being broker-only);
   - a pointer to the upstream `tmforum-postgresql-migrator` runbook for moving existing data
