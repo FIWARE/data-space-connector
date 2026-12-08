@@ -1,0 +1,145 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/helm-unittest/helm-unittest/main/schema/helm-testsuite.json
+#
+# ---------------------------------------------------------------------------
+# Helm-unittest suite for the tm-forum-api storage backend guard.
+#
+# tmforum-api 3.x must get its backend through
+# JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>, and must not carry a
+# second MICRONAUT_ENVIRONMENTS. 2.x and non-semver tags are not checked. Only
+# the guard is targeted: CI builds no dependencies.
+# ---------------------------------------------------------------------------
+suite: tm-forum-api - storage backend guard
+templates:
+  - templates/tm-forum-api-validation.yaml
+tests:
+  - it: renders nothing with the default values (2.2.1 pin)
+    asserts: &passes
+      - hasDocuments:
+          count: 0
+
+  - it: fails on a 3.x all-in-one tag without a backend
+    set:
+      tm-forum-api:
+        allInOne:
+          enabled: true
+          image:
+            tag: "3.0.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tm-forum-api.allInOne: tmforum-api 3.0.1 defaults to PostgreSQL.*tm-forum-api.defaultConfig.additionalEnvVars'
+
+  - it: fails on a 3.x defaultConfig tag without a backend
+    set:
+      tm-forum-api.defaultConfig.image.tag: "3.0.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tm-forum-api.apis "party-catalog": tmforum-api 3.0.1 defaults to PostgreSQL'
+
+  - it: fails on an empty tag, which resolves to the dependency's appVersion
+    set:
+      tm-forum-api.defaultConfig.image.tag: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tmforum-api 3.0.1 defaults to PostgreSQL'
+
+  - it: fails on a per-API 3.x repository/tag without a backend
+    set:
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+        - name: product-catalog
+          image: tmforum-product-catalog
+          repository: quay.io/fiware
+          tag: "3.0.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tm-forum-api.apis "product-catalog": tmforum-api 3.0.1 defaults to PostgreSQL'
+
+  - it: passes a per-API 3.x tag whose own additionalEnvVars name postgresql
+    set:
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+        - name: product-catalog
+          image: tmforum-product-catalog
+          repository: quay.io/fiware
+          tag: "3.0.1"
+          additionalEnvVars:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Dmicronaut.environments=postgresql"
+    asserts: *passes
+
+  - it: passes 3.x with JAVA_TOOL_OPTIONS naming postgresql
+    set:
+      tm-forum-api:
+        allInOne:
+          enabled: true
+          image:
+            tag: "3.0.1"
+        defaultConfig:
+          additionalEnvVars:
+            - name: API_EXTENSION_ENABLED
+              value: "true"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Dmicronaut.environments=postgresql"
+    asserts: *passes
+
+  - it: passes 3.x with other JVM flags around the scorpio environment
+    set:
+      tm-forum-api:
+        defaultConfig:
+          image:
+            tag: "3.0.1"
+          additionalEnvVars:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Xmx512m -Dmicronaut.environments=scorpio,extra -XX:+UseG1GC"
+    asserts: *passes
+
+  - it: fails on 3.x with JAVA_TOOL_OPTIONS lacking -Dmicronaut.environments=
+    set:
+      tm-forum-api:
+        defaultConfig:
+          image:
+            tag: "3.0.1"
+          additionalEnvVars:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Xmx512m"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'defaults to PostgreSQL'
+
+  - it: fails on 3.x with an additional MICRONAUT_ENVIRONMENTS, even with JAVA_TOOL_OPTIONS set
+    set:
+      tm-forum-api:
+        defaultConfig:
+          image:
+            tag: "3.0.1"
+          additionalEnvVars:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Dmicronaut.environments=postgresql"
+            - name: MICRONAUT_ENVIRONMENTS
+              value: postgresql,in-memory
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not set MICRONAUT_ENVIRONMENTS.*Move the backend into JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>'
+
+  - it: passes an additional MICRONAUT_ENVIRONMENTS on the 2.2.1 pin
+    set:
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: MICRONAUT_ENVIRONMENTS
+          value: in-memory
+    asserts: *passes
+
+  - it: passes a non-semver tag
+    set:
+      tm-forum-api.defaultConfig.image.tag: latest
+    asserts: *passes
+
+  - it: passes when tm-forum-api is disabled
+    set:
+      tm-forum-api:
+        enabled: false
+        defaultConfig:
+          image:
+            tag: "3.0.1"
+    asserts: *passes

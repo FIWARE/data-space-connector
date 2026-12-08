@@ -1,0 +1,73 @@
+{{- /*
+Refuses tm-forum-api values that would run tmforum-api 3.x without a named storage backend.
+Renders nothing; it only `fail`s. 3.x picks its backend from the Micronaut environments and,
+when none is named, defaults to PostgreSQL and aborts startup on the broker settings this chart
+sets (ngsiLd.url, GENERAL_NGSILD*). The backend must be named through JAVA_TOOL_OPTIONS: the
+subchart always renders its own MICRONAUT_ENVIRONMENTS (the cache), and a second entry with the
+same name is refused by server-side apply, can be collapsed by `helm upgrade` and would replace
+the cache environment. Each workload is resolved the way the subchart resolves it. Workloads on
+2.x or on a non-semver tag are not checked, so 2.x values keep working in a minor release.
+*/ -}}
+{{- $tmf := index .Values "tm-forum-api" | default dict }}
+{{- $enabled := dig "enabled" true $tmf }}
+{{- /* Helm ignores a non-bool dependency condition and deploys the subchart. */ -}}
+{{- if not (and (kindIs "bool" $enabled) (not $enabled)) }}
+{{- /* appVersion of the tm-forum-api dependency pinned in Chart.yaml; bump the two together. */ -}}
+{{- $chartAppVersion := "3.0.1" }}
+{{- $checkedVersions := ">= 3.0.0-0" }}
+{{- /* Masterminds/semver's loose pattern: anything else would make semverCompare error out. */ -}}
+{{- $semverPattern := `^v?[0-9]+(\.[0-9]+)?(\.[0-9]+)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` }}
+{{- $backends := list "postgresql" "scorpio" "orion-ld" }}
+{{- $javaToolOptions := "JAVA_TOOL_OPTIONS" }}
+{{- $micronautEnvironments := "MICRONAUT_ENVIRONMENTS" }}
+{{- $environmentsFlag := "-Dmicronaut.environments=" }}
+{{- $doc := "doc/TMFORUM_STORAGE.md" }}
+{{- $defaultConfig := index $tmf "defaultConfig" | default dict }}
+{{- $defaultEnvKey := "tm-forum-api.defaultConfig.additionalEnvVars" }}
+{{- $defaultEnv := index $defaultConfig "additionalEnvVars" | default list }}
+{{- $workloads := list }}
+{{- if dig "allInOne" "enabled" false $tmf }}
+{{- $workloads = append $workloads (dict "where" "tm-forum-api.allInOne" "tag" (dig "allInOne" "image" "tag" "" $tmf) "env" $defaultEnv "envKey" $defaultEnvKey) }}
+{{- else }}
+{{- range $api := index $tmf "apis" | default list }}
+{{- if kindIs "map" $api }}
+{{- $tag := dig "image" "tag" "" $defaultConfig }}
+{{- if index $api "repository" }}{{ $tag = index $api "tag" }}{{ end }}
+{{- $env := $defaultEnv }}
+{{- $envKey := $defaultEnvKey }}
+{{- if index $api "additionalEnvVars" }}
+{{- $env = index $api "additionalEnvVars" }}
+{{- $envKey = printf "tm-forum-api.apis[%s].additionalEnvVars" (toString (index $api "name")) }}
+{{- end }}
+{{- $workloads = append $workloads (dict "where" (printf "tm-forum-api.apis %q" (toString (index $api "name"))) "tag" $tag "env" $env "envKey" $envKey) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $w := $workloads }}
+{{- $tag := toString ($w.tag | default $chartAppVersion) }}
+{{- if and (regexMatch $semverPattern $tag) (semverCompare $checkedVersions $tag) }}
+{{- $named := false }}
+{{- range $e := $w.env }}
+{{- if kindIs "map" $e }}
+{{- $name := toString (index $e "name") }}
+{{- if eq $name $micronautEnvironments }}
+{{- fail (printf "%s: tmforum-api %s must not set %s in %s, the subchart already renders it. Move the backend into %s=%s<backend>, see %s" $w.where $tag $micronautEnvironments $w.envKey $javaToolOptions $environmentsFlag $doc) }}
+{{- end }}
+{{- $value := index $e "value" }}
+{{- if and (eq $name $javaToolOptions) (kindIs "string" $value) }}
+{{- range $flag := regexSplit `\s+` $value -1 }}
+{{- if hasPrefix $environmentsFlag $flag }}
+{{- range $environment := splitList "," (trimPrefix $environmentsFlag $flag) }}
+{{- if has $environment $backends }}{{ $named = true }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $named }}
+{{- fail (printf "%s: tmforum-api %s defaults to PostgreSQL and aborts on the broker settings unless a backend is named. Add %s with %s<%s> to %s (a valueFrom entry cannot be checked), see %s" $w.where $tag $javaToolOptions $environmentsFlag (join "|" $backends) $w.envKey $doc) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
