@@ -46,8 +46,9 @@ func TestQuestionDefaultsMatchChart(t *testing.T) {
 		}
 		for _, f := range b.Features {
 			for _, q := range f.Questions {
-				// An inherited question displays its source's value, not a default of its own (ADR 0045).
-				if q.InheritsFrom != "" {
+				// An inherited question displays its source's value, not a default of its own (ADR 0045), and a
+				// serviceTable renders through protectedServices and has no default (ADR 0046).
+				if q.InheritsFrom != "" || len(q.Renders) == 0 {
 					continue
 				}
 				vs, ok := values[f.Chart]

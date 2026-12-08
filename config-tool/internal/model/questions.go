@@ -22,18 +22,21 @@ const (
 	QuestionStringList QuestionType = "stringList"
 	// QuestionSecretRef holds the name of an existing Secret, never its value.
 	QuestionSecretRef QuestionType = "secretRef"
+	// QuestionServiceTable is the protected-services table (ADR 0046); the protectedServices section renders it.
+	QuestionServiceTable QuestionType = "serviceTable"
 )
 
 // questionTypes maps each question type onto the foundation type its answer is checked and rendered as.
 var questionTypes = map[QuestionType]FoundationType{
-	QuestionString:     TypeString,
-	QuestionURL:        TypeURL,
-	QuestionBool:       TypeBool,
-	QuestionNumber:     TypeNumber,
-	QuestionInteger:    TypeInteger,
-	QuestionEnum:       TypeChoice,
-	QuestionStringList: TypeStringList,
-	QuestionSecretRef:  TypeSecretName,
+	QuestionString:       TypeString,
+	QuestionURL:          TypeURL,
+	QuestionBool:         TypeBool,
+	QuestionNumber:       TypeNumber,
+	QuestionInteger:      TypeInteger,
+	QuestionEnum:         TypeChoice,
+	QuestionStringList:   TypeStringList,
+	QuestionSecretRef:    TypeSecretName,
+	QuestionServiceTable: TypeServiceTable,
 }
 
 // inheritingQuestionTypes are the question types inheritsFrom is allowed on: a derived default is a string template.
@@ -175,7 +178,11 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 	if err := checkOptionalDoc("docs", q.Docs); err != nil {
 		return CompiledFoundation{}, err
 	}
-	if len(q.Renders) == 0 {
+	if t == TypeServiceTable {
+		if len(q.Renders) > 0 || q.Default != nil || q.InheritsFrom != "" {
+			return CompiledFoundation{}, fmt.Errorf("a %s takes no renders, default or inheritsFrom; protectedServices renders it", q.Type)
+		}
+	} else if len(q.Renders) == 0 {
 		return CompiledFoundation{}, fmt.Errorf("renders is missing")
 	}
 	id := QuestionID(feature, q.ID)
@@ -317,7 +324,7 @@ func checkQuestionAnswerID(id string, fs []CompiledFoundation, rules []CompiledR
 }
 
 // checkQuestionRules requires exactly one recognize rule at a scalar question's first render path and none for a
-// stringList, which a single leaf cannot answer; checkRecognizedFoundations then checks its stage and kind.
+// stringList or serviceTable, which a single leaf cannot answer; checkRecognizedFoundations then checks its stage and kind.
 func checkQuestionRules(f CompiledFoundation, rules []CompiledRule) error {
 	var hits []int
 	for i, r := range rules {
@@ -325,7 +332,7 @@ func checkQuestionRules(f CompiledFoundation, rules []CompiledRule) error {
 			hits = append(hits, i)
 		}
 	}
-	if f.Type == TypeStringList {
+	if f.Type == TypeStringList || f.Type == TypeServiceTable {
 		if len(hits) > 0 {
 			return fmt.Errorf("recognize[%d] answers it, but a %s is not back-derived", hits[0], f.Type)
 		}

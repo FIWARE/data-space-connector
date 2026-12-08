@@ -59,6 +59,8 @@ type Bundle struct {
 	Infrastructure []Dependency `yaml:"infrastructure"`
 	// Ingresses lists every ingress whose TLS the tool owns; per-ingress targets and questions expand over it.
 	Ingresses []Ingress `yaml:"ingresses"`
+	// ProtectedServices fans each row of the services table out to its routes and registration (ADR 0046).
+	ProtectedServices *ProtectedServices `yaml:"protectedServices"`
 	// Latest marks the default version; Versions sets it, bundle files never do.
 	Latest bool `yaml:"-"`
 	// rules is Recognize compiled; readBundle sets it after validating every rule.
@@ -75,6 +77,8 @@ type Bundle struct {
 	requirements []CompiledRequirement
 	// mechanisms is MechanismsTable compiled.
 	mechanisms []CompiledMechanism
+	// services is ProtectedServices compiled; nil without the section.
+	services *CompiledServices
 }
 
 // Rules returns the validated recognition rules in bundle order.
@@ -312,6 +316,10 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 	if b.lists, err = compileLists(b.Lists, b.TopLevelKeys); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
+	// Before the foundations: their element checks must know which lists the table writes.
+	if err := compileServices(&b); err != nil {
+		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	}
 	if b.noProxyServices, err = compileNoProxyServices(b.NoProxyServicesTable, b.TopLevelKeys); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
@@ -322,6 +330,9 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := compileQuestions(&b); err != nil {
+		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := checkServices(&b); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
 	rs, err := compileRequirements(b.RequirementsTable, b.foundations)

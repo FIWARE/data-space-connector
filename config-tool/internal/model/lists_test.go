@@ -25,7 +25,7 @@ func TestElementsCompile(t *testing.T) {
 		t.Fatalf("ListTable has %d rows, want 2", got)
 	}
 	l, ok := b.List(roundtrip.Path{roundtrip.Key("keycloak"), roundtrip.Key("extraVolumeMounts")})
-	if !ok || l.Key != "name" || !reflect.DeepEqual(l.Unique, []string{"mountPath"}) {
+	if !ok || !reflect.DeepEqual(l.Key, []string{"name"}) || !reflect.DeepEqual(l.Unique, []string{"mountPath"}) {
 		t.Errorf("List(keycloak.extraVolumeMounts) = %+v, %v", l, ok)
 	}
 	ca, _ := b.Foundation("ca.secret")

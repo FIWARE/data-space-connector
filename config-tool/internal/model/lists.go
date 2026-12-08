@@ -9,6 +9,7 @@ import (
 	"text/template"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -18,13 +19,42 @@ const (
 	maxResourceName = 63
 	// templateOpen starts a template action; a string scalar without it is literal text.
 	templateOpen = "{{"
+	// compositeKeySep joins the field values of a composite key; no host or route uri holds a space.
+	compositeKeySep = " "
+	// keyNameSep joins the field names of a composite key for display.
+	keyNameSep = ","
 )
+
+// templateFuncs are the functions a bundle template may call; each parser admits only the ones its section allows.
+var templateFuncs = template.FuncMap{fullnameFunc: Fullname, trimSlashFunc: TrimSlash}
+
+// ListKey is a list's key: one field, or several that together identify an element (ADR 0046). The bundle writes
+// one field as a string and several as a list.
+type ListKey []string
+
+// UnmarshalYAML accepts a string or a list of strings.
+func (k *ListKey) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		var s string
+		if err := n.Decode(&s); err != nil {
+			return err
+		}
+		*k = ListKey{s}
+		return nil
+	}
+	var fields []string
+	if err := n.Decode(&fields); err != nil {
+		return err
+	}
+	*k = fields
+	return nil
+}
 
 // List declares a list that keyed element targets write into (ADR 0035).
 type List struct {
 	Path string `yaml:"path"`
-	// Key is the field that identifies an element, such as name.
-	Key string `yaml:"key"`
+	// Key is the field that identifies an element, such as name, or the fields that do together.
+	Key ListKey `yaml:"key"`
 	// Unique are fields besides Key that Kubernetes requires to be unique in the list, such as mountPath.
 	Unique []string `yaml:"unique"`
 	// Base are the default elements of the layer that supplies the list; the render keeps them when no loaded file
@@ -34,10 +64,13 @@ type List struct {
 
 // CompiledList is a validated List.
 type CompiledList struct {
-	Path   roundtrip.Path
-	Key    string
+	Path roundtrip.Path
+	// Key are the key fields; a missing field of a composite key compares as empty.
+	Key    []string
 	Unique []string
 	Base   []map[string]any
+	// Table marks a list the protected-services table writes (ADR 0046): no element target may, an each target may.
+	Table bool
 }
 
 // CompiledElement is a validated Element. Its value holds literal scalars, empty collections and parsed templates.
@@ -100,14 +133,34 @@ func (b Bundle) List(path roundtrip.Path) (CompiledList, bool) {
 	return b.lists[i], true
 }
 
-// KeyOf returns the string at l's key field of a mapping element; false for any other element.
+// KeyOf returns the string at l's key field of a mapping element; false for any other element. A composite key joins
+// its fields' scalars, a missing one as empty; a field holding a collection makes it false.
 func (l CompiledList) KeyOf(e any) (string, bool) {
 	m, ok := e.(map[string]any)
 	if !ok {
 		return "", false
 	}
-	s, ok := m[l.Key].(string)
-	return s, ok
+	if len(l.Key) == 1 {
+		s, ok := m[l.Key[0]].(string)
+		return s, ok
+	}
+	parts := make([]string, len(l.Key))
+	for i, f := range l.Key {
+		v, set := m[f]
+		switch {
+		case !set:
+		case isScalar(v):
+			parts[i] = fmt.Sprint(v)
+		default:
+			return "", false
+		}
+	}
+	return strings.Join(parts, compositeKeySep), true
+}
+
+// KeyName names l's key fields for display, such as name or host,uri,priority.
+func (l CompiledList) KeyName() string {
+	return strings.Join(l.Key, keyNameSep)
 }
 
 // IsBase reports whether e equals the base element of its key, which an owned element of that key replaces as
@@ -186,31 +239,40 @@ func compileList(l List, topLevelKeys []string) (CompiledList, error) {
 	if slices.ContainsFunc(p, func(s roundtrip.Segment) bool { _, ok := s.Index(); return ok }) {
 		return CompiledList{}, fmt.Errorf("an index is not allowed in a list path")
 	}
-	if l.Key == "" {
+	if len(l.Key) == 0 {
 		return CompiledList{}, fmt.Errorf("key is missing")
 	}
+	for i, f := range l.Key {
+		switch {
+		case f == "":
+			return CompiledList{}, fmt.Errorf("key[%d] is empty", i)
+		case slices.Index(l.Key, f) < i:
+			return CompiledList{}, fmt.Errorf("key[%d]: %s is already listed", i, f)
+		}
+	}
+	c := CompiledList{Path: p, Key: l.Key, Unique: l.Unique, Base: l.Base}
 	for i, u := range l.Unique {
 		switch {
 		case u == "":
 			return CompiledList{}, fmt.Errorf("unique[%d] is empty", i)
-		case u == l.Key:
-			return CompiledList{}, fmt.Errorf("unique[%d]: %s is the key, which is unique anyway", i, u)
+		case slices.Contains(l.Key, u):
+			return CompiledList{}, fmt.Errorf("unique[%d]: %s is a key field, which is unique anyway", i, u)
 		case slices.Index(l.Unique, u) < i:
 			return CompiledList{}, fmt.Errorf("unique[%d]: %s is already listed", i, u)
 		}
 	}
 	seen := map[string]bool{}
 	for i, e := range l.Base {
-		k, ok := e[l.Key].(string)
+		k, ok := c.KeyOf(e)
 		if !ok || k == "" {
-			return CompiledList{}, fmt.Errorf("base[%d]: %s is not a non-empty string", i, l.Key)
+			return CompiledList{}, fmt.Errorf("base[%d]: %s is not a non-empty string", i, c.KeyName())
 		}
 		if seen[k] {
-			return CompiledList{}, fmt.Errorf("base[%d]: %s %q is already declared", i, l.Key, k)
+			return CompiledList{}, fmt.Errorf("base[%d]: %s %q is already declared", i, c.KeyName(), k)
 		}
 		seen[k] = true
 	}
-	return CompiledList{Path: p, Key: l.Key, Unique: l.Unique, Base: l.Base}, nil
+	return c, nil
 }
 
 // compileElementTarget compiles a target that writes one keyed element; the list's key field is filled in by
@@ -301,7 +363,8 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 			t := &fs[i].Targets[j]
 			where := fmt.Sprintf("foundations[%d] (%s): targets[%d]", i, fs[i].ID, j)
 			k := slices.IndexFunc(lists, func(l CompiledList) bool { return slices.Equal(l.Path, t.Path) })
-			if t.Each != nil && k >= 0 {
+			// The table's rows render whole elements, which every each target also reaches (ADR 0046).
+			if t.Each != nil && k >= 0 && !lists[k].Table {
 				return fmt.Errorf("%s: each is not allowed on %q, which the lists table declares for element targets", where, t.Path)
 			}
 			if t.Element == nil {
@@ -311,9 +374,15 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 				return fmt.Errorf("%s: element list %q is not declared in the lists table", where, t.Path)
 			}
 			l := lists[k]
-			t.Element.KeyField = l.Key
-			if _, ok := t.Element.value[l.Key]; ok {
-				return fmt.Errorf("%s: element value holds the key field %s; element.key sets it", where, l.Key)
+			switch {
+			case l.Table:
+				return fmt.Errorf("%s: element list %q is written by the protected services table", where, t.Path)
+			case len(l.Key) != 1:
+				return fmt.Errorf("%s: element list %q has the composite key %s; an element's key is one literal", where, t.Path, l.KeyName())
+			}
+			t.Element.KeyField = l.Key[0]
+			if _, ok := t.Element.value[t.Element.KeyField]; ok {
+				return fmt.Errorf("%s: element value holds the key field %s; element.key sets it", where, t.Element.KeyField)
 			}
 			// Owners that never render together (two modes of one dependency) may share a key, as a leaf may.
 			rivals := slices.DeleteFunc(slices.Clone(byList[k]), func(o owned) bool { return exclusive(o.foundation, o.target, fs[i].ID, *t) })
@@ -336,7 +405,7 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 					}
 				}
 				// The base element of the element's own key is the one it replaces, so it cannot collide.
-				if b := slices.IndexFunc(l.Base, func(e map[string]any) bool { return e[u] == v && e[l.Key] != any(t.Element.Key) }); b >= 0 {
+				if b := slices.IndexFunc(l.Base, func(e map[string]any) bool { return e[u] == v && e[t.Element.KeyField] != any(t.Element.Key) }); b >= 0 {
 					return fmt.Errorf("%s: element %s shares %s %v with base[%d] of list %q", where, t.Element.Key, u, v, b, t.Path)
 				}
 			}
@@ -344,7 +413,7 @@ func checkElements(fs []CompiledFoundation, lists []CompiledList) error {
 		}
 	}
 	for k, l := range lists {
-		if len(byList[k]) == 0 {
+		if len(byList[k]) == 0 && !l.Table {
 			return fmt.Errorf("lists[%d] (%s): no element target writes it", k, l.Path)
 		}
 	}
