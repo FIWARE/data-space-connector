@@ -286,10 +286,16 @@ pom.xml                       # drives local-deploy + integration tests
   a target whose `features` holds an off feature is dropped from render and rules (only the `whenDisabled: render` switch
   stays). Core `internal/configuration` orders one Stage 6 page per enabled feature (`resolve.Graph.Order`) with status
   `defaults`/`incomplete`/`configured`.
-- US-5.4 (#140, planned, ADR 0045): question `inheritsFrom: <foundation id>` compiles to the derived default
-  `{{ .<id> }}`, so render/`HandSet`/`DerivedDiff` treat it like a US-3.4 host: a given answer is the pin (no profile
-  field), deleting it resets. An unanswered inherited question writes its key. `render.Pins` replaces `HandSet` as the
+- US-5.4 (#140, shipped, ADR 0045): question `inheritsFrom: <foundation id>` compiles to the derived default
+  `{{ .<id> }}`, so render/`DerivedDiff` treat it like a US-3.4 host: a given answer is the pin (no profile
+  field), deleting it resets. An unanswered inherited question writes its key. `render.Pins` (`pins.go`) is the
   one pin report (answer pins + loaded leaf pins). Bundle use: `identity.statuslist.serverDomain` ← `host.statusList`.
+- US-5.6 (#142, planned, ADR 0046): one answer `access.policies.services` (list of row maps, like
+  `dataspace.credentialTypes`) plus bundle `protectedServices:` (element templates, per-feature `seeds:`). Each row
+  renders its APISIX routes (keyed `[host, uri, priority]`) and its verifier `registration.services` element (keyed
+  `id`) from the same row. Seeds of on-features render as derived rows; a stored row with the seed's id is the edit and
+  survives toggles. Rule kind `credentialType` (error). Render entry `render.Render` (`render.go`), keyed elements
+  `composeLists` (`elements.go`), acceptance `internal/render/provider_test.go` exclusion table.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
@@ -439,7 +445,6 @@ ports 8080 API / 9090 management).
   `allInOne.image.tag` (k3s) and `defaultConfig.image.tag`.
 - `additionalEnvVars` is a list: overlays replace it whole, so restate the OTEL
   entries; `[4]` is `OTEL_SDK_DISABLED` and is referenced by index in docs.
-- Plan and fact list: `IMPLEMENTATION_PLAN.md`.
 
 ## Important Files
 - `charts/data-space-connector/Chart.yaml` -- dependency graph (current
