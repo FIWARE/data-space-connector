@@ -1,0 +1,4053 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Documentation for deploying and integrating the FIWARE Data Space Connector">
+      
+      
+      
+        <link rel="canonical" href="https://fiware.github.io/data-space-connector/11.50.9/eventing/participant-setup/">
+      
+      
+        <link rel="prev" href="../specification/">
+      
+      
+        <link rel="next" href="../trust-anchor-setup/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Participant Setup - FIWARE Data Space Connector</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#data-space-eventing--participant-setup" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="FIWARE Data Space Connector" class="md-header__button md-logo" aria-label="FIWARE Data Space Connector" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FIWARE Data Space Connector
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Participant Setup
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/FIWARE/data-space-connector" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    FIWARE/data-space-connector
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../deployment-integration/local-deployment/LOCAL/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../deployment-integration/roles/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Deploy by Role
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../../flows/contract-management/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Concepts & Flows
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../deployment-integration/production/VAULT/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Operations & Production
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../glossary/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../adr/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Contribute
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="FIWARE Data Space Connector" class="md-nav__button md-logo" aria-label="FIWARE Data Space Connector" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    FIWARE Data Space Connector
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/FIWARE/data-space-connector" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    FIWARE/data-space-connector
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/local-deployment/LOCAL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start (Local Deployment)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../deployment-integration/roles/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy by Role
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Deploy by Role
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/PREREQUISITES/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cluster Prerequisites
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/KEYCLOAK/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keycloak Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/consumer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Consumer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/provider/LOCAL_MARKETPLACE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provider — Local Marketplace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/provider/COMPOSED_SPECIFICATIONS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Provider — Composed Specifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/consumer-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Consumer + Provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/roles/operator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operator (Data Space Governance)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../flows/contract-management/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts & Flows
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts & Flows
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../flows/contract-management/tmf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TMForum Contract Management Example
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../flows/service-interaction-m2m/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    M2M Service Interaction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../CONSENT_MANAGEMENT/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Consent Management
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../CONTRACT_NEGOTIATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contract Negotiation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../DSP_INTEGRATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DSP Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../MULTI_DATASPACE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-dataspace Operation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../MARKETPLACE_INTEGRATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Marketplace Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../CENTRAL_MARKETPLACE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Central Marketplace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../RAINBOW_INTEGRATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rainbow Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_11" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_11" id="__nav_4_11_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data Space Eventing
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_11_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_11">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data Space Eventing
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../EVENTING/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview and Demo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it Works
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../specification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interoperability Specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Participant Setup
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Participant Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-use-case" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The use case
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it works
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How it works">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reacting-to-a-removed-participant" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reacting to a removed participant
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-trust-comes-from-the-membership" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which trust comes from the membership
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-may-send-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who may send events
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#enabling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Enabling
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Enabling">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Requirements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1-configure-contract-management" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Configure contract-management
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Configure contract-management">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-subscribers-credential" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The subscriber's credential
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-expose-the-events-endpoint-at-the-gateway" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Expose the events endpoint at the gateway
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-register-the-verifier-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Register the verifier service
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-create-the-odrl-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Create the ODRL policy
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-test-the-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Test the setup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration-details" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuration details
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Configuration details">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-configuration-changes-take-effect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When configuration changes take effect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reconciliation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reconciliation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#subscriptions-and-publisher-restarts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subscriptions and publisher restarts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-chart-checks-on-the-routes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the chart checks on the routes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#own-gateway-and-switching-the-checks-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Own gateway, and switching the checks off
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-the-routes-look-like-this" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the routes look like this
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-or-removing-the-routes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing or removing the routes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#management-port-9090" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Management port 9090
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../trust-anchor-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust Anchor Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../deployment-integration/observability/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations & Production
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operations & Production
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/production/VAULT/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Production (Vault & Identity)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/eidas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    eIDAS 2.0 Compliance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../keycloak/oid4vc-protocol-mappers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keycloak OID4VC Protocol Mappers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../GAIA_X/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gaia-X
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../deployment-integration/aws-garnet/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AWS Garnet Framework
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    AWS Garnet Framework
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/aws-garnet/scenario-1-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scenario 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment-integration/aws-garnet/scenario-2-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scenario 2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Release Notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/11-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/10-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/9-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/8-x/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contribute
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Contribute
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../adr/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Decisions
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_1" id="__nav_7_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0001-oid4vp-for-participant-authentication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0001: OID4VP for Participant Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0002-reuse-facade-oid4vp-client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0002: Reuse Facade OID4VP Client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0003-token-endpoint-not-consent-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0003: Token Endpoint, not Consent Proxy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0004-map-oid4vp-tokens-to-participants-by-did/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0004: Map OID4VP Tokens to Participants by DID
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0005-vc-based-participant-onboarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0005: VC-based Participant Onboarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0006-eidas-validation-in-vcverifier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0006: eIDAS Validation in VCVerifier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0007-test-both-deployment-paths/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0007: Test Both Deployment Paths
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0008-dsc-consent-manager/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0008: DSC Consent Manager
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0009-fdsc-edc-multi-dataspace-via-additional-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0009: fdsc-edc Multi-dataspace via Additional Properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0010-events-routes-as-validated-operator-snippet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0010: Events Routes as a Validated Operator Snippet
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0011-cloudevents-over-oid4vp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0011: CloudEvents over OID4VP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0012-detect-removal-by-diffing-the-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0012: Detect Removal by Diffing the Registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0013-authorize-events-per-publisher-and-type/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0013: Authorize Events per Publisher and Type
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0014-attribute-local-trust-to-the-dataspace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0014: Attribute Local Trust to the Data Space
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0015-cloudevents-webhook-handshake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0015: CloudEvents Webhook Handshake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0016-publisher-in-the-authority-release/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0016: Publisher in the Authority Release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0017-best-effort-stateless-event-delivery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0017: Best-effort Stateless Event Delivery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0018-no-event-payload-signature/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0018: No Event Payload Signature
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ONGOING_WORK/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ongoing Work
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-use-case" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The use case
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it works
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How it works">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reacting-to-a-removed-participant" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reacting to a removed participant
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-trust-comes-from-the-membership" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which trust comes from the membership
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-may-send-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who may send events
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#enabling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Enabling
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Enabling">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Requirements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1-configure-contract-management" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Configure contract-management
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Configure contract-management">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-subscribers-credential" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The subscriber's credential
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-expose-the-events-endpoint-at-the-gateway" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Expose the events endpoint at the gateway
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-register-the-verifier-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Register the verifier service
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-create-the-odrl-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Create the ODRL policy
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-test-the-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Test the setup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration-details" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuration details
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Configuration details">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-configuration-changes-take-effect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When configuration changes take effect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reconciliation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reconciliation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#subscriptions-and-publisher-restarts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subscriptions and publisher restarts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-chart-checks-on-the-routes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the chart checks on the routes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#own-gateway-and-switching-the-checks-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Own gateway, and switching the checks off
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-the-routes-look-like-this" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the routes look like this
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-or-removing-the-routes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing or removing the routes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#management-port-9090" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Management port 9090
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/FIWARE/data-space-connector/edit/main/doc/eventing/participant-setup.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="data-space-eventing--participant-setup">Data Space Eventing — Participant Setup<a class="headerlink" href="#data-space-eventing--participant-setup" title="Permanent link">&para;</a></h1>
+<p>A participant of a data space decides whom it trusts: its Trusted Issuers List (TIL) names the
+issuers whose credentials it accepts. Until now, nothing told a participant when the data space
+removed one of its members, so its TIL kept trusting the removed organization. <strong>Data space
+eventing</strong> closes that gap: the data space sends events to its participants, and the Data Space
+Connector reacts to them.</p>
+<p>This guide covers the participant side: how your connector receives the data space's events and
+what it does with them. The publisher at the trust anchor is covered by the
+<a href="../trust-anchor-setup/">trust anchor setup</a>, the local demo and the integration test by
+<a href="../../EVENTING/">EVENTING.md</a>. The mechanism itself is described in <a href="../architecture/">how it works</a>
+and the <a href="../specification/">interoperability specification</a>; why the chart packages it the way it does
+is recorded in <a href="../../adr/0010-events-routes-as-validated-operator-snippet/">ADR 0010</a>.</p>
+<p>The feature is off by default. An upgrade with default values creates no eventing ConfigMap, route,
+env entry or volume.</p>
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+
+<ul>
+<li><a href="#the-use-case">The use case</a></li>
+<li><a href="#how-it-works">How it works</a></li>
+<li><a href="#reacting-to-a-removed-participant">Reacting to a removed participant</a></li>
+<li><a href="#which-trust-comes-from-the-membership">Which trust comes from the membership</a></li>
+<li><a href="#who-may-send-events">Who may send events</a></li>
+<li><a href="#enabling">Enabling</a></li>
+<li><a href="#requirements">Requirements</a></li>
+<li><a href="#1-configure-contract-management">1. Configure contract-management</a><ul>
+<li><a href="#the-subscribers-credential">The subscriber's credential</a></li>
+</ul>
+</li>
+<li><a href="#2-expose-the-events-endpoint-at-the-gateway">2. Expose the events endpoint at the gateway</a></li>
+<li><a href="#3-register-the-verifier-service">3. Register the verifier service</a></li>
+<li><a href="#4-create-the-odrl-policy">4. Create the ODRL policy</a></li>
+<li><a href="#5-test-the-setup">5. Test the setup</a></li>
+<li><a href="#configuration-details">Configuration details</a></li>
+<li><a href="#when-configuration-changes-take-effect">When configuration changes take effect</a></li>
+<li><a href="#reconciliation">Reconciliation</a></li>
+<li><a href="#subscriptions-and-publisher-restarts">Subscriptions and publisher restarts</a></li>
+<li><a href="#what-the-chart-checks-on-the-routes">What the chart checks on the routes</a></li>
+<li><a href="#own-gateway-and-switching-the-checks-off">Own gateway, and switching the checks off</a></li>
+<li><a href="#why-the-routes-look-like-this">Why the routes look like this</a></li>
+<li><a href="#changing-or-removing-the-routes">Changing or removing the routes</a></li>
+<li><a href="#management-port-9090">Management port 9090</a></li>
+</ul>
+<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+
+<h2 id="the-use-case">The use case<a class="headerlink" href="#the-use-case" title="Permanent link">&para;</a></h2>
+<p>In the example data space of this repository, the <strong>Data Space Authority</strong>
+(<code>did:web:dataspace-authority.org</code>) keeps the list of the data space's members, the Trusted Issuers
+Registry (TIR). <code>mp-operations.org</code> and <code>fancy-marketplace.biz</code> are members. Because
+<code>fancy-marketplace.biz</code> is a member, <code>mp-operations.org</code> also trusts it as an issuer in its own TIL.</p>
+<p>Now the authority removes <code>fancy-marketplace.biz</code> from the data space. With data space eventing:</p>
+<ul>
+<li>the authority publishes a <em>participant removed</em> event for <code>fancy-marketplace.biz</code>;</li>
+<li>the connector of <code>mp-operations.org</code> receives it and checks that it really comes from the
+  authority;</li>
+<li>it then reports the removal, or revokes the trust that the membership granted, as its operator has
+  configured.</li>
+</ul>
+<p>Trust that <code>mp-operations.org</code> granted for other reasons, for example because
+<code>fancy-marketplace.biz</code> bought one of its products, is kept unless the operator chooses otherwise.</p>
+<p>The mechanism is generic: any entity of the data space can publish events to the participants that
+subscribed. The connector currently reacts to one event type,
+<code>org.fiware.dataspace.participant.removed</code>
+(<a href="../specification/#41-orgfiwaredataspaceparticipantremoved">specification §4.1</a>).</p>
+<h2 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>flowchart LR
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    subgraph DS["Data Space Authority"]
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        PUB["Publisher"]
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    end
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    subgraph P["Your connector"]
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>        GW["API gateway"]
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>        VER["Verifier"]
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>        CM["contract-management"]
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>        TIL[("Trusted Issuers List")]
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    end
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    CM -- "1. subscribe" --&gt; PUB
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    PUB -- "2. get access token" --&gt; VER
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    PUB -- "3. POST /events" --&gt; GW
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    GW -- "4. token and policy checked" --&gt; CM
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    CM -- "5. react" --&gt; TIL
+</code></pre></div>
+<ol>
+<li><strong>Subscribe.</strong> contract-management subscribes at the publishers you configure. It announces the
+   URL it receives events on, the <em>sink</em> (for example <code>https://events.example.org/events</code>). The
+   publisher confirms the sink with a short handshake.</li>
+<li><strong>Authenticate.</strong> To deliver an event, the publisher gets an access token from your verifier by
+   presenting its verifiable credential, the same way any other service of the data space is called.</li>
+<li><strong>Deliver.</strong> The publisher sends the event to the sink.</li>
+<li><strong>Check.</strong> Your API gateway verifies the token and applies an ODRL policy that only lets the
+   publisher's credential through. contract-management then checks that the event comes from a
+   configured publisher, for an event type that publisher may send.</li>
+<li><strong>React.</strong> For a removed participant, contract-management applies the configured reaction.</li>
+</ol>
+<h3 id="reacting-to-a-removed-participant">Reacting to a removed participant<a class="headerlink" href="#reacting-to-a-removed-participant" title="Permanent link">&para;</a></h3>
+<p>The reaction is configured per publisher (<code>on-participant-removed.mode</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>report</code></td>
+<td>Nothing changes. The removal is recorded and listed at <code>GET :9090/participants-removed</code>. Start with this mode.</td>
+</tr>
+<tr>
+<td><code>dataspace</code></td>
+<td>Revokes the TIL grants that the membership in this data space created.</td>
+</tr>
+<tr>
+<td><code>granted</code></td>
+<td>As <code>dataspace</code>, plus every grant that a product order created for that organization.</td>
+</tr>
+<tr>
+<td><code>full</code></td>
+<td>Removes the organization from the TIL entirely, including grants from other data spaces and grants made by hand.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="which-trust-comes-from-the-membership">Which trust comes from the membership<a class="headerlink" href="#which-trust-comes-from-the-membership" title="Permanent link">&para;</a></h3>
+<p>The connector only revokes what it can attribute to the data space. The trusted issuers that the
+chart registers through <code>registration.issuer</code> are therefore marked as membership grants of the data
+space publisher (<code>scope</code> = the publisher's id, <code>scopeType</code> = <code>dataspace-membership</code>), as soon as one
+configured publisher sends <code>participant.removed</code> events. Without such a publisher nothing changes.
+Why trust is attributed this way is recorded in
+<a href="../../adr/0014-attribute-local-trust-to-the-dataspace/">ADR 0014</a>.</p>
+<ul>
+<li>Set <code>scope</code> on an issuer entry, or <code>scope: ""</code> to leave it unmarked, when the default is wrong:</li>
+<li>the grant does not come from the data space membership (for example an eIDAS <code>UserCredential</code>
+    issuer, which a removal of that DID would otherwise revoke, or the publisher's own issuer of
+    <a href="#3-register-the-verifier-service">step 3</a>);</li>
+<li>the grant goes to a TIL whose contract-management subscribes to another publisher.</li>
+<li>With several publishers of <code>participant.removed</code> events, set <code>scope</code> on every entry; the chart
+  refuses to guess.</li>
+<li>Issuers registered before this feature stay unmarked (the TIL keeps the existing entry).
+  <code>on-participant-removed.adopt-unattributed</code> lets contract-management attribute them.</li>
+<li>The marking needs TIL ≥ 0.10.1. An older TIL accepts the request and silently drops the mark.
+  The reactions need a newer TIL still, see <a href="#requirements">Requirements</a>.</li>
+</ul>
+<h3 id="who-may-send-events">Who may send events<a class="headerlink" href="#who-may-send-events" title="Permanent link">&para;</a></h3>
+<p>contract-management does not verify tokens itself; it relies on the gateway. Three lines of defence
+make sure only the publisher gets through:</p>
+<ol>
+<li>the <strong>verifier</strong> only accepts the publisher's credential, from the issuers you trust for it
+   (<a href="#3-register-the-verifier-service">step 3</a>). That trust also applies to your other services
+   that accept the same credential type;</li>
+<li>the <strong>ODRL policy</strong> at the gateway only admits that credential on <code>POST /events</code>
+   (<a href="#4-create-the-odrl-policy">step 4</a>);</li>
+<li><strong>contract-management</strong> compares the authenticated caller, passed on by the gateway, with the
+   publisher id and the event's sender
+   (<a href="../specification/#6-authorization-rule">specification §6</a>,
+   <a href="../../adr/0013-authorize-events-per-publisher-and-type/">ADR 0013</a>).</li>
+</ol>
+<p>Two requests on the sink are unauthenticated by design: the subscription handshake and the lookup of
+where to get a token. Because the gateway configuration carries part of the security, the chart
+checks it on install and upgrade (<a href="#what-the-chart-checks-on-the-routes">details</a>).</p>
+<h2 id="enabling">Enabling<a class="headerlink" href="#enabling" title="Permanent link">&para;</a></h2>
+<p>Four pieces have to be set up: contract-management, the gateway routes, a verifier service and an
+ODRL policy.</p>
+<h3 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Permanent link">&para;</a></h3>
+<ul>
+<li>contract-management ≥ 3.5.4: the chart ships it (CM chart 3.6.7) since 10.24.0. 3.5.3 sends the
+  scope type by its Java enum name (<code>scopeType=DATASPACE_MEMBERSHIP</code>), which the TIL refuses with
+  <code>400</code>: it then reports removals without <code>held</code>, runs no reconciliation and cannot use the writing
+  modes.</li>
+<li>TIL ≥ 0.10.3: the chart ships 0.10.3 (decentralizedIam 2.3.2) since 10.24.0. A TIL outside the
+  release (<code>registration.til</code>) must be upgraded by its operator. Each part of the feature needs:</li>
+<li>0.10.1 for the membership marking; an older TIL silently drops it;</li>
+<li>0.10.2 for the <code>dataspace</code>, <code>granted</code> and <code>full</code> reactions and for a complete <code>report</code>. With an
+    older TIL, contract-management fails to start in a writing mode; in <code>report</code> mode it runs
+    degraded (health <code>DEGRADED</code>) and reports removals without what the participant holds;</li>
+<li>0.10.3 for <code>adopt-unattributed</code>; with an older TIL, contract-management fails to start.</li>
+<li>The bundled APISIX gateway, or an own gateway (see
+  <a href="#own-gateway-and-switching-the-checks-off">Own gateway</a>).</li>
+</ul>
+<h3 id="1-configure-contract-management">1. Configure contract-management<a class="headerlink" href="#1-configure-contract-management" title="Permanent link">&para;</a></h3>
+<p>The configuration lives under <code>contract-management.dataspace.events</code> and is handed to
+contract-management as it is, so its keys are kebab-case. The
+<a href="https://github.com/FIWARE/contract-management">contract-management README</a> documents every key. A
+participant that subscribes at the data space authority and only reports removals:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">contract-management</span><span class="p">:</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">dataspace</span><span class="p">:</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">events</span><span class="p">:</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">      </span><span class="c1"># receive events</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">      </span><span class="nt">listener</span><span class="p">:</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">        </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">      </span><span class="c1"># subscribe at the publishers below</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">      </span><span class="nt">subscriber</span><span class="p">:</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">        </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">        </span><span class="c1"># public URL of your POST /events; its host is the host of the gateway routes (step 2)</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">        </span><span class="nt">sink</span><span class="p">:</span><span class="w"> </span><span class="s">"https://events.example.org/events"</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">        </span><span class="nt">protocol-settings</span><span class="p">:</span>
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">          </span><span class="c1"># the verifier service of step 3; publishers request their token for it</span>
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">          </span><span class="nt">client-id</span><span class="p">:</span><span class="w"> </span><span class="s">"&lt;events-service&gt;"</span>
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">          </span><span class="nt">scopes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="w"> </span><span class="s">"default"</span><span class="w"> </span><span class="p p-Indicator">]</span>
+<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">      </span><span class="nt">publishers</span><span class="p">:</span>
+<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="s">"did:web:dataspace-authority.org"</span>
+<a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="w">          </span><span class="c1"># the publisher's DNS name, as it announces itself in the handshake</span>
+<a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="w">          </span><span class="nt">origin</span><span class="p">:</span><span class="w"> </span><span class="s">"cm.dataspace-authority.org"</span>
+<a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="w">          </span><span class="nt">types</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="w"> </span><span class="s">"org.fiware.dataspace.participant.removed"</span><span class="w"> </span><span class="p p-Indicator">]</span>
+<a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="w">          </span><span class="nt">subscriptions-url</span><span class="p">:</span><span class="w"> </span><span class="s">"https://cm.dataspace-authority.org/subscriptions"</span>
+<a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="w">          </span><span class="c1"># how contract-management authenticates at the publisher</span>
+<a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="w">          </span><span class="nt">client-id</span><span class="p">:</span><span class="w"> </span><span class="s">"contract-management"</span>
+<a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="w">          </span><span class="nt">scopes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="w"> </span><span class="s">"default"</span><span class="w"> </span><span class="p p-Indicator">]</span>
+<a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="w">          </span><span class="nt">on-participant-removed</span><span class="p">:</span>
+<a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="w">            </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">report</span>
+<a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a><span class="w">            </span><span class="nt">registry-url</span><span class="p">:</span><span class="w"> </span><span class="s">"https://tir.dataspace-authority.org"</span>
+</code></pre></div>
+<p>Read <code>GET :9090/participants-removed</code> for a while before switching to a mode that changes the TIL.
+Do not leave <code>dataspace:</code> empty (null): the contract-management chart then fails the render; remove
+the key instead.</p>
+<p><code>subscriber.protocol-settings.client-id</code> is required: contract-management does not start without it
+when the subscriber is on. <code>registry-url</code> is required for every mode but <code>report</code>; the
+<a href="#reconciliation">reconciliation</a> sweep compares with it as well.</p>
+<h4 id="the-subscribers-credential">The subscriber's credential<a class="headerlink" href="#the-subscribers-credential" title="Permanent link">&para;</a></h4>
+<p>To subscribe, contract-management gets a token from the publisher's verifier (the publisher's
+<code>client-id</code> and <code>scopes</code>) by presenting a credential over OID4VP. The k3s publisher admits a
+MembershipCredential whose issuer is a member at the TIR, and identifies the subscriber by that
+issuer (<a href="../trust-anchor-setup/#who-a-subscriber-is">trust anchor setup</a>). Configure CM's OID4VP
+holder with your DID and key, and mount the credential into <code>credentialsFolder</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">contract-management</span><span class="p">:</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">oid4vp</span><span class="p">:</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nt">credentialsFolder</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/credential-repo</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span><span class="nt">trustAnchors</span><span class="p">:</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/etc/ssl/cacert.pem</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">    </span><span class="nt">holder</span><span class="p">:</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">      </span><span class="nt">holderId</span><span class="p">:</span><span class="w"> </span><span class="s">"did:web:mp-operations.org"</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">      </span><span class="nt">keyType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">EC</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">      </span><span class="c1"># a PKCS#8 key</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">      </span><span class="nt">keyPath</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/signing-key/tls.key</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">      </span><span class="nt">signatureAlgorithm</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ECDH-ES</span>
+</code></pre></div>
+<p>The chart has no value for the key or the credential; mount them with
+<code>contract-management.deployment.additionalVolumes</code> and <code>additionalVolumeMounts</code>.
+<a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-provider.yaml"><code>k3s/eventing-provider.yaml</code></a> shows the full setup, including
+the init containers that convert the key and import the cluster CA.
+<a href="https://github.com/FIWARE/data-space-connector/blob/main/k3s/eventing-consumer.yaml"><code>k3s/eventing-consumer.yaml</code></a> adds the MembershipCredential to a
+<code>credentialsFolder</code> that already holds other credentials.</p>
+<h3 id="2-expose-the-events-endpoint-at-the-gateway">2. Expose the events endpoint at the gateway<a class="headerlink" href="#2-expose-the-events-endpoint-at-the-gateway" title="Permanent link">&para;</a></h3>
+<p>The publisher reaches contract-management through your API gateway. Three routes are needed:</p>
+<table>
+<thead>
+<tr>
+<th>Route <code>name</code></th>
+<th>Request</th>
+<th>Purpose</th>
+<th>Authentication</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dataspace-events</code></td>
+<td><code>POST /events</code></td>
+<td>event delivery</td>
+<td>token and ODRL policy</td>
+</tr>
+<tr>
+<td><code>dataspace-events-handshake</code></td>
+<td><code>OPTIONS /events</code></td>
+<td>subscription handshake</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>dataspace-events-discovery</code></td>
+<td><code>GET /events/.well-known/openid-configuration</code></td>
+<td>tells the publisher where to get a token</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<p>The chart does not add them for you, because the host and the verifier service depend on your
+deployment (<a href="../../adr/0010-events-routes-as-validated-operator-snippet/">ADR 0010</a>). They are a ready
+example, <a href="../examples/events-routes.yaml"><code>examples/events-routes.yaml</code></a>:</p>
+<ol>
+<li><strong>Append</strong> its three entries to your own <code>decentralizedIam.odrlAuthorization.apisix.routes</code> list.
+   Helm replaces lists instead of merging them: passing the example with <code>-f</code> next to a values file
+   that has its own <code>routes</code> list keeps only one of the two lists.</li>
+<li><strong>Keep the three <code>name</code>s.</strong> The chart finds the routes by name to check them; a renamed copy is
+   not checked at all.</li>
+<li><strong>Bind all three to the host of your sink URL</strong> (<code>subscriber.sink</code>), with <code>host</code> or <code>hosts</code>. Never
+   leave the binding empty and never set both; APISIX rejects either.</li>
+<li>Replace <code>&lt;events-service&gt;</code> with the verifier service of <a href="#3-register-the-verifier-service">step 3</a>,
+   in <code>openid-connect</code> (<code>discovery</code> and <code>client_id</code>) of <code>dataspace-events</code> and in the rewrite <code>uri</code>
+   of <code>dataspace-events-discovery</code>.</li>
+<li>Change <code>upstream.nodes</code> if contract-management is not reachable as <code>contract-management:8080</code> or
+   the verifier not as <code>verifier:3000</code>. Change the <code>uri</code> of all three entries if your sink path is not
+   <code>/events</code>.</li>
+<li><strong>Keep <code>dataspace-events-discovery</code> above every catch-all on that host that already serves
+   <code>.well-known/openid-configuration</code>.</strong> APISIX matches the highest <code>priority</code> first, not the most
+   specific <code>uri</code>: a <code>/*</code> route whose <code>vars</code> match <code>/\.well-known/openid-configuration$</code> (the DSC's
+   own <code>contract-management</code> host has one, at priority 100) would otherwise answer with that
+   service's metadata, the publisher would get a token for the wrong audience and OID4VP would never
+   complete. The example sets <code>priority: 200</code>; raise it if your gateway has a catch-all above it.</li>
+</ol>
+<p>Pick as sink host the host whose catch-all route already leads to contract-management (in k3s the
+<code>contract-management</code> host); see <a href="#why-the-routes-look-like-this">Why the routes look like this</a>.</p>
+<p>The routes and <code>listener.enabled</code> are two separate switches, and the chart does not check that they
+agree: routes without a listener answer <code>404</code>; a listener without the routes is fine when you run
+your own gateway.</p>
+<h3 id="3-register-the-verifier-service">3. Register the verifier service<a class="headerlink" href="#3-register-the-verifier-service" title="Permanent link">&para;</a></h3>
+<p>Register the events service at the verifier under
+<code>decentralizedIam.vcAuthentication.vcverifier.registration.services</code>. Its <code>id</code> is the
+<code>&lt;events-service&gt;</code> of the routes and the subscriber's <code>protocol-settings.client-id</code>; its scope is the
+one the publishers request (<code>protocol-settings.scopes</code>).</p>
+<p>The token it issues must carry:</p>
+<ul>
+<li>the claim <code>participantId</code> = the publisher's DID: contract-management compares it with the event's
+  sender. Take it from the credential's <code>credentialSubject.id</code>. If the publisher's credential has no
+  subject id, map <code>issuer</code> instead. The k3s demo does this: its trust anchor issues its own
+  OperatorCredential, without a subject id. This is only safe while your TIL lists the publisher as
+  the sole issuer of that credential type;</li>
+<li>the credential's <code>type</code> and <code>issuer</code> under <code>verifiableCredential</code>: the ODRL policy of
+  <a href="#4-create-the-odrl-policy">step 4</a> reads them there.</li>
+</ul>
+<p>So map these claims explicitly. <code>fullInclusion: true</code>, as on the other k3s services, does not work
+here: the verifier then ignores the mapping and the token has no <code>participantId</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">decentralizedIam</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">vcAuthentication</span><span class="p">:</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">vcverifier</span><span class="p">:</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">      </span><span class="nt">registration</span><span class="p">:</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">        </span><span class="nt">services</span><span class="p">:</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">          </span><span class="c1"># ... your other services ...</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;events-service&gt;</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">            </span><span class="nt">defaultOidcScope</span><span class="p">:</span><span class="w"> </span><span class="s">"default"</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">            </span><span class="nt">authorizationType</span><span class="p">:</span><span class="w"> </span><span class="s">"DEEPLINK"</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">            </span><span class="nt">oidcScopes</span><span class="p">:</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="w">              </span><span class="s">"default"</span><span class="p p-Indicator">:</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="w">                </span><span class="c1"># put the mapped claims at the top level of the token</span>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="w">                </span><span class="nt">flatClaims</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="w">                </span><span class="nt">credentials</span><span class="p">:</span>
+<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="w">                  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">OperatorCredential</span>
+<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="w">                    </span><span class="c1"># trust only the issuer(s) of the publisher's credential</span>
+<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="w">                    </span><span class="nt">trustedParticipantsLists</span><span class="p">:</span>
+<a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="w">                      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://tir.dataspace-authority.org</span>
+<a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="w">                    </span><span class="nt">trustedIssuersLists</span><span class="p">:</span>
+<a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="w">                      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://trusted-issuers-list:8080</span>
+<a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="w">                    </span><span class="nt">jwtInclusion</span><span class="p">:</span>
+<a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="w">                      </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="w">                      </span><span class="c1"># a "." in newKey creates a nested claim</span>
+<a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a><span class="w">                      </span><span class="nt">claimsToInclude</span><span class="p">:</span>
+<a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="w">                        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">originalKey</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">credentialSubject.id</span>
+<a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a><span class="w">                          </span><span class="nt">newKey</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">participantId</span>
+<a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a><span class="w">                        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">originalKey</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">type</span>
+<a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a><span class="w">                          </span><span class="nt">newKey</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">verifiableCredential.type</span>
+<a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="w">                        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">originalKey</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">issuer</span>
+<a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a><span class="w">                          </span><span class="nt">newKey</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">verifiableCredential.issuer</span>
+<a id="__codelineno-3-31" name="__codelineno-3-31" href="#__codelineno-3-31"></a><span class="w">                </span><span class="nt">dcql</span><span class="p">:</span>
+<a id="__codelineno-3-32" name="__codelineno-3-32" href="#__codelineno-3-32"></a><span class="w">                  </span><span class="nt">credentials</span><span class="p">:</span>
+<a id="__codelineno-3-33" name="__codelineno-3-33" href="#__codelineno-3-33"></a><span class="w">                    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">operator-query</span>
+<a id="__codelineno-3-34" name="__codelineno-3-34" href="#__codelineno-3-34"></a><span class="w">                      </span><span class="nt">format</span><span class="p">:</span><span class="w"> </span><span class="s">"jwt_vc_json"</span>
+<a id="__codelineno-3-35" name="__codelineno-3-35" href="#__codelineno-3-35"></a><span class="w">                      </span><span class="nt">multiple</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-3-36" name="__codelineno-3-36" href="#__codelineno-3-36"></a><span class="w">                      </span><span class="nt">meta</span><span class="p">:</span>
+<a id="__codelineno-3-37" name="__codelineno-3-37" href="#__codelineno-3-37"></a><span class="w">                        </span><span class="nt">type_values</span><span class="p">:</span>
+<a id="__codelineno-3-38" name="__codelineno-3-38" href="#__codelineno-3-38"></a><span class="w">                          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">OperatorCredential</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p>The k3s demo's mapping (<code>issuer</code> → <code>participantId</code>) is covered by the integration test
+(<a href="../../EVENTING/#integration-tests">EVENTING.md</a>).</p>
+<p>The verifier checks the credential's issuer against <code>trustedIssuersLists</code>, here this participant's
+own TIL. That TIL must therefore list the issuer of the publisher's credential
+(<code>did:web:dataspace-authority.org</code>) for <code>OperatorCredential</code>, or the verifier refuses the credential
+and the publisher never gets a token. Add it to your <code>registration.issuer</code> list (Helm replaces lists,
+so keep your other entries) with <code>scope: ""</code>: this trust does not come from the membership, so it
+must not carry the membership mark (see
+<a href="#which-trust-comes-from-the-membership">Which trust comes from the membership</a>).</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">registration</span><span class="p">:</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">issuer</span><span class="p">:</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="c1"># ... your other issuers ...</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">did</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">did:web:dataspace-authority.org</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">      </span><span class="nt">credentialTypes</span><span class="p">:</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">OperatorCredential</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">      </span><span class="nt">scope</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
+</code></pre></div>
+<p>The registration Job only creates issuers: for a DID the TIL already holds it gets a <code>409</code> and changes
+nothing, so the snippet only works on a first registration. Two cases need more:</p>
+<ul>
+<li><strong>The DID is already in <code>registration.issuer</code></strong> (as in <code>k3s/provider.yaml</code>): add
+  <code>OperatorCredential</code> to that entry and set <code>scope: ""</code> on it, instead of adding a second entry,
+  which would only get the <code>409</code>. Without <code>scope: ""</code> the entry gets the membership mark as soon as
+  a <code>participant.removed</code> publisher is configured. If the TIL already holds the DID, the entry keeps
+  the scope it was first written with (next case).</li>
+<li><strong>The DID is already registered in the TIL</strong> (for example by an earlier install): changed
+  <code>credentialTypes</code> or <code>scope</code> values never reach it. Add the type through the TIL API with
+  <code>PUT &lt;til&gt;/issuer/&lt;did&gt;</code>. It replaces the issuer's unscoped credentials, so send the full list,
+  including the ones it already has; credentials granted under a scope are left untouched.</li>
+</ul>
+<p>This trust is not limited to the events service. A TIL entry applies to every verifier service that
+reads this TIL for <code>OperatorCredential</code>. In <code>k3s/provider.yaml</code> these are <code>tmf-api</code>, <code>tpp-service</code>
+and the <code>operator</code> scope of <code>data-service</code>, which all accept the authority's operator credential
+(there the entry already exists for <code>tmf-api</code>). Only the ODRL policies of those services keep the
+authority out, so none of them may admit a request on the credential type alone. To avoid widening the trust at all, let the publisher present a dedicated
+credential type and register the authority for that type only (see <a href="#4-create-the-odrl-policy">step 4</a>).</p>
+<h3 id="4-create-the-odrl-policy">4. Create the ODRL policy<a class="headerlink" href="#4-create-the-odrl-policy" title="Permanent link">&para;</a></h3>
+<p><a href="https://github.com/FIWARE/data-space-connector/blob/main/it/src/test/resources/policies/allowDataSpaceEvents.json"><code>allowDataSpaceEvents.json</code></a> is an
+example policy for the events path; create it at the ODRL-PAP (<code>POST &lt;odrl-pap&gt;/policy</code>). It admits
+<code>POST</code> on <code>/events</code> for an <code>OperatorCredential</code> <strong>issued</strong> by <code>did:web:dataspace-authority.org</code>, the
+k3s authority that issues the publisher's credential to itself.</p>
+<ul>
+<li><strong>Change the issuer DID.</strong> Every participant's Keycloak issues <code>OperatorCredential</code>, so the type
+  alone would admit any participant's operator. Set the DID that issues the publisher's credential
+  (the publisher's own id only when it issues its credential itself), or use a dedicated credential
+  type. A wrong DID rejects every delivery with <code>403</code>.</li>
+<li><strong>The issuer must be a plain string</strong> in the credential. An issuer object (<code>{"id": "did:..."}</code>,
+  allowed by the VC data model) never matches, and every delivery gets <code>403</code>.</li>
+<li>The policy checks who issued the credential; contract-management checks who holds it.</li>
+</ul>
+<h3 id="5-test-the-setup">5. Test the setup<a class="headerlink" href="#5-test-the-setup" title="Permanent link">&para;</a></h3>
+<p>The chart refuses route settings that weaken access control
+(<a href="#what-the-chart-checks-on-the-routes">details</a>). Mistakes that only break the flow are not checked,
+so go through this list once:</p>
+<ul>
+<li>[ ] All three routes are in the list.</li>
+<li>[ ] <code>dataspace-events</code> has <code>methods: [POST]</code>. Without it the route may hide the handshake, which
+      then answers <code>401</code>.</li>
+<li>[ ] The handshake <code>uri</code> equals the events <code>uri</code>; the discovery <code>uri</code> is the events <code>uri</code> +
+      <code>/.well-known/openid-configuration</code>.</li>
+<li>[ ] All three routes bind the same hosts, and the sink URL's host is one of them.</li>
+<li>[ ] The discovery route's rewrite <code>uri</code> is <code>/services/&lt;id&gt;/.well-known/openid-configuration</code> for
+      the same verifier service as the <code>discovery</code> URL of <code>dataspace-events</code>.</li>
+<li>[ ] <code>contract-management.dataspace.events.listener.enabled: true</code> when contract-management runs in
+      this release.</li>
+</ul>
+<p>Then test from outside the cluster:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="c1"># handshake: 2xx, and WebHook-Allowed-Origin for a configured publisher origin</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>curl<span class="w"> </span>-i<span class="w"> </span>-X<span class="w"> </span>OPTIONS<span class="w"> </span>https://events.example.org/events<span class="w"> </span>-H<span class="w"> </span><span class="s1">'WebHook-Request-Origin: cm.dataspace-authority.org'</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="c1"># delivery without a token: 401</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>curl<span class="w"> </span>-i<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>https://events.example.org/events<span class="w"> </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/cloudevents+json'</span><span class="w"> </span>-d<span class="w"> </span><span class="s1">'{}'</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="c1"># discovery: the events service's metadata, with the scope the publishers request</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>curl<span class="w"> </span>-s<span class="w"> </span>https://events.example.org/events/.well-known/openid-configuration
+</code></pre></div>
+<p>and let the publisher deliver one event. A wrong item shows up at once: the subscription stays
+inactive (handshake), the publisher logs that it cannot get a token (discovery), or the delivery is
+answered <code>401</code>/<code>403</code> (token or policy).</p>
+<h2 id="configuration-details">Configuration details<a class="headerlink" href="#configuration-details" title="Permanent link">&para;</a></h2>
+<h3 id="when-configuration-changes-take-effect">When configuration changes take effect<a class="headerlink" href="#when-configuration-changes-take-effect" title="Permanent link">&para;</a></h3>
+<p>The chart puts <code>contract-management.dataspace.events</code> into a ConfigMap of its own, which
+contract-management watches.</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>Takes effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>listener.enabled</code>, <code>subscriber.enabled</code>, <code>publisher.enabled</code>, <code>tir-watcher.enabled</code>, <code>listener.watch.*</code>, <code>publisher.sink-connect-timeout</code>, <code>publisher.sink-read-timeout</code></td>
+<td>at startup. Changing one restarts contract-management.</td>
+</tr>
+<tr>
+<td>everything else, <code>publishers</code> included</td>
+<td>at runtime, within about a minute, without a restart.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="reconciliation">Reconciliation<a class="headerlink" href="#reconciliation" title="Permanent link">&para;</a></h3>
+<p>Events can be missed: the publisher was down, the subscription had lapsed, the delivery failed. The
+reconciliation sweep is the backstop: it compares the grants this participant holds for each
+publisher with the publisher's registry (<code>on-participant-removed.registry-url</code>) and applies the
+configured mode to every DID that is no longer listed. Its outcome appears in
+<code>GET :9090/participants-removed</code> with <code>trigger: reconciliation</code>; an event's outcome has
+<code>trigger: event</code>.</p>
+<p>The sweep is configured once for all publishers, not per publisher:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nt">contract-management</span><span class="p">:</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nt">dataspace</span><span class="p">:</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">    </span><span class="nt">events</span><span class="p">:</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">      </span><span class="nt">participant-removed</span><span class="p">:</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">        </span><span class="nt">reconcile</span><span class="p">:</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="w">          </span><span class="c1"># first sweep after start-up, then every interval</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="w">          </span><span class="nt">initial-delay</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PT1M</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="w">          </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PT15M</span>
+</code></pre></div>
+<p>The values shown are CM's defaults. There is no endpoint that triggers a sweep; a restart runs one
+after <code>initial-delay</code>. The k3s files set <code>interval: PT6H</code>, so the integration test sees the sweep
+only right after a restart.</p>
+<h3 id="subscriptions-and-publisher-restarts">Subscriptions and publisher restarts<a class="headerlink" href="#subscriptions-and-publisher-restarts" title="Permanent link">&para;</a></h3>
+<p>A subscription lives for the publisher's lease (CM default <code>PT24H</code>). The subscriber renews it after
+<code>subscriber.renewal-fraction</code> (default 0.5) of the remaining lease, and retries a failed
+registration from <code>subscriber.retry.initial-backoff</code> (<code>PT5S</code>), doubling up to <code>retry.max-backoff</code>
+(<code>PT5M</code>), without limit.</p>
+<p>A CM publisher keeps its subscriptions in memory, so its restart drops them, and the subscriber only
+re-subscribes at its next renewal. Until then no event reaches it; the <a href="#reconciliation">reconciliation</a>
+sweep closes that gap. The <code>dataspace-subscriptions</code> health indicator on port 9090 shows each
+publisher's subscription <code>state</code> and <code>expiresAt</code> (to anonymous callers only with
+<code>ENDPOINTS_HEALTH_DETAILS_VISIBLE=ANONYMOUS</code> in <code>additionalEnvVars</code>, as k3s sets).</p>
+<h3 id="what-the-chart-checks-on-the-routes">What the chart checks on the routes<a class="headerlink" href="#what-the-chart-checks-on-the-routes" title="Permanent link">&para;</a></h3>
+<p><code>helm install</code> and <code>helm upgrade</code> fail when one of the following does not hold. Each would weaken
+access control while events still arrive, so nothing else would show it.</p>
+<ol>
+<li>The APISIX ingress-controller mode (<code>apisix.ingress-controller.enabled</code>) is off. In that mode the
+   routes lose their methods and hosts, so the unauthenticated handshake route would accept every
+   method on <code>/events</code>. Use the default mode or an etcd-backed mode.</li>
+<li><code>dataspace-events-handshake</code> has exactly <code>methods: [OPTIONS]</code>.</li>
+<li><code>dataspace-events-discovery</code> has exactly <code>methods: [GET]</code>.</li>
+<li><code>dataspace-events</code> is bound to a host (<code>host</code> or a non-empty <code>hosts</code>).</li>
+<li><code>dataspace-events</code> has <code>openid-connect</code> with <code>bearer_only: true</code> (otherwise a request without a
+   token passes) and <code>set_userinfo_header: true</code> (contract-management reads the caller from the
+   <code>X-Userinfo</code> header).</li>
+<li><code>dataspace-events</code> has the <code>opa</code> plugin, so the ODRL policy applies.</li>
+<li><code>dataspace-events</code> removes a client-sent <code>X-Userinfo</code> with <code>proxy-rewrite.headers.remove</code>, at a
+   <code>proxy-rewrite._meta.priority</code> above that of <code>openid-connect</code> (its <code>_meta.priority</code>, default 2599).</li>
+<li>None of <code>openid-connect</code>, <code>opa</code> and <code>proxy-rewrite</code> on <code>dataspace-events</code> is switched off with
+   <code>_meta.disable</code> or made conditional with <code>_meta.filter</code>.</li>
+<li><code>dataspace-events</code> sets none of <code>script</code>, <code>service_id</code>, <code>filter_func</code>, <code>vars</code>, <code>remote_addrs</code>,
+   <code>remote_addr</code>, and no <code>status</code> other than <code>1</code>. A script replaces the route's plugins, a service can
+   bring one in, and the others let <code>/events</code> fall through to another route of the host.</li>
+</ol>
+<h3 id="own-gateway-and-switching-the-checks-off">Own gateway, and switching the checks off<a class="headerlink" href="#own-gateway-and-switching-the-checks-off" title="Permanent link">&para;</a></h3>
+<p>The route checks only run when <code>decentralizedIam</code> deploys the bundled APISIX gateway, i.e. none of
+<code>decentralizedIam.enabled</code>, <code>decentralizedIam.odrlAuthorization.enabled</code> and
+<code>decentralizedIam.odrlAuthorization.apisix.enabled</code> is <code>false</code>. Check 1 still runs with
+<code>apisix.enabled: false</code>, because the routes are then still rendered for an ingress controller that
+may run outside the release.</p>
+<p>An own gateway must reproduce the same three routes and the same protection: host binding, the
+unauthenticated handshake, the discovery route, token verification with the claims passed on in
+<code>X-Userinfo</code>, the ODRL policy, and removing a client-sent <code>X-Userinfo</code>.</p>
+<p>If the checks refuse a setup that is correct (another authentication chain, an <code>X-Userinfo</code> strip in
+a global rule, an APISIX upgrade that moves a plugin priority), set
+<code>eventingRouteValidation.enabled: false</code>. That switches off every check, so verify the list in
+<a href="#what-the-chart-checks-on-the-routes">What the chart checks on the routes</a> by hand.</p>
+<h3 id="why-the-routes-look-like-this">Why the routes look like this<a class="headerlink" href="#why-the-routes-look-like-this" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>The host is required.</strong> APISIX tries routes bound to the request's host first and uses host-less
+  routes only when none matches. DSC deployments bind their routes to hosts, with <code>/*</code> catch-alls, so
+  a host-less <code>/events</code> would lose to the catch-all of the sink host and run under another verifier
+  scope and policy.</li>
+<li><strong>Use the host whose catch-all already leads to contract-management.</strong> The exact <code>/events</code> routes
+  then take precedence over it. Any other route that leads to contract-management (a <code>/*</code> on another
+  host) also forwards <code>POST /events</code>, but with its own verifier scope and policy and without the
+  <code>X-Userinfo</code> strip. Such routes must exclude <code>/events</code>: with a <code>vars</code> condition, or an ODRL policy
+  that denies it.</li>
+<li><strong>The discovery route.</strong> When the publisher gets a <code>401</code>, it looks up where to get a token at
+  <code>&lt;sink&gt;/.well-known/openid-configuration</code>
+  (<a href="../specification/#51-token-flow-fiware-m2m-profile-of-oid4vp">specification §5.1</a>, step 1).
+  Without this route it cannot get a token.</li>
+<li><strong><code>discovery</code> uses the verifier's external URL.</strong> The verifier announces its keys under its
+  external host whatever URL its metadata was fetched from, and the gateway checks the token's issuer
+  against that metadata. An internal <code>http://verifier:3000/services/&lt;events-service&gt;/...</code> URL works as
+  well when the gateway reaches the external host. Set <code>openid-connect.proxy_opts</code> where the gateway
+  needs a proxy for it.</li>
+<li><strong>The <code>proxy-rewrite</code> priority.</strong> APISIX runs a route's plugins by descending priority.
+  <code>openid-connect</code> (2599) sets <code>X-Userinfo</code>; at its default priority (1008) <code>proxy-rewrite</code> would run
+  afterwards and remove that header again, and contract-management would reject every delivery. With
+  <code>_meta.priority: 2600</code> it removes a client-sent header <em>before</em> <code>openid-connect</code> runs. APISIX 3.19.0's
+  <code>openid-connect</code> already replaces a client-sent <code>X-Userinfo</code>, so the strip is defence in depth: it
+  keeps holding if a later APISIX stops doing that.</li>
+</ul>
+<h3 id="changing-or-removing-the-routes">Changing or removing the routes<a class="headerlink" href="#changing-or-removing-the-routes" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Default mode</strong> (APISIX <code>standalone</code>, routes from a ConfigMap): a changed route takes effect within
+  about a minute, without a restart. Removing the entries removes the routes.</li>
+<li><strong>etcd-backed modes</strong> (<code>traditional</code> + etcd, as in <code>k3s/provider.yaml</code>): the routes are written to
+  APISIX on install and upgrade, under the id <code>&lt;release&gt;-&lt;index&gt;</code>, and never deleted. Removing the
+  entries, or shortening the list, leaves the trailing routes behind, as for any route removed from
+  the list. Delete them through the admin API:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>curl<span class="w"> </span>-s<span class="w"> </span>http://&lt;release&gt;-apisix-admin:9180/apisix/admin/routes<span class="w"> </span>-H<span class="w"> </span><span class="s2">"X-API-KEY: </span><span class="nv">$ADMIN_KEY</span><span class="s2">"</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>curl<span class="w"> </span>-X<span class="w"> </span>DELETE<span class="w"> </span>http://&lt;release&gt;-apisix-admin:9180/apisix/admin/routes/&lt;release&gt;-&lt;index&gt;<span class="w"> </span>-H<span class="w"> </span><span class="s2">"X-API-KEY: </span><span class="nv">$ADMIN_KEY</span><span class="s2">"</span>
+</code></pre></div>
+<p>These modes need <code>decentralizedIam.odrlAuthorization.apisix.etcd.enabled: true</code> (or an external
+  etcd); the render fails otherwise.
+- <strong>Ingress-controller mode</strong>: refused by the chart (check 1).</p>
+<h3 id="management-port-9090">Management port 9090<a class="headerlink" href="#management-port-9090" title="Permanent link">&para;</a></h3>
+<p>contract-management's management port 9090 serves <code>POST /refresh</code> (re-reads the configuration) and
+<code>GET /participants-removed</code> (removal reports) without authentication. It must stay cluster-internal:
+no Service port, Ingress or route for it, and a NetworkPolicy where pod IPs are reachable.
+<code>/refresh</code> is open on every contract-management ≥ 3.5.3, eventing on or off; see the
+<a href="../../release-notes/10-x/#10240--data-space-eventing">10.24.0 release notes</a> for
+the opt-out.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../specification/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Interoperability Specification">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Interoperability Specification
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../trust-anchor-setup/" class="md-footer__link md-footer__link--next" aria-label="Next: Trust Anchor Setup">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Trust Anchor Setup
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "toc.follow", "content.code.copy", "content.action.edit", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>
