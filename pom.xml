@@ -34,6 +34,14 @@
         <!-- helm version the data space is deployed with -->
         <helm.version>3.17.3</helm.version>
 
+        <!-- The trust-anchor chart lives in its own repository (FIWARE/trust-anchor) and is
+             published to this OCI reference. The build pulls it into target/charts/trust-anchor
+             (with its bundled dependencies) and deploys that, so the integration tests exercise the
+             released chart. Bump the version here when a new trust-anchor release should be used. -->
+        <trust-anchor.chart.ref>oci://quay.io/fiware/helm-charts/trust-anchor</trust-anchor.chart.ref>
+        <trust-anchor.chart.version>2.0.0</trust-anchor.chart.version>
+        <trust-anchor.chart.dir>${project.build.directory}/charts/trust-anchor</trust-anchor.chart.dir>
+
         <!-- Whether to deploy the data space at all: `local`/`consent` here and `test` in the
              integration-test module turn it on. -->
         <deploy.skip>true</deploy.skip>
@@ -180,9 +188,11 @@
                     <registryConfig>${project.build.directory}/helm/config/registry/config.json</registryConfig>
                 </configuration>
                 <executions>
+                    <!-- Download the pinned helm early, so the pull-trust-anchor step
+                         (generate-sources) and the reference profile can already use it. -->
                     <execution>
                         <id>install-helm</id>
-                        <phase>package</phase>
+                        <phase>initialize</phase>
                         <goals>
                             <goal>init</goal>
                         </goals>
@@ -207,16 +217,17 @@
                          renders into rendered/participants, so that they are applied together -
                          the profiles add their own releases there (consent-authority,
                          prometheus). -->
+                    <!-- No dependency-update: the chart is pulled from OCI already packaged with
+                         its dependencies (see the pull-trust-anchor step below). -->
                     <execution>
                         <id>template-trust-anchor</id>
                         <phase>package</phase>
                         <goals>
-                            <goal>dependency-update</goal>
                             <goal>template</goal>
                         </goals>
                         <configuration>
                             <skip>${deploy.template.skip}</skip>
-                            <chartDirectory>${main.basedir}/charts/trust-anchor</chartDirectory>
+                            <chartDirectory>${trust-anchor.chart.dir}</chartDirectory>
                             <templateGenerateName>true</templateGenerateName>
                             <templateOutputDir>${project.build.directory}/rendered/participants/trust-anchor</templateOutputDir>
                             <additionalArguments>--name-template=trust-anchor --namespace=trust-anchor --include-crds -f ${deploy.trustAnchor.values} --skip-tests</additionalArguments>
@@ -410,6 +421,38 @@
                 <artifactId>maven-antrun-plugin</artifactId>
                 <version>1.8</version>
                 <executions>
+                    <!-- Pull the published trust-anchor chart (with its bundled dependencies) into
+                         target/charts/trust-anchor, for both the template render and the reference
+                         profile's example. Runs before `package` (the render) and before
+                         `generate-resources` (the reference fill), using the helm installed at
+                         `initialize`. Both deploy paths use the pulled chart; the helm-install path
+                         pulls it itself in k3s/deploy.sh when the build has not. -->
+                    <execution>
+                        <id>pull-trust-anchor</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${deploy.skip}</skip>
+                            <target>
+                                <delete dir="${trust-anchor.chart.dir}" quiet="true"/>
+                                <mkdir dir="${project.build.directory}/charts"/>
+                                <exec executable="${project.build.directory}/helm/helm" failonerror="true">
+                                    <env key="HELM_CONFIG_HOME" value="${project.build.directory}/helm/config" />
+                                    <env key="HELM_CACHE_HOME" value="${project.build.directory}/helm/cache" />
+                                    <env key="HELM_DATA_HOME" value="${project.build.directory}/helm/data" />
+                                    <arg value="pull" />
+                                    <arg value="${trust-anchor.chart.ref}" />
+                                    <arg value="--version" />
+                                    <arg value="${trust-anchor.chart.version}" />
+                                    <arg value="--untar" />
+                                    <arg value="--untardir" />
+                                    <arg value="${project.build.directory}/charts" />
+                                </exec>
+                            </target>
+                        </configuration>
+                    </execution>
                     <!-- Template path: adjust the render before it is applied. Declared after the
                          helm-maven-plugin, so it runs after the render in the same phase.
                          Workaround for https://github.com/apache/apisix-helm-chart/issues/949:
@@ -471,6 +514,8 @@
                                     <env key="HELM_DATA_HOME" value="${project.build.directory}/helm/data" />
                                     <env key="TRUST_ANCHOR_VALUES" value="${deploy.trustAnchor.values}" />
                                     <env key="TRUST_ANCHOR_ARGS" value="${deploy.trustAnchor.args}" />
+                                    <env key="TRUST_ANCHOR_CHART_REF" value="${trust-anchor.chart.ref}" />
+                                    <env key="TRUST_ANCHOR_CHART_VERSION" value="${trust-anchor.chart.version}" />
                                     <env key="CONSENT_AUTHORITY_VALUES" value="${deploy.consentAuthority.values}" />
                                     <env key="PROVIDER_VALUES" value="${deploy.provider.values}" />
                                     <env key="PROVIDER_MANIFESTS" value="${deploy.provider.manifests}" />
@@ -685,7 +730,7 @@
                                         <exec executable="/bin/bash" failonerror="true">
                                             <arg value="${main.basedir}/k3s/reference/fill-placeholders.sh" />
                                             <arg value="${main.basedir}/k3s/reference/trust-anchor.env" />
-                                            <arg value="${main.basedir}/charts/trust-anchor/examples/trust-anchor.yaml" />
+                                            <arg value="${trust-anchor.chart.dir}/examples/trust-anchor.yaml" />
                                             <arg value="${deploy.reference.dir}/trust-anchor.yaml" />
                                         </exec>
                                         <exec executable="/bin/bash" failonerror="true">
