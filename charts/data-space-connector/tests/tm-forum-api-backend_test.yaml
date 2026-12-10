@@ -55,6 +55,34 @@ tests:
       - failedTemplate:
           errorPattern: 'tm-forum-api.apis "product-catalog": tmforum-api 3.0.1 defaults to PostgreSQL'
 
+  - it: passes a per-API repository without a tag, which the subchart renders verbatim
+    set:
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+          repository: quay.io/fiware
+          additionalEnvVars:
+            - name: MICRONAUT_ENVIRONMENTS
+              value: in-memory
+    asserts: *passes
+
+  - it: reports every misconfigured workload in one render
+    set:
+      tm-forum-api.defaultConfig.image.tag: "3.0.1"
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+        - name: product-catalog
+          image: tmforum-product-catalog
+          additionalEnvVars:
+            - name: MICRONAUT_ENVIRONMENTS
+              value: postgresql
+    asserts:
+      # Only the first line of a `fail` reaches helm-unittest, so the summary
+      # line is what pins that both workloads were collected.
+      - failedTemplate:
+          errorPattern: '2 tm-forum-api values are misconfigured: tm-forum-api.defaultConfig.additionalEnvVars, tm-forum-api.apis\[product-catalog\].additionalEnvVars$'
+
   - it: passes a per-API 3.x tag whose own additionalEnvVars name postgresql
     set:
       tm-forum-api.apis:

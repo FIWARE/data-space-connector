@@ -194,9 +194,12 @@ One database serves all APIs; there is no per-API database to provision.
 the chart sets by default (`ngsiLd.url`, `GENERAL_NGSILD*`). The guard resolves every workload the
 subchart renders the way the subchart does: the all-in-one with `allInOne.image.tag`, otherwise
 every entry of `apis` with its own `tag` (when it sets `repository`) or `defaultConfig.image.tag`,
-and its own `additionalEnvVars` or the default list. An empty tag counts as the appVersion of the
-dependency, so clearing the pin (`image.tag: ""`) means 3.x. Only workloads on a 3.x semver tag
-are checked; 2.x and tags such as `latest` are not.
+and its own `additionalEnvVars` or the default list. An empty `allInOne.image.tag` or
+`defaultConfig.image.tag` counts as the appVersion of the dependency, so clearing the pin
+(`image.tag: ""`) means 3.x. An entry of `apis` that sets `repository` without `tag` is not
+checked: the subchart renders that tag verbatim (`<repository>/<image>:`), so there is no version
+to judge -- such an entry needs its own `tag`. Only workloads on a 3.x semver tag are checked;
+2.x and tags such as `latest` are not.
 
 | Error | Cause | Fix |
 |---|---|---|
@@ -206,6 +209,12 @@ are checked; 2.x and tags such as `latest` are not.
 The message names the API (`tm-forum-api.apis "<name>"`) or `tm-forum-api.allInOne` and the list
 it checked. Only a literal `value` of `JAVA_TOOL_OPTIONS` is inspected: an entry that uses
 `valueFrom` cannot be read at render time and does not count as naming a backend.
+
+One render reports every env list it objects to, so several wrong per-API `additionalEnvVars` can
+be fixed in one go. The lists are reported, not the workloads: all APIs share
+`defaultConfig.additionalEnvVars`, and one mistake there is one message, not fourteen. When more
+than one list is wrong, the first line counts them and names them, and the details follow one per
+line underneath.
 
 ## Differences from 2.x
 

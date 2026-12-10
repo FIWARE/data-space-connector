@@ -49,6 +49,8 @@ so data written by 2.x would need a backfill before 3.x serves it correctly.
   guard refuses it; only a literal value counts.
 - The guard hard-codes the dependency's appVersion, which must be bumped together with the
   `tm-forum-api` version in `Chart.yaml`.
+- An `apis` entry that sets `repository` without `tag` is not checked, because that is the one case
+  where the subchart renders the tag verbatim instead of defaulting it to the appVersion.
 
 ## Alternatives considered
 
