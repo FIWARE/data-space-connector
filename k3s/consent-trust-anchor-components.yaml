@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Consent components overlay for the *trust-anchor* release (charts/trust-anchor).
+# Consent components overlay for the *trust-anchor* release (chart FIWARE/trust-anchor).
 #
 # Layered onto k3s/trust-anchor.yaml in the `consent` maven profile
 # (`-f k3s/trust-anchor.yaml -f k3s/consent-trust-anchor-components.yaml`), it
@@ -29,7 +29,7 @@ consentManagement:
           app.kubernetes.io/name: apisix
 
 # The consent-manager, from the published dsc-consent-manager chart (see the
-# `consent-manager` dependency in charts/trust-anchor/Chart.yaml). Its database and
+# `consent-manager` dependency in the FIWARE/trust-anchor chart). Its database and
 # Secrets come from the chart's setup Job and the trust-anchor's managed Postgres.
 consent-manager:
   enabled: true
@@ -89,7 +89,7 @@ consent-manager:
         memory: 512Mi
 
 # The consent-facade, from its own published chart (see the `consent-facade` dependency
-# in charts/trust-anchor/Chart.yaml). It fronts multiple providers and authenticates its
+# in the FIWARE/trust-anchor chart). It fronts multiple providers and authenticates its
 # outbound TM Forum calls to each provider's OID4VP-protected mp-tmf-api as
 # did:web:dataspace-authority.org, using the holder key + issued OperatorCredential
 # provisioned by the authority issuer (in the consent-authority release).

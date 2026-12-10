@@ -74,8 +74,8 @@ pom.xml                       # drives local-deploy + integration tests
 - Dependency fetch: `helm dependency update charts/data-space-connector`
 - Lint: `helm lint charts/data-space-connector`
 - Render: `helm template test charts/data-space-connector -f <values>.yaml`
-- Unit tests: `helm unittest charts/data-space-connector` and
-  `helm unittest charts/trust-anchor` (both run in CI)
+- Unit tests: `helm unittest charts/data-space-connector` (runs in CI). The
+  trust-anchor chart lives in its own repo (FIWARE/trust-anchor) and is tested there.
 - Values schema: `.github/scripts/values-schema.sh` regenerates
   `values.schema.json` from `values.yaml`; `--check` fails when it is stale
   (requires helm-unittest plugin, pinned to v0.6.3 in CI)
@@ -305,7 +305,10 @@ ports 8080 API / 9090 management).
   `fdsc-edc` (2362), `identityhub` (2973), `tracing` (3752),
   `opentelemetry-collector` (3878), `consent-facade` (4134),
   `consent-owner-resolver` (4161).
-- `charts/trust-anchor/Chart.yaml` -- trust-anchor chart (version 2.0.0).
+- trust-anchor chart -- in its own repo (FIWARE/trust-anchor), published to
+  `oci://quay.io/fiware/helm-charts/trust-anchor`. The build pulls it into
+  `target/charts/trust-anchor` (pom property `trust-anchor.chart.version`); the IT
+  deploys that pulled chart.
 - `charts/data-space-connector/templates/_helpers.tpl` -- shared Helm
   partials (`dsc.labels`, `dsc.otel.*`, etc.).
 - `charts/data-space-connector/templates/identityhub-deployment.yaml` --
