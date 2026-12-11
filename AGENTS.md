@@ -290,17 +290,31 @@ ports 8080 API / 9090 management).
   `<did>-sts-client-secret` is reused. DSP: `/api/dsp/<ctx>/<profile>/...`;
   management: `.../v5beta/participants/<ctx>/...` with an OAuth2 JWT
   (`edc.iam.oauth2.issuer`/`jwks.url`, scopes `management-api:*`).
-- Plan and full fact list: `IMPLEMENTATION_PLAN.md`; upstream reference:
-  SEAMWARE/fdsc-edc `docs/multi-dataspace.md`.
+- Upstream reference: SEAMWARE/fdsc-edc `docs/multi-dataspace.md`.
+
+## TMForum storage backend (ticket-208)
+- Default: chart `tm-forum-api` image 2.x on Scorpio (`defaultConfig.ngsiLd.url`,
+  `GENERAL_NGSILD*` env). Opt-in: 3.x on PostgreSQL via values only -- the
+  subchart (0.19.7, appVersion 3.0.1) has no Postgres keys.
+- 3.x picks the backend by `MICRONAUT_ENVIRONMENTS` (`postgresql`|`scorpio`|`orion-ld`
+  + `in-memory`|`redis`); **none named = PostgreSQL**, and broker settings
+  without a named broker abort startup. The chart already renders
+  `MICRONAUT_ENVIRONMENTS=in-memory`; an `additionalEnvVars` entry comes later and wins.
+- Postgres env: `POSTGRES_HOST/PORT/DB/USER/PASSWORD`, `POSTGRES_POOL_*`; Flyway
+  creates schema `tmforum` (user must own the DB). Image tags:
+  `allInOne.image.tag` (k3s) and `defaultConfig.image.tag`.
+- `additionalEnvVars` is a list: overlays replace it whole, so restate the OTEL
+  entries; `[4]` is `OTEL_SDK_DISABLED` and is referenced by index in docs.
+- Plan and fact list: `IMPLEMENTATION_PLAN.md`.
 
 ## Important Files
 - `charts/data-space-connector/Chart.yaml` -- dependency graph (current
-  version 10.24.0).
+  version 10.24.6).
 
 - `charts/data-space-connector/values.yaml` -- ~4190-line config surface;
   top-level sections start at these approximate line numbers:
-  `decentralizedIam` (26), `scorpio` (291), `keycloak` (420),
-  `tm-forum-api` (1441), `rainbow` (1820), `contract-management` (1911),
+  `decentralizedIam` (26), `scorpio` (268), `keycloak` (410),
+  `tm-forum-api` (1427), `rainbow` (1820), `contract-management` (1911),
   `dataSpaceConfig` (2079), `managedMongo` (2133), `marketplace` (2152),
   `fdsc-edc` (2362), `identityhub` (2973), `tracing` (3752),
   `opentelemetry-collector` (3878), `consent-facade` (4134),

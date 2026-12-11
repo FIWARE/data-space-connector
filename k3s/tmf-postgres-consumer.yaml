@@ -1,0 +1,10 @@
+# ---------------------------------------------------------------------------
+# Consumer-only addition to k3s/tmf-postgres.yaml for the `tmf-postgres-central`
+# profile: the central marketplace's TMForum API no longer needs Scorpio.
+#   -f k3s/consumer.yaml -f k3s/consumer-auth.yaml -f k3s/consumer-tmf.yaml \
+#   -f k3s/tmf-postgres.yaml -f k3s/tmf-postgres-consumer.yaml
+# ---------------------------------------------------------------------------
+
+# consumer-tmf.yaml enables Scorpio only as the TMF backend; nothing else on the consumer uses it
+scorpio:
+  enabled: false

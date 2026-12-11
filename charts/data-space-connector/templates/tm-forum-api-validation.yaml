@@ -1,0 +1,98 @@
+{{- /*
+Refuses tm-forum-api values that would run tmforum-api 3.x without a named storage backend.
+Renders nothing; it only `fail`s. 3.x picks its backend from the Micronaut environments and,
+when none is named, defaults to PostgreSQL and aborts startup on the broker settings this chart
+sets (ngsiLd.url, GENERAL_NGSILD*). The backend must be named through JAVA_TOOL_OPTIONS: the
+subchart always renders its own MICRONAUT_ENVIRONMENTS (the cache), and a second entry with the
+same name is refused by server-side apply, can be collapsed by `helm upgrade` and would replace
+the cache environment. Each workload is resolved the way the subchart resolves it, and every
+offending env block is collected so one render reports them all. Workloads on 2.x or on a
+non-semver tag are not checked, so 2.x values keep working in a minor release.
+*/ -}}
+{{- $tmf := index .Values "tm-forum-api" | default dict }}
+{{- $enabled := dig "enabled" true $tmf }}
+{{- /* Helm ignores a non-bool dependency condition and deploys the subchart. */ -}}
+{{- if not (and (kindIs "bool" $enabled) (not $enabled)) }}
+{{- /* appVersion of the tm-forum-api dependency pinned in Chart.yaml; bump the two together. */ -}}
+{{- $chartAppVersion := "3.0.1" }}
+{{- $checkedVersions := ">= 3.0.0-0" }}
+{{- /* Masterminds/semver's loose pattern: anything else would make semverCompare error out. */ -}}
+{{- $semverPattern := `^v?[0-9]+(\.[0-9]+)?(\.[0-9]+)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` }}
+{{- $backends := list "postgresql" "scorpio" "orion-ld" }}
+{{- $javaToolOptions := "JAVA_TOOL_OPTIONS" }}
+{{- $micronautEnvironments := "MICRONAUT_ENVIRONMENTS" }}
+{{- $environmentsFlag := "-Dmicronaut.environments=" }}
+{{- /* Published URL: the user hitting this usually installed from a registry and has no checkout. */ -}}
+{{- $doc := "https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md#render-time-guard" }}
+{{- $defaultConfig := index $tmf "defaultConfig" | default dict }}
+{{- $defaultEnvKey := "tm-forum-api.defaultConfig.additionalEnvVars" }}
+{{- $defaultEnv := index $defaultConfig "additionalEnvVars" | default list }}
+{{- $workloads := list }}
+{{- if dig "allInOne" "enabled" false $tmf }}
+{{- $tag := dig "allInOne" "image" "tag" "" $tmf | default $chartAppVersion }}
+{{- $workloads = append $workloads (dict "where" "tm-forum-api.allInOne" "tag" $tag "env" $defaultEnv "envKey" $defaultEnvKey) }}
+{{- else }}
+{{- range $api := index $tmf "apis" | default list }}
+{{- if kindIs "map" $api }}
+{{- /* The subchart defaults an empty defaultConfig tag to its appVersion, but renders a per-API
+       `repository` with that API's tag verbatim, empty tag included. An empty tag there is left
+       unchecked: it is not a version this guard can judge, and the subchart renders it as it is. */ -}}
+{{- $tag := dig "image" "tag" "" $defaultConfig | default $chartAppVersion }}
+{{- if index $api "repository" }}{{ $tag = index $api "tag" | default "" }}{{ end }}
+{{- $env := $defaultEnv }}
+{{- $envKey := $defaultEnvKey }}
+{{- if index $api "additionalEnvVars" }}
+{{- $env = index $api "additionalEnvVars" }}
+{{- $envKey = printf "tm-forum-api.apis[%s].additionalEnvVars" (toString (index $api "name")) }}
+{{- end }}
+{{- $workloads = append $workloads (dict "where" (printf "tm-forum-api.apis %q" (toString (index $api "name"))) "tag" $tag "env" $env "envKey" $envKey) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $violations := list }}
+{{- $flagged := list }}
+{{- $seen := list }}
+{{- range $w := $workloads }}
+{{- $tag := toString $w.tag }}
+{{- if and (regexMatch $semverPattern $tag) (semverCompare $checkedVersions $tag) }}
+{{- $named := false }}
+{{- $clashes := false }}
+{{- range $e := $w.env }}
+{{- if kindIs "map" $e }}
+{{- $name := toString (index $e "name") }}
+{{- if eq $name $micronautEnvironments }}{{ $clashes = true }}{{ end }}
+{{- $value := index $e "value" }}
+{{- if and (eq $name $javaToolOptions) (kindIs "string" $value) }}
+{{- range $flag := regexSplit `\s+` $value -1 }}
+{{- if hasPrefix $environmentsFlag $flag }}
+{{- range $environment := splitList "," (trimPrefix $environmentsFlag $flag) }}
+{{- if has $environment $backends }}{{ $named = true }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /* One line per offending env block, named after the key that has to be fixed: all APIs
+       share defaultConfig.additionalEnvVars, and 14 copies of one message help nobody. The
+       clash hides the backend check, which it would always trip. */ -}}
+{{- $key := printf "%s %s %v" $w.envKey $tag $clashes }}
+{{- if and (or $clashes (not $named)) (not (has $key $seen)) }}
+{{- $seen = append $seen $key }}
+{{- $flagged = append $flagged $w.envKey }}
+{{- if $clashes }}
+{{- $violations = append $violations (printf "%s: tmforum-api %s must not set %s in %s, the subchart already renders it. Move the backend into %s=%s<backend>, see %s" $w.where $tag $micronautEnvironments $w.envKey $javaToolOptions $environmentsFlag $doc) }}
+{{- else }}
+{{- $violations = append $violations (printf "%s: tmforum-api %s defaults to PostgreSQL and aborts on the broker settings unless a backend is named. Add %s with %s<%s> to %s (a valueFrom entry cannot be checked), see %s" $w.where $tag $javaToolOptions $environmentsFlag (join "|" $backends) $w.envKey $doc) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /* helm-unittest matches only the first line of a `fail`, so when several blocks are wrong
+       that line counts and names them and the details follow one per line underneath. */ -}}
+{{- if gt (len $violations) 1 }}
+{{- fail (printf "%d tm-forum-api values are misconfigured: %s\n%s" (len $violations) (join ", " (uniq $flagged)) (join "\n" $violations)) }}
+{{- else if $violations }}
+{{- fail (first $violations) }}
+{{- end }}
+{{- end }}
