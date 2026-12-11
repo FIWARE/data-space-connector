@@ -217,8 +217,10 @@
                          renders into rendered/participants, so that they are applied together -
                          the profiles add their own releases there (consent-authority,
                          prometheus). -->
-                    <!-- No dependency-update: the chart is pulled from OCI already packaged with
-                         its dependencies (see the pull-trust-anchor step below). -->
+                    <!-- The chart is pulled from OCI by pull-trust-anchor (below), which also
+                         rebuilds its pinned dependencies as the `.tgz` archives the helm plugin
+                         expects, so both deploy paths share one prepared chart. Only the render is
+                         left to do here. -->
                     <execution>
                         <id>template-trust-anchor</id>
                         <phase>package</phase>
@@ -421,9 +423,9 @@
                 <artifactId>maven-antrun-plugin</artifactId>
                 <version>1.8</version>
                 <executions>
-                    <!-- Pull the published trust-anchor chart (with its bundled dependencies) into
-                         target/charts/trust-anchor, for both the template render and the reference
-                         profile's example. Runs before `package` (the render) and before
+                    <!-- Pull the published trust-anchor chart into target/charts/trust-anchor, for
+                         both the template render and the reference profile's example. Runs before
+                         `package` (the render) and before
                          `generate-resources` (the reference fill), using the helm installed at
                          `initialize`. Both deploy paths use the pulled chart; the helm-install path
                          pulls it itself in k3s/deploy.sh when the build has not. -->
@@ -449,6 +451,23 @@
                                     <arg value="--untar" />
                                     <arg value="--untardir" />
                                     <arg value="${project.build.directory}/charts" />
+                                </exec>
+                                <!-- Drop the exploded sub-chart directories the untar leaves in
+                                     charts/ and rebuild the pinned dependencies as `.tgz` archives.
+                                     The helm plugin's template goal recurses into any exploded
+                                     sub-chart directory and runs a dependency check on it, which
+                                     fails on the transitive `common` library; `.tgz` dependencies
+                                     are not recursed into. This prepares one chart for both deploy
+                                     paths (the render and k3s/deploy.sh); the versions are pinned in
+                                     the pulled Chart.yaml, so it resolves to the published chart. -->
+                                <delete dir="${trust-anchor.chart.dir}/charts" quiet="true"/>
+                                <exec executable="${project.build.directory}/helm/helm" failonerror="true">
+                                    <env key="HELM_CONFIG_HOME" value="${project.build.directory}/helm/config" />
+                                    <env key="HELM_CACHE_HOME" value="${project.build.directory}/helm/cache" />
+                                    <env key="HELM_DATA_HOME" value="${project.build.directory}/helm/data" />
+                                    <arg value="dependency" />
+                                    <arg value="update" />
+                                    <arg value="${trust-anchor.chart.dir}" />
                                 </exec>
                             </target>
                         </configuration>
