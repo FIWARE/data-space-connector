@@ -64,7 +64,6 @@ jobs:
       matrix:
         chart:
           - data-space-connector
-          - trust-anchor
 
     steps:
       - uses: actions/checkout@v5

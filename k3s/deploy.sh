@@ -35,6 +35,9 @@
 #   CONSENT_AUTHORITY_VALUES   repository root. A release whose values are empty is not
 #                              installed.
 #   TRUST_ANCHOR_ARGS          extra helm arguments for the trust-anchor release
+#   TRUST_ANCHOR_CHART_REF     OCI reference of the trust-anchor chart, default
+#                              oci://quay.io/fiware/helm-charts/trust-anchor
+#   TRUST_ANCHOR_CHART_VERSION version of the trust-anchor chart to pull, default 2.0.0
 #   PROVIDER_VALUES
 #   CONSUMER_VALUES
 #   PROMETHEUS_VALUES
@@ -55,7 +58,12 @@ HELM="${HELM:-helm}"
 TIMEOUT="${TIMEOUT:-25m}"
 
 DSC_CHART=charts/data-space-connector
-TRUST_ANCHOR_CHART=charts/trust-anchor
+# The trust-anchor chart lives in its own repository (FIWARE/trust-anchor) and is published to
+# oci://quay.io/fiware/helm-charts/trust-anchor. It is pulled below into target/ (unless the Maven
+# build already placed it there), so this deploy uses the released chart, not a local copy.
+TRUST_ANCHOR_CHART_REF="${TRUST_ANCHOR_CHART_REF:-oci://quay.io/fiware/helm-charts/trust-anchor}"
+TRUST_ANCHOR_CHART_VERSION="${TRUST_ANCHOR_CHART_VERSION:-2.0.0}"
+TRUST_ANCHOR_CHART=target/charts/trust-anchor
 
 log() {
     echo "==> $*"
@@ -120,7 +128,15 @@ kubectl apply -f k3s/namespaces
 
 log "Chart dependencies"
 "$HELM" dependency update "$DSC_CHART"
-"$HELM" dependency update "$TRUST_ANCHOR_CHART"
+
+# Pull the published trust-anchor chart into target/ (with its bundled dependencies), unless the
+# Maven build already did it. Idempotent, so a direct run of this script fetches it too.
+if [ ! -d "$TRUST_ANCHOR_CHART" ]; then
+    log "Pulling trust-anchor $TRUST_ANCHOR_CHART_VERSION from $TRUST_ANCHOR_CHART_REF"
+    mkdir -p "$(dirname "$TRUST_ANCHOR_CHART")"
+    "$HELM" pull "$TRUST_ANCHOR_CHART_REF" --version "$TRUST_ANCHOR_CHART_VERSION" \
+        --untar --untardir "$(dirname "$TRUST_ANCHOR_CHART")"
+fi
 
 log "Operators"
 install operators operators "$DSC_CHART" k3s/operators.yaml --wait-for-jobs
