@@ -887,6 +887,94 @@ func TestServiceHandEdits(t *testing.T) {
 	}
 }
 
+// TestServiceDiffPinned diffs renders of a kept table route: a pinned or kept-loaded element is one change, reported
+// only when what the render would write there changes, with the whole old and new rendered route.
+func TestServiceDiffPinned(t *testing.T) {
+	bs := shippedBundles(t)
+	base := servicesProfile(t, bs, defaultOnlyRow())
+	host := answer(t, base, hostDataServiceID)
+	k := routeKey(t, host, protectedURI)
+	same := func(p profile.Profile) profile.Profile { return p }
+	withVerifier := func(p profile.Profile) profile.Profile {
+		p.Answers = maps.Clone(p.Answers)
+		p.Answers[hostVerifierID] = "verifier.example.org"
+		return p
+	}
+	removed := func(p profile.Profile) profile.Profile {
+		return setRows(p, map[string]any{"id": dataServiceID, "removed": true})
+	}
+	for _, tc := range []struct {
+		name string
+		// prev and next change the attached profile before each render; empty diffs next against an empty tree, as
+		// the server does on its first render.
+		prev, next func(profile.Profile) profile.Profile
+		empty      bool
+		// identical wants an empty diff.
+		identical bool
+		// before and after give the profile whose clean route is the change's value; nil wants no route change, and
+		// a nil after a change whose element the render no longer writes.
+		before, after func(profile.Profile) profile.Profile
+	}{
+		{name: "identical renders of a kept row", prev: same, next: same, identical: true},
+		{name: "kept row, verifier changed", prev: same, next: withVerifier, before: same, after: withVerifier},
+		{name: "identical renders of a kept-loaded route", prev: removed, next: removed, identical: true},
+		{name: "kept-loaded route, first render", next: removed, empty: true},
+		{name: "kept row turns kept-loaded", prev: same, next: removed, before: same},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, loaded := attach(t, bs, base, editRoute(t, host, protectedURI))
+			clean, _ := attach(t, bs, base, nil)
+			p.Source = clean.Source
+			var prev Tree
+			if !tc.empty {
+				prev = renderTable(t, bs, tc.prev(p), loaded)
+			}
+			d := Diff(providerBundle(t), prev, renderTable(t, bs, tc.next(p), loaded))
+			var changes []Change
+			for _, g := range d.Groups {
+				for _, c := range g.Changes {
+					if c.Status == StatusPinned && c.Path.String() == routesPath {
+						changes = append(changes, c)
+					}
+				}
+			}
+			if tc.identical {
+				for _, g := range d.Groups {
+					if len(g.Changes) != 0 {
+						t.Errorf("identical renders: %s changes %+v", g.Foundation, g.Changes)
+					}
+				}
+			}
+			if tc.before == nil {
+				if len(changes) != 0 {
+					t.Fatalf("route changes = %+v, want none", changes)
+				}
+				return
+			}
+			if len(changes) != 1 {
+				t.Fatalf("route changes = %+v, want one", changes)
+			}
+			c := changes[0]
+			if !strings.HasSuffix(c.Element, elementKeySep+k) {
+				t.Errorf("change of element %s, want %s", c.Element, k)
+			}
+			if want := keyed(t, renderTable(t, bs, tc.before(p), nil), routesPath)[k]; !c.HasBefore || !reflect.DeepEqual(c.Before, want) {
+				t.Errorf("before = %v, want the whole rendered route %v", c.Before, want)
+			}
+			if tc.after == nil {
+				if c.HasAfter {
+					t.Errorf("after = %v, want none", c.After)
+				}
+			} else if want := keyed(t, renderTable(t, bs, tc.after(p), nil), routesPath)[k]; !c.HasAfter || !reflect.DeepEqual(c.After, want) {
+				t.Errorf("after = %v, want the whole rendered route %v", c.After, want)
+			}
+			if want := loadedElement(t, loaded, routesPath, k); !reflect.DeepEqual(c.Kept, want) {
+				t.Errorf("kept = %v, want the loaded route %v", c.Kept, want)
+			}
+		})
+	}
+}
+
 // TestServiceNoEvidence loads a file with an empty written: an element equal to the seed render is adopted, an edited
 // one is pinned, and nothing is ever retired (ADR 0046, Decision 3).
 func TestServiceNoEvidence(t *testing.T) {

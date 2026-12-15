@@ -277,7 +277,7 @@ func collisions(l model.CompiledList, entries []entry) []collision {
 
 // entryLeaves flattens the i-th element of l into leaves. A base or loaded foreign element is attributed to owner,
 // the foundation whose element makes the list be written, so a diff groups it there. On a pinned owned element
-// Rendered is the whole rendered element.
+// Rendered is the whole rendered element (a services-table leaf instead carries its own, see tableLeaf).
 func entryLeaves(l model.CompiledList, i int, e entry, owner string) []Leaf {
 	key, _ := l.KeyOf(e.value)
 	prov := Provenance{Foundation: owner, Answers: []string{}, Element: key, Origin: e.origin}

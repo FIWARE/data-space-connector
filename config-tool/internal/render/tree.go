@@ -54,6 +54,8 @@ type Provenance struct {
 	Row string `json:"row,omitempty"`
 	// Reason says why a pinned leaf the table no longer writes stays; set only on such a leaf.
 	Reason string `json:"reason,omitempty"`
+	// table ties a leaf of a services-table list to its element for Diff; nil elsewhere.
+	table *tableLeaf
 }
 
 // MarshalJSON writes the path in roundtrip.ParsePath syntax.

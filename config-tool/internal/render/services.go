@@ -510,6 +510,17 @@ const (
 	tableKeptLoaded
 )
 
+// tableLeaf is a table leaf's element as Diff sees it: a pinned or kept-loaded element is one change, whose
+// rendered value is the whole element the row would write (none for a kept-loaded one); other leaves diff alone.
+type tableLeaf struct {
+	state      int
+	foundation string
+	rendered   any
+}
+
+// whole reports whether the leaf's element is diffed as one change.
+func (t *tableLeaf) whole() bool { return t.state == tablePinned || t.state == tableKeptLoaded }
+
 // tableEntry is one element of a composed table list.
 type tableEntry struct {
 	value  any
@@ -779,6 +790,7 @@ func serviceLeaves(c model.CompiledServices, l model.CompiledList, list string, 
 	case tableKeptLoaded:
 		prov.Pinned, prov.Kept, prov.Reason = true, true, e.reason
 	}
+	tl := &tableLeaf{state: e.state, foundation: c.Answer, rendered: e.rendered}
 	byPath := map[string]eachMark{}
 	for _, m := range marks {
 		byPath[slices.Concat(at, m.path).String()] = m
@@ -798,6 +810,7 @@ func serviceLeaves(c model.CompiledServices, l model.CompiledList, list string, 
 				v = m.loaded
 			}
 		}
+		pv.table = tl
 		leaves = append(leaves, Leaf{Path: p, Value: v, Provenance: pv})
 	})
 	return leaves
