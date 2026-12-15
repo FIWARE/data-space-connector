@@ -61,9 +61,9 @@ var discoveryPath = regexp.MustCompile(`^/services/([^/]+)/\.well-known/openid-c
 
 // openIDConnect is the APISIX plugin whose discovery URL names a verifier service; discoveryField is that URL.
 const (
-	routePlugins   = "plugins"
-	openIDConnect  = "openid-connect"
-	discoveryField = "discovery"
+	routePlugins   = model.RoutePlugins
+	openIDConnect  = model.OpenIDConnectPlugin
+	discoveryField = model.DiscoveryField
 	proxyRewrite   = "proxy-rewrite"
 	rewriteURI     = "uri"
 	routeHost      = "host"
@@ -585,7 +585,7 @@ func renderServices(b model.Bundle, p profile.Profile, r resolution, opts Option
 		}
 		entries, retire := composeTable(l, tl.name, loaded, rows, seeds[tl.name], p.Source)
 		if tl.name == profile.WrittenServices {
-			entries, retire = keepReferenced(l, entries, retire, routes, r.answers)
+			entries, retire = keepReferenced(l, entries, retire, routes, r.answers[c.VerifierHost])
 		} else {
 			routes = entries
 		}
@@ -719,8 +719,9 @@ func composeTable(l model.CompiledList, list string, loaded []any, rows []render
 
 // keepReferenced keeps every registration of retire that a route of routes references which the current render does
 // not produce (ServiceReferences): it stays as loaded, as a pin naming the route, and is not retired.
-func keepReferenced(l model.CompiledList, entries []tableEntry, retire []any, routes []tableEntry, answers map[string]any) ([]tableEntry, []any) {
-	verifier, _ := answers[hostVerifierAnswer].(string)
+// verifierHost is the value of the bundle's verifierHost answer.
+func keepReferenced(l model.CompiledList, entries []tableEntry, retire []any, routes []tableEntry, verifierHost any) ([]tableEntry, []any) {
+	verifier, _ := verifierHost.(string)
 	var foreign []any
 	for _, e := range routes {
 		if e.state != tableOwned {
@@ -740,9 +741,6 @@ func keepReferenced(l model.CompiledList, entries []tableEntry, retire []any, ro
 	}
 	return entries, still
 }
-
-// hostVerifierAnswer is the answer whose host serves every verifier discovery URL.
-const hostVerifierAnswer = "host.verifier"
 
 // serviceOf names the verifier service a table element belongs to: a registration's id, or the service a route's
 // discovery URL or rewritten discovery path names; empty when it names none.

@@ -30,6 +30,8 @@ const (
 	switchPath    = "decentralizedIam.vcAuthentication.vcverifier.registration.enabled"
 	switchLine    = "    enabled: " + switchPath + "\n"
 	verifierKeys  = "    keys: [decentralizedIam.vcAuthentication]\n"
+	verifierLine  = "verifierHost: host.verifier"
+	discoveryURL  = "https://{{ .host.verifier }}/services/"
 )
 
 // servicesBundle loads servicesFixture with each old string replaced by its new one.
@@ -168,6 +170,11 @@ func TestServicesValidation(t *testing.T) {
 		{"seeds share a host", []string{tmfSeedHost, "      publicHost: host.dataService\n"}, "is already taken by seeded service data-service"},
 		{"host not a foundation", []string{hostsLine, "hosts: [host.dataService, host.tmfApi, host.nowhere]"}, `hosts[2]: "host.nowhere" is not a foundation`},
 		{"host not an APISIX host", []string{hostsLine, "hosts: [host.dataService, host.tmfApi, host.other]"}, "host.other writes no"},
+		{"verifier host missing", []string{verifierLine, ""}, "verifierHost is missing"},
+		{"verifier host not an answer", []string{verifierLine, "verifierHost: host.nowhere"}, "the verifierHost"},
+		{"discovery off the verifier host", []string{verifierLine, "verifierHost: host.other"}, "want https://{{ .host.other }}/"},
+		{"discovery host after a path", []string{discoveryURL, "https://verifier/{{ .host.verifier }}/services/"}, "the verifierHost"},
+		{"discovery missing", []string{"discovery: \"" + discoveryURL, "issuer: \"" + discoveryURL}, "discovery is missing"},
 		{"host repeated", []string{hostsLine, "hosts: [host.dataService, host.tmfApi, host.tmfApi]"}, "is already listed"},
 		{"answer not a question", []string{"answer: " + servicesAnswer, "answer: access.policies.nowhere"}, "is not a question"},
 		{"answer of another type", []string{"answer: " + servicesAnswer, "answer: dataspace.tirAddress"}, "is a url, not a serviceTable"},

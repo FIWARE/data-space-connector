@@ -73,6 +73,15 @@ const (
 	CredentialRef = "credential"
 )
 
+// The APISIX route fields that name a route's verifier service: its openid-connect plugin's discovery URL.
+const (
+	RoutePlugins        = "plugins"
+	OpenIDConnectPlugin = "openid-connect"
+	DiscoveryField      = "discovery"
+	// discoveryScheme starts every discovery URL; the verifier serves it over TLS.
+	discoveryScheme = "https://"
+)
+
 // Composition keys Go fills in: the registration's scopes, a scope's credentials and its dcql queries.
 const (
 	OidcScopesKey  = "oidcScopes"
@@ -113,7 +122,9 @@ type ProtectedServices struct {
 	// HostList is the APISIX ingress host list each Hosts entry writes one host of.
 	HostList string `yaml:"hostList"`
 	// Hosts are the host foundations a row may take as its publicHost.
-	Hosts        []string            `yaml:"hosts"`
+	Hosts []string `yaml:"hosts"`
+	// VerifierHost is the answer whose value is the host of the protected route's discovery URL.
+	VerifierHost string              `yaml:"verifierHost"`
 	Routes       ServiceRoutes       `yaml:"routes"`
 	Registration ServiceRegistration `yaml:"registration"`
 	// Scope, Credential and Query compose into a registration's oidcScopes.<name>, .credentials[] and
@@ -147,8 +158,10 @@ type ServiceRegistration struct {
 type CompiledServices struct {
 	Answer, OwnFeature string
 	Hosts              []string
-	RoutesList         roundtrip.Path
-	RegistrationList   roundtrip.Path
+	// VerifierHost is the answer that holds the host of every discovery URL; a route references a service through it.
+	VerifierHost     string
+	RoutesList       roundtrip.Path
+	RegistrationList roundtrip.Path
 	// RegistrationSwitch is written true whenever a registration element renders; nothing else writes it.
 	RegistrationSwitch roundtrip.Path
 	Discovery          ServiceTemplate
@@ -577,7 +590,7 @@ func compileServices(b *Bundle) error {
 }
 
 func compileProtectedServices(ps ProtectedServices, b *Bundle) (CompiledServices, error) {
-	c := CompiledServices{Answer: ps.Answer, OwnFeature: ps.OwnFeature, Hosts: ps.Hosts}
+	c := CompiledServices{Answer: ps.Answer, OwnFeature: ps.OwnFeature, Hosts: ps.Hosts, VerifierHost: ps.VerifierHost}
 	if ps.Answer == "" {
 		return c, fmt.Errorf("answer is missing")
 	}
@@ -669,6 +682,9 @@ func compileProtectedServices(ps ProtectedServices, b *Bundle) (CompiledServices
 		return c, err
 	}
 	c.Refs = sortedSet(refs)
+	if err := checkVerifierHost(ps); err != nil {
+		return c, err
+	}
 	if c.Seeds, err = compileSeeds(ps.Seeds, b); err != nil {
 		return c, err
 	}
@@ -862,6 +878,37 @@ func parseServiceTemplate(name, s string, allowed []string, refs map[string]bool
 		}
 	}
 	return t, nil
+}
+
+// checkVerifierHost wants ps.VerifierHost to be the URL host of the protected route's discovery template, since
+// render.ServiceReferences finds a route's service by that host.
+func checkVerifierHost(ps ProtectedServices) error {
+	if ps.VerifierHost == "" {
+		return fmt.Errorf("verifierHost is missing")
+	}
+	plugins, _ := ps.Routes.Protected[RoutePlugins].(map[string]any)
+	oidc, _ := plugins[OpenIDConnectPlugin].(map[string]any)
+	src, _ := oidc[DiscoveryField].(string)
+	name := fmt.Sprintf("routes.protected.%s.%s.%s", RoutePlugins, OpenIDConnectPlugin, DiscoveryField)
+	if src == "" {
+		return fmt.Errorf("%s is missing", name)
+	}
+	t, err := parseServiceTemplate(name, src, rowFields, map[string]bool{})
+	if err != nil {
+		return err
+	}
+	nodes := t.Root.Nodes
+	if len(nodes) < 3 {
+		return fmt.Errorf("%s: want https://{{ .%s }}/...", name, ps.VerifierHost)
+	}
+	scheme, ok1 := nodes[0].(*parse.TextNode)
+	host, ok2 := nodes[1].(*parse.ActionNode)
+	rest, ok3 := nodes[2].(*parse.TextNode)
+	if !ok1 || !ok2 || !ok3 || string(scheme.Text) != discoveryScheme || !strings.HasPrefix(string(rest.Text), "/") ||
+		fieldOf(host) == nil || strings.Join(fieldOf(host).Ident, ".") != ps.VerifierHost {
+		return fmt.Errorf("%s: want https://{{ .%s }}/..., the verifierHost", name, ps.VerifierHost)
+	}
+	return nil
 }
 
 // funcField returns the field of an action that is exactly {{ fn .a.b }}; nil otherwise.

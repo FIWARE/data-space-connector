@@ -1167,14 +1167,19 @@ func TestWritten(t *testing.T) {
 	protected := routeKey(t, host, protectedURI)
 	_, edited := attach(t, bs, base, editRoute(t, host, protectedURI))
 	editedHash := ElementHash(loadedElement(t, edited, routesPath, protected))
+	// Unedited, the protected route equals the attach render.
+	_, clean := attach(t, bs, base, nil)
+	cleanHash := ElementHash(loadedElement(t, clean, routesPath, protected))
 	stale := strings.Repeat("0", len(editedHash))
 	for _, tc := range []struct {
 		name  string
 		p     profile.Profile
 		prior []profile.WrittenElement
+		// clean attaches the unedited render instead of the file with the hand-edited route.
+		clean bool
 		want  string
 	}{
-		{name: "an element equal to the attach render", p: base, want: editedHash},
+		{name: "an element equal to the attach render", p: base, clean: true, want: cleanHash},
 		{name: "a prior entry still in the file", p: base, want: editedHash,
 			prior: []profile.WrittenElement{{List: profile.WrittenRoutes, Key: protected, SHA256: editedHash}}},
 		{name: "a prior entry whose element changed", p: base,
@@ -1189,10 +1194,8 @@ func TestWritten(t *testing.T) {
 				t.Fatal(err)
 			}
 			loaded := edited
-			if tc.name == "an element equal to the attach render" {
-				// Unedited, the protected route equals the attach render; its hash is the clean element's.
-				_, loaded = attach(t, bs, base, nil)
-				tc.want = ElementHash(loadedElement(t, loaded, routesPath, protected))
+			if tc.clean {
+				loaded = clean
 			}
 			written, err := Written(providerBundle(t), p, cat, loaded)
 			if err != nil {
