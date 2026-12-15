@@ -50,6 +50,9 @@ const FnServices = "services"
 // ReasonReferenced prefixes the reason a registration the table no longer writes stays: a kept route uses it.
 const ReasonReferenced = "referenced by route "
 
+// ReasonDuplicate is the reason a second loaded element at a key the table writes stays: nothing says the tool wrote it.
+const ReasonDuplicate = "a second element at a key the table writes"
+
 // ReasonHandEdited is the reason a loaded element at a key the table once wrote stays verbatim.
 const ReasonHandEdited = "hand-edited at a key the table no longer writes"
 
@@ -476,14 +479,22 @@ func applyEach(elem map[string]any, each []eachTarget, loaded bool) []eachMark {
 	return marks
 }
 
-// valueAt returns the value at p below v; nil when p leaves the mappings.
+// valueAt returns the value at p below v; nil when p leaves the mappings and lists.
 func valueAt(v any, p roundtrip.Path) any {
 	for _, seg := range p {
+		if i, isIndex := seg.Index(); isIndex {
+			l, ok := v.([]any)
+			if !ok || i >= len(l) {
+				return nil
+			}
+			v = l[i]
+			continue
+		}
 		m, ok := v.(map[string]any)
-		k, isKey := seg.Key()
-		if !ok || !isKey {
+		if !ok {
 			return nil
 		}
+		k, _ := seg.Key()
 		v = m[k]
 	}
 	return v
@@ -514,18 +525,17 @@ type tableEntry struct {
 type servicesOutput struct {
 	leaves []Leaf
 	// switches are the scalar leaves outside the lists, which a hand edit pins as any foundation leaf.
-	switches  []Leaf
-	retired   []Retired
-	results   []ServiceResult
-	truncated map[string]int
-	// lists are the table lists this render composes; eachLeaves leaves them alone.
+	switches []Leaf
+	retired  []Retired
+	results  []ServiceResult
+	// lists are the table lists this render composes and writes whole; eachLeaves leaves them alone.
 	lists map[string]bool
 }
 
 // renderServices renders p's effective table into both lists and decides, per loaded element, adoption, pinning,
 // retirement or keeping (ADR 0046, Decision 3). Nothing is written without a role, a catalogue or a table.
 func renderServices(b model.Bundle, p profile.Profile, r resolution, opts Options) (servicesOutput, error) {
-	out := servicesOutput{truncated: map[string]int{}, lists: map[string]bool{}}
+	out := servicesOutput{lists: map[string]bool{}}
 	c, ok := b.Services()
 	if !ok {
 		return out, nil
@@ -577,9 +587,6 @@ func renderServices(b model.Bundle, p profile.Profile, r resolution, opts Option
 			continue
 		}
 		out.lists[tl.path.String()] = true
-		if len(entries) < len(loaded) {
-			out.truncated[tl.path.String()] = len(entries)
-		}
 		if len(entries) == 0 {
 			out.leaves = append(out.leaves, Leaf{Path: slices.Clone(tl.path), Value: []any{}, Provenance: Provenance{Foundation: c.Answer, Answers: []string{}, Fn: FnServices}})
 		}
@@ -670,9 +677,11 @@ func composeTable(l model.CompiledList, list string, loaded []any, rows []render
 		h := ElementHash(e)
 		o, isOwned := byKey[k]
 		switch {
-		case isOwned && placed[k]:
-			// A second loaded element of an owned key: the owned one is already in place, so this one goes.
+		case isOwned && placed[k] && src.Holds(list, k, h):
+			// A second tool-written element of an owned key: the owned one is already in place, so this one goes.
 			retire = append(retire, e)
+		case isOwned && placed[k]:
+			entries = append(entries, tableEntry{value: e, state: tableKeptLoaded, reason: ReasonDuplicate})
 		case isOwned:
 			placed[k] = true
 			if h == ElementHash(o.value) || src.Holds(list, k, h) || seeds[k] == h {
@@ -765,7 +774,7 @@ func serviceLeaves(c model.CompiledServices, l model.CompiledList, list string, 
 	case tableOwned, tablePinned:
 		prov.Answers, prov.Row = slices.Clone(e.row.refs), e.row.service.Row.ID
 		if e.state == tablePinned {
-			prov.Pinned, prov.Kept, prov.Rendered = true, true, e.rendered
+			prov.Pinned, prov.Kept = true, true
 		}
 	case tableKeptLoaded:
 		prov.Pinned, prov.Kept, prov.Reason = true, true, e.reason
@@ -777,6 +786,9 @@ func serviceLeaves(c model.CompiledServices, l model.CompiledList, list string, 
 	var leaves []Leaf
 	flattenElement(at, e.value, func(p roundtrip.Path, v any) {
 		pv := prov
+		if e.state == tablePinned {
+			pv.Rendered = valueAt(e.rendered, p[len(at):])
+		}
 		if m, ok := byPath[p.String()]; ok {
 			pv = m.prov
 			pv.Element, pv.Row = prov.Element, prov.Row

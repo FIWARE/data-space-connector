@@ -126,11 +126,11 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	}
 	leaves = slices.Concat(leaves, elements, services.leaves, each)
 	sortLeaves(leaves)
-	maps.Copy(truncated, services.truncated)
 	if len(truncated) == 0 {
 		truncated = nil
 	}
-	return Tree{Leaves: leaves, Withheld: withheld, Truncated: truncated, Services: services.results, Retired: services.retired}, nil
+	whole := slices.Sorted(maps.Keys(services.lists))
+	return Tree{Leaves: leaves, Withheld: withheld, Truncated: truncated, Replaced: whole, Services: services.results, Retired: services.retired}, nil
 }
 
 // Answers returns p's given answers plus the derived defaults, keyed by foundation id; it errors as Render does.

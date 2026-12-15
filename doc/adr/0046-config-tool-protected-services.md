@@ -126,7 +126,10 @@ element whose key is in the current render, or that `written` lists by key, fall
 | no | tool-written | **retired**: dropped from the output and listed in `Result.Retired` |
 | no | key in `written`, hash differs | kept as loaded, listed as a pin |
 
-Other loaded elements are untouched.
+Other loaded elements are untouched. A second loaded element at a key the table writes is retired only when `written`
+holds it, and is otherwise kept as loaded and listed as a pin. A list the table composes is written whole
+(`Tree.Replaced`): its leaves are the final list, kept loaded elements included at their new indices, so no loaded node
+of a shifted or shortened element survives the overlay the checks and the writer read.
 
 - **Retirement needs evidence.** With an empty `written` (a hand-written file attached without a profile or role, or a
   file none of whose elements equal the attach render) nothing is retired. A loaded element equal to the seed render at

@@ -208,51 +208,64 @@ func setRows(p profile.Profile, rows ...map[string]any) profile.Profile {
 	return p
 }
 
-// outputList is the list at path in the file written from tree over loaded: the composed list when the table
-// composes it, else the loaded one with the tree's leaves (US-3.6 each leaves) written at their indices.
+// outputList is the list at path the chart receives from tree over loaded, read through Values as the checks and
+// the server read it.
 func outputList(t *testing.T, tree Tree, loaded *load.Result, path string) []any {
 	t.Helper()
-	at := mustPath(t, path)
-	composed, overlay := false, []Leaf{}
-	for _, l := range tree.Leaves {
-		if len(l.Path) > len(at) && slices.Equal(l.Path[:len(at)], at) {
-			composed = composed || l.Provenance.Row != "" || l.Provenance.Origin != ""
-			overlay = append(overlay, l)
+	l, _ := finalValue(NewValues(tree, loaded), mustPath(t, path)).([]any)
+	return l
+}
+
+// finalValue assembles the value at p from v alone: the rendered leaf, else the children the tree and the loaded file
+// hold below p, else the loaded node.
+func finalValue(v Values, p roundtrip.Path) any {
+	if r, ok := v.Rendered(p); ok {
+		return r
+	}
+	keys, indices := map[string]bool{}, map[int]bool{}
+	for _, l := range v.Leaves() {
+		if len(l.Path) > len(p) && slices.Equal(l.Path[:len(p)], p) {
+			if i, ok := l.Path[len(p)].Index(); ok {
+				indices[i] = true
+			} else {
+				k, _ := l.Path[len(p)].Key()
+				keys[k] = true
+			}
 		}
 	}
-	if composed || loaded == nil {
-		l, _ := subtree(tree.Nested(), at).([]any)
-		return l
-	}
-	_, l := loadedList(loaded, at)
-	if len(overlay) == 0 {
-		return l
-	}
-	out, _ := deepCopy(l).([]any)
-	for _, leaf := range overlay {
-		var node any = out
-		rel := leaf.Path[len(at):]
-		for i, seg := range rel {
-			last := i == len(rel)-1
-			if idx, ok := seg.Index(); ok {
-				n := node.([]any)
-				if last {
-					n[idx] = leaf.Value
-				}
-				node = n[idx]
-				continue
+	n, loaded := v.Loaded(p)
+	switch {
+	case loaded && n.Kind == yaml.MappingNode:
+		for i := 0; i < len(n.Content); i += 2 {
+			keys[n.Content[i].Value] = true
+		}
+	case loaded && n.Kind == yaml.SequenceNode:
+		for i := range n.Content {
+			if !v.Cut(append(slices.Clone(p), roundtrip.Index(i))) {
+				indices[i] = true
 			}
-			k, _ := seg.Key()
-			n := node.(map[string]any)
-			if last {
-				n[k] = leaf.Value
-			} else if _, ok := n[k]; !ok {
-				n[k] = map[string]any{}
-			}
-			node = n[k]
 		}
 	}
-	return out
+	switch {
+	case len(indices) > 0:
+		out := make([]any, slices.Max(slices.Collect(maps.Keys(indices)))+1)
+		for i := range indices {
+			out[i] = finalValue(v, append(slices.Clone(p), roundtrip.Index(i)))
+		}
+		return out
+	case len(keys) > 0:
+		out := map[string]any{}
+		for k := range keys {
+			out[k] = finalValue(v, append(slices.Clone(p), roundtrip.Key(k)))
+		}
+		return out
+	case loaded:
+		var out any
+		if err := n.Decode(&out); err == nil {
+			return out
+		}
+	}
+	return nil
 }
 
 // finalKeyed indexes outputList by list key.
@@ -685,6 +698,43 @@ func TestServiceRoundTrip(t *testing.T) {
 	}
 }
 
+// TestServiceValuesOverlay reads a changed render over its attached source through Values, as the checks and the
+// server do: a retired element shifts the list and an adopted one loses keys, and no loaded key of the old element at
+// an index survives the overlay; the result equals a render with nothing loaded.
+func TestServiceValuesOverlay(t *testing.T) {
+	bs := shippedBundles(t)
+	for _, tc := range []struct {
+		name   string
+		change func(profile.Profile) profile.Profile
+	}{
+		{"seed deleted, tmf-api shifts down", func(p profile.Profile) profile.Profile {
+			return setRows(p, map[string]any{"id": dataServiceID, "removed": true})
+		}},
+		{"legal and operator scopes removed", func(p profile.Profile) profile.Profile {
+			return setRows(p, defaultOnlyRow())
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, loaded := attach(t, bs, servicesProfile(t, bs, dataServiceRow()), nil)
+			changed := tc.change(p)
+			tree := renderTable(t, bs, changed, loaded)
+			fresh := renderTable(t, bs, changed, nil)
+			for _, list := range []string{routesPath, registrationsPath} {
+				if got, want := outputList(t, tree, loaded, list), composedList(t, fresh, list); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s through Values = %v, want %v", list, got, want)
+				}
+			}
+			v := NewValues(tree, loaded)
+			for i := range outputList(t, tree, loaded, registrationsPath) {
+				legal := mustPath(t, fmt.Sprintf("%s[%d].%s.legal", registrationsPath, i, model.OidcScopesKey))
+				if n, ok := v.Loaded(legal); ok {
+					t.Errorf("loaded %s survives the overlay: %v", legal, n.Value)
+				}
+			}
+		})
+	}
+}
+
 // opaPolicyField is the protected route's OPA policy, the field the hand-edit tests change.
 const opaPolicyField = "policy"
 
@@ -697,6 +747,22 @@ func editRoute(t *testing.T, host, uri string) func(map[string]any) {
 			r := e.(map[string]any)
 			if r["host"] == host && r["uri"] == uri {
 				r["plugins"].(map[string]any)["opa"].(map[string]any)[opaPolicyField] = "policy/hand-written"
+				return
+			}
+		}
+		t.Fatalf("no route %s %s", host, uri)
+	}
+}
+
+// repeatRoute appends a second copy of the route at host and uri to a nested render, a key the file then repeats.
+func repeatRoute(t *testing.T, host, uri string) func(map[string]any) {
+	return func(nested map[string]any) {
+		t.Helper()
+		routes := mustPath(t, routesPath)
+		parent := subtree(nested, routes[:len(routes)-1]).(map[string]any)
+		for _, e := range parent["routes"].([]any) {
+			if r := e.(map[string]any); r["host"] == host && r["uri"] == uri {
+				parent["routes"] = append(parent["routes"].([]any), deepCopy(r))
 				return
 			}
 		}
@@ -796,6 +862,18 @@ func TestServiceHandEdits(t *testing.T) {
 			if slices.Contains(retiredKeys(tree), routesPath+" "+k) {
 				t.Errorf("hand-edited route %s retired", k)
 			}
+			if tc.status == ServiceKept {
+				clean := keyed(t, renderTable(t, bs, p, nil), routesPath)[k]
+				for _, l := range tree.Leaves {
+					if !l.Provenance.Pinned || l.Provenance.Element != k {
+						continue
+					}
+					want := valueAt(clean, l.Path[len(mustPath(t, routesPath))+1:])
+					if !reflect.DeepEqual(l.Provenance.Rendered, want) {
+						t.Errorf("pinned %s rendered = %v, want %v", l.Path, l.Provenance.Rendered, want)
+					}
+				}
+			}
 			reasons := pinReasons(tree)
 			if len(reasons) == 0 {
 				t.Fatal("no table pin")
@@ -819,10 +897,13 @@ func TestServiceNoEvidence(t *testing.T) {
 		name   string
 		mutate func(map[string]any)
 		status string
+		// reason is a pin reason the render must give.
+		reason string
 	}{
 		{name: "unedited seed elements are adopted", status: ServiceRendered},
 		// Only the route is pinned; the unedited registration is still adopted.
 		{name: "an edited seed route is pinned", mutate: editRoute(t, host, protectedURI), status: ServiceKept},
+		{name: "a repeated seed route stays", mutate: repeatRoute(t, host, protectedURI), status: ServiceRendered, reason: ReasonDuplicate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, loaded := attach(t, bs, seedOnly, tc.mutate)
@@ -839,6 +920,9 @@ func TestServiceNoEvidence(t *testing.T) {
 			}
 			if len(tree.Retired) > 0 {
 				t.Errorf("retired %v without evidence", retiredKeys(tree))
+			}
+			if reasons := pinReasons(tree); tc.reason != "" && !slices.Contains(slices.Collect(maps.Values(reasons)), tc.reason) {
+				t.Errorf("pin reasons %v, want one %q", reasons, tc.reason)
 			}
 		})
 	}

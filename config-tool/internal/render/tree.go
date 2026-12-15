@@ -16,6 +16,9 @@ type Tree struct {
 	// Truncated maps each owned list a chosen mode shortened (ADR 0040) to its rendered length; a writer and every
 	// reader of the final values drop the loaded elements at or past it, which would otherwise survive the overlay.
 	Truncated map[string]int `json:"truncated,omitempty"`
+	// Replaced are the lists the render writes whole, sorted: their leaves are the final list, kept loaded elements
+	// included at their new indices, so a writer and every reader of the final values read no loaded node below them.
+	Replaced []string `json:"replaced,omitempty"`
 	// Services is what the render did with each row of the services table; empty without a role.
 	Services []ServiceResult `json:"services,omitempty"`
 	// Retired are the tool-written table elements of the loaded file the render drops (ADR 0046, Decision 3).
