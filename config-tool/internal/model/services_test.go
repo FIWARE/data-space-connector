@@ -32,6 +32,7 @@ const (
 	verifierKeys  = "    keys: [decentralizedIam.vcAuthentication]\n"
 	verifierLine  = "verifierHost: host.verifier"
 	discoveryURL  = "https://{{ .host.verifier }}/services/"
+	rewritePath   = `proxy-rewrite: {uri: "/services/{{ .row.id }}/.well-known/openid-configuration"}`
 )
 
 // servicesBundle loads servicesFixture with each old string replaced by its new one.
@@ -174,6 +175,14 @@ func TestServicesValidation(t *testing.T) {
 		{"verifier host not an answer", []string{verifierLine, "verifierHost: host.nowhere"}, "the verifierHost"},
 		{"discovery off the verifier host", []string{verifierLine, "verifierHost: host.other"}, "want https://{{ .host.other }}/"},
 		{"discovery host after a path", []string{discoveryURL, "https://verifier/{{ .host.verifier }}/services/"}, "the verifierHost"},
+		{"discovery path drifts", []string{discoveryURL, "https://{{ .host.verifier }}/svc/"}, "the verifierHost and discovery path"},
+		{"discovery path without the id", []string{discoveryURL + "{{ .row.id }}",
+			discoveryURL + "{{ .row.host }}"}, "the verifierHost and discovery path"},
+		{"discovery path suffix drifts", []string{discoveryURL + "{{ .row.id }}/.well-known/openid-configuration",
+			discoveryURL + "{{ .row.id }}/.well-known/oidc"}, "the verifierHost and discovery path"},
+		{"rewrite path drifts", []string{rewritePath, `proxy-rewrite: {uri: "/svc/{{ .row.id }}/.well-known/openid-configuration"}`},
+			"routes.discovery.plugins.proxy-rewrite.uri: want /services/"},
+		{"rewrite path missing", []string{rewritePath, `proxy-rewrite: {regex_uri: ["x", "y"]}`}, "routes.discovery.plugins.proxy-rewrite.uri is missing"},
 		{"discovery missing", []string{"discovery: \"" + discoveryURL, "issuer: \"" + discoveryURL}, "discovery is missing"},
 		{"host repeated", []string{hostsLine, "hosts: [host.dataService, host.tmfApi, host.tmfApi]"}, "is already listed"},
 		{"answer not a question", []string{"answer: " + servicesAnswer, "answer: access.policies.nowhere"}, "is not a question"},

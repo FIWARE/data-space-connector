@@ -81,7 +81,7 @@ route and a registration is data:
 | `query` | One template per format, because the dcql shape depends on it and templates have no conditionals: `jwt_vc_json` writes `multiple: true` and `meta.type_values: [[<type>]]`, `dc+sd-jwt` writes `multiple: false` and `meta.vct_values: [<type>]`. The row's `format` picks one |
 | `rewrite` | Merged into the protected route only when `address.path` is set: `plugins.proxy-rewrite.regex_uri: ["^{{ .row.pathPrefix }}/(.*)", "{{ .row.address.path }}/$1"]`, where `row.pathPrefix` is `path` without its trailing `/*` (empty for `/*`) |
 | `hosts` | The allow-list of `host.*` foundation ids a row may use as `publicHost` (§ 10) |
-| `verifierHost` | The answer whose value is the URL host of the protected route's `discovery` template (`host.verifier`). The bundle check refuses a template that puts any other value there. `render.ServiceReferences` reads a route's service id from a discovery URL on that host (§ 3, § 7), so no foundation id is hard-coded in Go |
+| `verifierHost` | The answer whose value is the URL host of the protected route's `discovery` template (`host.verifier`). The bundle check refuses a template that puts any other value there, or whose path, like the discovery route's `proxy-rewrite.uri`, is not `/services/{{ .row.id }}/.well-known/openid-configuration` (`model.DiscoveryPathPrefix`/`DiscoveryPathSuffix`, which render also matches against). `render.ServiceReferences` reads a route's service id from a discovery URL on that host (§ 3, § 7), so no foundation id is hard-coded in Go |
 | `seeds` | One row per feature (§ 4) |
 
 Every constant lives in these templates: the verifier node `verifier:3000`, the OPA host and policy, `jwtInclusion`,

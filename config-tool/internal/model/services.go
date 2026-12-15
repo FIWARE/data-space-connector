@@ -80,6 +80,18 @@ const (
 	DiscoveryField      = "discovery"
 	// discoveryScheme starts every discovery URL; the verifier serves it over TLS.
 	discoveryScheme = "https://"
+	// ProxyRewritePlugin maps the discovery route onto the verifier's discovery path; RewriteURIField holds it.
+	ProxyRewritePlugin = "proxy-rewrite"
+	RewriteURIField    = "uri"
+)
+
+// The verifier's discovery path of a service, DiscoveryPathPrefix + id + DiscoveryPathSuffix. The bundle's
+// discovery templates must spell it so, since render.ServiceReferences parses a route's service out of it.
+const (
+	DiscoveryPathPrefix = "/services/"
+	DiscoveryPathSuffix = "/.well-known/openid-configuration"
+	// discoveryIDRef is the row field the path carries as the service id.
+	discoveryIDRef = "row.id"
 )
 
 // Composition keys Go fills in: the registration's scopes, a scope's credentials and its dcql queries.
@@ -880,35 +892,63 @@ func parseServiceTemplate(name, s string, allowed []string, refs map[string]bool
 	return t, nil
 }
 
-// checkVerifierHost wants ps.VerifierHost to be the URL host of the protected route's discovery template, since
-// render.ServiceReferences finds a route's service by that host.
+// checkVerifierHost wants the protected route's discovery template to be https://{{ .<verifierHost> }} plus the
+// discovery path, and the discovery route's rewrite to be that path, since render.ServiceReferences parses both.
 func checkVerifierHost(ps ProtectedServices) error {
 	if ps.VerifierHost == "" {
 		return fmt.Errorf("verifierHost is missing")
 	}
-	plugins, _ := ps.Routes.Protected[RoutePlugins].(map[string]any)
-	oidc, _ := plugins[OpenIDConnectPlugin].(map[string]any)
-	src, _ := oidc[DiscoveryField].(string)
-	name := fmt.Sprintf("routes.protected.%s.%s.%s", RoutePlugins, OpenIDConnectPlugin, DiscoveryField)
-	if src == "" {
-		return fmt.Errorf("%s is missing", name)
-	}
-	t, err := parseServiceTemplate(name, src, rowFields, map[string]bool{})
+	want := fmt.Sprintf("https://{{ .%s }}%s{{ .%s }}%s, the verifierHost and discovery path",
+		ps.VerifierHost, DiscoveryPathPrefix, discoveryIDRef, DiscoveryPathSuffix)
+	nodes, name, err := routeTemplate(ps.Routes.Protected, "protected", OpenIDConnectPlugin, DiscoveryField)
 	if err != nil {
 		return err
 	}
-	nodes := t.Root.Nodes
-	if len(nodes) < 3 {
-		return fmt.Errorf("%s: want https://{{ .%s }}/...", name, ps.VerifierHost)
+	if len(nodes) < 2 {
+		return fmt.Errorf("%s: want %s", name, want)
 	}
 	scheme, ok1 := nodes[0].(*parse.TextNode)
 	host, ok2 := nodes[1].(*parse.ActionNode)
-	rest, ok3 := nodes[2].(*parse.TextNode)
-	if !ok1 || !ok2 || !ok3 || string(scheme.Text) != discoveryScheme || !strings.HasPrefix(string(rest.Text), "/") ||
-		fieldOf(host) == nil || strings.Join(fieldOf(host).Ident, ".") != ps.VerifierHost {
-		return fmt.Errorf("%s: want https://{{ .%s }}/..., the verifierHost", name, ps.VerifierHost)
+	if !ok1 || !ok2 || string(scheme.Text) != discoveryScheme || fieldOf(host) == nil ||
+		strings.Join(fieldOf(host).Ident, ".") != ps.VerifierHost || !isDiscoveryPath(nodes[2:]) {
+		return fmt.Errorf("%s: want %s", name, want)
+	}
+	nodes, name, err = routeTemplate(ps.Routes.Discovery, "discovery", ProxyRewritePlugin, RewriteURIField)
+	if err != nil {
+		return err
+	}
+	if !isDiscoveryPath(nodes) {
+		return fmt.Errorf("%s: want %s{{ .%s }}%s, the discovery path", name, DiscoveryPathPrefix, discoveryIDRef, DiscoveryPathSuffix)
 	}
 	return nil
+}
+
+// routeTemplate parses the string at plugins.<plugin>.<field> of the kind route template and returns its nodes and name.
+func routeTemplate(route map[string]any, kind, plugin, field string) ([]parse.Node, string, error) {
+	plugins, _ := route[RoutePlugins].(map[string]any)
+	p, _ := plugins[plugin].(map[string]any)
+	src, _ := p[field].(string)
+	name := fmt.Sprintf("routes.%s.%s.%s.%s", kind, RoutePlugins, plugin, field)
+	if src == "" {
+		return nil, name, fmt.Errorf("%s is missing", name)
+	}
+	t, err := parseServiceTemplate(name, src, rowFields, map[string]bool{})
+	if err != nil {
+		return nil, name, err
+	}
+	return t.Root.Nodes, name, nil
+}
+
+// isDiscoveryPath reports whether nodes are exactly DiscoveryPathPrefix, {{ .row.id }}, DiscoveryPathSuffix.
+func isDiscoveryPath(nodes []parse.Node) bool {
+	if len(nodes) != 3 {
+		return false
+	}
+	prefix, ok1 := nodes[0].(*parse.TextNode)
+	id, ok2 := nodes[1].(*parse.ActionNode)
+	suffix, ok3 := nodes[2].(*parse.TextNode)
+	return ok1 && ok2 && ok3 && string(prefix.Text) == DiscoveryPathPrefix && string(suffix.Text) == DiscoveryPathSuffix &&
+		fieldOf(id) != nil && strings.Join(fieldOf(id).Ident, ".") == discoveryIDRef
 }
 
 // funcField returns the field of an action that is exactly {{ fn .a.b }}; nil otherwise.

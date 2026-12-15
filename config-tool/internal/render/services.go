@@ -57,15 +57,16 @@ const ReasonDuplicate = "a second element at a key the table writes"
 const ReasonHandEdited = "hand-edited at a key the table no longer writes"
 
 // discoveryPath matches the path of a verifier service's discovery document and captures the service id.
-var discoveryPath = regexp.MustCompile(`^/services/([^/]+)/\.well-known/openid-configuration$`)
+var discoveryPath = regexp.MustCompile("^" + regexp.QuoteMeta(model.DiscoveryPathPrefix) + "([^/]+)" +
+	regexp.QuoteMeta(model.DiscoveryPathSuffix) + "$")
 
 // openIDConnect is the APISIX plugin whose discovery URL names a verifier service; discoveryField is that URL.
 const (
 	routePlugins   = model.RoutePlugins
 	openIDConnect  = model.OpenIDConnectPlugin
 	discoveryField = model.DiscoveryField
-	proxyRewrite   = "proxy-rewrite"
-	rewriteURI     = "uri"
+	proxyRewrite   = model.ProxyRewritePlugin
+	rewriteURI     = model.RewriteURIField
 	routeHost      = "host"
 	routeURI       = "uri"
 )
