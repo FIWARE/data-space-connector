@@ -228,6 +228,37 @@ func TestSetEqualValue(t *testing.T) {
 	}
 }
 
+// TestListSkippedLine checks that a skipped override is listed at its current line after an edit moves it.
+func TestListSkippedLine(t *testing.T) {
+	const src = "first: 1\ndup: a\ndup: b\n"
+	for _, tc := range []struct {
+		name  string
+		edit  func(Layer) Layer
+		shift int
+	}{
+		{name: "no edit", edit: func(l Layer) Layer { return l }},
+		{name: "lines added above", shift: 3,
+			edit: func(l Layer) Layer { return must(t)(l.SetText(path(t, "first"), []byte("x: 1\ny: 2\nz: 3\n"))) }},
+		{name: "lines added below", edit: func(l Layer) Layer { return must(t)(l.Set(path(t, "last"), 1)) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := fixtureResult(t, src)
+			res.Report.Skipped = load.SkippedEntries(res.Doc)
+			if len(res.Report.Skipped) != 1 {
+				t.Fatalf("skipped = %+v, want one entry", res.Report.Skipped)
+			}
+			loaded := res.Report.Skipped[0]
+			l, err := FromLoad(res, embedded(t)[0].Guard())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o := find(t, tc.edit(l).List(render.Tree{}), loaded.Path); o.Line != loaded.Line+tc.shift {
+				t.Errorf("line = %d, want %d", o.Line, loaded.Line+tc.shift)
+			}
+		})
+	}
+}
+
 // TestRemove checks that removing a hand edit over a loaded value restores it byte for byte, and that a hand-only key
 // and a loaded override are deleted.
 func TestRemove(t *testing.T) {
@@ -408,6 +439,12 @@ func TestRefusals(t *testing.T) {
 		{name: "a secret inherited through a merge key", src: "a: 1\n", reason: ReasonSecretKey,
 			edit: func(l Layer) (Layer, error) {
 				return l.SetText(path(t, "newblock"), []byte("<<: {password: s3cr3t}\nother: 1\n"))
+			}},
+		{name: "a secret in a map-style env block", src: "a: 1\n", reason: ReasonSecretKey,
+			edit: func(l Layer) (Layer, error) { return l.Set(path(t, "identityhub.env.POSTGRES_PASSWORD"), "hunter2") }},
+		{name: "a secret typed into a map-style env block", src: "a: 1\n", reason: ReasonSecretKey,
+			edit: func(l Layer) (Layer, error) {
+				return l.SetText(path(t, "identityhub.env"), []byte("DB_PASSWORD: hunter2\n"))
 			}},
 		{name: "a secret below a typed map", src: "a: 1\n", reason: ReasonSecretKey,
 			edit: func(l Layer) (Layer, error) {

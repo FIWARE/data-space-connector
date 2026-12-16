@@ -185,7 +185,7 @@
 #            otherwise); those two have none
 chart: data-space-connector
 version: 10.16.0
-revision: 41
+revision: 42
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
@@ -205,7 +205,8 @@ overrideGuard:
   referenceKeys: [existingSecret, secretName, targetSecretName, secretKey, passwordKey, usernameKey, existingSecretKey,
     existingSecretPasswordKey, existingSecretTokenKey, targetSecretKey, secretKeys, tokenUrl, tokenURL, tokenPath,
     tokenPeriod, tokenPolicyName, provisionToken, propagateToken, "enable_*", "**.secretKeyRef.**", "**.paths.secret"]
-  secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
+  secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*_PASS", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
+  secretEnvMaps: ["**.env", "**.extraEnv"]
 recognize:
   - {path: 'did.enabled', answer: identity.did.enabled, stage: features, kind: toggle}
   - {path: 'statusListServer.enabled', answer: identity.statuslist.enabled, stage: features, kind: toggle}

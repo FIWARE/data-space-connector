@@ -198,9 +198,7 @@ func Load(src []byte, name string, bundles []model.Bundle, opts Options) (*Resul
 	for _, cand := range candidates {
 		r.RootCandidates = append(r.RootCandidates, cand.path.String())
 	}
-	for _, s := range roundtrip.Skipped(doc) {
-		r.Skipped = append(r.Skipped, skippedEntry(doc, s))
-	}
+	r.Skipped = append(r.Skipped, SkippedEntries(doc)...)
 	r.Counts = Counts{Owned: len(r.Owned), Recognized: len(r.Recognized), Unknown: len(r.Unknown),
 		Skipped: len(r.Skipped)}
 	r.Counts.Total = r.Counts.Owned + r.Counts.Recognized + r.Counts.Unknown + r.Counts.Skipped
@@ -239,6 +237,15 @@ func chooseBundle(doc *roundtrip.Document, bundles []model.Bundle) (model.Bundle
 		note = noteHeaderNoChart
 	}
 	return *latest, FromLatest, note, nil
+}
+
+// SkippedEntries reports the pairs Classify skips in doc, in document order, as the report lists them.
+func SkippedEntries(doc *roundtrip.Document) []Entry {
+	var out []Entry
+	for _, s := range roundtrip.Skipped(doc) {
+		out = append(out, skippedEntry(doc, s))
+	}
+	return out
 }
 
 // skippedEntry reports a pair Classify skipped; its path ends in the key as it reads.

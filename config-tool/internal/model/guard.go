@@ -34,8 +34,11 @@ type OverrideGuard struct {
 	SecretPaths []string `yaml:"secretPaths"`
 	// ReferenceKeys name a Secret, a key in one, or a look-alike: key names, or path globs when they hold `.` or `[`.
 	ReferenceKeys []string `yaml:"referenceKeys"`
-	// SecretEnvNames match, case-insensitively, the name of an env-style list element whose literal value is guarded.
+	// SecretEnvNames match, case-insensitively, the name of an env-style list element whose literal value is guarded,
+	// or a key of a map-style env block (SecretEnvMaps).
 	SecretEnvNames []string `yaml:"secretEnvNames"`
+	// SecretEnvMaps are path globs of map-style env blocks, whose keys are env names and whose values are literals.
+	SecretEnvMaps []string `yaml:"secretEnvMaps"`
 }
 
 // Guard is a compiled OverrideGuard; the zero value refuses nothing.
@@ -46,6 +49,7 @@ type Guard struct {
 	refKeys []string
 	// secretEnv are SecretEnvNames upper-cased.
 	secretEnv []string
+	envMaps   [][]globSegment
 }
 
 // globSegment is one segment of a path glob: a key-name pattern, any element, or any number of segments.
@@ -78,6 +82,9 @@ func (g Guard) Refuses(p roundtrip.Path) bool {
 			return true
 		}
 	}
+	if g.refusesEnvMapKey(p) {
+		return true
+	}
 	for _, k := range g.secretKeys {
 		if matchName(k, last) {
 			return true
@@ -98,6 +105,23 @@ func (g Guard) RefusesEnv(p roundtrip.Path, name string) bool {
 	if _, ok := p[len(p)-2].Index(); !ok {
 		return false
 	}
+	return g.secretEnvName(name)
+}
+
+// refusesEnvMapKey reports whether p is a key of a map-style env block whose name is guarded.
+func (g Guard) refusesEnvMapKey(p roundtrip.Path) bool {
+	if len(p) == 0 {
+		return false
+	}
+	name, ok := p[len(p)-1].Key()
+	if !ok || !g.secretEnvName(name) {
+		return false
+	}
+	return slices.ContainsFunc(g.envMaps, func(m []globSegment) bool { return matchPath(m, p[:len(p)-1]) })
+}
+
+// secretEnvName reports whether the env name matches a SecretEnvNames entry, case-insensitively.
+func (g Guard) secretEnvName(name string) bool {
 	name = strings.ToUpper(name)
 	return slices.ContainsFunc(g.secretEnv, func(pat string) bool { return matchName(pat, name) })
 }
@@ -126,6 +150,13 @@ func compileGuard(g *OverrideGuard) (Guard, error) {
 			return Guard{}, err
 		}
 		out.secretPaths = append(out.secretPaths, segs)
+	}
+	for _, m := range g.SecretEnvMaps {
+		segs, err := parseGlob(m)
+		if err != nil {
+			return Guard{}, err
+		}
+		out.envMaps = append(out.envMaps, segs)
 	}
 	for _, r := range g.ReferenceKeys {
 		if r != "" && !strings.ContainsAny(r, globPathChars) {

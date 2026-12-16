@@ -54,6 +54,14 @@ func TestGuardVerdicts(t *testing.T) {
 		{"keycloak.realm.clients[0].secret.name", false},                          // below a secret mapping
 		{"identityhub.superuser", false},                                          // the mapping itself
 		{"extraManifests[0].kind", false},                                         // outside the payload
+		{"identityhub.env.POSTGRES_PASSWORD", true},                               // map-style env, values.yaml:3425
+		{"identityhub.env.db_secret", true},                                       // case-insensitive
+		{"rainbow.env.API_TOKEN", true},                                           // any env map
+		{"keycloak.extraEnv.STORE_PASS", true},                                    // k3s/consumer-gaia-x.yaml:79
+		{"identityhub.env.JAVA_TOOL_OPTIONS", false},                              // identityhub-deployment.yaml:30
+		{"statusListServer.env.serverDomain", false},                              // values.yaml
+		{"identityhub.envValueFrom.POSTGRES_PASSWORD", false},                     // a reference map
+		{"identityhub.config.POSTGRES_PASSWORD", false},                           // not an env map
 		// k3s/operators.yaml:32: an operator switch that *_secret would match, excluded by enable_*.
 		{"decentralizedIam.vcAuthentication.postgres-operator.configKubernetes.enable_cross_namespace_secret", false},
 	} {

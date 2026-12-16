@@ -277,7 +277,16 @@ func (l Layer) List(tree render.Tree) []Override {
 		}
 		out = append(out, o)
 	}
+	// Edits above a skipped pair move it, so its line is read again from the current document, matched by path in
+	// order because duplicates of one key share a path.
+	current := map[string][]load.Entry{}
+	for _, e := range load.SkippedEntries(l.doc) {
+		current[e.Path] = append(current[e.Path], e)
+	}
 	for _, e := range l.liveEntries(l.report.Skipped) {
+		if now := current[e.Path]; len(now) > 0 {
+			e, current[e.Path] = now[0], now[1:]
+		}
 		out = append(out, Override{Path: e.Path, Origin: OriginLoaded, Line: e.Line, Value: e.Value})
 	}
 	owned := make([]string, len(tree.Leaves))

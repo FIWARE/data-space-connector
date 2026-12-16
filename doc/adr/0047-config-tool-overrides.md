@@ -171,8 +171,10 @@ segment, `**` any number, `[*]` any list element):
   as `enable_cross_namespace_secret`, which `*_secret` would match), anything below `secretKeyRef`, and the glob
   `**.paths.secret`. There is no blanket `*Key` exclusion, because `adminKey` and `apiKey` are secret material;
 - `secretEnvNames`, for Kubernetes env lists, whose leaf is always `value`: the literal `value` of a list element
-  whose `name` matches, case-insensitively, `*PASSWORD*`, `*PASSWD*`, `*SECRET`, `*TOKEN`, `*_KEY`, `*APIKEY` or
-  `*CREDENTIALS` (`POSTGRES_PASSWORD` in `tm-forum-api.additionalEnvVars`). A `valueFrom` reference passes.
+  whose `name` matches, case-insensitively, `*PASSWORD*`, `*PASSWD*`, `*_PASS`, `*SECRET`, `*TOKEN`, `*_KEY`,
+  `*APIKEY` or `*CREDENTIALS` (`POSTGRES_PASSWORD` in `tm-forum-api.additionalEnvVars`). A `valueFrom` reference passes;
+- `secretEnvMaps` (`**.env`, `**.extraEnv`), for map-style env blocks such as `identityhub.env`, whose keys are env
+  names: a key matching `secretEnvNames` is refused. `envValueFrom` is not an env map, so it passes.
 
 `Set` and `Replace` refuse a hand value at a matching path with `secret-key` ("set it through a Secret reference");
 `Replace` checks every leaf of a changed unit. The guard reads a value as Helm does: a mapping's `<<` keys and an alias
