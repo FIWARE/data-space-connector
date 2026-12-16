@@ -196,6 +196,7 @@ func TestSetInsertErrors(t *testing.T) {
 		{name: "key below a pending scalar", src: "a: 5\n", edits: []edit{{"a", "s"}, {"a.b", 1}}, wantErr: ErrNotMapping},
 		{name: "key below a pending list", src: "z: 1\n", edits: []edit{{"a", l{1}}, {"a.b", 1}}, wantErr: ErrNotMapping},
 		{name: "through an alias to a mapping", src: "base: &b\n  a: 1\nm: *b\n", edits: []edit{{"m.b", 3}}, wantErr: ErrAliasPath},
+		{name: "anchor used elsewhere", src: "a:\n  b: &x {c: 1}\nd: *x\n", edits: []edit{{"a", 1}}, wantErr: ErrAnchorInUse},
 		{name: "merge key value", src: "base: &a {x: 1}\nm:\n  <<: *a\n", edits: []edit{{"m.<<", 1}}, wantErr: ErrAliasPath},
 		{name: "empty path in an empty document", src: "", edits: []edit{{"", 1}}, wantErr: ErrNotFound},
 		{name: "root mapping replaced", src: "a: 1\n", edits: []edit{{"", l{1}}}, wantErr: ErrUnsupportedScalar},
@@ -321,29 +322,16 @@ func TestReplaceAnchoredValue(t *testing.T) {
 	}
 }
 
-// TestReplaceKeepsKeyLine sets users.admin in the chart's values.yaml, whose key line carries a
-// line comment, to a new list.
+// TestReplaceKeepsKeyLine sets a list whose key line carries a line comment to a new list: the key line stays.
 func TestReplaceKeepsKeyLine(t *testing.T) {
-	src := readFile(t, chartValues)
-	const keyLine = "          admin: # maintainer"
+	const keyLine = "    admin: # maintainer"
+	src := []byte("users:\n    til:\n      - createdb\n" + keyLine + "\n      - superuser\n      - createdb\nnext: 1\n")
 	d := mustParse(t, src)
-	var target Path
-	for _, leaf := range Classify(d, nil) {
-		if len(leaf.Path) < 2 {
-			continue
-		}
-		if k, _ := leaf.Path[len(leaf.Path)-2].Key(); k == "admin" && leaf.Line == lineOf(src, keyLine)+1 {
-			target = leaf.Path[:len(leaf.Path)-1]
-		}
-	}
-	if target == nil {
-		t.Fatalf("users.admin not found")
-	}
-	if err := d.Set(target, l{"login"}); err != nil {
+	if err := d.Set(Path{Key("users"), Key("admin")}, l{"login"}); err != nil {
 		t.Fatal(err)
 	}
 	got := mustWrite(t, d)
-	want := bytes.Replace(src, []byte(keyLine+"\n            - superuser\n            - createdb\n"), []byte(keyLine+"\n            - login\n"), 1)
+	want := bytes.Replace(src, []byte(keyLine+"\n      - superuser\n      - createdb\n"), []byte(keyLine+"\n      - login\n"), 1)
 	if bytes.Equal(want, src) || !bytes.Equal(got, want) {
 		t.Errorf("output differs from the expected two-line change\n%s", firstDiff(got, want))
 	}

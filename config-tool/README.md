@@ -243,6 +243,8 @@ source:             # the loaded values file: metadata only, never its content
   file: values.yaml
   root: dsc
   sha256: <hex>
+  written:          # table elements of the file the tool wrote (ADR 0046): hashes only
+    - {list: routes, key: <element key>, sha256: <hex>}
 secrets: {}         # Epic 8; any entry is refused until then
 ```
 
@@ -396,7 +398,8 @@ The *Data space* panel holds three answers ([ADR 0032](../doc/adr/0032-config-to
 - `dataspace.autoRegistration` (type `bool`): whether the data space registers participants at its Trust Anchor.
 
 Chart 10.16.0 has no key for auto-registration, and its credential-type key sits in the verifier's service
-registration list, which US-5.6 owns. So these two stay answers that write no key. Later stories read them through
+registration list, which the protected services table owns ([Protected services](#protected-services)). So these
+two stay answers that write no key; the table's credential rules read the types. Later stories read them through
 `dataspace.CredentialTypes` and `dataspace.AutoRegistration`.
 
 *Import from* takes a data space's address (or its `/.well-known/data-space-configuration` URL) and, on *Import*, has
@@ -440,7 +443,7 @@ vc-operator and APISIX. Contract Management gets the private CA too, but no prox
 Below the fields, a table previews what each component gets: *set* for the proxy, *trusts ca.crt* for the CA, or why a
 proxy element or CA mechanism is withheld and which loaded element occupies its path. The CA shows *not in effect*
 while the loaded file overrides a value it needs, such as a route's `ssl_verify: false`. Notes then cover what the values cannot reach:
-APISIX without an openid-connect route (the per-route values appear once US-5.6 or the loaded file has one), the
+APISIX without an openid-connect route (the per-route values appear once the services table or the loaded file has one), the
 marketplace's VC login, which always uses the HTTPS proxy, and the vc-operator's Kubernetes API calls while `proxy.no`
 holds no CIDR. Keycloak shows *ignored* while the loaded file sets `keycloak.proxy.spiProxyMappings`. *Create before
 installing* lists the Secrets the values reference. No option disables TLS verification, and
@@ -1152,7 +1155,7 @@ and every sentence shown is UI copy or bundle data. A catalogue feature may set 
 | `docs` | A repository path, with an optional `#anchor`, to the guide that explains the feature; a test checks the file exists |
 | `since`, `removedIn` | Chart versions (semver), `since` before `removedIn` |
 | `questions` | The ordered fields of its Stage 6 page ([Questions in the bundle](#questions-in-the-bundle)) |
-| `secrets` | Reserved for US-5.5/5.6 and Epic 8: decoded, not yet used |
+| `secrets` | Reserved for US-5.5 and Epic 8: decoded, not yet used |
 
 A render `path` sits under one of the feature's own `keys`, is a scalar leaf, and does not nest within another render
 path of the same chart. `whenDisabled` is `omit` (the default) or `render`, and `off` is set exactly when it is
@@ -1284,7 +1287,7 @@ its type.
 | Field | Meaning |
 |---|---|
 | `id`, `label`, `help` | `id` is unique in the feature; `enabled` is reserved for the feature's toggle answer |
-| `type` | `string`, `url` (http or https, no user info), `bool`, `number`, `integer`, `enum` (with `options`), `stringList` or `secretRef` (a Secret name) |
+| `type` | `string`, `url` (http or https, no user info), `bool`, `number`, `integer`, `enum` (with `options`), `stringList`, `secretRef` (a Secret name) or `serviceTable` ([Protected services](#protected-services)) |
 | `default` | The chart default, display only: an unanswered question writes no key; a test checks it against `values.yaml` |
 | `inheritsFrom` | A string-typed Stage 3 or `infra.*` foundation id. The question derives its value from it and an unanswered one writes it ([Inherited fields](#inherited-fields)). Only on `string`, `url`, `enum` and `secretRef`, never with `default` |
 | `minimum` | For `number` and `integer`; checked on the answer and by the loader |
@@ -1307,6 +1310,70 @@ adds the `url` question type and declares `contract.tmforum`'s broker URL with i
 refused. Revision 37 adds `identity.statuslist.serverDomain` with `inheritsFrom: host.statusList` and its recognize
 rule. The `statusListServer.env.serverDomain` target moves to it from `host.statusList`, so an unanswered profile
 renders the same file.
+
+### Protected services
+
+The `access.policies` page holds one table of protected services
+([ADR 0046](../doc/adr/0046-config-tool-protected-services.md)). Each row is one service, and the render writes both
+its APISIX routes (`decentralizedIam.odrlAuthorization.apisix.routes`: the host's discovery route to the verifier and
+the protected route with openid-connect and OPA) and its verifier registration
+(`decentralizedIam.vcAuthentication.vcverifier.registration.services`, plus `registration.enabled: true`) from the
+same row, so the two cannot disagree. The table is the answer `access.policies.services` (question type
+`serviceTable`): a list of rows `{id, feature, address: {host, port, path}, path, publicHost, scopes: [{name,
+credentials: [{type, format, query, issuers}]}], removed}`. `id` is the verifier service id and the route's
+`client_id`, `address` the in-cluster host, port and optional path prefix (a set prefix rewrites the public path onto
+it), `path` the public path (`/*` by default), and the first scope the `defaultOidcScope`. A credential's `format` is
+`jwt_vc_json` (default) or `dc+sd-jwt`, and `issuers` is `local` (the in-cluster TIL, default) or `any`.
+
+- **Seeds.** While `data.scorpio` is on, the table holds `data-service` (Scorpio at `data-service-scorpio:9090` on
+  `host.dataService`, scope `default` with `UserCredential`); while `contract.tmforum` is on, `tmf-api`
+  (`tm-forum-api-svc:8080` on `host.tmfApi`, `OperatorCredential`). A seed renders without an answer, like a derived
+  host. Editing it stores a row with its id, *Reset* drops the edit, and *Delete* stores `{id, removed: true}`, so it
+  never comes back on its own (*Restore* under *Deleted seeded services*). Toggling the feature off and on keeps the
+  edit.
+- **Own services.** *Add own service* adds a row for `data.external` by its in-cluster address. It is offered only
+  while that feature is on. A row needs a free public host from the bundle's `protectedServices.hosts` allow-list
+  (`host.dataService`, `host.tmfApi`, `host.contractManagement`), and a seed keeps its host while it is not deleted,
+  so the chart's default hosts leave room for one own service. More hosts come with the Advanced section (US-5.7).
+- **Gating.** Every element of a row needs `access.policies`, `access.verification` and the row's feature. With
+  verification off a row renders nothing, because its routes would point at a verifier that is not deployed; the
+  row says *off: enable Credential verification*. **No role, no table**: without a role nothing renders, and loaded
+  routes and registrations stay as they are.
+- **Credential types.** A row may only require types the data space defines (`dataspace.credentialTypes`, Stage 3).
+  `service-credential-unknown` (error) flags a type the data space does not define. A seed whose preferred type is
+  not defined has no credential: it renders nothing and `service-credential-missing` (error) blocks `generate`.
+  **User-visible change:** a Provider (the preset turns on `data.scorpio` with policies and verification) cannot
+  generate until Stage 3 defines `UserCredential`, or the seed gets another type, is deleted or turned off. Before
+  US-5.6 such a profile generated a Scorpio no route protected. The rule is silent while the loaded file already
+  serves the seed (a kept registration with its id that an openid-connect route references).
+- **Loaded routes and registrations.** Rows are not read back from a hand-written file. The profile's
+  `source.written` lists, per element of the source file the tool regards as its own, the list, the key and a
+  SHA-256 of the element (hashes only, never values). A loaded element at a key the render writes is *adopted*
+  (replaced) when `written` lists it or it equals the seed render, otherwise it is a hand edit: it stays verbatim,
+  the row says *kept from loaded file* and is read-only. An element `written` lists at a key the render no longer
+  writes (renamed or deleted row, feature off) is *retired*: dropped from the output and listed under Review's
+  *Removed from the loaded file*. A registration that a kept openid-connect route still references (its
+  `discovery` URL names `/services/<id>/`) is never retired but kept and listed as a pin.
+  `route-service-unregistered` (warning) names a route in the output whose service nothing registers. Without
+  evidence (a file attached without its profile) nothing is retired.
+- **Where `written` comes from.** `POST /api/load` takes the session profile as a multipart part next to the file;
+  attaching records the file's elements that the profile's `written` already lists or that equal the profile's
+  render at attach time. Opening a profile does the same for its source, and saving copies the result into
+  `source`. `Render` reads `p.Source.Written` itself, so Review, `POST /api/render` and `dsc-config generate -p`
+  retire, adopt and pin the same elements.
+- **Proxy and CA.** The US-3.6 `proxy_opts.*` and `ssl_verify: true` reach every openid-connect route, rendered ones
+  included.
+
+`GET /api/configuration` gives a `serviceTable` question a `services` object (own feature, credential-types answer,
+allowed hosts with the seed reserving each, seeds, formats, issuers). `POST /api/configuration` lists the page's
+effective rows under `services` (`id`, `feature`, `kind` seeded/edited/own, `status`, `off`), and the render result
+carries `services` and `retired`. `internal/render/provider_test.go` renders Scorpio, the TMForum API and an own
+`contract-management` service and compares the routes and registrations with `k3s/provider.yaml`.
+
+**Bundle.** Revision 38 adds the `serviceTable` question, `protectedServices:` (element templates, `hosts`, `seeds`)
+and the composite list keys (`[host, uri, priority]` for routes, `id` for services). Revision 39 adds the
+`credentialType` and `serviceReference` rules. Revision 40 follows the chart: Scorpio's database is a prepared one,
+so the operator modes no longer write `users.ngb`/`databases.ngb`.
 
 ## Try it locally
 

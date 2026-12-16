@@ -123,6 +123,8 @@ func checkKindChange(t *testing.T, f *corpusFile, c collectionAt) (unsupported b
 	d := mustParse(t, f.src)
 	if err := d.Set(c.path, sentinelString); errors.Is(err, ErrUnsupportedScalar) {
 		return true
+	} else if errors.Is(err, ErrAnchorInUse) {
+		return false
 	} else if err != nil {
 		t.Errorf("Set(%s): %v", c.path, err)
 		return false

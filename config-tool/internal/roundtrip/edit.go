@@ -69,7 +69,7 @@ type candidate struct {
 // created. A collection, or a value of another kind, replaces the old value's text, and comments
 // inside the old value's block lines go with it; the key line's anchor and line comment stay.
 // A value equal to the current one adds no edit. Edits are rendered at Write.
-// Errors: ErrNotFound, ErrNotMapping, ErrAliasPath, ErrUnsupportedValue, ErrUnsupportedScalar.
+// Errors: ErrNotFound, ErrNotMapping, ErrAliasPath, ErrAnchorInUse, ErrUnsupportedValue, ErrUnsupportedScalar.
 func (d *Document) Set(p Path, value any) error {
 	if err := checkValue(value); err != nil {
 		return err
@@ -115,10 +115,45 @@ func (d *Document) resolve(p Path) ([]*yaml.Node, error) {
 	return nodes, nil
 }
 
+// usedAnchorBelow returns an anchor defined below cur that an alias outside cur refers to, or "".
+// cur's own anchor is not counted: it stays on the key line.
+func (d *Document) usedAnchorBelow(cur *yaml.Node) string {
+	if len(cur.Content) == 0 {
+		return ""
+	}
+	below := map[*yaml.Node]bool{}
+	var mark func(*yaml.Node)
+	mark = func(n *yaml.Node) {
+		below[n] = true
+		for _, c := range n.Content {
+			mark(c)
+		}
+	}
+	for _, c := range cur.Content {
+		mark(c)
+	}
+	var used func(*yaml.Node) string
+	used = func(n *yaml.Node) string {
+		if n.Kind == yaml.AliasNode && below[n.Alias] && !below[n] {
+			return n.Alias.Anchor
+		}
+		for _, c := range n.Content {
+			if a := used(c); a != "" {
+				return a
+			}
+		}
+		return ""
+	}
+	return used(d.root)
+}
+
 // replace sets the existing node cur at p to value.
 func (d *Document) replace(p Path, cur *yaml.Node, value any) error {
 	if v, err := decodeValue(cur); err == nil && equalValue(v, value) {
 		return nil
+	}
+	if anchor := d.usedAnchorBelow(cur); anchor != "" {
+		return fmt.Errorf("%w: %s defines &%s", ErrAnchorInUse, p, anchor)
 	}
 	r, exact, inGroup := d.owner(p)
 	if inGroup || (r != nil && !exact) {

@@ -13,6 +13,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -208,13 +209,19 @@ func TestOTLPElementsReplaceBase(t *testing.T) {
 	}
 }
 
+// TestOTLPLoadedLists pins that the endpoint and protocol elements merge into a loaded list, or into the base when
+// the file does not hold the list: each takes its namesake's place or is appended, and every other element stays.
 func TestOTLPLoadedLists(t *testing.T) {
 	monitoring, err := os.ReadFile(monitoringValues)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var loaded any
+	if err := yaml.Unmarshal(monitoring, &loaded); err != nil {
+		t.Fatal(err)
+	}
 	answers := map[string]any{"endpoint": otlpEndpoint}
-	_, tree := renderInfra(t, otlp, model.ModeExternal, answers, string(monitoring))
+	b, tree := renderInfra(t, otlp, model.ModeExternal, answers, string(monitoring))
 	if len(tree.Withheld) != 0 {
 		t.Errorf("withheld = %v, want none", tree.Withheld)
 	}
@@ -224,17 +231,35 @@ func TestOTLPLoadedLists(t *testing.T) {
 			t.Errorf("%s is pinned, want every element written", l.Path)
 		}
 	}
-	tests := []struct{ list, service string }{
-		{chargingEnvVars, "marketplace-charging-backend"},
-		{logicProxyEnvVars, "marketplace-logic-proxy"},
-	}
-	for _, tc := range tests {
-		want := []any{env("OTEL_SDK_DISABLED", "false"), env("OTEL_SERVICE_NAME", tc.service),
-			env(otelEndpoint, otlpEndpoint), env(otelProtocol, "grpc")}
-		if got := at(t, tree, tc.list); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s = %#v, want %#v", tc.list, got, want)
+	for _, list := range []string{chargingEnvVars, logicProxyEnvVars} {
+		path := mustPath(t, list)
+		from, ok := lookupValue(loaded, path)
+		if !ok {
+			l, _ := b.List(path)
+			from = baseElements(l.Base)
+		}
+		want := slices.Clone(from.([]any))
+		for _, e := range []map[string]any{env(otelEndpoint, otlpEndpoint), env(otelProtocol, "grpc")} {
+			i := slices.IndexFunc(want, func(w any) bool { return w.(map[string]any)["name"] == e["name"] })
+			if i < 0 {
+				want = append(want, e)
+				continue
+			}
+			want[i] = e
+		}
+		if got := at(t, tree, list); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %#v, want %#v", list, got, want)
 		}
 	}
+}
+
+// baseElements turns a lists: base into the []any a decoded values file holds.
+func baseElements(base []map[string]any) []any {
+	out := make([]any, 0, len(base))
+	for _, e := range base {
+		out = append(out, maps.Clone(e))
+	}
+	return out
 }
 
 // TestOTLPLoadedEndpoint pins the hand-edit rule for an owned element: another value is pinned and reported, the
