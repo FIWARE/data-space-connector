@@ -275,7 +275,7 @@ export function ServicesTable({ question: q, offer, page, error }: { question: Q
         <p className="hint">
           {text.REMOVED_HEADING}:{' '}
           {removed.map((seed) => (
-            <button key={seed} type="button" className="link" aria-label={`${text.RESTORE_ROW} ${seed}`} onClick={() => drop(stored.findIndex((r) => r.id === seed))}>
+            <button key={seed} type="button" className="link" aria-label={`${text.RESTORE_ROW} ${seed}`} onClick={() => drop(stored.findIndex((r) => r.id === seed && r.removed))}>
               {text.RESTORE_ROW} {seed}
             </button>
           ))}

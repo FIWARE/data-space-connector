@@ -34,6 +34,7 @@ const (
 	noteRecentFailed   = "the recent list was not updated: %v"
 	noteRecentRead     = "the recent list cannot be read: %v"
 	noteWrittenKept    = "table elements of %s: only the stored evidence was kept, because the profile cannot be rendered: %v"
+	noteWrittenNoModel = "table elements of %s: no evidence was recorded, because no model %s %s is shipped"
 	noteNoRecent       = "the recent list is not available: no user config directory (set " + recent.ConfigHomeEnv + ")"
 )
 
@@ -296,14 +297,14 @@ func (s *Server) slot(sha string) (*load.Result, []profile.WrittenElement, error
 
 // attachWritten is the evidence of attaching res to p (ADR 0046, Decision 3): p's stored entries still in the file plus
 // the elements equal to p's attach render. Nil without p or for another chart. When p cannot be rendered only the
-// stored entries still in the file are kept, and the note says why.
+// stored entries still in the file are kept, and the note says why; an unshipped model records none, with a note.
 func attachWritten(bundles []model.Bundle, p *profile.Profile, res *load.Result) ([]profile.WrittenElement, string) {
 	if p == nil || res == nil || p.Model.Chart != res.Report.Chart {
 		return nil, ""
 	}
 	b := findBundle(bundles, p.Model.Chart, p.Model.Version)
 	if b == nil {
-		return nil, ""
+		return nil, fmt.Sprintf(noteWrittenNoModel, res.Report.Source, p.Model.Chart, p.Model.Version)
 	}
 	cat, err := p.FeatureCatalogue(bundles)
 	if err == nil {

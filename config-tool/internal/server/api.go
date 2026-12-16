@@ -185,6 +185,11 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return
 	}
+	if session != nil {
+		// The UI sends the model it holds, empty until one is resolved; settle it as every other profile body is.
+		session.Model = saveModel(bundles, session.Target, session.Model)
+		session.Catalogue = saveCatalogue(bundles, session.Model, session.Role, session.Catalogue)
+	}
 	res, err := load.Load(src, baseName(r.URL.Query().Get(queryName)), bundles, opts)
 	switch {
 	case errors.Is(err, load.ErrNoBundle):

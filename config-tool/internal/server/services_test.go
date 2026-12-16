@@ -293,6 +293,40 @@ func TestLoadReportsWrittenNote(t *testing.T) {
 	}
 }
 
+// TestLoadSettlesSessionModel pins that a multipart load settles the session profile's model as every other profile
+// body does, so the UI's unresolved `model.version` still records evidence, and an unshipped model says why it does not.
+func TestLoadSettlesSessionModel(t *testing.T) {
+	const unshipped = "0.0.1"
+	for _, tc := range []struct {
+		name     string
+		version  string
+		evidence bool
+	}{
+		{name: "held model", version: latestChart, evidence: true},
+		{name: "unresolved model", version: "", evidence: true},
+		{name: "unshipped target", version: unshipped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ps, p := servicesSession(t)
+			values := generated(t, p)
+			p.Model.Version = tc.version
+			if tc.version == unshipped {
+				p.Target.ChartVersion = unshipped
+			}
+			got := ps.loadWith(values, &p)
+			ps.srv.loadMu.Lock()
+			written := ps.srv.written
+			ps.srv.loadMu.Unlock()
+			if tc.evidence != (len(written) > 0) {
+				t.Errorf("written = %v, want evidence %t", written, tc.evidence)
+			}
+			if tc.evidence != (len(got.Notes) == 0) {
+				t.Errorf("notes = %v, want a note only without evidence", got.Notes)
+			}
+		})
+	}
+}
+
 // TestSavedWrittenRetiresAfterReopen pins that save copies the evidence into source.written and a reopened profile
 // still retires the old elements of a renamed row.
 func TestSavedWrittenRetiresAfterReopen(t *testing.T) {

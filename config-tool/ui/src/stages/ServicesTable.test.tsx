@@ -204,6 +204,15 @@ describe('ServicesTable', () => {
     expect(screen.getByRole('button', { name: `${text.RESTORE_ROW} ${DATA_SERVICE.id}` })).toBeInTheDocument()
   })
 
+  it('restores the removed seed and leaves an own row with the same id alone', async () => {
+    const own = { ...DATA_SERVICE, feature: EXTERNAL, publicHost: 'host.contractManagement' }
+    const fetchMock = renderTable(onTable({ [SCORPIO]: ON, [EXTERNAL]: ON }, { [TABLE_ID]: [own, { id: DATA_SERVICE.id, removed: true }] }))
+    await userEvent.click(await screen.findByRole('button', { name: `${text.RESTORE_ROW} ${DATA_SERVICE.id}` }))
+    expect(await screen.findAllByDisplayValue(DATA_SERVICE.id)).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: `${text.RESTORE_ROW} ${DATA_SERVICE.id}` })).not.toBeInTheDocument()
+    await waitFor(() => expect(lastTable(fetchMock) ?? []).not.toContainEqual({ id: DATA_SERVICE.id, removed: true }))
+  })
+
   it('keeps a seed when the delete is cancelled', async () => {
     renderTable(onTable({ [SCORPIO]: ON }))
     await userEvent.click(await screen.findByRole('button', { name: `${text.DELETE_ROW} ${DATA_SERVICE.id}` }))
