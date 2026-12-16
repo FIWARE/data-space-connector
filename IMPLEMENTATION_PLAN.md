@@ -93,7 +93,13 @@ Acceptance (ticket #143):
      layer never takes rendered keys over and a later unanswered question still writes no key.
    - A loaded or hand override the user deleted is removed from the layer.
    - A rendered key the user deleted is re-rendered. The response says so, because absence is not an override.
-   - An unchanged `text` is a no-op, so the file comes back byte for byte.
+   - A loaded leaf the user deleted that is neither an override nor rendered (a *recognized* leaf, or an *owned* one
+     whose question is now unanswered, so nothing writes it) is deleted from the layer and listed as removed, so the
+     chart default applies. The profile's answers are untouched: no answer renders that leaf, by definition, and
+     `Replace` never edits the profile (like toggles, ADR 0043).
+   - An unchanged `text` is a no-op, so the file comes back byte for byte. "Unchanged" ignores line separators and a
+     leading BOM, because the editor may normalise them. The diff is over parsed leaves, so separators never create an
+     override either, and every patch writes the layer's own separator and keeps its BOM.
 5. **Advanced rows come from the core, not from a form library.** `internal/advanced` flattens a feature's `keys`
    subtrees into typed rows: path, type, enum, default, description, current value and origin.
    - Where the schema describes a key, the row comes from the schema.
@@ -110,15 +116,22 @@ Acceptance (ticket #143):
 7. **Schema per bundle, validated coalesced.**
    - `values.schema.json` and `values.yaml` of the chart a bundle targets are embedded as `model/<v>/chart/`, synced
      by `make chart-sync`. A Go test fails when they differ from `charts/<chart>/`.
+   - The directory is named after the *bundle* version, but its files are the charts at HEAD (today
+     data-space-connector 10.24.6 and trust-anchor 1.5.6), so `model/1.3.6/chart/` is not the 1.3.6 chart. The
+     README section and the sync target say so.
    - Trust-anchor (`model/1.3.6/chart/`) ships `values.yaml` only.
    - `validate.Values` validates the composed values deep-merged over the embedded `values.yaml` defaults, where `null`
      deletes a key as in Helm, because Helm validates coalesced values. Each error carries its path and its line in
      the composed file.
    - The render response and the CLI append these errors as error findings (field `overrides.<path>`, stage
      `review`), so `check.Blocking` stops generate.
-8. **No secret value through the hatch.** The bundle gains `overrideGuard.secretKeyPatterns`, a list of final-segment
-   patterns such as `password` and `clientSecret`. Reference keys are excluded: `existingSecret`, `secretName`,
-   `*Key`, `secretKeys`.
+8. **No secret value through the hatch.** The bundle gains `overrideGuard`, matched against a leaf's final segment:
+   - `secretKeyPatterns`: `password`, `*Password` (`storePassword`, `keyPassword`), `clientSecret`, `*ClientSecret`,
+     `token`, `adminKey` (APISIX, `k3s/provider.yaml`, `k3s/monitoring.yaml`), `apiKey`, `privateKey`.
+   - `referenceKeys`, which name a Secret or a key inside one and win over the patterns: `existingSecret`,
+     `secretName`, `targetSecretName`, `secretKey`, `passwordKey`, `usernameKey`, `existingSecretKey`,
+     `existingSecretPasswordKey`, `existingSecretTokenKey`, `targetSecretKey`, `secretKeys`, and anything below
+     `secretKeyRef`. There is no blanket `*Key` exclusion: `adminKey` or `apiKey` are secret material.
    - `Set` and `Replace` refuse a hand value at a matching path, with the reason "set it through a Secret reference".
    - Loaded values stay as loaded, because the tool did not write them.
    - Override values never reach a log line or the profile.
@@ -198,6 +211,8 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     bump each `revision`.
   - Add the Go type and its validation in `internal/model`.
   - Add `Layer.Set` / `Replace` refusals with reason `secret-key`.
+  - A table test over the leaves of the embedded `values.yaml` files and the k3s corpus pins every final segment the
+    guard refuses and every reference key it lets through, so a widened or narrowed pattern shows up in review.
 - Tests, table-driven:
   - **Acceptance 1:** for a `k3s/provider.yaml` profile, `Set` a key the bundle has no question for (e.g.
     `identityhub.deployment.replicaCount`).
@@ -205,11 +220,18 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     - Change a foundation answer (e.g. `domain.base`) and re-render: the key is still there with its bytes.
     - `List` shows it as `hand`.
   - A hand `Set` on an owned leaf is pinned: the composed output keeps the hand value, and `Conflict` is true.
-  - **Acceptance 2 (the editor's path over the corpus):** for every corpus file,
-    `FromLoad` → `Compose` with an empty tree → `Replace(composed, composed)` → `Compose` returns identical bytes, and
-    the layer's bytes equal the file. This extends `TestCorpusRoundTrip` / `internal/load/corpus_test.go` style.
-  - `Replace` with an added comment and a changed scalar keeps the comment and position. A render-added key left
-    unchanged does not become an override.
+  - **Acceptance 2 (the editor's path over the corpus, with a real render):** for every corpus file of the DSC chart,
+    `load` back-derives the answers, then render, `FromLoad` → `Compose` → `Replace(composed, composed)`. Assert that
+    the layer's bytes still equal the file, that no hand path was added, and that a second `Compose` gives bytes
+    identical to the first. This exercises what can go wrong: render-added keys and rendered values over loaded ones
+    have to be told apart from edits, and render-added keys have to be `Delete`d again. The empty-tree variant stays
+    only for the trust-anchor files (no render). Same style as `internal/load/corpus_test.go`.
+  - The same chain on `roundtrip/testdata/crlf.yaml` and `bom.yaml`, with the text converted to LF and the BOM
+    dropped (what the editor may send): still a no-op, and the layer keeps CRLF and the BOM.
+  - `Replace`, table-driven, one row per kind of leaf in Decision 4: a changed scalar with an added comment (comment
+    and position kept), a new key, a render-added key left unchanged (not an override), a deleted hand override, a
+    deleted loaded override, a deleted rendered key (re-rendered, reported), and a deleted loaded leaf that is
+    neither an override nor rendered (removed from the layer, answers unchanged).
   - Every refusal code, triggered from the fixtures (alias path, `<<`, duplicate, secret key).
   - `Remove` restores a loaded value, and deletes a hand-only key.
 
@@ -327,6 +349,9 @@ In `config-tool/ui/src/`:
   - a lint source fed from the server's findings (line plus message);
   - line decorations plus a gutter marker for owned lines, with the tooltip "Written by the tool from your answers;
     editing it creates a conflict (resolved on Review)".
+  - the `EditorState.lineSeparator` facet set to the separator detected in the composed text. CodeMirror splits on
+    `\r\n`/`\r`/`\n` and joins with `\n` by default, so a CRLF file would otherwise come back with other bytes. The
+    BOM stays a character of the document. `Replace` tolerates both anyway (Decision 4).
   - Keep the mapping from `owned`/findings to decorations and diagnostics in pure functions (`expertText.ts`,
     `expertMarks.ts`), so jsdom tests do not depend on CodeMirror layout.
 - `stages/Expert.tsx`:
@@ -338,7 +363,8 @@ In `config-tool/ui/src/`:
   - Keep the carried-over list (`Overrides.tsx`) under the editor.
 - Tests:
   - The editor mounts with the composed text.
-  - Save without changes sends the identical text, and the report says nothing changed.
+  - Save without changes sends the identical text, and the report says nothing changed: table-driven over an LF,
+    a CRLF and a BOM text (`expertText.ts` separator detection plus the mounted editor's `doc.toString()`).
   - Owned lines are marked (pure-function test).
   - A schema finding becomes a diagnostic.
   - Refusal and 409 paths.
