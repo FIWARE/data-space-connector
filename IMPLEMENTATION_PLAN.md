@@ -168,16 +168,25 @@ Acceptance (ticket #143):
      deployed chart. US-7.1 writes `target.chartVersion` there, so a generated file reopens with its own bundle.
      ADR 0047 states this and that the field name is kept for compatibility. No code compares it with
      `chart/VERSION`.
-   - Each bundle validates against its own `chart/`, so severity follows how the bundle was chosen
-     (`load.Report.ChartVersionFrom`):
-     - **blocking** when the file's own bundle validates it: the header named a bundle this binary ships
-       (`FromHeader`, which includes every file this binary generated and the user reopened), the file has no header
-       or a header without `chartVersion` (a hand-written file, treated as written for the chart this binary ships),
-       or there is no loaded file (a new profile, whose bundle comes from `target.chartVersion`);
-     - **warning** when the header names a bundle this binary does not ship (`FromLatest` with a header version, the
-       `noteNoBundle` case). The findings carry the note "validated against chart <VERSION> (bundle <used>); this
-       file names bundle <header version>, which this version of the tool does not ship". A key that the other chart
-       accepts therefore never blocks, and one that this chart refuses is still shown.
+   - `load.Report` gains `HeaderChartVersion string`: the header's `chartVersion` as read, filled by `Load` for every
+     source (empty without a header or without the field). `ChartVersion` stays the bundle actually used, and nothing
+     parses `ChartVersionNote`.
+   - Each bundle validates against its own `chart/`, so a schema error blocks exactly when the file's own bundle
+     validated it: `rep == nil || rep.HeaderChartVersion == "" || rep.HeaderChartVersion == rep.ChartVersion`.
+     Per `load.Report.ChartVersionFrom`:
+     - `FromHeader` (the header named a bundle this binary ships, which includes every file this binary generated
+       and the user reopened): **blocking**;
+     - `FromRequested` (a reopened profile, `server/profile.go`, and the CLI's `loadSource` behind
+       `dsc-config generate -p`): the profile's own bundle validates its own file, so **blocking**. The one
+       exception is a header that names another bundle than the requested one (the profile was created from a
+       `FromLatest` load of that file): the same **warning** as below, so reopening never changes the severity;
+     - `FromLatest` without a header or without `chartVersion` (a hand-written file, treated as written for the chart
+       this binary ships): **blocking**;
+     - `FromLatest` with a header version (the `noteNoBundle` case): **warning**;
+     - no loaded file (a new profile, whose bundle comes from `target.chartVersion`): **blocking**.
+     Warnings carry the note "validated against chart <VERSION> (bundle <used>); this file names bundle <header
+     version>". A key that the other chart accepts therefore never blocks, and one that this chart refuses is still
+     shown.
    - `validate` stays severity-free. The caller (render response and CLI) picks the severity from the load report.
    - Trust-anchor (`model/1.3.6/chart/`) ships `values.yaml` only.
    - `validate.Values` validates the composed values deep-merged over the embedded `values.yaml` defaults, where `null`
@@ -376,9 +385,12 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
   - Signature: `Values(chart fs.FS, composed []byte, root roundtrip.Path) (Result, error)`, where
     `Result{SchemaVersion string, Errors []Error}` names the `chart/VERSION` it validated against, for the note.
     `validate` stays severity-free.
-  - `overrides.Findings(res validate.Result, rep *load.Report, bundle string) []check.Finding` turns the errors into
-    findings and picks the severity from `rep.ChartVersionFrom` and the header version (Decision 7; `rep` is nil for
-    a new profile). The render response and the CLI both call it, so the rule lives in one place.
+  - `overrides.Findings(res validate.Result, rep *load.Report) []check.Finding` turns the errors into findings and
+    picks the severity from `rep.HeaderChartVersion` against `rep.ChartVersion` (Decision 7; `rep` is nil for a new
+    profile). The render response and the CLI both call it, so the rule lives in one place.
+  - Add `HeaderChartVersion` to `load.Report` (`internal/load/load.go`), set from `doc.Header().ChartVersion` in
+    `Load` whatever the source, with a `load` test row per source (header match, no header, header without
+    `chartVersion`, unshipped header, requested bundle).
   - Coalesce the composed values over `values.yaml`. `null` deletes, and maps merge recursively.
   - Convert through `sigs.k8s.io/yaml` to JSON form and validate with `github.com/santhosh-tekuri/jsonschema/v6`
     (draft-07, compiled once per chart FS and cached).
@@ -401,8 +413,11 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
       not hard-coded): `FromHeader`, blocking errors;
     - a file without a header, and one with a header but no `chartVersion`: blocking errors;
     - no loaded file (a new profile): blocking errors;
-    - a header naming a bundle this binary does not ship (e.g. `9.0.0`): the same findings as warnings, with the note
-      naming `chart/VERSION` (read from the embedded FS), the bundle used and the header version.
+    - `FromRequested` (`load.Options.Bundle` set, as `loadSource` and profile open do) on a reopened generated file,
+      and on a file without a header: blocking errors;
+    - `FromRequested` on a file whose header names another bundle (e.g. `9.0.0`): warnings with the note;
+    - a header naming a bundle this binary does not ship (e.g. `9.0.0`, `FromLatest`): the same findings as warnings,
+      with the note naming `chart/VERSION` (read from the embedded FS), the bundle used and the header version.
   - A test in `internal/model` fails ("run make chart-sync") when `chart/VERSION` differs from the chart's
     `Chart.yaml` `version:`.
 
