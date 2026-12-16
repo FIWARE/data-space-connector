@@ -86,7 +86,9 @@ survive verbatim, and then takes back what the render put there:
 7. `Compose` of the new layer must decode to the same values as the text, except for the re-rendered keys.
 
 A unit the render wrote over an alias or a `<<`-inherited value is restored whole when unchanged; an edit inside it is
-refused (`alias-path` / `merge-key`), and the user edits the anchor instead.
+refused (`alias-path` / `merge-key`), and the user edits the anchor instead. An edit of an anchor is a hand path where
+the anchor is defined; the mappings that merge it and the aliases that use it stay unchanged. Only a changed `<<`
+source (another alias, an inline value, an added `<<`) is refused with `merge-key`.
 
 ### 5. Advanced rows come from the core, not from a form library
 
@@ -171,7 +173,8 @@ segment, `**` any number, `[*]` any list element):
 
 `Set` and `Replace` refuse a hand value at a matching path with `secret-key` ("set it through a Secret reference");
 `Replace` checks every leaf of a changed unit. The guard reads a value as Helm does: a mapping's `<<` keys and an alias
-of a mapping or list are judged as leaves at the path that uses them. A `Set` of an env element's `name` judges the
+of a mapping or list are judged as leaves at the path that uses them, so an anchor edit is also judged wherever a
+`<<` or an alias reaches it. A `Set` of an env element's `name` judges the
 whole element, so a rename cannot turn a typed `value` into a guarded one. A `secret:` holding a mapping is not a leaf
 and never matches. Loaded values stay as loaded, because the tool did not write them, even when an edit moves them to
 another list index or renames their element.

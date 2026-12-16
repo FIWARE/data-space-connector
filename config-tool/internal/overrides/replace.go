@@ -114,7 +114,7 @@ func replaceDiff(l Layer, text []byte, c Composed) (Layer, ReplaceReport, error)
 		p, err := roundtrip.ParsePath(s)
 		return err == nil && d.underHand(p)
 	})
-	if err := l.checkSecrets(n, cd, d.hand); err != nil {
+	if err := l.checkSecrets(n, cd, append(d.hand, d.guard...)); err != nil {
 		return l, rep, err
 	}
 	if err := takeBack(n, l.doc, restore, remove, c.Created); err != nil {
@@ -192,10 +192,12 @@ func takeBack(n, old *roundtrip.Document, restore, remove, created []roundtrip.P
 	return nil
 }
 
-// diff compares the composed file with the edited text outside the rendered units (ADR 0047 §4 step 5).
+// diff compares the composed file with the edited text outside the rendered units (ADR 0047 §4 step 5). guard holds
+// the paths that only an edited anchor changed: not hand paths, but the secret guard still reads them.
 type diff struct {
 	rendered, ancestors map[string]bool
 	hand, removed       []roundtrip.Path
+	guard               []roundtrip.Path
 }
 
 // mapping compares the mappings c (composed) and n (text) at p. Mappings recurse; any other value is one unit.
@@ -211,14 +213,21 @@ func (d *diff) mapping(c, n *yaml.Node, p roundtrip.Path) error {
 		case nv == nil:
 			d.gone(cv, q)
 		case k == mergeKey:
-			if !sameValue(cv, nv) {
+			// The anchor's own edit is a hand path where it is defined; only a changed `<<` source is refused.
+			if !sameSource(cv, nv) {
 				return refuse(p, ReasonMergeKey, "")
+			}
+			if !sameValue(cv, nv) {
+				d.guard = append(d.guard, p)
 			}
 		case cv.Kind == yaml.MappingNode && nv.Kind == yaml.MappingNode:
 			if err := d.mapping(cv, nv, q); err != nil {
 				return err
 			}
-		case !sameValue(cv, nv):
+		case sameValue(cv, nv):
+		case sameSource(cv, nv):
+			d.guard = append(d.guard, q)
+		default:
 			d.hand = append(d.hand, q)
 		}
 	}
@@ -232,6 +241,27 @@ func (d *diff) mapping(c, n *yaml.Node, p roundtrip.Path) error {
 		d.hand = append(d.hand, append(p[:len(p):len(p)], roundtrip.Key(k)))
 	}
 	return nil
+}
+
+// sameSource reports whether a and b are written alike, comparing aliases by name rather than by what they resolve to.
+func sameSource(a, b *yaml.Node) bool {
+	switch {
+	case a.Kind != b.Kind:
+		return false
+	case a.Kind == yaml.AliasNode:
+		return a.Value == b.Value
+	case a.Kind == yaml.ScalarNode:
+		return sameValue(a, b)
+	}
+	if len(a.Content) != len(b.Content) {
+		return false
+	}
+	for i := range a.Content {
+		if !sameSource(a.Content[i], b.Content[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // underHand reports whether p is a hand path of d or lies below one.

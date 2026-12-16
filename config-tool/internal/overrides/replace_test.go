@@ -120,6 +120,56 @@ func TestReplaceAliasUnit(t *testing.T) {
 	assertRefused(t, err, ReasonAliasPath)
 }
 
+// TestReplaceAnchorEdits accepts an edit of an anchor that `<<` or an alias uses, as a hand path where the anchor is
+// defined, and refuses a changed `<<` source.
+func TestReplaceAnchorEdits(t *testing.T) {
+	anchors, err := os.ReadFile("../roundtrip/testdata/anchors.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		src      string
+		old, new string
+		hand     []string
+		reason   Reason
+	}{
+		{name: "a merged value", src: string(anchors), old: "  replicas: 1\n", new: "  replicas: 3\n",
+			hand: []string{"defaults.replicas"}},
+		{name: "an anchored scalar", src: string(anchors), old: "app:1.0", new: "app:2.0",
+			hand: []string{"defaults.image"}},
+		{name: "another alias as the merge source", src: "other: &other {replicas: 5}\n" + string(anchors),
+			old: "<<: *defaults", new: "<<: *other", reason: ReasonMergeKey},
+		{name: "an inline map as the merge source", src: string(anchors), old: "<<: *defaults",
+			new: "<<: {replicas: 1}", reason: ReasonMergeKey},
+		{name: "an anchor edit that reaches a guarded key", reason: ReasonSecretKey,
+			src: "base: &b\n  other: 1\nidentityhub:\n  superuser:\n    <<: *b\n",
+			old: "  other: 1\n", new: "  other: 1\n  key: s3cr3t\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := fixture(t, tc.src)
+			c := composed(t, l, tree(t, map[string]any{}))
+			if !strings.Contains(string(c.Bytes), tc.old) {
+				t.Fatalf("composed file lacks %q", tc.old)
+			}
+			text := strings.Replace(string(c.Bytes), tc.old, tc.new, 1)
+			got, rep, err := Replace(l, []byte(text), c)
+			if tc.reason != "" {
+				assertRefused(t, err, tc.reason)
+				assertBytes(t, got.Bytes(), []byte(tc.src))
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertBytes(t, got.Bytes(), []byte(text))
+			if !slices.Equal(rep.Hand, tc.hand) || !slices.Equal(got.Hand(), tc.hand) {
+				t.Errorf("hand = %v (layer %v), want %v", rep.Hand, got.Hand(), tc.hand)
+			}
+		})
+	}
+}
+
 // TestReplaceRefusals triggers every refusal an editor save can give; the layer stays as it was.
 func TestReplaceRefusals(t *testing.T) {
 	for _, tc := range []struct {
