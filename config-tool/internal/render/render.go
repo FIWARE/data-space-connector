@@ -130,7 +130,11 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 		truncated = nil
 	}
 	whole := slices.Sorted(maps.Keys(services.lists))
-	return Tree{Leaves: leaves, Withheld: withheld, Truncated: truncated, Replaced: whole, Services: services.results, Retired: services.retired}, nil
+	tree := Tree{Leaves: leaves, Withheld: withheld, Truncated: truncated, Replaced: whole, Services: services.results, Retired: services.retired}
+	if err := markServed(b, p, tree.Services, NewValues(tree, opts.Overrides), r.answers); err != nil {
+		return Tree{}, err
+	}
+	return tree, nil
 }
 
 // Answers returns p's given answers plus the derived defaults, keyed by foundation id; it errors as Render does.

@@ -185,7 +185,7 @@
 #            otherwise); those two have none
 chart: data-space-connector
 version: 10.16.0
-revision: 38
+revision: 39
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
@@ -1009,6 +1009,34 @@ rules:
       conflictMessage: "{{ .feature }} and {{ .other }} cannot be on together. Turn one of them off."
     message: "{{ .feature }} requires {{ .other }}, which is off. Turn {{ .other }} on, or {{ .feature }} off."
     doc: doc/config-tool/FEATURE_MODEL.md#the-feature-catalogue
+  # The services table: a row's credential type, an enabled seed without one, a route nothing registers (ADR 0046).
+  - id: service-credential-unknown
+    severity: error
+    stage: configuration
+    field: answers.access.policies.services
+    credentialType: {case: unknown}
+    message: >-
+      Service {{ .service }} requires {{ .type }}, which the data space does not define. Pick a credential type of
+      the data space, or add {{ .type }} to its credential types.
+    doc: doc/adr/0046-config-tool-protected-services.md#7-two-credential-errors-and-one-reference-warning
+  - id: service-credential-missing
+    severity: error
+    stage: configuration
+    field: answers.access.policies.services
+    credentialType: {case: missing}
+    message: >-
+      {{ .feature }} is on, but its service {{ .service }} has no credential: the data space does not define
+      {{ .type }}, so nothing would protect or expose it. Pick a credential type, delete the service, or turn
+      {{ .feature }} off.
+    doc: doc/adr/0046-config-tool-protected-services.md#7-two-credential-errors-and-one-reference-warning
+  - id: route-service-unregistered
+    severity: warning
+    stage: configuration
+    serviceReference: {}
+    message: >-
+      The route {{ .host }} {{ .uri }} checks credentials against verifier service {{ .service }}, which is not
+      registered, so every request to it fails. Register the service, or fix the route's discovery URL.
+    doc: doc/adr/0046-config-tool-protected-services.md#7-two-credential-errors-and-one-reference-warning
   - id: mongo-server-unset
     severity: error
     stage: infrastructure

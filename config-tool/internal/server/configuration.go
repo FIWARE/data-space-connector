@@ -137,18 +137,20 @@ func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, pagesResponse{Pages: nonNil(pages), NeedConfiguration: configuration.NeedConfiguration(pages)})
 }
 
-// loadedFor is what the loaded overrides of opts tell the pages: the paths a render with them keeps as loaded, and the
-// answer ids the markers could not derive. Zero without overrides.
+// loadedFor is what a render with opts tells the pages: the services table's rows and, with loaded overrides, the
+// paths kept as loaded and the answer ids the markers could not derive.
 func loadedFor(b model.Bundle, p profile.Profile, opts render.Options) (configuration.Loaded, error) {
-	res := opts.Overrides
-	if res == nil {
-		return configuration.Loaded{}, nil
-	}
 	tree, err := render.Render(b, p, opts)
 	if err != nil {
 		return configuration.Loaded{}, err
 	}
-	return configuration.Loaded{Pinned: render.PinnedPaths(tree, res), Underived: underivedOf(res.Report.Markers)}, nil
+	res := opts.Overrides
+	if res == nil {
+		return configuration.Loaded{Services: tree.Services}, nil
+	}
+	return configuration.Loaded{
+		Pinned: render.PinnedPaths(tree, res), Underived: underivedOf(res.Report.Markers), Services: tree.Services,
+	}, nil
 }
 
 // underivedOf is the union of the markers' underived answer ids, sorted.

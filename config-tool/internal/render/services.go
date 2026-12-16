@@ -86,6 +86,9 @@ type ServiceResult struct {
 	Status string `json:"status"`
 	// Off are the gating features that are off; set for ServiceGatedOff only.
 	Off []string `json:"off,omitempty"`
+	// Served marks a ServiceIncomplete seed the output serves anyway: a loaded registration of its id stays and a route
+	// on its own public host references it (ADR 0046, Decision 7).
+	Served bool `json:"served,omitempty"`
 }
 
 // Retired is a tool-written element of the loaded file that the render drops, because the table no longer writes
@@ -163,6 +166,51 @@ func ServiceReferences(routes []any, verifierHost string) []ServiceReference {
 		host, _ := route[routeHost].(string)
 		uri, _ := route[routeURI].(string)
 		out = append(out, ServiceReference{Host: host, URI: uri, Service: m[1]})
+	}
+	return out
+}
+
+// markServed sets Served on the incomplete seeds of results whose id the output registers and a route on the seed's
+// resolved public host references; a reference from another host (a consent or TPP route) exposes another route.
+func markServed(b model.Bundle, p profile.Profile, results []ServiceResult, v Values, answers map[string]any) error {
+	c, ok := b.Services()
+	if !ok || !slices.ContainsFunc(results, func(r ServiceResult) bool { return r.Status == ServiceIncomplete }) {
+		return nil
+	}
+	services, err := EffectiveServices(b, p)
+	if err != nil {
+		return err
+	}
+	registered := RegisteredServices(b, v)
+	routes, _ := v.Final(c.RoutesList).([]any)
+	verifier, _ := answers[c.VerifierHost].(string)
+	refs := ServiceReferences(routes, verifier)
+	for i, res := range results {
+		j := slices.IndexFunc(services, func(s Service) bool { return s.Row.ID == res.ID })
+		if res.Status != ServiceIncomplete || j < 0 || !registered[res.ID] {
+			continue
+		}
+		host, _ := answers[services[j].Row.PublicHost].(string)
+		results[i].Served = host != "" && slices.ContainsFunc(refs, func(r ServiceReference) bool {
+			return r.Service == res.ID && strings.EqualFold(r.Host, host)
+		})
+	}
+	return nil
+}
+
+// RegisteredServices are the ids of the verifier service registrations in v: their keys in b's lists table.
+func RegisteredServices(b model.Bundle, v Values) map[string]bool {
+	c, ok := b.Services()
+	if !ok {
+		return nil
+	}
+	l, _ := b.List(c.RegistrationList)
+	regs, _ := v.Final(c.RegistrationList).([]any)
+	out := map[string]bool{}
+	for _, e := range regs {
+		if id, ok := l.KeyOf(e); ok {
+			out[id] = true
+		}
 	}
 	return out
 }
