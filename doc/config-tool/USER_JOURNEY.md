@@ -315,11 +315,11 @@ targets included ([ADR 0044](../adr/0044-config-tool-feature-configuration.md),
 *Advanced* sits at the end of every page, collapsed by default, and its summary counts the chart keys it offers
 ([ADR 0047](../adr/0047-config-tool-overrides.md), [Hand overrides](FEATURE_MODEL.md#hand-overrides)). The rows are the
 feature's remaining keys: typed and described from the chart's schema, or from the chart's `values.yaml` below a
-subchart the schema leaves open. Keys the tool writes from an answer are not listed, and each key shows on one page
-only. A search box filters by path and description, and *only changed* hides the rows still at their default. Each
+subchart the schema leaves open. Keys the tool writes, and the maps and lists that contain them, are not listed;
+neither are secret keys, and each key shows on one page only. A search box filters by path and description, and *only changed* hides the rows still at their default. Each
 row shows its type, its default and, once set, its origin (*hand* or *loaded*) with *Remove*. Strings, numbers,
 booleans and enums get an input; objects and arrays take YAML. *Add a key* takes a path under the feature's keys plus
-a YAML value. A secret value is refused with "set it through a Secret reference". The footer says "Anything you set
+a YAML value; it, like the Expert editor, refuses a secret path with "set it through a Secret reference". The footer says "Anything you set
 here is kept exactly as typed and never re-rendered."
 
 An inherited field ([ADR 0045](../adr/0045-config-tool-inherited-fields.md),

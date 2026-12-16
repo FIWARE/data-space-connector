@@ -446,7 +446,9 @@ Four layers, each a separate pass so a failure says which one failed.
 
 **L1 — schema.** [`values.schema.json`](../../charts/data-space-connector/values.schema.json)
 (111 KiB, generated from `values.yaml`) as-is. Types, unknown keys, required fields. The chart
-already refuses a key that is not in `values.yaml`, so this is the same gate CI applies.
+already refuses a key that is not in `values.yaml`, so this is the same gate CI applies. The tool validates the
+composed values coalesced over `values.yaml`, against the copy embedded with the bundle; for a file whose header names
+another bundle the findings are warnings ([ADR 0047 §7](../adr/0047-config-tool-overrides.md#7-a-schema-per-bundle-validated-coalesced)).
 
 **L2 — cross-field rules**, the tool's own. The current ones, each from a documented failure:
 

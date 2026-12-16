@@ -58,6 +58,10 @@ cluster side.
 - Rendering, schema validation, dependency resolution and later install behave exactly as
   `helm` does, because they are `helm`. A chart-side change to templates or schema needs no
   change in the tool.
+  Amended by [ADR 0047 §7](0047-config-tool-overrides.md#7-a-schema-per-bundle-validated-coalesced): schema validation is the
+  tool's own `validate.Values` (`santhosh-tekuri/jsonschema/v6`) over values it coalesces with the bundle's embedded
+  chart schema and `values.yaml`, and by [§5](0047-config-tool-overrides.md#5-advanced-rows-come-from-the-core-not-from-a-form-library):
+  the *Advanced* section is typed rows flattened by the core, not a JSON-Schema form library.
 - One CI job cross-compiles five artifacts. macOS notarization and Windows signing become
   release-engineering work that has to be budgeted.
 - The GUI never becomes load-bearing: `dsc-config generate` produces the same file in CI, and a

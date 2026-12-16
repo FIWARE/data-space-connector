@@ -59,11 +59,17 @@ the profile ([ADR 0025](0025-config-tool-profile.md)).
 5. **The bundle** is the one for the header's chart version when there is one, and that version
    is back-derived into `target.chartVersion`. Otherwise the latest `data-space-connector` bundle
    is used, `target.chartVersion` stays unanswered, and the report says why.
+   Amended by [ADR 0047 §7](0047-config-tool-overrides.md#7-a-schema-per-bundle-validated-coalesced): the header's
+   `chartVersion` names a bundle, never the deployed chart, and `load.Report.HeaderChartVersion` keeps it as read so
+   the schema findings can pick their severity.
 6. **State.** `profile.Profile` is not changed (CT-4 extends it in parallel). The server keeps the
    latest load result, the `*roundtrip.Document` and the report, as the overrides layer; each
    load replaces it. CT-4's save records only its `source` (ADR 0025). The UI keeps the report in `AppState.loaded`, outside
    `answers`, and shows back-derived answers read-only; only `target.chartVersion` moves into
    `answers` today.
+   Amended by [ADR 0047 §1](0047-config-tool-overrides.md#1-one-layer-two-provenances): the server keeps an `overrides.Layer`
+   built from the load result, and `load.Result.Hand` lists the hand-made override paths, which pin like unknown keys
+   ([§2](0047-config-tool-overrides.md#2-hand-paths-pin-like-unknown-keys)).
 7. **The chart's values may sit under a wrapper key.** When Argo CD or an umbrella chart packages
    this chart as a dependency, its values sit under that chart's alias, e.g. `dsc:`. Rule paths
    are relative to a *root* mapping. Without `?root=` the load detects it: every mapping at most

@@ -35,6 +35,10 @@ existing file, `Merge`, `Write`) and is written atomically: a temporary file in 
 directory, renamed over the target, keeping its mode. CT-4 adds that plumbing; wiring it into `generate`
 waits for the render epic ([ADR 0025](0025-config-tool-profile.md)).
 
+Amended by [ADR 0047 §4](0047-config-tool-overrides.md#4-the-editors-save-is-a-replace): `Delete` (remove a mapping pair),
+`Splice` (copy a pair's bytes from another document) and `SetText` (write user-typed YAML under a key, re-indented
+only) are byte patches too, verified by re-parse like `Set`.
+
 The library choice of ADR 0019 is unchanged; this record only fixes how the library is used.
 
 ## Consequences
