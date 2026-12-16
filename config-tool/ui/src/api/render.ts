@@ -78,6 +78,8 @@ export interface Pin {
   foundation: string
   label: string
   stage: StageId | typeof NO_STAGE
+  /** Why a loaded table element the table no longer writes stays, e.g. a route still references it (ADR 0046). */
+  reason?: string
 }
 
 /** An unanswered derived answer whose resolved value changed, mirroring `render.DerivedChange`; null is unresolved. */
@@ -117,6 +119,14 @@ export interface Finding {
   doc: string
 }
 
+/** A tool-written table element of the loaded file the render drops, mirroring `render.Retired` (ADR 0046). */
+export interface Retired {
+  /** The verifier service id the element belonged to; '' when it names none. */
+  service: string
+  list: string
+  key: string
+}
+
 /** A mechanism none of whose targets rendered, mirroring `render.Withheld` (ADR 0035); `field`, `value` and
  *  `foreignKey` are set for a collision only, `conflict` for a conflict only. */
 export interface Withheld {
@@ -142,7 +152,7 @@ export interface RequiredSecret {
 /** Answer of POST /api/render; the groups are in bundle order and the first render diffs against an empty tree.
  *  Findings come with every render, also an unchanged one, and never fail it. */
 export interface RenderResult {
-  tree: { leaves: Leaf[]; withheld?: Withheld[]; truncated?: Record<string, number> }
+  tree: { leaves: Leaf[]; withheld?: Withheld[]; truncated?: Record<string, number>; retired?: Retired[] }
   diff: { groups: ChangeGroup[] }
   derived: AnswerDiff
   pins: Pin[]

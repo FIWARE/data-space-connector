@@ -32,3 +32,14 @@ export function answerLabelText(entry: AnswerLabel): string {
   const label = entry.label || entry.id
   return !isStageId(entry.stage) || entry.stage === StageId.Foundations ? label : stageLabelText(stageNumber(entry.stage), label)
 }
+
+/** Heading of the list of tool-written table elements the output drops (ADR 0046). */
+export const RETIRED_HEADING = 'Removed from the loaded file'
+/** What a retired element means for the user. */
+export const RETIRED_HINT =
+  'The services table wrote these routes and registrations into the loaded file and no longer produces them, so the generated file leaves them out.'
+
+/** One retired element: its list and key, and the service it belonged to when known. */
+export function retiredText(list: string, key: string, service: string): string {
+  return service ? `${service}: ${list} ${key}` : `${list} ${key}`
+}

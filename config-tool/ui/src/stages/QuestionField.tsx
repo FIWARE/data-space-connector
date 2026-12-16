@@ -14,6 +14,7 @@ import { infraContext, sourceValue } from '../state/infrastructure'
 import { answerFieldId, fieldElementId, sourceFieldId } from '../state/openQuestions'
 import { stageNumber } from '../state/stageIds'
 import { PINNED_BADGE } from './Foundations'
+import { ServicesTable } from './ServicesTable'
 import {
   aboutText,
   ADD_ENTRY,
@@ -209,6 +210,8 @@ export function QuestionField({ question: q, page }: { question: Question; page?
   const underived = page?.underived.includes(q.answerId) ?? false
   const describedBy = [error && `${id}-error`, `${id}-help`].filter(Boolean).join(' ')
   const hint = defaultText(q.default)
+
+  if (q.type === 'serviceTable' && q.services) return <ServicesTable question={q} offer={q.services} page={page} error={error} />
 
   const labelled = q.type === 'bool' || q.type === 'enum' || q.type === 'stringList'
   const notes = (

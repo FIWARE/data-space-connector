@@ -2,10 +2,55 @@
 import { api } from './client'
 import type { FoundationOption, TargetRef } from './foundations'
 import type { Profile } from './profile'
-import type { KnownAnswerLabel } from './render'
+import type { AnswerLabel, KnownAnswerLabel } from './render'
 
 /** A question's declared type, mirroring `model.QuestionType`. */
-export type QuestionType = 'string' | 'url' | 'bool' | 'number' | 'integer' | 'enum' | 'stringList' | 'secretRef'
+export type QuestionType = 'string' | 'url' | 'bool' | 'number' | 'integer' | 'enum' | 'stringList' | 'secretRef' | 'serviceTable'
+
+/** One credential a scope requires, in stored answer form; unset fields take their defaults (ADR 0046). */
+export interface ServiceCredential {
+  type: string
+  format?: string
+  query?: string
+  issuers?: string
+}
+
+/** One verifier scope of a service row. */
+export interface ServiceScope {
+  name: string
+  credentials: ServiceCredential[]
+}
+
+/** One row of the services table in stored answer form; a removed seed holds only `id` and `removed`. */
+export interface ServiceRowAnswer {
+  id: string
+  feature?: string
+  /** The in-cluster address; `port` is unset while a draft lacks it. */
+  address?: { host: string; port?: number; path?: string }
+  /** The public path, `/*` when unset. */
+  path?: string
+  /** The id of the allowed `host.*` foundation the row is served on. */
+  publicHost?: string
+  scopes?: ServiceScope[]
+  removed?: boolean
+}
+
+/** An allowed public host; `seed` is the id of the seed that reserves it, '' when none does. */
+export interface ServiceHost extends AnswerLabel {
+  seed: string
+}
+
+/** What a serviceTable field offers, mirroring the server's `servicesBody`. */
+export interface ServicesOffer {
+  /** The feature an own row needs on. */
+  ownFeature: string
+  /** The answer whose types are the only credential types offered. */
+  credentialTypes: AnswerLabel
+  hosts: ServiceHost[]
+  seeds: { feature: string; row: ServiceRowAnswer }[]
+  formats: string[]
+  issuers: string[]
+}
 
 /** One Stage 6 field, mirroring the server's `featureQuestionBody`; `default` is the chart default, never an answer. */
 export interface Question {
@@ -23,6 +68,8 @@ export interface Question {
   renders: TargetRef[]
   /** The foundation the field follows until overridden (ADR 0045); null for none. */
   inheritsFrom: KnownAnswerLabel | null
+  /** Set on a serviceTable question only. */
+  services?: ServicesOffer
 }
 
 /** One feature's page definition in catalogue order; `questions` is empty while it has nothing to configure yet. */
@@ -60,12 +107,26 @@ export interface Page {
   overridden: string[]
   missing: string[]
   status: PageStatus
+  /** The effective rows of the page's services table as the render handled them; unset without a table. */
+  services?: ServiceRowState[]
+}
+
+/** What the render did with one effective row, mirroring `configuration.ServiceRow`. */
+export interface ServiceRowState {
+  id: string
+  feature: string
+  kind: 'seeded' | 'edited' | 'own'
+  status: 'rendered' | 'kept' | 'gatedOff' | 'incomplete' | 'unready'
+  /** The features whose being off gates the row. */
+  off?: string[]
 }
 
 /** Answer of POST /api/configuration; `pages` are in dependency order. */
 export interface PagesResult {
   pages: Page[]
   needConfiguration: number
+  /** Each allowed public host of the services table resolved over the answers; '' while unresolved. */
+  serviceHosts?: Record<string, string>
 }
 
 /** GET /api/configuration for chart@version; an empty version means the latest. 404 arrives as ApiError. */

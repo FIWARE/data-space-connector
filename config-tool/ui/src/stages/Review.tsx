@@ -11,7 +11,7 @@ import { AnswerList } from './DerivedAnswers'
 import { EntryTable, Overrides } from './Overrides'
 import { FeatureConfiguration } from './FeatureConfiguration'
 import { Findings } from './Findings'
-import { Pins } from './Pins'
+import { Pins, RetiredElements } from './Pins'
 import { Placeholder } from './Placeholder'
 import { RoleChanges } from './RoleChanges'
 import { TirCheckSummary } from './TirCheck'
@@ -198,6 +198,7 @@ function Rendered() {
     <>
       <Findings findings={result?.findings ?? []} />
       <Pins pins={result?.pins ?? []} error={error} />
+      <RetiredElements retired={result?.tree.retired ?? []} />
     </>
   )
 }
