@@ -131,12 +131,28 @@ Acceptance (ticket #143):
    - Where the schema describes a key, the row comes from the schema.
    - Below an open subchart key, the rows come from the leaves of the chart's `values.yaml`: the type is inferred from
      the default, and the description is the comment above the key with `# --` stripped.
-   - A free *Add a key* row takes a path under the feature's keys plus a YAML value.
+   - A free *Add a key* row takes a path under the feature's keys plus a YAML value. A path that overlaps a written
+     path (Decision 6) is refused with `owned-key`, which points to the Expert editor.
+   - A typed row (string, number, boolean, enum) stores the value through `Doc.Set`. An `object`/`array` row and
+     *Add a key* store the typed YAML **as text**: `Doc.SetText` (Step 2) splices the user's bytes under the key,
+     re-indented only, so comments, quoting, flow style and key order stay as typed. The footer "kept exactly as
+     typed" holds for both: a scalar input has no YAML text to keep.
+   - A `Set`/`SetText` whose result equals the layer's current value changes no bytes. It still records a hand path,
+     because the user asked to keep that value, unless the path already is a hand path or a live loaded override
+     (its origin stays). This is what pins an owned loaded leaf the user confirms (a conflict, Decision 2).
    - Two thirds of the feature keys have no schema, and a Go table test can check the flattening. A JSON-Schema form
      renderer would cover neither, so the UI renders typed rows itself. ADR 0047 records this deviation from
      TECH_STACK.md, and the step updates the TECH_STACK row.
 6. **Which keys a page lists.** These are the leaves under the feature's `keys`, minus:
-   - every path a foundation or question target writes (those have their own fields);
+   - every path the tool writes and everything that overlaps one: a row is dropped when its path equals a written
+     path, lies below one, or is an ancestor of one. Written paths are the targets of every foundation, question and
+     feature `renders` entry, every list in the bundle's `lists:` table (`scorpio.additionalEnvVars`,
+     `vc-operator.extraEnvVars`, the vcverifier `additionalVolumes`, ...), the lists `each` targets walk, and the
+     protected-service lists (`decentralizedIam.odrlAuthorization.apisix.routes`, the verifier
+     `registration.services`). The render composes those lists element by element, so an `array` row for one would
+     make the whole list a hand path, pin it (Decision 2) and silently drop the rendered elements. They have their
+     own fields; the Expert editor still shows them, marked owned. An open map (`object` row) that contains a written
+     path is not offered as one YAML value; its other known children are listed as rows instead;
    - keys under a narrower `keys` entry of another feature, so each key shows on one page only;
    - keys the secret guard refuses (Decision 8).
 7. **Schema per bundle, validated coalesced.**
@@ -147,19 +163,29 @@ Acceptance (ticket #143):
      README section and the sync target say so.
    - `make chart-sync` also writes `model/<v>/chart/VERSION`, the `version:` of the copied `Chart.yaml`. This is the
      only chart version the embedded schema represents, and every validate result names it.
-   - Schema errors block generate only when the file targets that version. The targeted version is the loaded file's
-     header `chartVersion` when it has one. Otherwise it is `chart/VERSION`, because a new file is generated for the
-     chart this binary ships with. The profile's `target.chartVersion` names the *bundle* (10.16.0), which serves a
-     range of chart versions, so it cannot be used here.
-   - On a mismatch, the schema findings are downgraded to warnings and carry the note "validated against chart
-     <VERSION>; this file targets <header version>". A key that the older or newer chart accepts therefore never
-     blocks, and one that it refuses is still shown.
+   - **The header's `chartVersion` keeps its one meaning: a bundle version.** `load.chooseBundle` matches it against
+     `b.Version` and ADR 0024 back-derives it into `target.chartVersion`, so it names the bundle (10.16.0), never the
+     deployed chart. US-7.1 writes `target.chartVersion` there, so a generated file reopens with its own bundle.
+     ADR 0047 states this and that the field name is kept for compatibility. No code compares it with
+     `chart/VERSION`.
+   - Each bundle validates against its own `chart/`, so severity follows how the bundle was chosen
+     (`load.Report.ChartVersionFrom`):
+     - **blocking** when the file's own bundle validates it: the header named a bundle this binary ships
+       (`FromHeader`, which includes every file this binary generated and the user reopened), the file has no header
+       or a header without `chartVersion` (a hand-written file, treated as written for the chart this binary ships),
+       or there is no loaded file (a new profile, whose bundle comes from `target.chartVersion`);
+     - **warning** when the header names a bundle this binary does not ship (`FromLatest` with a header version, the
+       `noteNoBundle` case). The findings carry the note "validated against chart <VERSION> (bundle <used>); this
+       file names bundle <header version>, which this version of the tool does not ship". A key that the other chart
+       accepts therefore never blocks, and one that this chart refuses is still shown.
+   - `validate` stays severity-free. The caller (render response and CLI) picks the severity from the load report.
    - Trust-anchor (`model/1.3.6/chart/`) ships `values.yaml` only.
    - `validate.Values` validates the composed values deep-merged over the embedded `values.yaml` defaults, where `null`
      deletes a key as in Helm, because Helm validates coalesced values. Each error carries its path and its line in
      the composed file.
-   - The render response and the CLI append these errors as error findings (field `overrides.<path>`, stage
-     `review`), so `check.Blocking` stops generate. On a chart-version mismatch (above) they are appended as warnings.
+   - The render response and the CLI append these errors as findings (field `overrides.<path>`, stage `review`) with
+     the severity above, through one core function (`overrides.Findings`, Step 4), so `check.Blocking` stops
+     generate whenever the file's own bundle validated it.
 8. **No secret value through the hatch.** The bundle gains `overrideGuard`. It matches a leaf's final segment, or its
    whole path through a glob (`*` one segment, `**` any number, `[*]` any list element), because a final segment
    alone cannot tell IdentityHub's `superuser.key` from a Secret reference's `key:`.
@@ -185,7 +211,8 @@ Acceptance (ticket #143):
 9. **Typed refusals.** Every refusal is a `RefusalError{Path, Reason}`. `Reason` is a stable code:
    - `alias-path` (from `ErrAliasPath`), `merge-key` (a `<<` value or an inherited key), `duplicate-key` (a new
      duplicate in the editor text), `unsupported-scalar` (`ErrUnsupportedScalar`), `anchor-in-use`, `not-mapping`;
-   - `invalid-yaml`, `multi-document`, `secret-key`, `outside-feature`, `schema`.
+   - `invalid-yaml`, `multi-document`, `secret-key`, `outside-feature`, `owned-key` (an Advanced path overlapping a
+     written path, Decision 6), `flow-context` (`SetText` of a multi-line value into a flow mapping), `schema`.
    - The server maps a refusal to 422 with `{path, reason, message}`, and the UI shows a sentence per code.
 10. **Persistence.** ADR 0025 holds: the profile never copies overrides. Hand overrides live in the layer and persist
     through the written values file (US-7.1). A reopened file brings them back as `loaded` overrides, and an edited
@@ -199,7 +226,9 @@ Acceptance (ticket #143):
 ### Step 1: ADR 0047 and the design docs
 Record the decisions before any code.
 - `doc/adr/0047-config-tool-overrides.md`, in the format of 0046: Context, Decision (the ten decisions above), and
-  Consequences (US-7.1 writes `Compose`'s output; US-9.4 resolves conflicts; the deviation from a form library).
+  Consequences (US-7.1 writes `Compose`'s output and puts the *bundle* version in the header's `chartVersion`, the
+  meaning ADR 0024 gave it; US-9.4 resolves conflicts; the deviation from a form library; Advanced YAML values are
+  kept as typed through `SetText`).
   Add it to the index in `doc/adr/README.md`.
 - `doc/config-tool/FEATURE_MODEL.md` § *Round-trip and provenance*: one paragraph on hand overrides (two
   provenances, `Compose`, `Replace` semantics, the refusals).
@@ -228,11 +257,22 @@ Everything later relies on this. It lives in `config-tool/internal/roundtrip/` o
   with the bytes of the same pair in `from`, or inserts them where `from` has them when `d` lacks the key. This is
   `Replace`'s restore of an old-layer unit. It refuses with `ErrAliasPath` / `ErrMergeKey` like `Delete`, and is
   verified by re-parse.
+- `func (d *Document) SetText(p Path, value []byte) error` writes YAML text the user typed as the value at `p`
+  (Advanced `object`/`array` rows and *Add a key*, Decision 5). The text must parse as one node. A one-line scalar or
+  flow value goes on the key line. Anything else becomes a block under the key, every line re-indented to the key's
+  child indentation and converted to the document's line separator, and nothing else changed, so comments, quoting,
+  flow style and key order stay as typed. Missing parent mappings are created like `Set` does. In a flow-mapping
+  parent a multi-line value is refused with a new `ErrFlowContext`; alias and `<<` paths are refused like `Set`. The
+  result is verified by re-parse: the node at `p` must decode equal to `value`. Equal bytes make no edit.
 - `func PairSpan(d *Document, p Path) ([]byte, bool)` returns those bytes, so `Replace` compares units by span.
 - `func DuplicateKeys(d *Document) []Path` returns the paths with more than one key in the same mapping. It reuses
   `walkPairs` / `shadowingKey`, so `Replace` can refuse a duplicate the user introduced (Decision 9).
 - Tests, table-driven:
   - `Delete` over the fixtures (block, flow, CRLF, BOM, no trailing newline, anchors, merge keys).
+  - `SetText`: a map with a comment, a single-quoted scalar and keys out of order lands byte for byte (only
+    re-indented) under a nested key, both replacing a value and creating the key; a flow list stays on the key line;
+    a CRLF document gets CRLF lines; a multi-line value into a flow mapping is `ErrFlowContext`; text with two
+    documents or invalid YAML is refused.
   - A corpus test: for every file in the corpus, delete every top-level key in turn, then check that `Write` re-parses,
     that the key is gone, and that every other top-level key's bytes are unchanged.
 - Acceptance: `go test ./internal/roundtrip/...` and `make lint` pass.
@@ -244,7 +284,8 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
   report, the set of live loaded override paths (Decision 1) and the ordered hand paths. It is a value with clone
   semantics: every mutator returns a new `Layer`, so a refused edit leaves the old one intact.
 - `Set(path roundtrip.Path, value any) (Layer, error)` calls `Doc.Set(root+path)`, records `hand`, and maps roundtrip
-  errors to `RefusalError`.
+  errors to `RefusalError`. `SetText(path, text []byte)` does the same through `Doc.SetText` (Decision 5). Both
+  follow Decision 5's rule for a value equal to the current one.
 - `Remove(path) (Layer, error)`:
   - A hand edit over a loaded value restores that entry verbatim with `Doc.Splice(root+path, original)`. Scalars and
     blocks alike come back with their quoting, number style and comments. A path through an alias or `<<` is refused
@@ -289,6 +330,11 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     - Change a foundation answer (e.g. `domain.base`) and re-render: the key is still there with its bytes.
     - `List` shows it as `hand`.
   - A hand `Set` on an owned leaf is pinned: the composed output keeps the hand value, and `Conflict` is true.
+  - `SetText` of a map with a comment and a single-quoted value: `Compose` carries those bytes verbatim (re-indented
+    only), and `List` shows one `hand` override.
+  - A value equal to the current one, one row each: on a key the layer lacks (bytes added, hand); on a loaded owned
+    leaf (no bytes change, now a hand path and a conflict); on a live loaded override (no change, stays `loaded`); on
+    a hand path (no change).
   - **Acceptance 2 (the editor's path over the corpus, with a real render):** for every corpus file of the DSC chart,
     `load` back-derives the answers, then render, `FromLoad` → `Compose`. Same style as
     `internal/load/corpus_test.go`. Three variants per file:
@@ -328,9 +374,11 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
   then be built from the embedded FS (`ReadChartKeys(fs.Sub(...))`) as well.
 - Replace the `internal/validate` stub (no HTTP):
   - Signature: `Values(chart fs.FS, composed []byte, root roundtrip.Path) (Result, error)`, where
-    `Result{SchemaVersion string, Errors []Error}` names the `chart/VERSION` it validated against. The caller compares
-    it with the file's header `chartVersion` and picks error or warning severity (Decision 7); `validate` stays
-    severity-free.
+    `Result{SchemaVersion string, Errors []Error}` names the `chart/VERSION` it validated against, for the note.
+    `validate` stays severity-free.
+  - `overrides.Findings(res validate.Result, rep *load.Report, bundle string) []check.Finding` turns the errors into
+    findings and picks the severity from `rep.ChartVersionFrom` and the header version (Decision 7; `rep` is nil for
+    a new profile). The render response and the CLI both call it, so the rule lives in one place.
   - Coalesce the composed values over `values.yaml`. `null` deletes, and maps merge recursively.
   - Convert through `sigs.k8s.io/yaml` to JSON form and validate with `github.com/santhosh-tekuri/jsonschema/v6`
     (draft-07, compiled once per chart FS and cached).
@@ -348,9 +396,13 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     its set, an unknown key under a closed object (`identityhub.nosuchkey`).
   - `null` deletes a default without a false `required` error.
   - **Acceptance 3** at core level: a hand `Set` of an invalid value composes, and `validate.Values` reports it.
-  - Chart version, one row each: a file without a header and a file whose header names `chart/VERSION` get blocking
-    errors; a file whose header names another version gets the same findings as warnings with the version note.
-    The test reads `chart/VERSION` instead of hard-coding it.
+  - Severity (`overrides.Findings`), one row each, all with the same invalid value:
+    - a file generated by this binary and reopened (header `chartVersion` = the bundle version, read from the bundle,
+      not hard-coded): `FromHeader`, blocking errors;
+    - a file without a header, and one with a header but no `chartVersion`: blocking errors;
+    - no loaded file (a new profile): blocking errors;
+    - a header naming a bundle this binary does not ship (e.g. `9.0.0`): the same findings as warnings, with the note
+      naming `chart/VERSION` (read from the embedded FS), the bundle used and the header version.
   - A test in `internal/model` fails ("run make chart-sync") when `chart/VERSION` differs from the chart's
     `Chart.yaml` `version:`.
 
@@ -363,9 +415,11 @@ New core package. `Fields(b model.Bundle, chart fs.FS, feature string, v render.
   leaves.
 - Descriptions are the schema `description`. Below open subcharts they are the `values.yaml` comment block above the
   key, with `# --` and `# @schema` lines stripped.
-- Exclude the targets of every foundation, question and render in `b.CompiledFoundations()` and in feature `renders`,
-  plus narrower `keys` of other features and guarded secret keys. Factor the "paths the tool writes" set out of
-  `model/coverage.go` if one already exists there; do not write a second walker.
+- Exclude every row that overlaps a written path (equal, below or ancestor; Decision 6): the targets of every
+  foundation, question and render in `b.CompiledFoundations()` and in feature `renders`, the lists of `b.Lists`, the
+  lists `each` targets walk and the protected-service lists. Also exclude narrower `keys` of other features and
+  guarded secret keys. Factor the "paths the tool writes" set out of `model/coverage.go` if one already exists there;
+  do not write a second walker. Export it as `Owned(b, path) bool`, which *Add a key* (`owned-key`) also uses.
 - `Field.Value` is `render.Values.Final(path)` when set, else nil (the default stays shown, never pre-filled).
 - Also `Count(b, chart, feature) int` for the collapsed summary "Advanced (N chart keys)".
 - Tests, table-driven:
@@ -373,6 +427,9 @@ New core package. `Fields(b model.Bundle, chart fs.FS, feature string, v render.
   - `scorpio` rows come from `values.yaml` with inferred types.
   - `access.policies` excludes `apisix.routes`, which belongs to `data.external`.
   - No row is a question target, and none is a guarded secret key.
+  - Rendered lists are not editable rows: `scorpio.additionalEnvVars`, `vc-operator.extraEnvVars` and
+    `decentralizedIam.odrlAuthorization.apisix.routes` (and no ancestor map of them as one `object` row), while
+    their sibling keys still are. `Owned` is true for each, so *Add a key* there is refused with `owned-key`.
   - Trust-anchor features work with `values.yaml` only.
 
 ### Step 6: server API and CLI wiring
@@ -384,7 +441,8 @@ In `config-tool/internal/server/` and `internal/cli/`:
 - New endpoints (token-guarded like the rest; none of them writes a file or touches a cluster):
   - `GET /api/advanced?feature=&chart=&version=` returns the rows from Step 5, plus `count`. The body carries the
     session profile, as `POST /api/configuration` does; if a GET cannot carry it, make it `POST /api/advanced`.
-  - `POST /api/overrides` takes `{path, value}` or `{path, yaml}`. It checks `validate.Field` first, then `Layer.Set`.
+  - `POST /api/overrides` takes `{path, value}` (`Layer.Set`) or `{path, yaml}` (`Layer.SetText`, bytes kept as
+    typed). It checks `advanced.Owned` (`owned-key`) and `validate.Field` first.
   - `DELETE /api/overrides?path=` calls `Layer.Remove`.
   - `GET /api/overrides` returns `List` with origins and conflicts.
   - `POST /api/expert` takes `{profile, scan?}` and returns `{text, sha256, owned: [{path, line}], findings}`, where
@@ -392,7 +450,7 @@ In `config-tool/internal/server/` and `internal/cli/`:
   - `PUT /api/expert` takes `{profile, text, baseSha256}`. It recomposes; a mismatching `baseSha256` gets 409 with the
     fresh text. Otherwise it calls `Replace` and returns the `ReplaceReport`.
   - A `RefusalError` becomes 422 with `{path, reason, message}`.
-- `POST /api/render` appends the validate errors as findings (Decision 7), so Review and the footer block generate.
+- `POST /api/render` appends `overrides.Findings` (Decision 7), so Review and the footer block generate.
 - `POST /api/validate` calls `validate.Values` on the posted text against the session chart.
 - `PUT /api/profile` adds the hand-override note (Decision 10). Next to the existing `note*` constants in
   `server/profile.go`, add the count-only note "%d hand-made overrides live only in this session until the values file
