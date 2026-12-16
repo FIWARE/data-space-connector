@@ -73,6 +73,27 @@ const (
 	CredentialRef = "credential"
 )
 
+// The APISIX route fields that name a route's verifier service: its openid-connect plugin's discovery URL.
+const (
+	RoutePlugins        = "plugins"
+	OpenIDConnectPlugin = "openid-connect"
+	DiscoveryField      = "discovery"
+	// discoveryScheme starts every discovery URL; the verifier serves it over TLS.
+	discoveryScheme = "https://"
+	// ProxyRewritePlugin maps the discovery route onto the verifier's discovery path; RewriteURIField holds it.
+	ProxyRewritePlugin = "proxy-rewrite"
+	RewriteURIField    = "uri"
+)
+
+// The verifier's discovery path of a service, DiscoveryPathPrefix + id + DiscoveryPathSuffix. The bundle's
+// discovery templates must spell it so, since render.ServiceReferences parses a route's service out of it.
+const (
+	DiscoveryPathPrefix = "/services/"
+	DiscoveryPathSuffix = "/.well-known/openid-configuration"
+	// discoveryIDRef is the row field the path carries as the service id.
+	discoveryIDRef = "row.id"
+)
+
 // Composition keys Go fills in: the registration's scopes, a scope's credentials and its dcql queries.
 const (
 	OidcScopesKey  = "oidcScopes"
@@ -113,7 +134,9 @@ type ProtectedServices struct {
 	// HostList is the APISIX ingress host list each Hosts entry writes one host of.
 	HostList string `yaml:"hostList"`
 	// Hosts are the host foundations a row may take as its publicHost.
-	Hosts        []string            `yaml:"hosts"`
+	Hosts []string `yaml:"hosts"`
+	// VerifierHost is the answer whose value is the host of the protected route's discovery URL.
+	VerifierHost string              `yaml:"verifierHost"`
 	Routes       ServiceRoutes       `yaml:"routes"`
 	Registration ServiceRegistration `yaml:"registration"`
 	// Scope, Credential and Query compose into a registration's oidcScopes.<name>, .credentials[] and
@@ -147,8 +170,10 @@ type ServiceRegistration struct {
 type CompiledServices struct {
 	Answer, OwnFeature string
 	Hosts              []string
-	RoutesList         roundtrip.Path
-	RegistrationList   roundtrip.Path
+	// VerifierHost is the answer that holds the host of every discovery URL; a route references a service through it.
+	VerifierHost     string
+	RoutesList       roundtrip.Path
+	RegistrationList roundtrip.Path
 	// RegistrationSwitch is written true whenever a registration element renders; nothing else writes it.
 	RegistrationSwitch roundtrip.Path
 	Discovery          ServiceTemplate
@@ -577,7 +602,7 @@ func compileServices(b *Bundle) error {
 }
 
 func compileProtectedServices(ps ProtectedServices, b *Bundle) (CompiledServices, error) {
-	c := CompiledServices{Answer: ps.Answer, OwnFeature: ps.OwnFeature, Hosts: ps.Hosts}
+	c := CompiledServices{Answer: ps.Answer, OwnFeature: ps.OwnFeature, Hosts: ps.Hosts, VerifierHost: ps.VerifierHost}
 	if ps.Answer == "" {
 		return c, fmt.Errorf("answer is missing")
 	}
@@ -669,6 +694,9 @@ func compileProtectedServices(ps ProtectedServices, b *Bundle) (CompiledServices
 		return c, err
 	}
 	c.Refs = sortedSet(refs)
+	if err := checkVerifierHost(ps); err != nil {
+		return c, err
+	}
 	if c.Seeds, err = compileSeeds(ps.Seeds, b); err != nil {
 		return c, err
 	}
@@ -862,6 +890,65 @@ func parseServiceTemplate(name, s string, allowed []string, refs map[string]bool
 		}
 	}
 	return t, nil
+}
+
+// checkVerifierHost wants the protected route's discovery template to be https://{{ .<verifierHost> }} plus the
+// discovery path, and the discovery route's rewrite to be that path, since render.ServiceReferences parses both.
+func checkVerifierHost(ps ProtectedServices) error {
+	if ps.VerifierHost == "" {
+		return fmt.Errorf("verifierHost is missing")
+	}
+	want := fmt.Sprintf("https://{{ .%s }}%s{{ .%s }}%s, the verifierHost and discovery path",
+		ps.VerifierHost, DiscoveryPathPrefix, discoveryIDRef, DiscoveryPathSuffix)
+	nodes, name, err := routeTemplate(ps.Routes.Protected, "protected", OpenIDConnectPlugin, DiscoveryField)
+	if err != nil {
+		return err
+	}
+	if len(nodes) < 2 {
+		return fmt.Errorf("%s: want %s", name, want)
+	}
+	scheme, ok1 := nodes[0].(*parse.TextNode)
+	host, ok2 := nodes[1].(*parse.ActionNode)
+	if !ok1 || !ok2 || string(scheme.Text) != discoveryScheme || fieldOf(host) == nil ||
+		strings.Join(fieldOf(host).Ident, ".") != ps.VerifierHost || !isDiscoveryPath(nodes[2:]) {
+		return fmt.Errorf("%s: want %s", name, want)
+	}
+	nodes, name, err = routeTemplate(ps.Routes.Discovery, "discovery", ProxyRewritePlugin, RewriteURIField)
+	if err != nil {
+		return err
+	}
+	if !isDiscoveryPath(nodes) {
+		return fmt.Errorf("%s: want %s{{ .%s }}%s, the discovery path", name, DiscoveryPathPrefix, discoveryIDRef, DiscoveryPathSuffix)
+	}
+	return nil
+}
+
+// routeTemplate parses the string at plugins.<plugin>.<field> of the kind route template and returns its nodes and name.
+func routeTemplate(route map[string]any, kind, plugin, field string) ([]parse.Node, string, error) {
+	plugins, _ := route[RoutePlugins].(map[string]any)
+	p, _ := plugins[plugin].(map[string]any)
+	src, _ := p[field].(string)
+	name := fmt.Sprintf("routes.%s.%s.%s.%s", kind, RoutePlugins, plugin, field)
+	if src == "" {
+		return nil, name, fmt.Errorf("%s is missing", name)
+	}
+	t, err := parseServiceTemplate(name, src, rowFields, map[string]bool{})
+	if err != nil {
+		return nil, name, err
+	}
+	return t.Root.Nodes, name, nil
+}
+
+// isDiscoveryPath reports whether nodes are exactly DiscoveryPathPrefix, {{ .row.id }}, DiscoveryPathSuffix.
+func isDiscoveryPath(nodes []parse.Node) bool {
+	if len(nodes) != 3 {
+		return false
+	}
+	prefix, ok1 := nodes[0].(*parse.TextNode)
+	id, ok2 := nodes[1].(*parse.ActionNode)
+	suffix, ok3 := nodes[2].(*parse.TextNode)
+	return ok1 && ok2 && ok3 && string(prefix.Text) == DiscoveryPathPrefix && string(suffix.Text) == DiscoveryPathSuffix &&
+		fieldOf(id) != nil && strings.Join(fieldOf(id).Ident, ".") == discoveryIDRef
 }
 
 // funcField returns the field of an action that is exactly {{ fn .a.b }}; nil otherwise.

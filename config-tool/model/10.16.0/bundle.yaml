@@ -1359,6 +1359,9 @@ lists:
 #   answer, ownFeature  the serviceTable question, and the feature that gates every row no seed owns
 #   hostList, hosts     the APISIX ingress host list, and the host foundations writing one of its hosts that a row may
 #                       take as publicHost; a seed's host is reserved to it until the seed is removed
+#   verifierHost        the answer that is the URL host of the protected route's discovery template; a kept route
+#                       references a verifier service through a discovery URL on that host; the URL's path, and the
+#                       discovery route's proxy-rewrite uri, must be /services/{{ .row.id }}/.well-known/openid-configuration
 #   routes, registration  element templates per row, written into lists the lists table declares; registration.enabled
 #                       is the verifier's registration switch, written true whenever a registration renders
 #   scope, credential, issuers, query  compose into the registration's oidcScopes.<name>, its credentials (issuers
@@ -1374,6 +1377,7 @@ protectedServices:
   hostList: decentralizedIam.odrlAuthorization.apisix.ingress.hosts
   # The free APISIX hosts a row may take; every other host already serves routes outside the table (US-5.7 adds more).
   hosts: [host.dataService, host.tmfApi, host.contractManagement]
+  verifierHost: host.verifier
   routes:
     list: decentralizedIam.odrlAuthorization.apisix.routes
     # The verifier serves each service's discovery document; the route maps it onto the host's well-known path.

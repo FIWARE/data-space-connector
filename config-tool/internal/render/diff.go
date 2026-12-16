@@ -103,10 +103,14 @@ func Diff(b model.Bundle, prev, next Tree) TreeDiff {
 		}
 	}
 	for _, e := range pinned {
+		if !e.hasRendered && rendersKey(next, e) {
+			// A kept duplicate of a key the render writes elsewhere in the list; that element carries the change.
+			continue
+		}
 		was, wasOK := e.renderedIn(b, prev, before)
-		if !wasOK || !reflect.DeepEqual(was, e.rendered) {
+		if wasOK != e.hasRendered || wasOK && !reflect.DeepEqual(was, e.rendered) {
 			add(e.foundation, Change{Path: e.list.Path, Element: e.list.KeyName() + elementKeySep + e.key, Status: StatusPinned,
-				Before: was, HasBefore: wasOK, After: e.rendered, HasAfter: true, Kept: e.kept, HasKept: true})
+				Before: was, HasBefore: wasOK, After: e.rendered, HasAfter: e.hasRendered, Kept: e.kept, HasKept: true})
 		}
 	}
 	for _, p := range before {
@@ -162,19 +166,28 @@ func rendered(l Leaf, ok bool) (any, bool) {
 const elementKeySep = "="
 
 // pinnedElement is an owned keyed element the loaded file holds with other content, reported as one change.
+// hasRendered is false for a services-table element the render no longer writes but keeps as loaded.
 type pinnedElement struct {
-	list       model.CompiledList
-	at         roundtrip.Path
-	key        string
-	foundation string
-	rendered   any
-	kept       any
+	list        model.CompiledList
+	at          roundtrip.Path
+	key         string
+	foundation  string
+	rendered    any
+	hasRendered bool
+	kept        any
 }
 
 // pinnedElementOf returns the entry of pinned for l's element, adding it on its first leaf; nil when l is not a leaf
-// of a pinned owned element.
+// of a pinned owned element or of a pinned or kept-loaded services-table element.
 func pinnedElementOf(b model.Bundle, l Leaf, pinned *[]*pinnedElement) *pinnedElement {
-	if !l.Provenance.Pinned || l.Provenance.Element == "" || l.Provenance.Origin != "" {
+	foundation, rendered, hasRendered := l.Provenance.Foundation, l.Provenance.Rendered, true
+	if t := l.Provenance.table; t != nil {
+		// A table leaf carries its own rendered value for Pins; the whole element comes from the table.
+		if !t.whole() {
+			return nil
+		}
+		foundation, rendered, hasRendered = t.foundation, t.rendered, t.state == tablePinned
+	} else if !l.Provenance.Pinned || l.Provenance.Element == "" || l.Provenance.Origin != "" {
 		return nil
 	}
 	list, at, ok := elementOf(b, l.Path)
@@ -186,7 +199,7 @@ func pinnedElementOf(b model.Bundle, l Leaf, pinned *[]*pinnedElement) *pinnedEl
 			return e
 		}
 	}
-	e := &pinnedElement{list: list, at: at, key: l.Provenance.Element, foundation: l.Provenance.Foundation, rendered: l.Provenance.Rendered}
+	e := &pinnedElement{list: list, at: at, key: l.Provenance.Element, foundation: foundation, rendered: rendered, hasRendered: hasRendered}
 	*pinned = append(*pinned, e)
 	return e
 }
@@ -194,23 +207,42 @@ func pinnedElementOf(b model.Bundle, l Leaf, pinned *[]*pinnedElement) *pinnedEl
 // renderedIn is what prev rendered for e's element, wherever it sat in the list, and drops its leaves from before so
 // they are not reported as removed; false when prev has no such element.
 func (e *pinnedElement) renderedIn(b model.Bundle, prev Tree, before map[string]Leaf) (any, bool) {
-	var was any
-	found := false
+	var pieces, whole any
+	hasPieces, hasWhole := false, false
 	for _, l := range prev.Leaves {
 		list, at, ok := elementOf(b, l.Path)
-		if !ok || !slices.Equal(list.Path, e.list.Path) || l.Provenance.Element != e.key || l.Provenance.Origin != "" {
+		t := l.Provenance.table
+		if !ok || !slices.Equal(list.Path, e.list.Path) || l.Provenance.Element != e.key || l.Provenance.Origin != "" ||
+			t != nil && t.state == tableForeign {
 			continue
 		}
 		delete(before, l.Path.String())
-		// A pinned leaf carries the whole rendered element; an unpinned one is a piece of it.
-		if l.Provenance.Pinned {
-			was = l.Provenance.Rendered
-		} else {
-			was = insert(was, l.Path[len(at):], l.Value)
+		// A pinned leaf outside the table carries the whole rendered element, as does every leaf of a pinned table
+		// element; a kept-loaded one renders nothing, and any other leaf is a piece of the element.
+		switch {
+		case t != nil && t.state == tableKeptLoaded:
+		case t != nil && t.state == tablePinned:
+			whole, hasWhole = t.rendered, true
+		case t == nil && l.Provenance.Pinned:
+			whole, hasWhole = l.Provenance.Rendered, true
+		default:
+			v, _ := rendered(l, true)
+			pieces, hasPieces = insert(pieces, l.Path[len(at):], v), true
 		}
-		found = true
 	}
-	return was, found
+	if hasWhole {
+		return whole, true
+	}
+	return pieces, hasPieces
+}
+
+// rendersKey reports whether t writes an element at e's key in e's list, owned or pinned.
+func rendersKey(t Tree, e *pinnedElement) bool {
+	return slices.ContainsFunc(t.Leaves, func(l Leaf) bool {
+		tl := l.Provenance.table
+		return tl != nil && (tl.state == tableOwned || tl.state == tablePinned) && l.Provenance.Element == e.key &&
+			len(l.Path) > len(e.list.Path) && slices.Equal(l.Path[:len(e.list.Path)], e.list.Path)
+	})
 }
 
 // elementOf returns the lists-table list that holds p in one of its elements, and that element's path.

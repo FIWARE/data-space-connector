@@ -81,6 +81,7 @@ route and a registration is data:
 | `query` | One template per format, because the dcql shape depends on it and templates have no conditionals: `jwt_vc_json` writes `multiple: true` and `meta.type_values: [[<type>]]`, `dc+sd-jwt` writes `multiple: false` and `meta.vct_values: [<type>]`. The row's `format` picks one |
 | `rewrite` | Merged into the protected route only when `address.path` is set: `plugins.proxy-rewrite.regex_uri: ["^{{ .row.pathPrefix }}/(.*)", "{{ .row.address.path }}/$1"]`, where `row.pathPrefix` is `path` without its trailing `/*` (empty for `/*`) |
 | `hosts` | The allow-list of `host.*` foundation ids a row may use as `publicHost` (§ 10) |
+| `verifierHost` | The answer whose value is the URL host of the protected route's `discovery` template (`host.verifier`). The bundle check refuses a template that puts any other value there, or whose path, like the discovery route's `proxy-rewrite.uri`, is not `/services/{{ .row.id }}/.well-known/openid-configuration` (`model.DiscoveryPathPrefix`/`DiscoveryPathSuffix`, which render also matches against). `render.ServiceReferences` reads a route's service id from a discovery URL on that host (§ 3, § 7), so no foundation id is hard-coded in Go |
 | `seeds` | One row per feature (§ 4) |
 
 Every constant lives in these templates: the verifier node `verifier:3000`, the OPA host and policy, `jwtInclusion`,
@@ -126,7 +127,10 @@ element whose key is in the current render, or that `written` lists by key, fall
 | no | tool-written | **retired**: dropped from the output and listed in `Result.Retired` |
 | no | key in `written`, hash differs | kept as loaded, listed as a pin |
 
-Other loaded elements are untouched.
+Other loaded elements are untouched. A second loaded element at a key the table writes is retired only when `written`
+holds it, and is otherwise kept as loaded and listed as a pin. A list the table composes is written whole
+(`Tree.Replaced`): its leaves are the final list, kept loaded elements included at their new indices, so no loaded node
+of a shifted or shortened element survives the overlay the checks and the writer read.
 
 - **Retirement needs evidence.** With an empty `written` (a hand-written file attached without a profile or role, or a
   file none of whose elements equal the attach render) nothing is retired. A loaded element equal to the seed render at

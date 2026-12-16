@@ -42,8 +42,12 @@ func (v Values) Leaves() []Leaf {
 	return v.tree.Leaves
 }
 
-// Cut reports whether p lies in a loaded element past the end of a list the render shortened.
+// Cut reports whether p lies in a loaded element past the end of a list the render shortened, or in any loaded
+// element of a list the render writes whole.
 func (v Values) Cut(p roundtrip.Path) bool {
+	if v.inReplaced(p) {
+		return true
+	}
 	for k := range p {
 		if i, ok := p[k].Index(); ok {
 			if n, ok := v.tree.Truncated[p[:k].String()]; ok && i >= n {
@@ -54,10 +58,23 @@ func (v Values) Cut(p roundtrip.Path) bool {
 	return false
 }
 
-// Rendered returns the value the tree writes at p; a pinned leaf defers to the loaded file, so it is not one.
+// inReplaced reports whether p lies in an element of a list the render writes whole.
+func (v Values) inReplaced(p roundtrip.Path) bool {
+	for k := range p {
+		if _, isIndex := p[k].Index(); isIndex {
+			if _, ok := slices.BinarySearch(v.tree.Replaced, p[:k].String()); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Rendered returns the value the tree writes at p. A pinned leaf defers to the loaded file, so it is not one, unless
+// it keeps its loaded value inside a list written whole, where the loaded node at p may be another element.
 func (v Values) Rendered(p roundtrip.Path) (any, bool) {
 	l, ok := v.leaves[p.String()]
-	if !ok || l.Provenance.Pinned {
+	if !ok || l.Provenance.Pinned && !(l.Provenance.Kept && v.inReplaced(p)) {
 		return nil, false
 	}
 	return l.Value, true

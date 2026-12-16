@@ -34,6 +34,8 @@ type Pin struct {
 	Foundation string      `json:"foundation"`
 	Label      string      `json:"label"`
 	Stage      model.Stage `json:"stage"`
+	// Reason says why a loaded table element the table no longer writes stays (Provenance.Reason).
+	Reason string `json:"reason,omitempty"`
 }
 
 // Pins lists the answer pins of p in FoundationOrder, then the leaf pins of tree in tree order. An answer pin is a
@@ -75,7 +77,7 @@ func Pins(b model.Bundle, p profile.Profile, tree Tree, cat model.Bundle) ([]Pin
 		if sources == nil {
 			sources = []string{}
 		}
-		pins = append(pins, labelled(b, Pin{Kind: PinLeaf, Path: l.Path.String(), Value: v, Inherited: pv.Rendered, Sources: sources, Foundation: pv.Foundation}))
+		pins = append(pins, labelled(b, Pin{Kind: PinLeaf, Path: l.Path.String(), Value: v, Inherited: pv.Rendered, Sources: sources, Foundation: pv.Foundation, Reason: pv.Reason}))
 	}
 	return pins, nil
 }
