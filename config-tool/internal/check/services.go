@@ -11,9 +11,9 @@ import (
 
 // credentialType returns one finding per credential of a rendered row that fails r's case (ADR 0046, Decision 7): an
 // unknown type of an edited or own row, silent while the data space's types are unanswered, or a seed whose preferred
-// type the data space lacks, silent while the output already serves the seed. Rows come from the render, so a gated
+// type the data space lacks, silent while the output already serves the seed (render.ServiceResult.Served). Rows come from the render, so a gated
 // row and a role-less profile give none.
-func credentialType(b, cat model.Bundle, r model.CheckRule, p profile.Profile, tree render.Tree, v chartValues, answers map[string]any) ([]Finding, error) {
+func credentialType(b, cat model.Bundle, r model.CheckRule, p profile.Profile, tree render.Tree) ([]Finding, error) {
 	services, err := render.EffectiveServices(b, p)
 	if err != nil {
 		return nil, err
@@ -27,7 +27,6 @@ func credentialType(b, cat model.Bundle, r model.CheckRule, p profile.Profile, t
 	for _, t := range types {
 		defined[t.Type] = true
 	}
-	var served map[string]bool
 	var out []Finding
 	for _, res := range tree.Services {
 		s, ok := rows[res.ID]
@@ -37,10 +36,7 @@ func credentialType(b, cat model.Bundle, r model.CheckRule, p profile.Profile, t
 		var data []map[string]string
 		switch {
 		case r.CredentialType.Case == model.CredentialMissing && res.Status == render.ServiceIncomplete:
-			if served == nil {
-				served = servedServices(b, v, answers)
-			}
-			if t, ok := firstUndefined(s.Row, defined); ok && !served[s.Row.ID] {
+			if t, ok := firstUndefined(s.Row, defined); ok && !res.Served {
 				data = append(data, map[string]string{
 					model.MessageService: s.Row.ID, model.MessageFeature: featureTitle(catalogueOr(cat, b), s.Row.Feature),
 					model.MessageType: t,
@@ -69,7 +65,7 @@ func serviceReference(b model.Bundle, r model.CheckRule, v chartValues, answers 
 	if !ok {
 		return nil, nil
 	}
-	registered := registeredServices(b, v, c)
+	registered := render.RegisteredServices(b, v.Values)
 	var out []Finding
 	for _, ref := range outputReferences(c, v, answers) {
 		if registered[ref.Service] {
@@ -86,37 +82,11 @@ func serviceReference(b model.Bundle, r model.CheckRule, v chartValues, answers 
 	return out, nil
 }
 
-// servedServices are the service ids the output both registers and references from an openid-connect route.
-func servedServices(b model.Bundle, v chartValues, answers map[string]any) map[string]bool {
-	c, ok := b.Services()
-	if !ok {
-		return nil
-	}
-	registered, out := registeredServices(b, v, c), map[string]bool{}
-	for _, ref := range outputReferences(c, v, answers) {
-		out[ref.Service] = registered[ref.Service]
-	}
-	return out
-}
-
 // outputReferences are the service references of the output's routes, on the resolved verifier host.
 func outputReferences(c model.CompiledServices, v chartValues, answers map[string]any) []render.ServiceReference {
 	routes, _ := v.Final(c.RoutesList).([]any)
 	host, _ := answers[c.VerifierHost].(string)
 	return render.ServiceReferences(routes, host)
-}
-
-// registeredServices are the ids of the output's verifier service registrations: their keys in b's lists table.
-func registeredServices(b model.Bundle, v chartValues, c model.CompiledServices) map[string]bool {
-	l, _ := b.List(c.RegistrationList)
-	regs, _ := v.Final(c.RegistrationList).([]any)
-	out := map[string]bool{}
-	for _, e := range regs {
-		if id, ok := l.KeyOf(e); ok {
-			out[id] = true
-		}
-	}
-	return out
 }
 
 // undefinedTypes are the credential types row requires that defined lacks, each once in row order.

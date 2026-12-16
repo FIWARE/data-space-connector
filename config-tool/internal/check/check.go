@@ -74,7 +74,7 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 		case r.FeatureConsistency != nil:
 			fs, err = featureConsistency(b, cat, r, p)
 		case r.CredentialType != nil:
-			fs, err = credentialType(b, cat, r, p, tree, values, answers)
+			fs, err = credentialType(b, cat, r, p, tree)
 		case r.ServiceReference != nil:
 			fs, err = serviceReference(b, r, values, answers)
 		// Before the plain when case: a memoryLimit rule's when is only its precondition.

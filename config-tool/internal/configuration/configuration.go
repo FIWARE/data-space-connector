@@ -42,29 +42,23 @@ type Page struct {
 	// Overridden are the answered inherited questions, a subset of Answered.
 	Overridden []string `json:"overridden"`
 	// Missing are the required questions neither answered, kept nor inherited, and a services table with a seed
-	// that has no credential (ADR 0046).
+	// that has no credential and that the output does not serve (ADR 0046).
 	Missing []string `json:"missing"`
 	Status  Status   `json:"status"`
 	// Services are the effective rows of the services table the page declares, as the render handled them.
 	Services []ServiceRow `json:"services,omitempty"`
 }
 
-// Row states of the services table on a page (ADR 0046, Decision 4).
-const (
-	// RowKept: the loaded file holds a hand-written version of the row's route or registration, written verbatim.
-	RowKept = "kept"
-	// RowGatedOff: a feature the row needs is off; ServiceRow.Off names them.
-	RowGatedOff = "gatedOff"
-)
-
-// ServiceRow is one effective row of the services table. State is render.ServiceSeeded, ServiceEdited or ServiceOwn,
-// RowKept or RowGatedOff. Incomplete marks a seed the data space defines no credential type for; it renders nothing.
+// ServiceRow is one effective row of the services table. Kind is render.ServiceSeeded, ServiceEdited or ServiceOwn
+// and survives any Status, so an edit stays visible while gated off. Status is the render's (render.ServiceRendered,
+// ServiceKept, ServiceGatedOff, ServiceIncomplete, ServiceUnready), except that a served incomplete seed is
+// ServiceKept: the loaded file's elements serve it, as service-credential-missing judges (ADR 0046, Decision 7).
 type ServiceRow struct {
-	ID         string   `json:"id"`
-	Feature    string   `json:"feature"`
-	State      string   `json:"state"`
-	Off        []string `json:"off,omitempty"`
-	Incomplete bool     `json:"incomplete,omitempty"`
+	ID      string   `json:"id"`
+	Feature string   `json:"feature"`
+	Kind    string   `json:"kind"`
+	Status  string   `json:"status"`
+	Off     []string `json:"off,omitempty"`
 }
 
 // Loaded is what a loaded values file tells the pages; the zero value when nothing is loaded.
@@ -176,7 +170,8 @@ func page(b model.Bundle, feature string, given, answers map[string]any, pinned 
 }
 
 // withServices classifies pg's serviceTable question, if it has one: answered while a stored row exists, kept while
-// a row is kept, missing while a seed has no credential, with the effective rows the render handled as pg.Services.
+// a row is kept (a served seed included), missing while a seed has no credential and is not served, with the
+// effective rows the render handled as pg.Services.
 func withServices(b model.Bundle, p profile.Profile, pg Page, results []render.ServiceResult) (Page, error) {
 	c, ok := b.Services()
 	if !ok || !slices.Contains(pg.Questions, c.Answer) {
@@ -192,14 +187,16 @@ func withServices(b model.Bundle, p profile.Profile, pg Page, results []render.S
 		if i < 0 {
 			continue
 		}
-		row := ServiceRow{ID: s.Row.ID, Feature: s.Row.Feature, State: s.Kind}
-		switch res := results[i]; res.Status {
-		case render.ServiceGatedOff:
-			row.State, row.Off = RowGatedOff, res.Off
+		res := results[i]
+		row := ServiceRow{ID: s.Row.ID, Feature: s.Row.Feature, Kind: s.Kind, Status: res.Status, Off: res.Off}
+		if res.Status == render.ServiceIncomplete && res.Served {
+			row.Status = render.ServiceKept
+		}
+		switch row.Status {
 		case render.ServiceKept:
-			row.State, kept = RowKept, true
+			kept = true
 		case render.ServiceIncomplete:
-			row.Incomplete, incomplete = true, true
+			incomplete = true
 		}
 		pg.Services = append(pg.Services, row)
 	}

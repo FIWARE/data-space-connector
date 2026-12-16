@@ -18,6 +18,7 @@ const (
 	servicesAnswer      = "access.policies.services"
 	verificationFeature = "access.verification"
 	hostVerifier        = "host.verifier"
+	hostDataService     = "host.dataService"
 	dataServiceID       = "data-service"
 	tmfAPIID            = "tmf-api"
 	ownServiceID        = "contract-management"
@@ -47,6 +48,8 @@ const (
           - id: tmf-api
             defaultOidcScope: default
 `
+	// k3sDataService is the public host of the data-service routes in k3s/provider.yaml.
+	k3sDataService = "mp-data-service.127.0.0.1.nip.io"
 	// dataServiceRegistration registers data-service by hand, with no route referencing it.
 	dataServiceRegistration = `decentralizedIam:
   vcAuthentication:
@@ -108,12 +111,18 @@ func readProvider(t *testing.T) string {
 func TestCredentialType(t *testing.T) {
 	b := shipped(t)
 	own := row(ownServiceID, externalFeature, "host.contractManagement", marketCredential)
-	picked := row(dataServiceID, scorpioFeature, "host.dataService", memberCredential)
+	picked := row(dataServiceID, scorpioFeature, hostDataService, memberCredential)
 	removed := map[string]any{"id": dataServiceID, "removed": true}
 	scorpioOn := map[string]bool{scorpioFeature: true}
 	ownOn := map[string]bool{externalFeature: true}
 	both := map[string]bool{scorpioFeature: true, externalFeature: true}
 	userMember := []string{memberCredential, userCredential}
+	// k3sHosts is a Scorpio profile whose data service host is the one k3s/provider.yaml routes, as a load derives it.
+	k3sHosts := servicesProfile(providerRole, nil, scorpioOn)
+	k3sHosts.Answers[hostDataService] = k3sDataService
+	// consentOnly registers data-service and references it from a consent-style route only, not from its own host.
+	consentOnly := strings.NewReplacer("tpp-data-service.", "mp-data-service-consent.", "/services/tmf-api/",
+		"/services/data-service/").Replace(tppRoute) + strings.TrimPrefix(dataServiceRegistration, "decentralizedIam:\n")
 	// missingData names the Scorpio seed's preferred type.
 	missingData := "service data-service has no credential: the data space does not define " + userCredential
 	tests := []struct {
@@ -145,8 +154,11 @@ func TestCredentialType(t *testing.T) {
 			credentialMissing, nil},
 		{"no role", servicesProfile("", nil, scorpioOn, own), "", credentialMissing, nil},
 		{"no role, unknown", servicesProfile("", userMember, both, own), "", credentialUnknown, nil},
-		{"loaded provider.yaml serves the seed", servicesProfile(providerRole, nil, scorpioOn), readProvider(t),
-			credentialMissing, nil},
+		{"loaded provider.yaml serves the seed", k3sHosts, readProvider(t), credentialMissing, nil},
+		{"loaded provider.yaml routes another host", servicesProfile(providerRole, nil, scorpioOn), readProvider(t),
+			credentialMissing, []string{missingData}},
+		{"registration referenced from another host only", servicesProfile(providerRole, nil, scorpioOn), consentOnly,
+			credentialMissing, []string{missingData}},
 		{"loaded registration without a route", servicesProfile(providerRole, nil, scorpioOn), dataServiceRegistration,
 			credentialMissing, []string{missingData}},
 	}

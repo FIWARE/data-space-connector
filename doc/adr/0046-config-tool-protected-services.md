@@ -208,10 +208,13 @@ effective rows whose gates are on (row feature, `access.policies`, `access.verif
 - `case: missing`, rule `service-credential-missing` (error): a seed row has no credential, because the data space
   does not define its preferred type or defines none (§ 4). It fires with credential types unanswered too, so an
   enabled seed never silently renders nothing. It is silent when the output already serves the seed: a loaded
-  registration with the seed's `id` is kept and an openid-connect route in the output references it
+  registration with the seed's `id` is kept and an openid-connect route on the seed's own public host references it
   (`render.ServiceReferences`). That is the case for `k3s/provider.yaml` loaded without a profile, whose
   `credentialTypes` cannot be back-derived (no chart key, ADR 0032) and whose `data-service` elements stay untouched
-  (§ 3).
+  (§ 3). A reference from another host does not count: a consent or TPP route that keeps the registration alive (§ 3)
+  exposes a different route, so a seed whose own routes were retired still fires. The render computes this once
+  (`ServiceResult.Served`); the rule and the Stage 6 page both read it, so a served seed is shown *kept*, not
+  incomplete, and the page agrees with `generate`.
 
 The new rule kind `serviceReference`, rule `route-service-unregistered` (warning, stage `configuration`), fires for an
 openid-connect route in the output whose `discovery` names a service id that the output's `registration.services` does
@@ -306,6 +309,8 @@ does not change.
   still exit 0.
 - **`service-credential-missing` firing although a loaded file already serves the seed.** It would block a working
   provider over an answer the file cannot back-derive.
+- **Any referencing route counting as serving the seed.** A consent route alone would silence the error after the
+  seed's own routes were retired, and Scorpio's public route would vanish without a finding.
 - **Seeds without a role.** Every role-less profile would change its output, against the rule that without a role
   nothing is gated or switched.
 - **A warning rule instead of gating rows on `access.verification`.** It would still ship routes that cannot work.
