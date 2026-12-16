@@ -85,21 +85,44 @@ Acceptance (ticket #143):
    included), and `render.handEdits` appends it. A hand edit of an owned key therefore wins. The layer flags it as a
    `conflict` for US-9.4 to resolve; this ticket only marks it.
 3. **Compose = Merge.** `overrides.Compose(layer, tree)` parses the layer's bytes and runs `roundtrip.Merge` of
-   `tree.Nested()`, wrapped under the layer's root. It returns the bytes plus the leaves the render wrote, with their
-   lines. This is "the generated file" the Expert editor shows, and the function US-7.1 will write to disk.
-4. **The editor's save is a replace.** `Replace(text, composed)` diffs the leaves of `text` against `composed`:
-   - A leaf that differs, or that is new, becomes a hand path.
-   - A leaf the render added that the user left unchanged is deleted again (new `roundtrip.Document.Delete`), so the
-     layer never takes rendered keys over and a later unanswered question still writes no key.
-   - A loaded or hand override the user deleted is removed from the layer.
-   - A rendered key the user deleted is re-rendered. The response says so, because absence is not an override.
-   - A loaded leaf the user deleted that is neither an override nor rendered (a *recognized* leaf, or an *owned* one
-     whose question is now unanswered, so nothing writes it) is deleted from the layer and listed as removed, so the
-     chart default applies. The profile's answers are untouched: no answer renders that leaf, by definition, and
-     `Replace` never edits the profile (like toggles, ADR 0043).
-   - An unchanged `text` is a no-op, so the file comes back byte for byte. "Unchanged" ignores line separators and a
-     leading BOM, because the editor may normalise them. The diff is over parsed leaves, so separators never create an
-     override either, and every patch writes the layer's own separator and keeps its BOM.
+   `tree.Nested()`, wrapped under the layer's root. It returns the bytes plus the *units* the render wrote, with their
+   lines (see Decision 4 for what a unit is). This is "the generated file" the Expert editor shows, and the function
+   US-7.1 will write to disk.
+4. **The editor's save is a replace.** The comparison *unit* is the granularity at which `Merge` writes: a scalar
+   leaf, or a whole list (`Merge` sets non-map values whole, `merge.go`; the render already owns lists whole). Maps
+   are recursed into. `Composed.Rendered` lists every unit the render wrote, with `Prior`: whether the old layer had
+   that unit, and its byte span there.
+
+   `Replace(l, text, composed)` builds the new layer **from the text**, so the comments and positions the user typed
+   survive verbatim, and then takes back what the render put there:
+   1. If `text` equals `composed` (ignoring line separators and a leading BOM, which the editor may normalise), return
+      `l` unchanged. The file comes back byte for byte.
+   2. Convert `text` to the layer's line separator and BOM, then parse it into a new document `N`. Parse errors become
+      `invalid-yaml` / `multi-document`. A duplicate key that `composed` did not have becomes `duplicate-key`.
+   3. For each rendered unit, compare its span in `N` with its span in `composed` (bytes of the key line through the
+      end of the value, after step 2's normalisation):
+      - **equal** — the user left it alone. Splice the old layer's bytes for that unit back into `N` when `Prior` is
+        set (an owned loaded leaf the render overwrote, loaded `a` / rendered `b`, gets `a` back). Delete it from `N`
+        when `Prior` is unset (a render-added key, list keys included). The span is byte-equal to the composed one,
+        so its indentation context is the old layer's and the splice is safe.
+      - **different** — a hand path at that unit. A changed list becomes one hand path for the whole list.
+      - **absent** — a rendered key the user deleted. Restore it as in *equal*, and report it as re-rendered,
+        because absence is not an override.
+   4. Mappings that `composed` has and the old layer lacks (the render created them) are deleted from `N` bottom-up
+      once step 3 has left them empty. A mapping the user added a key to stays.
+   5. Every other unit is not the render's, so `N` already holds the user's bytes for it, which are the old layer's
+      bytes where nothing changed:
+      - new in `text` or different from `composed`: a hand path;
+      - in `composed` but not in `text`: removed from the layer and reported. This covers a loaded override, a hand
+        override, and a loaded leaf that is neither (a *recognized* leaf, or an *owned* one whose question is now
+        unanswered). The chart default then applies. The profile's answers are untouched: no answer renders that
+        leaf, by definition, and `Replace` never edits the profile (like toggles, ADR 0043).
+   6. Run the secret guard (Decision 8) on every leaf of every new hand unit, list elements included.
+   7. Verify: `Compose` of the new layer decodes to the same values as `text`, except for the re-rendered keys.
+
+   A unit that the render wrote over an alias or a `<<`-inherited value (`mergeAlias` / `mergeInherited`) is restored
+   whole when unchanged. Editing inside it is refused with `alias-path` / `merge-key`: the user edits the anchor.
+   The hand set of the new layer is the old one, plus the new hand paths, minus the removed ones.
 5. **Advanced rows come from the core, not from a form library.** `internal/advanced` flattens a feature's `keys`
    subtrees into typed rows: path, type, enum, default, description, current value and origin.
    - Where the schema describes a key, the row comes from the schema.
@@ -125,14 +148,26 @@ Acceptance (ticket #143):
      the composed file.
    - The render response and the CLI append these errors as error findings (field `overrides.<path>`, stage
      `review`), so `check.Blocking` stops generate.
-8. **No secret value through the hatch.** The bundle gains `overrideGuard`, matched against a leaf's final segment:
-   - `secretKeyPatterns`: `password`, `*Password` (`storePassword`, `keyPassword`), `clientSecret`, `*ClientSecret`,
-     `token`, `adminKey` (APISIX, `k3s/provider.yaml`, `k3s/monitoring.yaml`), `apiKey`, `privateKey`.
-   - `referenceKeys`, which name a Secret or a key inside one and win over the patterns: `existingSecret`,
-     `secretName`, `targetSecretName`, `secretKey`, `passwordKey`, `usernameKey`, `existingSecretKey`,
-     `existingSecretPasswordKey`, `existingSecretTokenKey`, `targetSecretKey`, `secretKeys`, and anything below
-     `secretKeyRef`. There is no blanket `*Key` exclusion: `adminKey` or `apiKey` are secret material.
+8. **No secret value through the hatch.** The bundle gains `overrideGuard`. It matches a leaf's final segment, or its
+   whole path through a glob (`*` one segment, `**` any number, `[*]` any list element), because a final segment
+   alone cannot tell IdentityHub's `superuser.key` from a Secret reference's `key:`.
+   - `secretKeyPatterns` (final segment): `password`, `*Password` (`storePassword`, `keyPassword`), `secret` (Keycloak
+     realm client secrets, `k3s/consumer.yaml:758`), `clientSecret`, `*ClientSecret`, `client_secret` (APISIX
+     openid-connect, `k3s/consumer-auth.yaml:286`), `*-client-secret`, `*_secret`, `token`, `*Token` (Vault
+     `devRootToken`), `adminKey` (APISIX, `k3s/provider.yaml`, `k3s/monitoring.yaml`), `apiKey`, `privateKey`.
+     A `secret:` that holds a mapping (a volume or `valueFrom` source) is not a leaf, so it is never matched.
+   - `secretPaths` (path globs): `identityhub.superuser.key` (`k3s/dsp-consumer.yaml:277`),
+     `extraManifests[*].stringData.**` and `extraManifests[*].data.**` (a Secret manifest's payload, e.g.
+     `sts-client-secret` in `k3s/dsp-consumer.yaml:326`).
+   - `referenceKeys`, which name a Secret, a key inside one, or something that only looks like a secret, and win over
+     the patterns: `existingSecret`, `secretName`, `targetSecretName`, `secretKey`, `passwordKey`, `usernameKey`,
+     `existingSecretKey`, `existingSecretPasswordKey`, `existingSecretTokenKey`, `targetSecretKey`, `secretKeys`,
+     `tokenUrl`, `tokenURL`, `tokenPath`, `tokenPeriod`, `tokenPolicyName`, `provisionToken`, `propagateToken`, and
+     anything below `secretKeyRef`. Path globs are allowed here too: `**.paths.secret` (the Vault KV path
+     `secret: /v1/secret`). There is no blanket `*Key` exclusion: `adminKey` or `apiKey` are secret material.
    - `Set` and `Replace` refuse a hand value at a matching path, with the reason "set it through a Secret reference".
+     `Replace` checks every leaf of a changed unit, so a secret inside an edited list (a realm client) is caught.
+   - A secret inside a string that embeds JSON or YAML is out of the guard's reach. ADR 0047 states that limit.
    - Loaded values stay as loaded, because the tool did not write them.
    - Override values never reach a log line or the profile.
 9. **Typed refusals.** Every refusal is a `RefusalError{Path, Reason}`. `Reason` is a stable code:
@@ -174,8 +209,14 @@ Everything later relies on this. It lives in `config-tool/internal/roundtrip/` o
   - A pair in a flow mapping is removed together with its separator.
   - It returns `ErrNotFound`, `ErrAliasPath` (the path runs through an alias), `ErrAnchorInUse` (the value defines an
     anchor that is used elsewhere), and a new `ErrMergeKey` for a key that is only inherited through `<<`.
-  - A list element is not deletable here; return `ErrInvalidPath`. No caller needs it.
+  - A list element is not deletable here; return `ErrInvalidPath`. `Replace` works on whole lists, because `Merge`
+    writes lists whole (Decision 4), so it deletes or restores the list's key, never an element.
   - The result is verified by re-parse, like `Set`.
+- `func (d *Document) Splice(p Path, from *Document) error` replaces the pair at `p` (key line through end of value)
+  with the bytes of the same pair in `from`, or inserts them where `from` has them when `d` lacks the key. This is
+  `Replace`'s restore of an old-layer unit. It refuses with `ErrAliasPath` / `ErrMergeKey` like `Delete`, and is
+  verified by re-parse.
+- `func PairSpan(d *Document, p Path) ([]byte, bool)` returns those bytes, so `Replace` compares units by span.
 - `func DuplicateKeys(d *Document) []Path` returns the paths with more than one key in the same mapping. It reuses
   `walkPairs` / `shadowingKey`, so `Replace` can refuse a duplicate the user introduced (Decision 9).
 - Tests, table-driven:
@@ -196,10 +237,12 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     cannot be restored verbatim is refused with a reason).
   - Otherwise the key is deleted (`Doc.Delete`).
   - A loaded override is deleted too, so the render or the chart default applies.
-- `Compose(l Layer, tree render.Tree) (Composed, error)` follows Decision 3. `Composed{Bytes, Rendered []RenderedLeaf
-  {Path, Line}}`, and an empty layer plus an empty tree gives empty bytes.
-- `Replace(l Layer, text, composed []byte, tree render.Tree) (Layer, ReplaceReport, error)` follows Decision 4.
-  - Parse errors become `invalid-yaml` / `multi-document`, and new duplicates become `duplicate-key`.
+- `Compose(l Layer, tree render.Tree) (Composed, error)` follows Decision 3. `Composed{Bytes, Rendered
+  []RenderedUnit{Path, Line, Prior bool, Inherited bool}, Created []Path}`: the units the render wrote (scalars and
+  whole lists of `tree.Nested()`, under the root), whether the layer had each one, whether it came through an alias
+  or `<<`, and the mappings the merge created. An empty layer plus an empty tree gives empty bytes.
+- `Replace(l Layer, text []byte, c Composed) (Layer, ReplaceReport, error)` runs Decision 4's steps in order. The
+  step-1 shortcut is a separate function, so the corpus test can call the diff (`replaceDiff`) on unchanged text too.
   - `ReplaceReport` lists the hand paths it added, the overrides it removed, and the rendered keys it will re-render.
 - `List(l Layer, tree render.Tree) []Override` returns `{Path, Origin (loaded|hand), Line, Value preview, Conflict
   bool}`. `Conflict` means a hand path overlaps a rendered, owned leaf.
@@ -207,12 +250,21 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
   `Hand []string` to `load.Result` (`internal/load/load.go`) and append it in `render.handEdits`
   (`render/render.go`).
 - The secret guard (Decision 8):
-  - Add `overrideGuard: {secretKeyPatterns: [...]}` to `model/10.16.0/bundle.yaml` and `model/1.3.6/bundle.yaml`, and
-    bump each `revision`.
-  - Add the Go type and its validation in `internal/model`.
+  - Add `overrideGuard: {secretKeyPatterns, secretPaths, referenceKeys}` to `model/10.16.0/bundle.yaml` and
+    `model/1.3.6/bundle.yaml`, and bump each `revision`.
+  - Add the Go type and its validation in `internal/model` (a glob that does not parse fails the bundle load).
   - Add `Layer.Set` / `Replace` refusals with reason `secret-key`.
-  - A table test over the leaves of the embedded `values.yaml` files and the k3s corpus pins every final segment the
-    guard refuses and every reference key it lets through, so a widened or narrowed pattern shows up in review.
+  - A table test with a hand-written list of corpus leaves, independent of the patterns, asserts each verdict:
+    - refused: `keycloak.realm.clients[*].secret` (`k3s/consumer.yaml:758`,
+      `k3s/consent-trust-anchor.yaml:248`), the APISIX `client_secret` (`k3s/consumer-auth.yaml:286`), Vault
+      `devRootToken` and `token` (`values.yaml`), `extraManifests[*].stringData.sts-client-secret`
+      (`k3s/dsp-consumer.yaml:326`), `identityhub.superuser.key` (`k3s/dsp-consumer.yaml:277`), APISIX `adminKey`,
+      `storePassword`;
+    - allowed: `secretKeyRef.key`, the Vault `paths.secret`, `identityhub.credentialSync.key`, `secretName`,
+      `existingSecret`, `tokenUrl`, `propagateToken`.
+  - A second test walks every leaf of the embedded `values.yaml` files and the k3s corpus and pins the set of paths
+    the guard refuses, so a widened or narrowed pattern shows up in review.
+  - A `Replace` row edits a realm client's `secret` inside the `clients` list and is refused.
 - Tests, table-driven:
   - **Acceptance 1:** for a `k3s/provider.yaml` profile, `Set` a key the bundle has no question for (e.g.
     `identityhub.deployment.replicaCount`).
@@ -221,17 +273,27 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     - `List` shows it as `hand`.
   - A hand `Set` on an owned leaf is pinned: the composed output keeps the hand value, and `Conflict` is true.
   - **Acceptance 2 (the editor's path over the corpus, with a real render):** for every corpus file of the DSC chart,
-    `load` back-derives the answers, then render, `FromLoad` → `Compose` → `Replace(composed, composed)`. Assert that
-    the layer's bytes still equal the file, that no hand path was added, and that a second `Compose` gives bytes
-    identical to the first. This exercises what can go wrong: render-added keys and rendered values over loaded ones
-    have to be told apart from edits, and render-added keys have to be `Delete`d again. The empty-tree variant stays
-    only for the trust-anchor files (no render). Same style as `internal/load/corpus_test.go`.
+    `load` back-derives the answers, then render, `FromLoad` → `Compose`. Same style as
+    `internal/load/corpus_test.go`. Three variants per file:
+    - *unchanged*: `Replace(composed, composed)` takes the step-1 shortcut. The layer's bytes equal the file, and a
+      second `Compose` gives identical bytes. This is the byte-for-byte check.
+    - *unchanged, through the diff*: `replaceDiff(composed, composed)` skips the shortcut. The layer's bytes still
+      equal the file and no hand path was added. This proves that every render-added unit is deleted again, every
+      rendered-over-loaded unit gets its loaded bytes back, and every created mapping is removed.
+    - *one edit*: append `zzOverride: 1` under the root of `composed` and call `Replace`. The layer's bytes equal the
+      file with only that change (the expectation is a `Set` of `zzOverride` on a copy of the file), `Hand` is exactly
+      that one path, and a second `Compose` is stable. Where the file has a rendered-over-loaded unit, a fourth
+      variant edits the first one: the layer gets the file plus that one value, as one hand path.
+    The empty-tree variants stay only for the trust-anchor files (no render).
   - The same chain on `roundtrip/testdata/crlf.yaml` and `bom.yaml`, with the text converted to LF and the BOM
     dropped (what the editor may send): still a no-op, and the layer keeps CRLF and the BOM.
-  - `Replace`, table-driven, one row per kind of leaf in Decision 4: a changed scalar with an added comment (comment
-    and position kept), a new key, a render-added key left unchanged (not an override), a deleted hand override, a
-    deleted loaded override, a deleted rendered key (re-rendered, reported), and a deleted loaded leaf that is
-    neither an override nor rendered (removed from the layer, answers unchanged).
+  - `Replace`, table-driven, one row per case in Decision 4: a changed scalar with an added comment (comment and
+    position kept), a new key, a render-added key left unchanged (deleted again), a rendered-over-loaded scalar left
+    unchanged (loaded bytes back), a rendered list left unchanged and the same list with one element changed (one hand
+    path for the list), a user key added inside a render-created mapping (mapping kept), a deleted hand override, a
+    deleted loaded override, a deleted rendered key (re-rendered, reported), a deleted loaded leaf that is neither an
+    override nor rendered (removed from the layer, answers unchanged), and an edit inside a unit written over an
+    alias (`alias-path`).
   - Every refusal code, triggered from the fixtures (alias path, `<<`, duplicate, secret key).
   - `Remove` restores a loaded value, and deletes a hand-only key.
 
