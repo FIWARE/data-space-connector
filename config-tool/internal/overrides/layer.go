@@ -5,6 +5,7 @@ package overrides
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -33,6 +34,8 @@ const (
 	// keySeparator and indexOpen start a path segment in roundtrip.ParsePath syntax.
 	keySeparator = '.'
 	indexOpen    = '['
+	// envNameKey names an env-style list element; the guard reads it to judge the element's literal value.
+	envNameKey = "name"
 )
 
 // Layer is the overrides layer. It is a value: every mutator returns a new Layer and leaves the receiver intact, so a
@@ -47,6 +50,8 @@ type Layer struct {
 	report   load.Report
 	// live are the loaded override paths still in the layer: the report's unknown and skipped paths, minus removed ones.
 	live map[string]bool
+	// gone are the file paths an editor save or Remove took out of the layer; Remove never restores them from original.
+	gone map[string]bool
 	// hand are the file paths set by hand, in the order they were first set.
 	hand  []string
 	guard model.Guard
@@ -80,13 +85,13 @@ func FromLoad(res *load.Result, g model.Guard) (Layer, error) {
 		live[e.Path] = true
 	}
 	return Layer{src: src, doc: doc, root: slices.Clone(res.Root), original: original, report: res.Report, live: live,
-		hand: slices.Clone(res.Hand), guard: g}, nil
+		gone: map[string]bool{}, hand: slices.Clone(res.Hand), guard: g}, nil
 }
 
 // Empty is the layer without a loaded file: an empty document whose chart values sit at the root.
 func Empty(g model.Guard) Layer {
 	doc, _ := roundtrip.Parse(nil)
-	return Layer{doc: doc, live: map[string]bool{}, guard: g}
+	return Layer{doc: doc, live: map[string]bool{}, gone: map[string]bool{}, guard: g}
 }
 
 // Bytes returns the layer's file bytes.
@@ -140,7 +145,8 @@ func (l Layer) edit(p roundtrip.Path, apply func(*roundtrip.Document, roundtrip.
 }
 
 // Remove takes the override at the chart path p out of the layer. A hand edit over a loaded value gets the loaded
-// pair back verbatim; anything else is deleted, so the render or the chart default applies there again.
+// pair back verbatim, minus what an earlier save or Remove took out; anything else is deleted, so the render or the
+// chart default applies there again.
 func (l Layer) Remove(p roundtrip.Path) (Layer, error) {
 	full := slices.Concat(l.root, p)
 	key := full.String()
@@ -149,12 +155,15 @@ func (l Layer) Remove(p roundtrip.Path) (Layer, error) {
 		return l, err
 	}
 	restore := false
-	if slices.Contains(l.hand, key) && l.original != nil {
+	if slices.Contains(l.hand, key) && l.original != nil && !l.isGone(key) {
 		_, lerr := l.original.Lookup(full)
 		restore = lerr == nil
 	}
 	if restore {
 		err = d.Splice(full, l.original)
+		if err == nil {
+			err = l.deleteGoneBelow(d, key)
+		}
 	} else {
 		err = d.Delete(full)
 	}
@@ -169,14 +178,43 @@ func (l Layer) Remove(p roundtrip.Path) (Layer, error) {
 		return l, refusal(full, err)
 	}
 	n = n.drop(key)
-	if restore {
-		for _, e := range slices.Concat(l.report.Unknown, l.report.Skipped) {
-			if e.Path == key || isUnder(e.Path, key) {
-				n.live[e.Path] = true
-			}
+	if !restore {
+		n.gone[key] = true
+		return n, nil
+	}
+	for _, e := range slices.Concat(l.report.Unknown, l.report.Skipped) {
+		if (e.Path == key || isUnder(e.Path, key)) && !l.isGone(e.Path) {
+			n.live[e.Path] = true
 		}
 	}
 	return n, nil
+}
+
+// isGone reports whether the file path key was taken out of the layer or lies below such a path.
+func (l Layer) isGone(key string) bool {
+	for g := range l.gone {
+		if g == key || isUnder(key, g) {
+			return true
+		}
+	}
+	return false
+}
+
+// deleteGoneBelow deletes from d the gone paths below key that a restore from original brought back.
+func (l Layer) deleteGoneBelow(d *roundtrip.Document, key string) error {
+	for _, g := range slices.Sorted(maps.Keys(l.gone)) {
+		if !isUnder(g, key) {
+			continue
+		}
+		p, err := roundtrip.ParsePath(g)
+		if err != nil {
+			return err
+		}
+		if err := d.Delete(p); err != nil && !errors.Is(err, roundtrip.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 // pruneCreated deletes the mappings above p that are left empty and that the loaded file did not have: a hand Set
@@ -267,7 +305,7 @@ func (l Layer) written(d *roundtrip.Document) (Layer, error) {
 		return l, err
 	}
 	l.src, l.doc = src, doc
-	l.live, l.hand = maps.Clone(l.live), slices.Clone(l.hand)
+	l.live, l.gone, l.hand = maps.Clone(l.live), maps.Clone(l.gone), slices.Clone(l.hand)
 	return l, nil
 }
 
@@ -328,16 +366,16 @@ func (l Layer) checkSecrets(doc, before *roundtrip.Document, at []roundtrip.Path
 		}
 		var held []*yaml.Node
 		if old, err := before.Lookup(p); err == nil {
-			walkLeaves(old, p, func(q roundtrip.Path, leaf *yaml.Node) bool {
-				if l.guard.Refuses(q[len(l.root):]) {
+			walkLeaves(old, parentOf(before, p), p, func(q roundtrip.Path, leaf, parent *yaml.Node) bool {
+				if l.refuses(q, parent) {
 					held = append(held, leaf)
 				}
 				return true
 			})
 		}
 		var refused roundtrip.Path
-		walkLeaves(n, p, func(q roundtrip.Path, leaf *yaml.Node) bool {
-			if !l.guard.Refuses(q[len(l.root):]) ||
+		walkLeaves(n, parentOf(doc, p), p, func(q roundtrip.Path, leaf, parent *yaml.Node) bool {
+			if !l.refuses(q, parent) ||
 				slices.ContainsFunc(held, func(old *yaml.Node) bool { return sameValue(old, leaf) }) {
 				return true
 			}
@@ -351,9 +389,41 @@ func (l Layer) checkSecrets(doc, before *roundtrip.Document, at []roundtrip.Path
 	return nil
 }
 
-// walkLeaves calls fn for every scalar or alias below n at path p, list elements included, until fn returns false.
-// A merge key's value is not entered: it names an anchor, not a value of p.
-func walkLeaves(n *yaml.Node, p roundtrip.Path, fn func(roundtrip.Path, *yaml.Node) bool) bool {
+// refuses reports whether the guard refuses the leaf at the file path q, whose parent node is parent: by its path, or
+// as the literal value of a guarded env-style element.
+func (l Layer) refuses(q roundtrip.Path, parent *yaml.Node) bool {
+	rel := q[len(l.root):]
+	return l.guard.Refuses(rel) || l.guard.RefusesEnv(rel, envName(parent))
+}
+
+// parentOf is the node holding p in d, nil for the root or a path d lacks.
+func parentOf(d *roundtrip.Document, p roundtrip.Path) *yaml.Node {
+	if len(p) == 0 {
+		return nil
+	}
+	n, err := d.Lookup(p[:len(p)-1])
+	if err != nil {
+		return nil
+	}
+	return n
+}
+
+// envName is the `name` scalar of an env-style list element, "" when parent is not a mapping that holds one.
+func envName(parent *yaml.Node) string {
+	if parent == nil || parent.Kind != yaml.MappingNode {
+		return ""
+	}
+	for i := 0; i+1 < len(parent.Content); i += 2 {
+		if k, v := parent.Content[i], parent.Content[i+1]; k.Value == envNameKey && v.Kind == yaml.ScalarNode {
+			return v.Value
+		}
+	}
+	return ""
+}
+
+// walkLeaves calls fn for every scalar or alias below n at path p, with the node holding it (parent for n itself),
+// list elements included, until fn returns false. A merge key's value is not entered: it names an anchor, not a value of p.
+func walkLeaves(n, parent *yaml.Node, p roundtrip.Path, fn func(roundtrip.Path, *yaml.Node, *yaml.Node) bool) bool {
 	switch n.Kind {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -361,24 +431,24 @@ func walkLeaves(n *yaml.Node, p roundtrip.Path, fn func(roundtrip.Path, *yaml.No
 			if k.Kind != yaml.ScalarNode || k.Value == mergeKey {
 				continue
 			}
-			if !walkLeaves(n.Content[i+1], append(p[:len(p):len(p)], roundtrip.Key(k.Value)), fn) {
+			if !walkLeaves(n.Content[i+1], n, append(p[:len(p):len(p)], roundtrip.Key(k.Value)), fn) {
 				return false
 			}
 		}
 	case yaml.SequenceNode:
 		for i, c := range n.Content {
-			if !walkLeaves(c, append(p[:len(p):len(p)], roundtrip.Index(i)), fn) {
+			if !walkLeaves(c, n, append(p[:len(p):len(p)], roundtrip.Index(i)), fn) {
 				return false
 			}
 		}
 	case yaml.DocumentNode:
 		for _, c := range n.Content {
-			if !walkLeaves(c, p, fn) {
+			if !walkLeaves(c, parent, p, fn) {
 				return false
 			}
 		}
 	default:
-		return fn(p, n)
+		return fn(p, n, parent)
 	}
 	return true
 }

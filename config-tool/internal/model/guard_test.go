@@ -69,6 +69,40 @@ func TestGuardVerdicts(t *testing.T) {
 	}
 }
 
+// TestGuardEnvVerdicts checks env-style list elements against the shipped guard: a guarded name refuses the element's
+// literal value only.
+func TestGuardEnvVerdicts(t *testing.T) {
+	g := latestRolesBundle(t).Guard()
+	for _, tc := range []struct {
+		path, name string
+		refused    bool
+	}{
+		{"tm-forum-api.additionalEnvVars[5].value", "POSTGRES_PASSWORD", true}, // AGENTS.md, TMForum on PostgreSQL
+		{"scorpio.additionalEnvVars[0].value", "postgres_password", true},      // case-insensitive
+		{"x.env[0].value", "CLIENT_SECRET", true},
+		{"x.env[0].value", "VAULT_TOKEN", true},
+		{"x.env[0].value", "S3_ACCESS_KEY", true},
+		{"x.env[0].value", "BAE_LP_SIOP_PRIVATE_KEY_PEM", false}, // k3s/provider.yaml: a file path
+		{"x.env[0].value", "GENERAL_NGSILDORQUERYKEY", false},    // values.yaml: a separator
+		{"x.env[0].value", "TOKEN_URL", false},
+		{"x.env[0].value", "SECRET_NAME", false},
+		{"x.env[0].valueFrom", "POSTGRES_PASSWORD", false}, // a Secret reference
+		{"x.env[0].name", "POSTGRES_PASSWORD", false},
+		{"x.env.value", "POSTGRES_PASSWORD", false}, // not a list element
+		{"x.env[0].value", "", false},
+	} {
+		t.Run(tc.path+"/"+tc.name, func(t *testing.T) {
+			p, err := roundtrip.ParsePath(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := g.RefusesEnv(p, tc.name); got != tc.refused {
+				t.Errorf("RefusesEnv = %v, want %v", got, tc.refused)
+			}
+		})
+	}
+}
+
 // TestGuardGlobs checks the glob forms on a small guard.
 func TestGuardGlobs(t *testing.T) {
 	g, err := compileGuard(&OverrideGuard{
@@ -127,6 +161,7 @@ func TestGuardInvalid(t *testing.T) {
 		{"empty segment", "secretPaths: [a..b]"},
 		{"bad index", "secretPaths: [\"a[0].b\"]"},
 		{"bare index", "referenceKeys: [\"[*]\"]"},
+		{"env name with a dot", "secretEnvNames: [a.b]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := guardHead + "overrideGuard:\n  " + tc.guard + "\n"
@@ -161,7 +196,7 @@ func TestGuardCorpus(t *testing.T) {
 		}
 		rel, _ := filepath.Rel(guardRepoRoot, f)
 		for _, l := range roundtrip.Classify(doc, nil) {
-			if l.Node.Kind == yaml.ScalarNode && g.Refuses(l.Path) {
+			if l.Node.Kind == yaml.ScalarNode && (g.Refuses(l.Path) || g.RefusesEnv(l.Path, envName(doc, l.Path))) {
 				got = append(got, fmt.Sprintf("%s: %s", filepath.ToSlash(rel), l.Path))
 			}
 		}
@@ -190,4 +225,21 @@ func TestGuardCorpus(t *testing.T) {
 			t.Errorf("no longer refused: %s", l)
 		}
 	}
+}
+
+// envName is the `name` scalar beside the leaf at p, "" when its parent holds none.
+func envName(doc *roundtrip.Document, p roundtrip.Path) string {
+	if len(p) == 0 {
+		return ""
+	}
+	parent, err := doc.Lookup(p[:len(p)-1])
+	if err != nil || parent.Kind != yaml.MappingNode {
+		return ""
+	}
+	for i := 0; i+1 < len(parent.Content); i += 2 {
+		if parent.Content[i].Value == "name" {
+			return parent.Content[i+1].Value
+		}
+	}
+	return ""
 }

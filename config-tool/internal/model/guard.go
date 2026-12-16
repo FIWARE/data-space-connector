@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
@@ -17,6 +18,8 @@ const (
 	globElement = "[*]"
 	// globPathChars mark a guard entry as a path glob rather than a key name.
 	globPathChars = ".["
+	// envValueKey holds the literal value of an env-style list element ({name, value}).
+	envValueKey = "value"
 )
 
 // errGlob is the base of every guard entry that does not parse.
@@ -31,6 +34,8 @@ type OverrideGuard struct {
 	SecretPaths []string `yaml:"secretPaths"`
 	// ReferenceKeys name a Secret, a key in one, or a look-alike: key names, or path globs when they hold `.` or `[`.
 	ReferenceKeys []string `yaml:"referenceKeys"`
+	// SecretEnvNames match, case-insensitively, the name of an env-style list element whose literal value is guarded.
+	SecretEnvNames []string `yaml:"secretEnvNames"`
 }
 
 // Guard is a compiled OverrideGuard; the zero value refuses nothing.
@@ -39,6 +44,8 @@ type Guard struct {
 	secretPaths,
 	refPaths [][]globSegment
 	refKeys []string
+	// secretEnv are SecretEnvNames upper-cased.
+	secretEnv []string
 }
 
 // globSegment is one segment of a path glob: a key-name pattern, any element, or any number of segments.
@@ -79,6 +86,22 @@ func (g Guard) Refuses(p roundtrip.Path) bool {
 	return false
 }
 
+// RefusesEnv reports whether the leaf at the chart-relative path p is the literal `value` of an env-style list element
+// whose name is guarded. A valueFrom reference is never refused; name is the element's sibling `name` scalar.
+func (g Guard) RefusesEnv(p roundtrip.Path, name string) bool {
+	if len(p) < 2 || name == "" {
+		return false
+	}
+	if k, ok := p[len(p)-1].Key(); !ok || k != envValueKey {
+		return false
+	}
+	if _, ok := p[len(p)-2].Index(); !ok {
+		return false
+	}
+	name = strings.ToUpper(name)
+	return slices.ContainsFunc(g.secretEnv, func(pat string) bool { return matchName(pat, name) })
+}
+
 // compileGuard checks every entry of g; nil compiles to the zero Guard.
 func compileGuard(g *OverrideGuard) (Guard, error) {
 	var out Guard
@@ -90,6 +113,12 @@ func compileGuard(g *OverrideGuard) (Guard, error) {
 			return Guard{}, fmt.Errorf("%w: secretKeyPatterns entry %q is not a key name", errGlob, k)
 		}
 		out.secretKeys = append(out.secretKeys, k)
+	}
+	for _, e := range g.SecretEnvNames {
+		if e == "" || strings.ContainsAny(e, globPathChars) {
+			return Guard{}, fmt.Errorf("%w: secretEnvNames entry %q is not a name", errGlob, e)
+		}
+		out.secretEnv = append(out.secretEnv, strings.ToUpper(e))
 	}
 	for _, s := range g.SecretPaths {
 		segs, err := parseGlob(s)

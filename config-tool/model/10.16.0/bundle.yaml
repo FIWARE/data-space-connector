@@ -205,6 +205,7 @@ overrideGuard:
   referenceKeys: [existingSecret, secretName, targetSecretName, secretKey, passwordKey, usernameKey, existingSecretKey,
     existingSecretPasswordKey, existingSecretTokenKey, targetSecretKey, secretKeys, tokenUrl, tokenURL, tokenPath,
     tokenPeriod, tokenPolicyName, provisionToken, propagateToken, "enable_*", "**.secretKeyRef.**", "**.paths.secret"]
+  secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
 recognize:
   - {path: 'did.enabled', answer: identity.did.enabled, stage: features, kind: toggle}
   - {path: 'statusListServer.enabled', answer: identity.statuslist.enabled, stage: features, kind: toggle}

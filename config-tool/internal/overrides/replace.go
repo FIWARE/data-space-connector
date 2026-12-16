@@ -126,6 +126,7 @@ func replaceDiff(l Layer, text []byte, c Composed) (Layer, ReplaceReport, error)
 	}
 	for _, p := range d.removed {
 		out = out.drop(p.String())
+		out.gone[p.String()] = true
 		rep.Removed = append(rep.Removed, p.String())
 	}
 	for _, p := range d.hand {

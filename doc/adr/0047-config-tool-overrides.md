@@ -41,7 +41,8 @@ or skipped entry of the load report) or `hand` (set in this session).
 
 The layer owns the set of *live* loaded overrides. It starts as the load report's unknown and skipped paths. `Remove`
 and `Replace` take an entry out of it when they delete that key, and a loaded override edited in place becomes a hand
-path. The report the render reads is rebuilt from this set (`overrides.Result`), never kept as loaded. Hand edits are
+path. A key taken out of the layer stays out: removing a later hand edit at that key deletes it instead of restoring
+the loaded bytes. The report the render reads is rebuilt from this set (`overrides.Result`), never kept as loaded. Hand edits are
 byte patches on the document, so comments and positions survive. There is no second override store.
 
 ### 2. Hand paths pin like unknown keys
@@ -163,11 +164,15 @@ segment, `**` any number, `[*]` any list element):
 - `referenceKeys`, which name a Secret or a key inside one and win over the patterns: `existingSecret`, `secretName`,
   `secretKey`, `passwordKey`, `existingSecret*Key`, `tokenUrl`, `tokenPath`, ..., `enable_*` (operator switches such
   as `enable_cross_namespace_secret`, which `*_secret` would match), anything below `secretKeyRef`, and the glob
-  `**.paths.secret`. There is no blanket `*Key` exclusion, because `adminKey` and `apiKey` are secret material.
+  `**.paths.secret`. There is no blanket `*Key` exclusion, because `adminKey` and `apiKey` are secret material;
+- `secretEnvNames`, for Kubernetes env lists, whose leaf is always `value`: the literal `value` of a list element
+  whose `name` matches, case-insensitively, `*PASSWORD*`, `*PASSWD*`, `*SECRET`, `*TOKEN`, `*_KEY`, `*APIKEY` or
+  `*CREDENTIALS` (`POSTGRES_PASSWORD` in `tm-forum-api.additionalEnvVars`). A `valueFrom` reference passes.
 
 `Set` and `Replace` refuse a hand value at a matching path with `secret-key` ("set it through a Secret reference");
 `Replace` checks every leaf of a changed unit. A `secret:` holding a mapping is not a leaf and never matches. Loaded
-values stay as loaded, because the tool did not write them. Override values never reach a log line or the profile.
+values stay as loaded, because the tool did not write them, even when an edit moves them to another list index.
+Override values never reach a log line or the profile.
 
 ### 9. Typed refusals
 

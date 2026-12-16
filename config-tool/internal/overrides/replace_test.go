@@ -134,6 +134,9 @@ func TestReplaceRefusals(t *testing.T) {
 		{name: "a realm client secret inside a list", reason: ReasonSecretKey, edit: func(s string) string {
 			return s + "keycloak:\n  realm:\n    clients:\n      - clientId: portal\n        secret: s3cr3t\n"
 		}},
+		{name: "a literal password in an env list", reason: ReasonSecretKey, edit: func(s string) string {
+			return s + "tm-forum-api:\n  additionalEnvVars:\n    - name: POSTGRES_PASSWORD\n      value: hunter2\n"
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := fixture(t, replaceSrc, "extra")
@@ -183,6 +186,44 @@ func TestReplaceEditedRealmClientSecret(t *testing.T) {
 	if _, err := l.SetText(path(t, "keycloak.realm.clients"), []byte(text)); err != nil {
 		t.Errorf("SetText: %v", err)
 	}
+}
+
+// TestReplaceEnvSecret refuses a literal value typed for a guarded env-style element, and allows a Secret reference
+// or a guarded literal that was loaded and only moved.
+func TestReplaceEnvSecret(t *testing.T) {
+	const (
+		user = "    - name: POSTGRES_USER\n      value: tmf\n"
+		pass = "    - name: POSTGRES_PASSWORD\n      value: loaded\n"
+		src  = "tm-forum-api:\n  additionalEnvVars:\n" + user + pass
+	)
+	for _, tc := range []struct {
+		name    string
+		edit    func(string) string
+		refused bool
+	}{
+		{name: "a changed password", edit: replace("value: loaded", "value: typed"), refused: true},
+		{name: "a new lower-case token", refused: true,
+			edit: replace(user, user+"    - {name: vault_token, value: typed}\n")},
+		{name: "a Secret reference", edit: replace(pass, "    - name: POSTGRES_PASSWORD\n      valueFrom:\n"+
+			"        secretKeyRef: {name: tmf-db, key: password}\n")},
+		{name: "the loaded password moved", edit: replace(user+pass, pass+user)},
+		{name: "a value that is no secret", edit: replace("value: tmf", "value: other")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := fixture(t, src, "tm-forum-api.additionalEnvVars")
+			c := composed(t, l, render.Tree{})
+			_, _, err := Replace(l, []byte(tc.edit(string(c.Bytes))), c)
+			if tc.refused {
+				assertRefused(t, err, ReasonSecretKey)
+			} else if err != nil {
+				t.Errorf("Replace: %v", err)
+			}
+		})
+	}
+	// Set of the element's value itself, the edited unit being the leaf.
+	l := fixture(t, src, "tm-forum-api.additionalEnvVars")
+	_, err := l.Set(path(t, "tm-forum-api.additionalEnvVars[1].value"), "typed")
+	assertRefused(t, err, ReasonSecretKey)
 }
 
 // TestReplaceRenderedUnitBelowHand checks a rendered unit whose ancestor the text replaced with another value: the

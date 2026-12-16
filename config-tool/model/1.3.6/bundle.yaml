@@ -17,6 +17,7 @@ overrideGuard:
   referenceKeys: [existingSecret, secretName, targetSecretName, secretKey, passwordKey, usernameKey, existingSecretKey,
     existingSecretPasswordKey, existingSecretTokenKey, targetSecretKey, secretKeys, tokenUrl, tokenURL, tokenPath,
     tokenPeriod, tokenPolicyName, provisionToken, propagateToken, "enable_*", "**.secretKeyRef.**", "**.paths.secret"]
+  secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
 foundations:
   - id: org.displayName
     stage: foundations

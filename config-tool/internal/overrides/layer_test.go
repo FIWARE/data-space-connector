@@ -248,6 +248,16 @@ func TestRemove(t *testing.T) {
 			edit: func(l Layer) Layer { return must(t)(l.Set(path(t, "added.key"), true)) }},
 		{name: "a loaded override", path: "extra", want: "# head\nname: 'quoted' # kept\nblock:\n  # inner comment\n" +
 			"  a: 1 # line\n  b: [x, y]\n", edit: func(l Layer) Layer { return l }},
+		{name: "a loaded override deleted in the editor, then set by hand", path: "extra",
+			want: "# head\nname: 'quoted' # kept\nblock:\n  # inner comment\n  a: 1 # line\n  b: [x, y]\n",
+			edit: func(l Layer) Layer {
+				return must(t)(editorDelete(t, l, "extra").Set(path(t, "extra"), 2))
+			}},
+		{name: "a key deleted in the editor, then its block set by hand", path: "block",
+			want: "# head\nname: 'quoted' # kept\nblock:\n  b: [x, y]\nextra: keep\n",
+			edit: func(l Layer) Layer {
+				return must(t)(editorDelete(t, l, "block.a").SetText(path(t, "block"), []byte("c: 3\n")))
+			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := tc.edit(fixture(t, src, "extra"))
@@ -261,6 +271,17 @@ func TestRemove(t *testing.T) {
 			}
 		})
 	}
+}
+
+// editorDelete saves the composed file of l, without a render, with the key at p deleted.
+func editorDelete(t *testing.T, l Layer, p string) Layer {
+	t.Helper()
+	c := composed(t, l, render.Tree{})
+	got, _, err := Replace(l, withDeleted(t, c.Bytes, path(t, p)), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 // TestRemovedLoadedOverrideIsGone checks, after Remove and after an editor save that deletes it, that a loaded
