@@ -39,9 +39,6 @@ func (d *Document) SetText(p Path, value []byte) error {
 		return err
 	}
 	return d.atomic(func() error {
-		if err := d.commit(); err != nil {
-			return err
-		}
 		ps, err := d.findPair(p)
 		created := false
 		if errors.Is(err, ErrNotFound) {
@@ -100,12 +97,34 @@ func parseValueText(value []byte) (valueText, error) {
 			node, lines = whole, full
 		}
 	}
+	if hasIndentIndicator(node, lines) {
+		// The indicator counts from the parent's column, which moves when the text goes below a key.
+		return valueText{}, fmt.Errorf("%w: block scalar with an indentation indicator", ErrUnsupportedScalar)
+	}
 	for _, l := range lines {
 		if (line{text: []byte(l)}).startsMarker() {
 			return valueText{}, fmt.Errorf("%w: document marker %q", ErrInvalidValue, l)
 		}
 	}
 	return valueText{node: node, lines: lines}, nil
+}
+
+// hasIndentIndicator reports whether n, parsed from lines, is a block scalar whose header holds an
+// explicit indentation indicator (`|2`, `>-1`).
+func hasIndentIndicator(n *yaml.Node, lines []string) bool {
+	if !blockScalar(n) || n.Line < 1 || n.Line > len(lines) {
+		return false
+	}
+	l := lines[n.Line-1]
+	if n.Column-1 < len(l) {
+		l = l[n.Column-1:]
+	}
+	i := strings.IndexAny(l, "|>")
+	if i < 0 {
+		return false
+	}
+	header, _, _ := strings.Cut(l[i+1:], " ")
+	return strings.ContainsAny(header, "123456789")
 }
 
 // decodeValueText decodes lines as exactly one YAML document and returns its node.

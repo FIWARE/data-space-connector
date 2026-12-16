@@ -20,9 +20,6 @@ const emptyMapping = " {}"
 // ErrAnchorInUse, ErrUnsupportedScalar, ErrPatchVerification.
 func (d *Document) Delete(p Path) error {
 	return d.atomic(func() error {
-		if err := d.commit(); err != nil {
-			return err
-		}
 		ps, err := d.findPair(p)
 		if err != nil {
 			return err

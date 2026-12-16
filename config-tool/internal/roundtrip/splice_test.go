@@ -47,6 +47,7 @@ func TestSpliceRefusals(t *testing.T) {
 	}{
 		{name: "missing in the source", src: "a: 1\n", from: "b: 1\n", path: "a", want: ErrNotFound},
 		{name: "multi-line pair into a flow mapping", src: "m: {a: 1}\n", from: "m:\n  a:\n    x: 1\n", path: "m.a", want: ErrFlowContext},
+		{name: "new multi-line pair into a flow mapping", src: "m: {a: 1}\nz: 0\n", from: "m:\n  b:\n    x: 1\n", path: "m.b", want: ErrFlowContext},
 		{name: "through an alias", src: anchors, from: "consumer:\n  image: x\n", path: "consumer.image", want: ErrAliasPath},
 		{name: "inherited key", src: anchors, from: "provider:\n  image: x\n", path: "provider.image", want: ErrMergeKey},
 		{name: "merge key in the source", src: "a: 1\n", from: anchors, path: "provider.<<", want: ErrMergeKey},
@@ -59,9 +60,7 @@ func TestSpliceRefusals(t *testing.T) {
 			if err := d.Splice(mustPath(t, tt.path), mustParse(t, []byte(tt.from))); !errors.Is(err, tt.want) {
 				t.Fatalf("Splice = %v, want %v", err, tt.want)
 			}
-			if got := string(mustWrite(t, d)); got != tt.src {
-				t.Errorf("a refused Splice changed the bytes: %q", got)
-			}
+			assertUnchangedAfterRefusal(t, d, tt.src)
 		})
 	}
 }

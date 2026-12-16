@@ -33,9 +33,6 @@ func (d *Document) Splice(p Path, from *Document) error {
 	flowText := f.body[fp.keyOff:fp.valueEnd]
 	fromCol := f.column(fp.keyOff)
 	return d.atomic(func() error {
-		if err := d.commit(); err != nil {
-			return err
-		}
 		dp, err := d.findPair(p)
 		if errors.Is(err, ErrNotFound) {
 			var done bool

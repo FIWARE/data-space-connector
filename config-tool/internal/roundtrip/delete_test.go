@@ -139,9 +139,7 @@ func TestDeleteRefusals(t *testing.T) {
 			if err := d.Delete(mustPath(t, tt.path)); !errors.Is(err, tt.want) {
 				t.Fatalf("Delete(%q) = %v, want %v", tt.path, err, tt.want)
 			}
-			if got := string(mustWrite(t, d)); got != tt.src {
-				t.Errorf("a refused Delete changed the bytes: %q", got)
-			}
+			assertUnchangedAfterRefusal(t, d, tt.src)
 		})
 	}
 }

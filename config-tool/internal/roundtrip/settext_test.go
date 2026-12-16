@@ -90,6 +90,11 @@ func TestSetTextRefusals(t *testing.T) {
 		{name: "anchor in use", src: anchors, path: "defaults", value: "x: 1", want: ErrAnchorInUse},
 		{name: "keep block scalar before a blank line", src: "a: 1\n\nb: 2\n", path: "a", value: "|+\n  x\n", want: ErrPatchVerification},
 		{name: "below a scalar", src: "a: 1\n", path: "a.b", value: "x", want: ErrNotMapping},
+		{name: "new key before a blank line", src: "m:\n  k: 1\n\nb: 2\n", path: "m.z", value: "|+\n  x\n", want: ErrPatchVerification},
+		{name: "new parent before a blank line", src: "m:\n  k: 1\n\nb: 2\n", path: "m.x.y", value: "|+\n  x\n", want: ErrPatchVerification},
+		{name: "indentation indicator", src: "a: 1\n", path: "b", value: "|2\n    x\n", want: ErrUnsupportedScalar},
+		{name: "indentation indicator after chomping", src: "a: 1\n", path: "a", value: ">-1\n  x\n", want: ErrUnsupportedScalar},
+		{name: "indentation indicator with a tag", src: "a: 1\n", path: "a", value: "!!str |2 # c\n    x\n", want: ErrUnsupportedScalar},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -97,9 +102,7 @@ func TestSetTextRefusals(t *testing.T) {
 			if err := d.SetText(mustPath(t, tt.path), []byte(tt.value)); !errors.Is(err, tt.want) {
 				t.Fatalf("SetText = %v, want %v", err, tt.want)
 			}
-			if got := string(mustWrite(t, d)); got != tt.src {
-				t.Errorf("a refused SetText changed the bytes: %q", got)
-			}
+			assertUnchangedAfterRefusal(t, d, tt.src)
 		})
 	}
 }

@@ -242,9 +242,17 @@ func (d *Document) rebuild(body []byte, want *yaml.Node) error {
 	return nil
 }
 
-// atomic runs edit and restores d when it fails, so a failed edit leaves no partial change.
+// atomic writes pending edits, then runs edit and restores d when it fails, so a failed edit
+// leaves no partial change. The tree is deep-copied because Set, which edit may call, edits it
+// in place.
 func (d *Document) atomic(edit func() error) error {
+	if err := d.commit(); err != nil {
+		return err
+	}
 	saved := *d
+	saved.root = cloneTree(d.root, map[*yaml.Node]*yaml.Node{})
+	// commit left no pending edits, but the maps may still exist and be shared with d.
+	saved.reps, saved.groups = nil, nil
 	if err := edit(); err != nil {
 		*d = saved
 		return err
