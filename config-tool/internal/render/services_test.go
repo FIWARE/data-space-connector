@@ -212,60 +212,8 @@ func setRows(p profile.Profile, rows ...map[string]any) profile.Profile {
 // the server read it.
 func outputList(t *testing.T, tree Tree, loaded *load.Result, path string) []any {
 	t.Helper()
-	l, _ := finalValue(NewValues(tree, loaded), mustPath(t, path)).([]any)
+	l, _ := NewValues(tree, loaded).Final(mustPath(t, path)).([]any)
 	return l
-}
-
-// finalValue assembles the value at p from v alone: the rendered leaf, else the children the tree and the loaded file
-// hold below p, else the loaded node.
-func finalValue(v Values, p roundtrip.Path) any {
-	if r, ok := v.Rendered(p); ok {
-		return r
-	}
-	keys, indices := map[string]bool{}, map[int]bool{}
-	for _, l := range v.Leaves() {
-		if len(l.Path) > len(p) && slices.Equal(l.Path[:len(p)], p) {
-			if i, ok := l.Path[len(p)].Index(); ok {
-				indices[i] = true
-			} else {
-				k, _ := l.Path[len(p)].Key()
-				keys[k] = true
-			}
-		}
-	}
-	n, loaded := v.Loaded(p)
-	switch {
-	case loaded && n.Kind == yaml.MappingNode:
-		for i := 0; i < len(n.Content); i += 2 {
-			keys[n.Content[i].Value] = true
-		}
-	case loaded && n.Kind == yaml.SequenceNode:
-		for i := range n.Content {
-			if !v.Cut(append(slices.Clone(p), roundtrip.Index(i))) {
-				indices[i] = true
-			}
-		}
-	}
-	switch {
-	case len(indices) > 0:
-		out := make([]any, slices.Max(slices.Collect(maps.Keys(indices)))+1)
-		for i := range indices {
-			out[i] = finalValue(v, append(slices.Clone(p), roundtrip.Index(i)))
-		}
-		return out
-	case len(keys) > 0:
-		out := map[string]any{}
-		for k := range keys {
-			out[k] = finalValue(v, append(slices.Clone(p), roundtrip.Key(k)))
-		}
-		return out
-	case loaded:
-		var out any
-		if err := n.Decode(&out); err == nil {
-			return out
-		}
-	}
-	return nil
 }
 
 // finalKeyed indexes outputList by list key.

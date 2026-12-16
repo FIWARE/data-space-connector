@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/dataspace"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -38,6 +39,8 @@ func verificationProfile(on bool) profile.Profile {
 	p := domainProfile(renderDomain)
 	p.Role = model.RoleProvider
 	p.Features = map[string]profile.FeatureState{"access.verification": {Enabled: on, Source: profile.SourceUser}}
+	// The Scorpio seed's type, so service-credential-missing stays silent.
+	p.Answers[dataspace.CredentialTypesID] = []any{map[string]any{model.CredentialTypeKey: "UserCredential"}}
 	return p
 }
 

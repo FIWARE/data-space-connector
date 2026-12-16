@@ -96,6 +96,21 @@ const (
 	NeedExcluded NeedReason = "excluded"
 )
 
+// MessageType is the key of a credentialType message for the credential type a row requires (ADR 0046); the message
+// also uses MessageService, the row id, and for CredentialMissing MessageFeature, the seed's feature title.
+const MessageType = "type"
+
+// CredentialCase says which failure a credentialType rule reports (ADR 0046).
+type CredentialCase string
+
+// The cases a credentialType rule reports.
+const (
+	// CredentialUnknown: a row requires a type the data space's credential types do not hold.
+	CredentialUnknown CredentialCase = "unknown"
+	// CredentialMissing: an enabled seed has no credential, because the data space lacks its preferred type.
+	CredentialMissing CredentialCase = "missing"
+)
+
 // The keys a releaseCollision message template may use (ADR 0041).
 const (
 	// MessageRelease, MessageNamespace and MessageChart describe the existing release.
@@ -126,6 +141,13 @@ var (
 	// featureConsistencyKeys are the keys a featureConsistency message or conflictMessage may use.
 	featureConsistencyKeys = []string{MessageFeature, MessageOther}
 	knownNeedReasons       = []NeedReason{NeedOff, NeedExcluded}
+	// credentialTypeKeys are the keys a credentialType message may use, by case.
+	credentialTypeKeys = map[CredentialCase][]string{
+		CredentialUnknown: {MessageService, MessageType},
+		CredentialMissing: {MessageService, MessageFeature, MessageType},
+	}
+	// serviceReferenceKeys are the keys a serviceReference message may use.
+	serviceReferenceKeys = []string{MessageHost, MessageURI, MessageService}
 )
 
 var (
@@ -182,6 +204,10 @@ type CheckRule struct {
 	Needs *RuleNeeds `yaml:"needs"`
 	// FeatureConsistency finds each requires or conflicts the effective feature state breaks (ADR 0043).
 	FeatureConsistency *RuleFeatureConsistency `yaml:"featureConsistency"`
+	// CredentialType finds a table row whose credential type fails its case; Field is the serviceTable answer (ADR 0046).
+	CredentialType *RuleCredentialType `yaml:"credentialType"`
+	// ServiceReference finds an openid-connect route of the output whose verifier service is not registered.
+	ServiceReference *RuleServiceReference `yaml:"serviceReference"`
 	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset,
 	// inClusterReference or standalone rule, where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
@@ -231,6 +257,14 @@ type RuleNeeds struct {
 type RuleFeatureConsistency struct {
 	ConflictMessage string `yaml:"conflictMessage"`
 }
+
+// RuleCredentialType reports the rows of the services table that fail Case.
+type RuleCredentialType struct {
+	Case CredentialCase `yaml:"case"`
+}
+
+// RuleServiceReference has no settings: the output's routes and registrations decide (ADR 0046).
+type RuleServiceReference struct{}
 
 // RuleWhen holds while the resolved Field equals Equals, with NotEquals while it is absent or another value, with
 // Unset while the answer Field is absent, or with Set while it resolves. It has exactly one of the four; an absent
@@ -380,7 +414,7 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	// A precondition kind's when is its precondition, not a kind of its own.
 	pre := r.preconditionKind()
 	if own := r.standaloneKind(); own != "" {
-		return checkStandaloneRule(r, own, pre)
+		return checkStandaloneRule(r, own, pre, c.fs)
 	}
 	kinds := 0
 	for _, has := range []bool{len(r.When) > 0 && pre == "" && r.Distinct == nil, r.Distinct != nil, r.DIDWebHost != nil} {
@@ -437,7 +471,7 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 }
 
 // standaloneKinds names each standalone kind r has, in declaration order; empty for one it lacks. A standalone kind
-// combines with no other kind and no when: the ownership kinds, needs and featureConsistency.
+// combines with no other kind and no when: the ownership kinds, needs, featureConsistency and the services kinds.
 func (r CheckRule) standaloneKinds() []string {
 	return []string{
 		kindIf(r.ClusterWideOwner != nil, "clusterWideOwner"),
@@ -445,6 +479,8 @@ func (r CheckRule) standaloneKinds() []string {
 		kindIf(r.ReleaseCollision != nil, "releaseCollision"),
 		kindIf(r.Needs != nil, "needs"),
 		kindIf(r.FeatureConsistency != nil, "featureConsistency"),
+		kindIf(r.CredentialType != nil, "credentialType"),
+		kindIf(r.ServiceReference != nil, "serviceReference"),
 	}
 }
 
@@ -460,7 +496,7 @@ func (r CheckRule) standaloneKind() string {
 
 // checkStandaloneRule validates a rule of standalone kind own: it combines with no other kind and no when, has the
 // stage, severity and field its kind fixes, and a message over its kind's keys. pre is r's precondition kind, if any.
-func checkStandaloneRule(r CheckRule, own, pre string) error {
+func checkStandaloneRule(r CheckRule, own, pre string, fs []CompiledFoundation) error {
 	n := 0
 	for _, k := range r.standaloneKinds() {
 		if k != "" {
@@ -478,6 +514,10 @@ func checkStandaloneRule(r CheckRule, own, pre string) error {
 		keys, severity = needsKeys, r.Severity
 	case r.FeatureConsistency != nil:
 		stage, keys, severity = StageFeatures, featureConsistencyKeys, r.Severity
+	case r.CredentialType != nil:
+		stage, keys = StageConfiguration, credentialTypeKeys[r.CredentialType.Case]
+	case r.ServiceReference != nil:
+		stage, keys, severity = StageConfiguration, serviceReferenceKeys, SeverityWarning
 	}
 	switch {
 	case n > 1 || pre != "" || r.Distinct != nil || r.DIDWebHost != nil || len(r.When) > 0:
@@ -488,8 +528,12 @@ func checkStandaloneRule(r CheckRule, own, pre string) error {
 		return fmt.Errorf("%s: severity %s is not %s", own, r.Severity, severity)
 	case r.ReleaseCollision != nil && !slices.Contains(releaseCollisionFields, r.Field):
 		return fmt.Errorf("%s: field %q is not one of %s", own, r.Field, strings.Join(releaseCollisionFields, ", "))
-	case r.ReleaseCollision == nil && r.Field != "":
-		return fmt.Errorf("%s: field is for releaseCollision only; the finding names the dependency's field", own)
+	case r.CredentialType != nil && keys == nil:
+		return fmt.Errorf("%s: case %q is not %s or %s", own, r.CredentialType.Case, CredentialUnknown, CredentialMissing)
+	case r.CredentialType != nil && !isServiceTable(r.Field, fs):
+		return fmt.Errorf("%s: field %q is not %s<a %s answer>", own, r.Field, AnswerFieldPrefix, TypeServiceTable)
+	case r.ReleaseCollision == nil && r.CredentialType == nil && r.Field != "":
+		return fmt.Errorf("%s: field is for releaseCollision and credentialType only; the finding names its field", own)
 	}
 	if err := checkMessage(r, keys); err != nil {
 		return err
@@ -503,6 +547,12 @@ func checkStandaloneRule(r CheckRule, own, pre string) error {
 		}
 	}
 	return checkDoc(r.Doc)
+}
+
+// isServiceTable reports whether field addresses a serviceTable answer.
+func isServiceTable(field string, fs []CompiledFoundation) bool {
+	id, ok := strings.CutPrefix(field, AnswerFieldPrefix)
+	return ok && slices.ContainsFunc(fs, func(f CompiledFoundation) bool { return f.ID == id && f.Type == TypeServiceTable })
 }
 
 // RenderConflictMessage returns a featureConsistency rule's conflictMessage with data filled in.
