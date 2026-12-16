@@ -3,7 +3,7 @@ import { PageStatus, type FeatureQuestions, type Page, type Question, type Quest
 import type { AnswerValue } from './answers'
 import type { FoundationType } from '../api/foundations'
 import { checkAnswer, MSG_PLAIN_LINE, MSG_STRING, PLAIN_LINE } from './foundations'
-import { checkServiceTable } from './services'
+import { checkServiceTable, validServiceRows } from './services'
 
 /** Most entries a stringList answer takes, `maxStringListItems` in Go. */
 export const MAX_STRING_LIST_ITEMS = 256
@@ -68,11 +68,22 @@ export function questionErrors(values: Record<string, AnswerValue>, features: re
   return errors
 }
 
-/** `values` without the question answers that have a format error, which the server would refuse. */
+/** `values` without the question answers that have a format error, which the server would refuse. A services table
+ *  keeps its valid rows instead, so a draft row never drops the edits and removed seeds next to it. */
 export function withoutInvalidQuestions(values: Record<string, AnswerValue>, features: readonly FeatureQuestions[] | undefined): Record<string, AnswerValue> {
   const errors = questionErrors(values, features)
   if (Object.keys(errors).length === 0) return values
-  return Object.fromEntries(Object.entries(values).filter(([id]) => errors[id] === undefined))
+  const tables = new Map(allQuestions(features).filter((q) => q.type === 'serviceTable').map((q) => [q.answerId, q]))
+  const out: Record<string, AnswerValue> = {}
+  for (const [id, value] of Object.entries(values)) {
+    const table = tables.get(id)
+    if (errors[id] === undefined) out[id] = value
+    else if (table && Array.isArray(value)) {
+      const rows = validServiceRows(table.services, value)
+      if (rows.length > 0) out[id] = rows
+    }
+  }
+  return out
 }
 
 /** `page` reclassified over the current answers, as `configuration.page` in Go: the server's last answer may lag an
