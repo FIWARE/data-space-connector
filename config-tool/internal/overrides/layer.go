@@ -551,30 +551,49 @@ func sameValue(a, b *yaml.Node) bool {
 // valueOf decodes n as Helm reads it: aliases resolve, explicit keys win over `<<` ones, and a duplicated key resolves
 // to its last occurrence, where yaml.v3's own decoder refuses the duplicate.
 func valueOf(n *yaml.Node) any {
+	return resolver{}.value(n)
+}
+
+// missingAnchor is the value of an alias whose anchor a resolver's anchors lack; it equals no decoded value.
+type missingAnchor struct{}
+
+// resolver decodes like valueOf. With anchors set, an alias resolves by name to that anchor of another document.
+type resolver struct {
+	anchors map[string]*yaml.Node
+}
+
+// value decodes n; see valueOf.
+func (r resolver) value(n *yaml.Node) any {
 	switch n.Kind {
 	case yaml.DocumentNode:
 		if len(n.Content) == 0 {
 			return nil
 		}
-		return valueOf(n.Content[0])
+		return r.value(n.Content[0])
 	case yaml.AliasNode:
-		return valueOf(n.Alias)
+		if r.anchors == nil {
+			return r.value(n.Alias)
+		}
+		if a, ok := r.anchors[n.Value]; ok {
+			return valueOf(a)
+		}
+		return missingAnchor{}
 	case yaml.SequenceNode:
 		s := make([]any, len(n.Content))
 		for i, c := range n.Content {
-			s[i] = valueOf(c)
+			s[i] = r.value(c)
 		}
 		return s
 	case yaml.MappingNode:
 		m := map[string]any{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if n.Content[i].Value == mergeKey {
-				inherit(m, valueOf(n.Content[i+1]))
+				inherit(m, r.value(n.Content[i+1]))
 			}
 		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if k := n.Content[i]; k.Value != mergeKey {
-				m[k.Value] = valueOf(n.Content[i+1])
+				m[k.Value] = r.value(n.Content[i+1])
 			}
 		}
 		return m

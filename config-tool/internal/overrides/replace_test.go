@@ -17,6 +17,10 @@ const (
 		"list:\n  - x\n"
 	// aliasSrc has a mapping alias the render writes over.
 	aliasSrc = "base: &b {p: 1}\nuse: *b\n"
+	// inlinedAliasSrc has a mapping alias that the render inlines when it writes below it.
+	inlinedAliasSrc = "base: &b\n  other: 1\nidentityhub:\n  superuser: *b\n"
+	// inlinedMergeSrc has a `<<`-inherited mapping that the render inlines when it writes below it.
+	inlinedMergeSrc = "base: &b\n  sub:\n    other: 1\nm:\n  <<: *b\n"
 	// handKey is a hand override the table sets before composing.
 	handKey = "mine"
 )
@@ -130,6 +134,7 @@ func TestReplaceAnchorEdits(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		src      string
+		leaves   map[string]any
 		old, new string
 		hand     []string
 		reason   Reason
@@ -145,10 +150,23 @@ func TestReplaceAnchorEdits(t *testing.T) {
 		{name: "an anchor edit that reaches a guarded key", reason: ReasonSecretKey,
 			src: "base: &b\n  other: 1\nidentityhub:\n  superuser:\n    <<: *b\n",
 			old: "  other: 1\n", new: "  other: 1\n  key: s3cr3t\n"},
+		{name: "a deleted merge key", src: string(anchors), old: "  <<: *defaults # merge key\n", new: "",
+			reason: ReasonMergeKey},
+		{name: "an anchor a rendered alias unit resolves through", src: inlinedAliasSrc,
+			leaves: map[string]any{"identityhub.superuser.x": 1}, old: "&b\n  other: 1\n", new: "&b\n  other: 2\n",
+			reason: ReasonAliasPath},
+		{name: "an anchor a rendered merge-key unit resolves through", src: inlinedMergeSrc,
+			leaves: map[string]any{"m.sub.x": 1}, old: "&b\n  sub:\n    other: 1\n",
+			new: "&b\n  sub:\n    other: 2\n", reason: ReasonMergeKey},
+		{name: "an anchor edit that adds a guarded key under a rendered alias unit", src: inlinedAliasSrc,
+			leaves: map[string]any{"identityhub.superuser.x": 1}, old: "&b\n  other: 1\n",
+			new: "&b\n  other: 1\n  key: s3cr3t\n", reason: ReasonAliasPath},
+		{name: "an anchor edit beside a rendered alias unit it does not reach", src: "a: &a 1\n" + inlinedAliasSrc,
+			leaves: map[string]any{"identityhub.superuser.x": 1}, old: "&a 1", new: "&a 2", hand: []string{"a"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := fixture(t, tc.src)
-			c := composed(t, l, tree(t, map[string]any{}))
+			c := composed(t, l, tree(t, tc.leaves))
 			if !strings.Contains(string(c.Bytes), tc.old) {
 				t.Fatalf("composed file lacks %q", tc.old)
 			}
@@ -162,11 +180,40 @@ func TestReplaceAnchorEdits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertBytes(t, got.Bytes(), []byte(text))
+			if tc.leaves == nil {
+				assertBytes(t, got.Bytes(), []byte(text))
+			}
 			if !slices.Equal(rep.Hand, tc.hand) || !slices.Equal(got.Hand(), tc.hand) {
 				t.Errorf("hand = %v (layer %v), want %v", rep.Hand, got.Hand(), tc.hand)
 			}
 		})
+	}
+}
+
+// TestReplaceDeletedMergingMapping deletes a mapping that merges an anchor and holds a rendered unit: the keys `<<`
+// gave it are reported as removed, never `<<` itself.
+func TestReplaceDeletedMergingMapping(t *testing.T) {
+	anchors, err := os.ReadFile("../roundtrip/testdata/anchors.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := fixture(t, string(anchors))
+	c := composed(t, l, tree(t, map[string]any{"provider.added": "r"}))
+	text := string(c.Bytes)
+	from, to := strings.Index(text, "provider:\n"), strings.Index(text, "consumer:")
+	if from < 0 || to < from {
+		t.Fatalf("composed file lacks the provider block:\n%s", text)
+	}
+	_, rep, err := Replace(l, []byte(text[:from]+text[to:]), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRemoved := []string{"provider.image", "provider.replicas", "provider.sidecar", "provider.items"}
+	if !slices.Equal(rep.Removed, wantRemoved) {
+		t.Errorf("removed = %v, want %v", rep.Removed, wantRemoved)
+	}
+	if !slices.Equal(rep.Rerendered, []string{"provider.added"}) {
+		t.Errorf("rerendered = %v, want [provider.added]", rep.Rerendered)
 	}
 }
 

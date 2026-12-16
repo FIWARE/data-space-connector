@@ -87,8 +87,11 @@ survive verbatim, and then takes back what the render put there:
 
 A unit the render wrote over an alias or a `<<`-inherited value is restored whole when unchanged; an edit inside it is
 refused (`alias-path` / `merge-key`), and the user edits the anchor instead. An edit of an anchor is a hand path where
-the anchor is defined; the mappings that merge it and the aliases that use it stay unchanged. Only a changed `<<`
-source (another alias, an inline value, an added `<<`) is refused with `merge-key`.
+the anchor is defined; the mappings that merge it and the aliases that use it stay unchanged. A changed, added or
+deleted `<<` source is refused with `merge-key`. An anchor edit that changes what such a restored unit resolves to is
+refused with that unit's code too: the text still holds the render's inlined copy, so the save could not compose back
+to it. That anchor is edited in the loaded file. Deleting a whole mapping that merges an anchor reports the keys `<<`
+gave it as removed.
 
 ### 5. Advanced rows come from the core, not from a form library
 

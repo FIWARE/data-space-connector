@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -117,6 +118,9 @@ func replaceDiff(l Layer, text []byte, c Composed) (Layer, ReplaceReport, error)
 	if err := l.checkSecrets(n, cd, append(d.hand, d.guard...)); err != nil {
 		return l, rep, err
 	}
+	if err := inheritedAlike(l.doc, n, c.Rendered, append(slices.Clone(restore), remove...)); err != nil {
+		return l, rep, err
+	}
 	if err := takeBack(n, l.doc, restore, remove, c.Created); err != nil {
 		return l, rep, err
 	}
@@ -210,16 +214,16 @@ func (d *diff) mapping(c, n *yaml.Node, p roundtrip.Path) error {
 		}
 		cv, nv := cs[k], ns[k]
 		switch {
-		case nv == nil:
-			d.gone(cv, q)
 		case k == mergeKey:
-			// The anchor's own edit is a hand path where it is defined; only a changed `<<` source is refused.
-			if !sameSource(cv, nv) {
+			// The anchor's own edit is a hand path where it is defined; only a changed or deleted `<<` source is refused.
+			if nv == nil || !sameSource(cv, nv) {
 				return refuse(p, ReasonMergeKey, "")
 			}
 			if !sameValue(cv, nv) {
 				d.guard = append(d.guard, p)
 			}
+		case nv == nil:
+			d.gone(cv, q)
 		case cv.Kind == yaml.MappingNode && nv.Kind == yaml.MappingNode:
 			if err := d.mapping(cv, nv, q); err != nil {
 				return err
@@ -270,7 +274,7 @@ func (d *diff) underHand(p roundtrip.Path) bool {
 }
 
 // gone records the composed value c at p, which the text deleted, as removed; below p only what the render did not
-// write, which Replace restores instead.
+// write, which Replace restores instead. A `<<` there is recorded as the keys it gave the mapping.
 func (d *diff) gone(c *yaml.Node, p roundtrip.Path) {
 	if !d.ancestors[p.String()] || c.Kind != yaml.MappingNode {
 		d.removed = append(d.removed, p)
@@ -279,10 +283,81 @@ func (d *diff) gone(c *yaml.Node, p roundtrip.Path) {
 	cs := pairs(c)
 	for _, k := range keysOf(c) {
 		q := append(p[:len(p):len(p)], roundtrip.Key(k))
-		if !d.rendered[q.String()] {
+		switch {
+		case k == mergeKey:
+			d.goneInherited(c, cs[k], p)
+		case !d.rendered[q.String()]:
 			d.gone(cs[k], q)
 		}
 	}
+}
+
+// goneInherited records the keys that the `<<` value src gave mapping c at p, and that neither c nor the render sets.
+func (d *diff) goneInherited(c, src *yaml.Node, p roundtrip.Path) {
+	m := map[string]any{}
+	inherit(m, valueOf(src))
+	own := pairs(c)
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		q := append(p[:len(p):len(p)], roundtrip.Key(k))
+		if own[k] == nil && !d.rendered[q.String()] {
+			d.removed = append(d.removed, q)
+		}
+	}
+}
+
+// inheritedAlike refuses an Inherited unit at one of back, which takeBack writes back as the old layer's alias or
+// `<<`, when an anchor edit in n makes it resolve to another value than the inlined copy the text kept.
+func inheritedAlike(old, n *roundtrip.Document, units []RenderedUnit, back []roundtrip.Path) error {
+	was := valueOf(rootNode(old))
+	now := resolver{anchors: anchorsOf(rootNode(n))}.value(rootNode(old))
+	for _, u := range units {
+		if !u.Inherited || !slices.ContainsFunc(back, func(p roundtrip.Path) bool { return p.String() == u.Path.String() }) {
+			continue
+		}
+		a, _ := valueAt(was, u.Path)
+		b, _ := valueAt(now, u.Path)
+		if !reflect.DeepEqual(a, b) {
+			return refuse(u.Path, u.reason, "the render writes a resolved copy of the edited anchor here; "+
+				"change the anchor in the loaded file")
+		}
+	}
+	return nil
+}
+
+// anchorsOf maps each anchor defined at or below n to its node; a redefined name keeps its last definition.
+func anchorsOf(n *yaml.Node) map[string]*yaml.Node {
+	m := map[string]*yaml.Node{}
+	var walk func(*yaml.Node)
+	walk = func(n *yaml.Node) {
+		if n.Anchor != "" {
+			m[n.Anchor] = n
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(n)
+	return m
+}
+
+// valueAt is the decoded value at p below v.
+func valueAt(v any, p roundtrip.Path) (any, bool) {
+	for _, s := range p {
+		if k, ok := s.Key(); ok {
+			m, isMap := v.(map[string]any)
+			if v, ok = m[k]; !isMap || !ok {
+				return nil, false
+			}
+			continue
+		}
+		i, _ := s.Index()
+		l, ok := v.([]any)
+		if !ok || i < 0 || i >= len(l) {
+			return nil, false
+		}
+		v = l[i]
+	}
+	return v, true
 }
 
 // rootNode is the document's top mapping, or an empty mapping for an empty document.
