@@ -427,6 +427,19 @@ precedence *owned* > *recognized* > *unknown* that loading applies.
 A file with no markers — someone else's `values.yaml` — loads as *recognized + unknown*: the
 tool understands the toggles and the cross-cutting values, and carries the rest untouched.
 
+### Hand overrides
+
+The loaded file's unknown keys and the keys set in the tool share one overrides layer, a round-trip document that is
+the loaded file or an empty one ([ADR 0047](../adr/0047-config-tool-overrides.md)). Each override has one of two
+provenances: `loaded` (carried from the file) or `hand` (set on an *Advanced* row, in the Expert editor, or confirmed
+there). A hand path pins like an unknown key, so it wins over the render, and a hand edit of an owned key is marked as a
+conflict. `Compose` merges the render into the layer with the overrides winning; that is the generated file. Saving the
+Expert editor is a `Replace`: unchanged text returns the layer as it was; otherwise the text becomes the new layer, an
+untouched rendered unit (a scalar or a whole list) is taken back, a changed one becomes a hand path, a deleted rendered
+key is re-rendered, and a deleted override is removed so the chart default applies. A refusal carries a stable code:
+an alias or `<<` path, a new duplicate key, a secret value (set it through a Secret reference), a key the tool writes
+from an Advanced row, invalid YAML, or a schema error.
+
 ## Validation rules
 
 Four layers, each a separate pass so a failure says which one failed.
