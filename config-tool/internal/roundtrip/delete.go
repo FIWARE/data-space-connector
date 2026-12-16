@@ -14,8 +14,8 @@ const emptyMapping = " {}"
 // Delete removes the pair at p as a byte patch: in a block mapping its key line through the end of
 // its value, with the comment lines directly above the key and those below the value indented past
 // it; in a flow mapping the entry and its separator. Every duplicate of the key goes. A nested
-// block mapping that loses its last pair becomes `{}`; the root becomes an empty document. Pending Set edits are written first; the result is
-// re-parsed and checked, and on error d is unchanged.
+// block mapping that loses its last pair becomes `{}`; the root becomes an empty document. Pending
+// Set edits are written first; the result is re-parsed and checked, and on error d is unchanged.
 // Errors: ErrInvalidPath (root or list element), ErrNotFound, ErrAliasPath, ErrMergeKey,
 // ErrAnchorInUse, ErrUnsupportedScalar, ErrPatchVerification.
 func (d *Document) Delete(p Path) error {

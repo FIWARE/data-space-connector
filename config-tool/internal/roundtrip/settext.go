@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -13,7 +14,8 @@ import (
 // valueText is YAML text a user typed for one value, parsed and split into lines.
 type valueText struct {
 	node *yaml.Node
-	// lines are the text's lines without line breaks, leading and trailing blank lines dropped.
+	// lines are the text's lines without line breaks, leading blank lines dropped, and trailing ones
+	// too unless they are content (of a block scalar with keep chomping, `|+`).
 	lines []string
 }
 
@@ -26,7 +28,8 @@ func (v valueText) block() bool {
 // SetText writes value, YAML text a user typed, as the value at p. A one-line scalar or flow
 // collection goes on the key line; anything else goes below the key, every line moved to the
 // key's child column and written with the document's line separator, and nothing else changed.
-// A key line comment stays. A missing key is inserted as Set does, with its parent mappings.
+// A comment on the key line stays, unless it sits inside a multi-line flow value, which the new
+// value replaces. A missing key is inserted as Set does, with its parent mappings.
 // Text equal to the current value's bytes makes no edit. Pending edits are written first; the
 // result is re-parsed and checked, and on error d is unchanged.
 // Errors: ErrInvalidValue, ErrMultiDocument, ErrFlowContext, ErrAnchorInUse, and those of Set.
@@ -75,32 +78,61 @@ func (d *Document) SetText(p Path, value []byte) error {
 // parseValueText parses value as exactly one YAML node without document markers.
 func parseValueText(value []byte) (valueText, error) {
 	s := strings.ReplaceAll(strings.TrimPrefix(string(value), utf8BOM), crlf, lineFeed)
-	lines := strings.Split(s, lineFeed)
+	lines := strings.Split(strings.TrimSuffix(s, lineFeed), lineFeed)
 	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
 		lines = lines[1:]
 	}
+	full := lines
 	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
 		lines = lines[:len(lines)-1]
 	}
-	// The final line break is kept: in the file one follows the value, and a block scalar keeps it.
-	dec := yaml.NewDecoder(strings.NewReader(strings.Join(lines, lineFeed) + lineFeed))
-	var doc yaml.Node
-	switch err := dec.Decode(&doc); {
-	case err == io.EOF:
-		return valueText{}, fmt.Errorf("%w: no value", ErrInvalidValue)
-	case err != nil:
-		return valueText{}, fmt.Errorf("%w: %v", ErrInvalidValue, err)
+	node, err := decodeValueText(lines)
+	if err != nil {
+		return valueText{}, err
 	}
-	var next yaml.Node
-	if err := dec.Decode(&next); err != io.EOF {
-		return valueText{}, ErrMultiDocument
+	if len(full) > len(lines) {
+		// Trailing blank lines are content of a `|+` scalar: keep them when dropping them changes the value.
+		whole, err := decodeValueText(full)
+		if err != nil {
+			return valueText{}, err
+		}
+		if !reflect.DeepEqual(decodeAny(node), decodeAny(whole)) {
+			node, lines = whole, full
+		}
 	}
 	for _, l := range lines {
 		if (line{text: []byte(l)}).startsMarker() {
 			return valueText{}, fmt.Errorf("%w: document marker %q", ErrInvalidValue, l)
 		}
 	}
-	return valueText{node: doc.Content[0], lines: lines}, nil
+	return valueText{node: node, lines: lines}, nil
+}
+
+// decodeValueText decodes lines as exactly one YAML document and returns its node.
+func decodeValueText(lines []string) (*yaml.Node, error) {
+	// The final line break is kept: in the file one follows the value, and a block scalar keeps it.
+	dec := yaml.NewDecoder(strings.NewReader(strings.Join(lines, lineFeed) + lineFeed))
+	var doc yaml.Node
+	switch err := dec.Decode(&doc); {
+	case err == io.EOF:
+		return nil, fmt.Errorf("%w: no value", ErrInvalidValue)
+	case err != nil:
+		return nil, fmt.Errorf("%w: %v", ErrInvalidValue, err)
+	}
+	var next yaml.Node
+	if err := dec.Decode(&next); err != io.EOF {
+		return nil, ErrMultiDocument
+	}
+	return doc.Content[0], nil
+}
+
+// decodeAny decodes n into plain Go values, nil when it does not decode.
+func decodeAny(n *yaml.Node) any {
+	var v any
+	if err := n.Decode(&v); err != nil {
+		return nil
+	}
+	return v
 }
 
 // renderText renders v as the pair ps: ps's key token through its `:`, then the value, then ps's
@@ -138,23 +170,28 @@ func (d *Document) renderText(ps pairSpan, v valueText, created bool) ([]byte, e
 		}
 		out = head + comment + d.eol + strings.Join(lines, d.eol)
 	default:
-		// A multi-line scalar or flow collection starts on the key line.
+		// A multi-line scalar or flow collection starts on the key line. Only a block scalar's header
+		// may carry a comment; after the first line of any other value it would change the value.
 		lines, err := shiftLines(v.lines[1:], col-minIndent(v.lines[1:]))
 		if err != nil {
 			return nil, err
 		}
-		out = head + " " + first + d.eol + strings.Join(lines, d.eol)
+		if !blockScalar(v.node) || commentIndex([]byte(first)) >= 0 {
+			comment = ""
+		}
+		out = head + " " + first + comment + d.eol + strings.Join(lines, d.eol)
 	}
 	return []byte(out + d.spanEnd(ps)), nil
 }
 
 // keyLineComment returns the comment that ends ps's key line, with the blanks before it, when the
-// value's text on that line is only properties or ends before it; else "".
+// value's text on that line is only properties, a block scalar's header, or ends before it; else "".
 func (d *Document) keyLineComment(ps pairSpan, mark int) string {
 	lineEnd := mark + len(lineText(d.body, mark))
 	from := mark
 	n := ps.value
-	if !((n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) && n.Style&yaml.FlowStyle == 0 && len(n.Content) > 0) {
+	blockCollection := (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) && n.Style&yaml.FlowStyle == 0 && len(n.Content) > 0
+	if !blockCollection && !blockScalar(n) {
 		end, err := d.lastEnd(n, ps.ctx)
 		if err != nil || end > lineEnd {
 			return ""
@@ -202,4 +239,9 @@ func minIndent(lines []string) int {
 		}
 	}
 	return max(least, 0)
+}
+
+// blockScalar reports whether n is a literal or folded scalar, whose header ends the key line.
+func blockScalar(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
 }

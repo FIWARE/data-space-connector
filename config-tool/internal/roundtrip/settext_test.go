@@ -31,6 +31,12 @@ func TestSetText(t *testing.T) {
 		{name: "CRLF text into an LF document", src: "a: 1\n", path: "a", value: "x: 1\r\ny: 2\r\n", want: "a:\n  x: 1\n  y: 2\n"},
 		{name: "no trailing newline", src: "a: 1\nb: 2", path: "b", value: "x: 1", want: "a: 1\nb:\n  x: 1"},
 		{name: "flow mapping one-line value", src: "m: {a: 1, b: 2}\n", path: "m.a", value: "[x, y]", want: "m: {a: [x, y], b: 2}\n"},
+		{name: "keep block scalar keeps its trailing blank lines", src: "a: 1\nb: 2\n", path: "a", value: "|+\n  x\n\n", want: "a: |+\n  x\n\nb: 2\n"},
+		{name: "trailing blank lines of a clipped scalar go", src: "a: 1\n", path: "a", value: "|\n  x\n\n\n", want: "a: |\n  x\n"},
+		{name: "block scalar header comment stays for a scalar", src: "a: | # c\n  x\n", path: "a", value: "2", want: "a: 2 # c\n"},
+		{name: "block scalar header comment stays for a map", src: "a: >- # c\n  x\nb: 1\n", path: "a", value: "z: 1", want: "a: # c\n  z: 1\nb: 1\n"},
+		{name: "block scalar header comment stays for a block scalar", src: "a: >- # c\n  x\nb: 1\n", path: "a", value: "|\n  y\n", want: "a: | # c\n  y\nb: 1\n"},
+		{name: "comment inside a multi-line flow value goes", src: "a: [ # c\n  x\n]\nb: 1\n", path: "a", value: "2", want: "a: 2\nb: 1\n"},
 		{name: "list item mapping", src: "l:\n  - a: 1\n    b: 2\n", path: "l[0].b", value: "k: v", want: "l:\n  - a: 1\n    b:\n      k: v\n"},
 	}
 	for _, tt := range tests {
@@ -82,6 +88,7 @@ func TestSetTextRefusals(t *testing.T) {
 		{name: "inherited key", src: anchors, path: "provider.image", value: "x", want: ErrMergeKey},
 		{name: "merge key", src: anchors, path: "provider.<<", value: "{}", want: ErrMergeKey},
 		{name: "anchor in use", src: anchors, path: "defaults", value: "x: 1", want: ErrAnchorInUse},
+		{name: "keep block scalar before a blank line", src: "a: 1\n\nb: 2\n", path: "a", value: "|+\n  x\n", want: ErrPatchVerification},
 		{name: "below a scalar", src: "a: 1\n", path: "a.b", value: "x", want: ErrNotMapping},
 	}
 	for _, tt := range tests {
