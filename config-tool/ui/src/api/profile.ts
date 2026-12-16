@@ -77,7 +77,8 @@ export interface RecentProfiles {
 }
 
 /** The profile the UI's state stands for; the server fills in format, model and secrets and owns `catalogue`.
- *  An answer with a format error is left out, so one bad field does not make every profile request a 422. */
+ *  An answer with a format error is left out (a services table only loses its invalid rows), so one bad field does not
+ *  make every profile request a 422. */
 export function toProfile(state: AppState): Profile {
   const { target, role, features, values, infrastructure } = state.answers
   return {

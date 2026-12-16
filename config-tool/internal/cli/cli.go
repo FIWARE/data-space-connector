@@ -178,33 +178,53 @@ func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, []mo
 // renderProfile renders the profile at path against the bundle it names, so bundle and profile
 // errors surface before anything is written. Every L2 finding goes to stderr; only an error one fails.
 func renderProfile(stderr io.Writer, path string, models fs.FS) error {
-	p, b, shipped, err := loadProfile(path, models)
+	out, err := renderOutput(stderr, path, models)
 	if err != nil {
 		return err
 	}
+	for _, f := range out.findings {
+		fmt.Fprintf(stderr, "%s: Stage %d %s, %s: %s (%s)\n",
+			f.Severity, f.Stage.Rank()+firstStageNumber, stageLabel(f.Stage), f.Field, f.Message, f.Doc)
+	}
+	if check.Blocking(out.findings) {
+		return fmt.Errorf("%s: %w", path, errBlockingFindings)
+	}
+	return nil
+}
+
+// rendering is what the CLI computes for a profile; POST /api/render computes the same for the same profile and file.
+// It keeps the settled profile, bundle and catalogue so a caller that reports pins can compute them; generate does not.
+type rendering struct {
+	tree      render.Tree
+	findings  []check.Finding
+	profile   profile.Profile
+	bundle    model.Bundle
+	catalogue model.Bundle
+}
+
+// renderOutput renders the profile at path over its source file, whose evidence the profile carries (ADR 0046).
+func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error) {
+	p, b, shipped, err := loadProfile(path, models)
+	if err != nil {
+		return rendering{}, err
+	}
 	cat, err := p.FeatureCatalogue(shipped)
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
 	res := loadSource(stderr, path, p, b)
 	opts := render.Options{Overrides: res, Catalogue: cat}
 	p = ownership.Settle(b, p, res)
-	if _, err := render.Render(b, p, opts); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+	tree, err := render.Render(b, p, opts)
+	if err != nil {
+		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
 	// The CLI never scans, so only the declared shared cluster refuses, and only as a warning.
 	findings, err := check.Evaluate(b, p, opts, ownership.Env{})
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	for _, f := range findings {
-		fmt.Fprintf(stderr, "%s: Stage %d %s, %s: %s (%s)\n",
-			f.Severity, f.Stage.Rank()+firstStageNumber, stageLabel(f.Stage), f.Field, f.Message, f.Doc)
-	}
-	if check.Blocking(findings) {
-		return fmt.Errorf("%s: %w", path, errBlockingFindings)
-	}
-	return nil
+	return rendering{tree: tree, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
 }
 
 // loadSource loads the values file the profile at path references, resolved against its directory; nil without

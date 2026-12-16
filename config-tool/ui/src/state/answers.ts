@@ -1,4 +1,5 @@
 /** The answer set: what the user decided, mirroring the Go `profile` package. */
+import type { ServiceRowAnswer } from '../api/configuration'
 import type { CredentialType } from '../api/foundations'
 import type { ScanState } from './scan'
 
@@ -67,8 +68,8 @@ export const INFRA_SOURCE_DETECTED = 'detected'
 export const INFRA_SOURCE_REFUSED = 'refused'
 export type InfraSource = typeof INFRA_SOURCE_DETECTED | typeof INFRA_SOURCE_REFUSED
 
-/** An answer's value: a string, a `bool` answer, a `credentialTypes` list, or a Stage 6 `number`/`stringList` answer. */
-export type AnswerValue = string | boolean | number | CredentialType[] | string[]
+/** An answer's value: a string, a `bool` answer, a `credentialTypes` list, or a Stage 6 `number`/`stringList`/`serviceTable` answer. */
+export type AnswerValue = string | boolean | number | CredentialType[] | string[] | ServiceRowAnswer[]
 
 /** A fresh answer set, as "New configuration" starts it. */
 export function emptyAnswers(): Answers {

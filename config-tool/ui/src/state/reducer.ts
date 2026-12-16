@@ -59,6 +59,8 @@ export interface AppState {
   questions?: readonly FeatureQuestions[]
   /** The Stage 6 pages of the current profile in dependency order, as the server last listed them. */
   pages?: readonly Page[]
+  /** The services table's allowed public hosts resolved over the answers, as the server last listed them with the pages. */
+  serviceHosts?: Readonly<Record<string, string>>
   /** Why the last POST /api/configuration failed; cleared by the next success. */
   pagesError?: string
   /** The feature whose page Stage 6 shows; the first page while unset or gone. */
@@ -118,7 +120,7 @@ export type Action =
   | { type: 'tirChecked'; check: TirCheck }
   // Without `questions` the loaded ones stay; Stage 3 re-fetches the foundations alone.
   | { type: 'foundationsLoaded'; foundations: readonly Foundation[]; questions?: readonly FeatureQuestions[] }
-  | { type: 'pagesLoaded'; pages: readonly Page[] }
+  | { type: 'pagesLoaded'; pages: readonly Page[]; serviceHosts?: Readonly<Record<string, string>> }
   | { type: 'pagesFailed'; message: string }
   | { type: 'showPage'; feature: string }
   | { type: 'infrastructureLoaded'; dependencies: readonly Dependency[] }
@@ -188,6 +190,7 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     foundations: undefined,
     questions: undefined,
     pages: undefined,
+    serviceHosts: undefined,
     pagesError: undefined,
     configurationPage: undefined,
     dependencies: undefined,
@@ -233,6 +236,7 @@ function roleApplied(state: AppState, { profile, chartSwitch, change }: Extract<
     foundations: chartSwitch ? undefined : state.foundations,
     questions: chartSwitch ? undefined : state.questions,
     pages: chartSwitch ? undefined : state.pages,
+    serviceHosts: chartSwitch ? undefined : state.serviceHosts,
     pagesError: chartSwitch ? undefined : state.pagesError,
     dependencies: chartSwitch ? undefined : state.dependencies,
     profileModel: profile.model,
@@ -267,6 +271,7 @@ function targetSet(state: AppState, change: Partial<Target>): AppState {
     foundations: undefined,
     questions: undefined,
     pages: undefined,
+    serviceHosts: undefined,
     pagesError: undefined,
     dependencies: undefined,
     profileCatalogue: undefined,
@@ -464,7 +469,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'foundationsLoaded':
       return foundationsLoaded(state, action.foundations, action.questions)
     case 'pagesLoaded':
-      return { ...state, pages: action.pages, pagesError: undefined }
+      return { ...state, pages: action.pages, serviceHosts: action.serviceHosts, pagesError: undefined }
     case 'pagesFailed':
       return { ...state, pagesError: action.message }
     case 'showPage':

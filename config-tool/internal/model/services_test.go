@@ -312,3 +312,49 @@ func TestCompositeListKey(t *testing.T) {
 		})
 	}
 }
+
+// TestServiceRowAnswer parses rows, writes each back with Answer and parses that again: nothing is lost, and fields at
+// their defaults stay out of the answer.
+func TestServiceRowAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name, rows string
+		want       []map[string]any
+	}{
+		{"defaults left out", "[{id: orders, feature: data.external, address: {host: orders, port: 8080}, path: /*, publicHost: host.tmfApi, " +
+			"scopes: [{name: default, credentials: [{type: OperatorCredential, format: jwt_vc_json, query: operator-query, issuers: local}]}]}]",
+			[]map[string]any{{"id": "orders", "feature": "data.external", "address": map[string]any{"host": "orders", "port": 8080},
+				"publicHost": "host.tmfApi", "scopes": []any{map[string]any{"name": "default", "credentials": []any{map[string]any{"type": "OperatorCredential"}}}}}}},
+		{"every field", "[{id: orders, feature: data.external, address: {host: orders, port: 8080, path: /v2}, path: /api/*, publicHost: host.tmfApi, " +
+			"scopes: [{name: default, credentials: [{type: LegalPersonCredential, format: dc+sd-jwt, query: legal, issuers: any}]}]}]",
+			[]map[string]any{{"id": "orders", "feature": "data.external", "address": map[string]any{"host": "orders", "port": 8080, "path": "/v2"},
+				"path": "/api/*", "publicHost": "host.tmfApi", "scopes": []any{map[string]any{"name": "default", "credentials": []any{
+					map[string]any{"type": "LegalPersonCredential", "format": FormatSDJWT, "query": "legal", "issuers": IssuersAny}}}}}}},
+		{"removed", "[{id: tmf-api, removed: true}]", []map[string]any{{"id": "tmf-api", "removed": true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var v any
+			if err := yaml.Unmarshal([]byte(tc.rows), &v); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := ParseServiceRows(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var answers []any
+			for i, r := range rows {
+				got := r.Answer()
+				if !reflect.DeepEqual(got, tc.want[i]) {
+					t.Errorf("Answer() = %#v, want %#v", got, tc.want[i])
+				}
+				answers = append(answers, got)
+			}
+			again, err := ParseServiceRows(answers)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(again, rows) {
+				t.Errorf("reparsed %#v, want %#v", again, rows)
+			}
+		})
+	}
+}

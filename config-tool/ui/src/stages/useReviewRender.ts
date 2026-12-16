@@ -6,8 +6,9 @@ import { useStore } from '../state/context'
 import { answerErrors, reservedRefs } from '../state/foundations'
 import { renderCluster } from '../state/scan'
 
-/** The render of the current answers; none while there is no answer or one is invalid. */
-export function useReviewRender(): { result?: RenderResult; error?: string } {
+/** The render of the current answers; none while there is no answer or one is invalid.
+ *  delayMs waits that long after the last edit, so a field typed into does not send a render per keystroke. */
+export function useReviewRender(delayMs = 0): { result?: RenderResult; error?: string } {
   const { state } = useStore()
   const values = state.answers.values
   const sha = state.loaded?.sha256
@@ -23,11 +24,18 @@ export function useReviewRender(): { result?: RenderResult; error?: string } {
   useEffect(() => {
     if (skip) return
     const controller = new AbortController()
-    fetchRender(toProfile(latest.current), sha, controller.signal, { scan, reconfigure }).then(
-      (r) => setResult({ result: r }),
-      (err: Error) => controller.signal.aborted || setResult({ error: err.message }),
+    const timer = setTimeout(
+      () =>
+        fetchRender(toProfile(latest.current), sha, controller.signal, { scan, reconfigure }).then(
+          (r) => setResult({ result: r }),
+          (err: Error) => controller.signal.aborted || setResult({ error: err.message }),
+        ),
+      delayMs,
     )
-    return () => controller.abort()
-  }, [values, sha, scan, reconfigure, skip])
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [values, sha, scan, reconfigure, skip, delayMs])
   return skip ? {} : result
 }

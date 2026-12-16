@@ -270,6 +270,32 @@ func Written(b model.Bundle, p profile.Profile, cat model.Bundle, loaded *load.R
 	return out, nil
 }
 
+// Held returns the entries of prior whose element loaded still holds at the same key and hash: the evidence that
+// survives a re-read of the same file, or an attach whose render fails, without consulting any profile.
+func Held(b model.Bundle, loaded *load.Result, prior []profile.WrittenElement) []profile.WrittenElement {
+	c, ok := b.Services()
+	if !ok || loaded == nil || len(prior) == 0 {
+		return nil
+	}
+	src := profile.Source{Written: prior}
+	var out []profile.WrittenElement
+	for _, tl := range tableLists(c) {
+		l, _ := b.List(tl.path)
+		_, elems := loadedList(loaded, tl.path)
+		for _, e := range elems {
+			k, ok := l.KeyOf(e)
+			if !ok {
+				continue
+			}
+			w := profile.WrittenElement{List: tl.name, Key: k, SHA256: ElementHash(e)}
+			if src.Holds(w.List, w.Key, w.SHA256) && !slices.Contains(out, w) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
 // tableList is one of the table's two lists with its name in profile.Source.Written.
 type tableList struct {
 	name string
