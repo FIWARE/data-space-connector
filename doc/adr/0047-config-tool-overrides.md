@@ -170,8 +170,11 @@ segment, `**` any number, `[*]` any list element):
   `*CREDENTIALS` (`POSTGRES_PASSWORD` in `tm-forum-api.additionalEnvVars`). A `valueFrom` reference passes.
 
 `Set` and `Replace` refuse a hand value at a matching path with `secret-key` ("set it through a Secret reference");
-`Replace` checks every leaf of a changed unit. A `secret:` holding a mapping is not a leaf and never matches. Loaded
-values stay as loaded, because the tool did not write them, even when an edit moves them to another list index.
+`Replace` checks every leaf of a changed unit. The guard reads a value as Helm does: a mapping's `<<` keys and an alias
+of a mapping or list are judged as leaves at the path that uses them. A `Set` of an env element's `name` judges the
+whole element, so a rename cannot turn a typed `value` into a guarded one. A `secret:` holding a mapping is not a leaf
+and never matches. Loaded values stay as loaded, because the tool did not write them, even when an edit moves them to
+another list index or renames their element.
 Override values never reach a log line or the profile.
 
 ### 9. Typed refusals

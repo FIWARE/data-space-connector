@@ -134,7 +134,7 @@ func (l Layer) edit(p roundtrip.Path, apply func(*roundtrip.Document, roundtrip.
 	if err != nil {
 		return l, refusal(full, err)
 	}
-	if err := l.checkSecrets(n.doc, l.doc, []roundtrip.Path{full}); err != nil {
+	if err := l.checkSecrets(n.doc, l.doc, []roundtrip.Path{secretScope(full)}); err != nil {
 		return l, err
 	}
 	key := full.String()
@@ -142,6 +142,21 @@ func (l Layer) edit(p roundtrip.Path, apply func(*roundtrip.Document, roundtrip.
 		n = n.addHand(key)
 	}
 	return n, nil
+}
+
+// secretScope is the file path whose leaves an edit at p must pass the guard: the whole list element when p is an
+// env-style element's `name`, since renaming it can turn the element's value into a guarded one.
+func secretScope(p roundtrip.Path) roundtrip.Path {
+	if len(p) < 2 {
+		return p
+	}
+	if k, ok := p[len(p)-1].Key(); !ok || k != envNameKey {
+		return p
+	}
+	if _, ok := p[len(p)-2].Index(); !ok {
+		return p
+	}
+	return p[:len(p)-1]
 }
 
 // Remove takes the override at the chart path p out of the layer. A hand edit over a loaded value gets the loaded
@@ -352,9 +367,9 @@ func (l Layer) drop(key string) Layer {
 	return l
 }
 
-// checkSecrets refuses a guarded leaf below one of the file paths at whose value in doc is new: a value that some
-// guarded leaf below the same path already held in before stays as loaded (ADR 0047 §8), wherever it moved to, so
-// inserting or deleting a list element in front of a loaded secret is not a new secret.
+// checkSecrets refuses a guarded leaf below one of the file paths at whose value in doc is new. A value that some
+// guarded leaf below the same path already held in before, wherever it moved to, or that the loaded file holds at
+// that very path, stays as loaded (ADR 0047 §8): moving a list element or renaming a loaded one types no secret.
 func (l Layer) checkSecrets(doc, before *roundtrip.Document, at []roundtrip.Path) error {
 	for _, p := range at {
 		if !hasPrefix(p, l.root) {
@@ -375,7 +390,7 @@ func (l Layer) checkSecrets(doc, before *roundtrip.Document, at []roundtrip.Path
 		}
 		var refused roundtrip.Path
 		walkLeaves(n, parentOf(doc, p), p, func(q roundtrip.Path, leaf, parent *yaml.Node) bool {
-			if !l.refuses(q, parent) ||
+			if !l.refuses(q, parent) || l.loadedAt(q, leaf) ||
 				slices.ContainsFunc(held, func(old *yaml.Node) bool { return sameValue(old, leaf) }) {
 				return true
 			}
@@ -387,6 +402,15 @@ func (l Layer) checkSecrets(doc, before *roundtrip.Document, at []roundtrip.Path
 		}
 	}
 	return nil
+}
+
+// loadedAt reports whether the loaded file holds leaf's value at the file path q.
+func (l Layer) loadedAt(q roundtrip.Path, leaf *yaml.Node) bool {
+	if l.original == nil {
+		return false
+	}
+	o, err := l.original.Lookup(q)
+	return err == nil && sameValue(o, leaf)
 }
 
 // refuses reports whether the guard refuses the leaf at the file path q, whose parent node is parent: by its path, or
@@ -408,49 +432,115 @@ func parentOf(d *roundtrip.Document, p roundtrip.Path) *yaml.Node {
 	return n
 }
 
-// envName is the `name` scalar of an env-style list element, "" when parent is not a mapping that holds one.
+// envName is the `name` string of an env-style list element as Helm reads it (a `<<` one included), "" when parent
+// is not a mapping that holds one.
 func envName(parent *yaml.Node) string {
 	if parent == nil || parent.Kind != yaml.MappingNode {
 		return ""
 	}
-	for i := 0; i+1 < len(parent.Content); i += 2 {
-		if k, v := parent.Content[i], parent.Content[i+1]; k.Value == envNameKey && v.Kind == yaml.ScalarNode {
-			return v.Value
-		}
-	}
-	return ""
+	m, _ := valueOf(parent).(map[string]any)
+	name, _ := m[envNameKey].(string)
+	return name
 }
 
-// walkLeaves calls fn for every scalar or alias below n at path p, with the node holding it (parent for n itself),
-// list elements included, until fn returns false. A merge key's value is not entered: it names an anchor, not a value of p.
+// walkLeaves calls fn for every scalar or scalar alias below n at path p, with the node holding it (parent for n
+// itself), list elements included, until fn returns false. It walks n as Helm reads it: an alias of a collection is
+// walked at p, and a mapping's `<<` keys it does not set itself are walked as its own leaves.
 func walkLeaves(n, parent *yaml.Node, p roundtrip.Path, fn func(roundtrip.Path, *yaml.Node, *yaml.Node) bool) bool {
+	return leafWalker{fn: fn, open: map[*yaml.Node]bool{}}.walk(n, parent, p)
+}
+
+// leafWalker carries walkLeaves' callback and the alias targets being walked, so an alias cycle ends.
+type leafWalker struct {
+	fn   func(roundtrip.Path, *yaml.Node, *yaml.Node) bool
+	open map[*yaml.Node]bool
+}
+
+func (w leafWalker) walk(n, parent *yaml.Node, p roundtrip.Path) bool {
 	switch n.Kind {
 	case yaml.MappingNode:
+		set := map[string]bool{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
 			if k.Kind != yaml.ScalarNode || k.Value == mergeKey {
 				continue
 			}
-			if !walkLeaves(n.Content[i+1], n, append(p[:len(p):len(p)], roundtrip.Key(k.Value)), fn) {
+			set[k.Value] = true
+			if !w.walk(n.Content[i+1], n, append(p[:len(p):len(p)], roundtrip.Key(k.Value))) {
+				return false
+			}
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Value == mergeKey && !w.inherited(n.Content[i+1], n, p, set) {
 				return false
 			}
 		}
 	case yaml.SequenceNode:
 		for i, c := range n.Content {
-			if !walkLeaves(c, n, append(p[:len(p):len(p)], roundtrip.Index(i)), fn) {
+			if !w.walk(c, n, append(p[:len(p):len(p)], roundtrip.Index(i))) {
 				return false
 			}
 		}
 	case yaml.DocumentNode:
 		for _, c := range n.Content {
-			if !walkLeaves(c, parent, p, fn) {
+			if !w.walk(c, parent, p) {
 				return false
 			}
 		}
+	case yaml.AliasNode:
+		if n.Alias == nil || n.Alias.Kind == yaml.ScalarNode {
+			return w.fn(p, n, parent)
+		}
+		return w.within(n.Alias, func() bool { return w.walk(n.Alias, parent, p) })
 	default:
-		return fn(p, n, parent)
+		return w.fn(p, n, parent)
 	}
 	return true
+}
+
+// inherited walks the keys a `<<` value src (a mapping, an alias of one, or a list of them, earlier ones winning)
+// gives the mapping m at p, skipping those in set, which it extends.
+func (w leafWalker) inherited(src, m *yaml.Node, p roundtrip.Path, set map[string]bool) bool {
+	switch src.Kind {
+	case yaml.AliasNode:
+		if src.Alias == nil {
+			return true
+		}
+		return w.within(src.Alias, func() bool { return w.inherited(src.Alias, m, p, set) })
+	case yaml.SequenceNode:
+		for _, c := range src.Content {
+			if !w.inherited(c, m, p, set) {
+				return false
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(src.Content); i += 2 {
+			k := src.Content[i]
+			if k.Kind != yaml.ScalarNode || k.Value == mergeKey || set[k.Value] {
+				continue
+			}
+			set[k.Value] = true
+			if !w.walk(src.Content[i+1], m, append(p[:len(p):len(p)], roundtrip.Key(k.Value))) {
+				return false
+			}
+		}
+		for i := 0; i+1 < len(src.Content); i += 2 {
+			if src.Content[i].Value == mergeKey && !w.inherited(src.Content[i+1], m, p, set) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// within runs walk with target marked open; a target already open is an alias cycle and is not entered again.
+func (w leafWalker) within(target *yaml.Node, walk func() bool) bool {
+	if w.open[target] {
+		return true
+	}
+	w.open[target] = true
+	defer delete(w.open, target)
+	return walk()
 }
 
 // sameValue reports whether a and b hold equal values as Helm reads them.

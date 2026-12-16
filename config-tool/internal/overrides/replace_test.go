@@ -134,6 +134,11 @@ func TestReplaceRefusals(t *testing.T) {
 		{name: "a realm client secret inside a list", reason: ReasonSecretKey, edit: func(s string) string {
 			return s + "keycloak:\n  realm:\n    clients:\n      - clientId: portal\n        secret: s3cr3t\n"
 		}},
+		{name: "a secret inherited through a merge key in a new block", reason: ReasonSecretKey,
+			edit: func(s string) string { return s + "newblock:\n  <<: {password: s3cr3t}\n  x: 1\n" }},
+		{name: "a secret reached through an alias of a map", reason: ReasonSecretKey, edit: func(s string) string {
+			return s + "spare: &creds {key: s3cr3t}\nidentityhub:\n  superuser: *creds\n"
+		}},
 		{name: "a literal password in an env list", reason: ReasonSecretKey, edit: func(s string) string {
 			return s + "tm-forum-api:\n  additionalEnvVars:\n    - name: POSTGRES_PASSWORD\n      value: hunter2\n"
 		}},
@@ -224,6 +229,17 @@ func TestReplaceEnvSecret(t *testing.T) {
 	l := fixture(t, src, "tm-forum-api.additionalEnvVars")
 	_, err := l.Set(path(t, "tm-forum-api.additionalEnvVars[1].value"), "typed")
 	assertRefused(t, err, ReasonSecretKey)
+	// Renaming an element judges its value under the new name: a typed value is refused, a loaded one stays.
+	const first = "tm-forum-api.additionalEnvVars[0]"
+	typed, err := l.Set(path(t, first+".value"), "hunter2")
+	if err != nil {
+		t.Fatalf("Set of an unguarded value: %v", err)
+	}
+	_, err = typed.Set(path(t, first+".name"), "POSTGRES_PASSWORD")
+	assertRefused(t, err, ReasonSecretKey)
+	if _, err := l.Set(path(t, first+".name"), "POSTGRES_PASSWORD"); err != nil {
+		t.Errorf("renaming an element whose value was loaded: %v", err)
+	}
 }
 
 // TestReplaceRenderedUnitBelowHand checks a rendered unit whose ancestor the text replaced with another value: the

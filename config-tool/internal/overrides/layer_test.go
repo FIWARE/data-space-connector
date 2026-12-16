@@ -405,6 +405,10 @@ func TestRefusals(t *testing.T) {
 			edit: func(l Layer) (Layer, error) { return l.SetText(path(t, "a.y"), []byte("p: 1\nq: 2\n")) }},
 		{name: "a secret leaf", src: "a: 1\n", reason: ReasonSecretKey,
 			edit: func(l Layer) (Layer, error) { return l.Set(path(t, "vault.server.dev.devRootToken"), "root") }},
+		{name: "a secret inherited through a merge key", src: "a: 1\n", reason: ReasonSecretKey,
+			edit: func(l Layer) (Layer, error) {
+				return l.SetText(path(t, "newblock"), []byte("<<: {password: s3cr3t}\nother: 1\n"))
+			}},
 		{name: "a secret below a typed map", src: "a: 1\n", reason: ReasonSecretKey,
 			edit: func(l Layer) (Layer, error) {
 				return l.SetText(path(t, "keycloak.realm.clients"), []byte("- clientId: x\n  secret: s3cr3t\n"))
