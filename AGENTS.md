@@ -290,12 +290,19 @@ pom.xml                       # drives local-deploy + integration tests
   `{{ .<id> }}`, so render/`DerivedDiff` treat it like a US-3.4 host: a given answer is the pin (no profile
   field), deleting it resets. An unanswered inherited question writes its key. `render.Pins` (`pins.go`) is the
   one pin report (answer pins + loaded leaf pins). Bundle use: `identity.statuslist.serverDomain` ← `host.statusList`.
-- US-5.6 (#142, planned, ADR 0046): one answer `access.policies.services` (list of row maps, like
+- US-5.6 (#142, shipped, ADR 0046): one answer `access.policies.services` (list of row maps, like
   `dataspace.credentialTypes`) plus bundle `protectedServices:` (element templates, per-feature `seeds:`). Each row
   renders its APISIX routes (keyed `[host, uri, priority]`) and its verifier `registration.services` element (keyed
   `id`) from the same row. Seeds of on-features render as derived rows; a stored row with the seed's id is the edit and
   survives toggles. Rule kind `credentialType` (error). Render entry `render.Render` (`render.go`), keyed elements
   `composeLists` (`elements.go`), acceptance `internal/render/provider_test.go` exclusion table.
+- US-5.7 (#143, planned, ADR 0047): one overrides layer, core `internal/overrides` (`Layer`: the loaded doc or an
+  empty one, plus `hand` paths). Advanced `Set`, the Expert editor's `Replace` and Review's `Remove` all edit that
+  `roundtrip.Document` (new `Delete`). `load.Result.Hand` feeds `render.handEdits`, so hand paths pin like unknown
+  keys. `Compose` = `roundtrip.Merge` of `tree.Nested()` over the layer. Chart schema + values.yaml are embedded under
+  `model/<v>/chart/` (`make chart-sync`). `internal/validate` validates the coalesced values with jsonschema/v6.
+  `internal/advanced` flattens a feature's `keys` into typed rows, with values.yaml as fallback below open subcharts.
+  Hand overrides persist only through the written values file (US-7.1); owned-key edits are flagged and resolved in US-9.4.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
