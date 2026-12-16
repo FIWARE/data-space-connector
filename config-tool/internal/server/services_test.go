@@ -105,7 +105,7 @@ func generated(t *testing.T, p profile.Profile) string {
 }
 
 // loadWith posts values as a multipart POST /api/load with the session profile p, nil for none.
-func (ps *profileSession) loadWith(values string, p *profile.Profile) load.Report {
+func (ps *profileSession) loadWith(values string, p *profile.Profile) loadResponse {
 	ps.t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -141,7 +141,7 @@ func (ps *profileSession) loadWith(values string, p *profile.Profile) load.Repor
 	if resp.StatusCode != http.StatusOK {
 		ps.t.Fatalf("load status = %d: %s", resp.StatusCode, raw)
 	}
-	var report load.Report
+	var report loadResponse
 	if err := json.Unmarshal(raw, &report); err != nil {
 		ps.t.Fatal(err)
 	}
@@ -273,6 +273,23 @@ func TestLoadRecordsWritten(t *testing.T) {
 	sha = ps.loadWith(values, nil).SHA256
 	if got := ps.retiredServices(renamed(t, p), sha); len(got) != 0 {
 		t.Errorf("without evidence the rename retires %v", got)
+	}
+}
+
+// TestLoadReportsWrittenNote pins that a session profile whose attach render fails is reported in the load's notes,
+// and that a profile that renders adds none.
+func TestLoadReportsWrittenNote(t *testing.T) {
+	ps, p := servicesSession(t)
+	values := generated(t, p)
+	if got := ps.loadWith(values, &p).Notes; len(got) != 0 {
+		t.Errorf("notes = %v, want none", got)
+	}
+	broken := p
+	broken.Answers = cloneAnswers(p.Answers)
+	broken.Answers[servicesAnswer] = "not a table"
+	got := ps.loadWith(values, &broken).Notes
+	if len(got) != 1 || !strings.Contains(got[0], valuesName) {
+		t.Errorf("notes = %v, want one naming %s", got, valuesName)
 	}
 }
 

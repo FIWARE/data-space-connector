@@ -80,6 +80,8 @@ export interface LoadReport {
   skipped: LoadEntry[]
   answers: DerivedAnswer[]
   markers: OwnedMarker[]
+  /** Why a session profile sent with the file kept only its stored evidence of tool-written elements (ADR 0046). */
+  notes?: string[]
 }
 
 /** Options of one upload; without `root` the server detects where the chart's values sit. */

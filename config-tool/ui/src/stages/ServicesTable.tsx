@@ -12,6 +12,7 @@ import { credentialOf, DEFAULT_SERVICE_PATH, effectiveRows, freeHosts, removedSe
 import { FindingNote } from './Findings'
 import * as text from './servicesText'
 import { useReviewRender } from './useReviewRender'
+import { RENDER_DEBOUNCE_MS } from './debounce'
 
 /** The scope a new own service starts with. */
 const DEFAULT_SCOPE = 'default'
@@ -199,7 +200,7 @@ function Row({ offer, entry, n, rows, status, types, change, reset, remove }: {
  *  first and stores `removed`, so the seed never comes back by itself. */
 export function ServicesTable({ question: q, offer, page, error }: { question: Question; offer: ServicesOffer; page?: Page; error?: string }) {
   const { state, dispatch } = useStore()
-  const { result } = useReviewRender()
+  const { result } = useReviewRender(RENDER_DEBOUNCE_MS)
   const [confirm, setConfirm] = useState<EffectiveRow>()
   const field = answerFieldId(q.answerId)
   const id = fieldElementId(field)

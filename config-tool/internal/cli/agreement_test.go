@@ -242,8 +242,12 @@ func TestRenderAgreesWithServer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v; stderr %q", err, stderr.String())
 			}
+			pins, err := render.Pins(out.bundle, out.profile, out.tree, out.catalogue)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var fromCLI agreed
-			viaJSON(t, map[string]any{"tree": out.tree, "pins": out.pins}, &fromCLI)
+			viaJSON(t, map[string]any{"tree": out.tree, "pins": pins}, &fromCLI)
 
 			if !reflect.DeepEqual(fromCLI, fromServer) {
 				t.Errorf("CLI and server disagree:\ncli    %v\nserver %v", fromCLI, fromServer)

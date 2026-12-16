@@ -193,10 +193,13 @@ func renderProfile(stderr io.Writer, path string, models fs.FS) error {
 }
 
 // rendering is what the CLI computes for a profile; POST /api/render computes the same for the same profile and file.
+// It keeps the settled profile, bundle and catalogue so a caller that reports pins can compute them; generate does not.
 type rendering struct {
-	tree     render.Tree
-	pins     []render.Pin
-	findings []check.Finding
+	tree      render.Tree
+	findings  []check.Finding
+	profile   profile.Profile
+	bundle    model.Bundle
+	catalogue model.Bundle
 }
 
 // renderOutput renders the profile at path over its source file, whose evidence the profile carries (ADR 0046).
@@ -216,16 +219,12 @@ func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	pins, err := render.Pins(b, p, tree, cat)
-	if err != nil {
-		return rendering{}, fmt.Errorf("%s: %w", path, err)
-	}
 	// The CLI never scans, so only the declared shared cluster refuses, and only as a warning.
 	findings, err := check.Evaluate(b, p, opts, ownership.Env{})
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	return rendering{tree: tree, pins: pins, findings: findings}, nil
+	return rendering{tree: tree, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
 }
 
 // loadSource loads the values file the profile at path references, resolved against its directory; nil without

@@ -157,6 +157,13 @@ func handleValidate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// loadResponse is the body of POST /api/load: the report plus notes, which say why the session profile's attach
+// render failed and only its stored evidence was kept.
+type loadResponse struct {
+	load.Report
+	Notes []string `json:"notes,omitempty"`
+}
+
 // handleLoad classifies the uploaded values.yaml, keeps it as the loaded slot and returns its report.
 func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 	var opts load.Options
@@ -186,8 +193,7 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	default:
 		markInherited(bundles, &res.Report)
-		// The load answers with the report alone; a UI profile carries no stored evidence, so the note adds nothing.
-		written, _ := attachWritten(bundles, session, res)
+		written, note := attachWritten(bundles, session, res)
 		s.loadMu.Lock()
 		if session == nil && r.URL.Query().Has(queryReread) && s.loaded != nil && s.loaded.Report.SHA256 == res.Report.SHA256 {
 			if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
@@ -197,7 +203,11 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		s.loaded, s.written = res, written
 		s.resetRender()
 		s.loadMu.Unlock()
-		writeJSON(w, res.Report)
+		resp := loadResponse{Report: res.Report}
+		if note != "" {
+			resp.Notes = []string{note}
+		}
+		writeJSON(w, resp)
 	}
 }
 

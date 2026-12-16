@@ -11,7 +11,10 @@ import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
 import { DATASPACE_FOUNDATIONS, mockApi, pagesOf, type PagesBody } from '../test/api'
+import { RENDER_DEBOUNCE_MS } from './debounce'
 import * as text from './servicesText'
+
+const pastDebounce = () => new Promise((resolve) => setTimeout(resolve, RENDER_DEBOUNCE_MS * 2))
 
 const ON: FeatureState = { enabled: true, source: 'preset' }
 const OFF: FeatureState = { enabled: false, source: 'user' }
@@ -114,6 +117,18 @@ describe('ServicesTable', () => {
     expect(await cell(text.ID_COLUMN, 1)).toBeDisabled()
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
     expect(lastTable(fetchMock)).toBeUndefined()
+  })
+
+  it('asks for one render after typing in a cell, not one per keystroke', async () => {
+    const fetchMock = renderTable(onTable({ [SCORPIO]: ON }))
+    const renders = () => fetchMock.mock.calls.filter(([url]) => url === '/api/render').length
+    const port = await cell(text.ADDRESS_PORT_LABEL, 1)
+    await pastDebounce()
+    const before = renders()
+    await userEvent.clear(port)
+    await userEvent.type(port, '9091')
+    await pastDebounce()
+    expect(renders() - before).toBe(1)
   })
 
   it('stores an edited seed, marks it edited, and Reset drops the stored row', async () => {
