@@ -320,6 +320,19 @@ carries a `pinned` badge and no longer follows the source, and *Reset to inherit
 Changing the source in Stage 3 lists the field under *re-derived*, or under *pinned, not updated* once it is
 overridden. The shipped inherited field is the status list server domain, which follows `host.statusList`.
 
+The **policy enforcement** page holds one table of protected services
+([ADR 0046](../adr/0046-config-tool-protected-services.md),
+[Protected services](FEATURE_MODEL.md#protected-services), [mockup](MOCKUPS.md#s6c--feature-configuration-policy-enforcement)).
+Each row writes both the service's APISIX routes and its verifier registration, so the two cannot disagree. Scorpio
+and the TMForum API appear as seeded rows while their features are on; an edit survives turning the feature off and
+on, and a deleted seed stays deleted. *Add own service* takes an in-cluster host, port and path prefix while *Your own
+data services* is on; each own row needs a free public host, and on the chart's default hosts there is one,
+until the Advanced section adds more. The credential picker offers only the data space's types from Stage 3. An
+enabled seed whose credential type the data space does not define blocks generate, so a Provider defines
+`UserCredential` on Stage 3 (or picks another type, deletes the seed or turns Scorpio off) before it can generate.
+A row whose route or registration the loaded file holds in a hand-written form is shown *kept* and read-only; Review
+lists the tool-written elements the output drops under *Removed from the loaded file*.
+
 The heaviest page is **credential issuance**: the Keycloak realm, its clients, the credential
 types the data space defined (from stage 3), the claims each one carries, and the users or
 groups that get them. It is a table editor with the data space's credential types

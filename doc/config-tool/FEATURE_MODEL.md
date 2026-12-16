@@ -171,7 +171,7 @@ feature turned on again finds its configuration where it left it.
 
 Each feature that is on gets one Stage 6 page, in dependency order over `requires`
 ([ADR 0044](../adr/0044-config-tool-feature-configuration.md)). Its `questions:` are typed fields (`string`, `url`, `bool`,
-`number`, `integer`, `enum`, `stringList`, `secretRef`), each copied to the `renders` paths under the feature's
+`number`, `integer`, `enum`, `stringList`, `secretRef`, and the table type `serviceTable`), each copied to the `renders` paths under the feature's
 `keys`. The answer id is `<feature>.<question>`, e.g. `obs.tracing.sampler`. A question's `default` is the chart's own
 value and only shown: an unanswered question writes no key, so a feature nobody configured keeps the chart defaults and
 Review lists it as *using defaults*. A page with an unanswered `required` question is *incomplete*; Stage 5's counter
@@ -211,7 +211,8 @@ and its verifier `registration.services` element, so the two cannot disagree. Th
   (`OperatorCredential`) while the feature is on. An edit stores the row, so turning the feature off and on keeps it;
   deleting a seed stores it as removed, and *Reset* drops the stored row. A seed whose credential type the data space
   does not define renders nothing and is the error `service-credential-missing` until the user picks a type, deletes
-  the seed or turns the feature off.
+  the seed or turns the feature off. So a Provider cannot generate until Stage 3 defines `UserCredential` or the
+  `data-service` seed is changed; before US-5.6 it generated a Scorpio no route protected.
 - **Own services.** Rows of `data.external`, added by in-cluster address. A row needs a free public host from the
   bundle's allow-list: on the chart's default hosts that is `host.contractManagement`, plus the host of a removed seed.
   More hosts come with the Advanced section (US-5.7).
@@ -221,7 +222,7 @@ and its verifier `registration.services` element, so the two cannot disagree. Th
   `service-credential-unknown`.
 - **Loaded files.** The profile's `source.written` records a hash per route and registration the tool wrote. Such an
   element is replaced by the row's current render, or dropped once no row produces its key any more (Review lists it
-  as *retired*). A loaded element that differs is a hand edit: it is kept, and the row shows *kept* and read-only. A
+  as *Removed from the loaded file*). A loaded element that differs is a hand edit: it is kept, and the row shows *kept* and read-only. A
   registration that a kept route still references is never dropped, and a route whose registration is missing is the
   warning `route-service-unregistered`.
 
@@ -334,7 +335,7 @@ The other rows are design.
 - `identityhub.bootstrap.did` and `fdsc-edc.*.config.oid4vp.holder.kid`: US-8.11, because the chart's
   `assertHolderKid` ties the kid to the bootstrap DID and its `keyAlias`;
 - the realm's clients, users, client roles and credential mappers: US-5.5; the ODRL-PAP's `GENERAL_ORGANIZATION_DID`
-  env element becomes a `did.value` target with US-5.6, gated on `access.policies`; the BAE proxy's SIOP client id and
+  env element is a `did.value` target (US-5.6), gated on `access.policies`; the BAE proxy's SIOP client id and
   the dashboard's providers: US-5.7.
 
 Each one renders through a declared function, so a change at stage 3 re-renders every
