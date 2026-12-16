@@ -35,7 +35,7 @@ const (
 	// formValues and formProfile are the parts of a multipart load: the values file and the session profile.
 	formValues  = "values"
 	formProfile = "profile"
-	eventReady      = "ready"
+	eventReady  = "ready"
 	// queryKubeconfig names the explicit kubeconfig path; empty means clientcmd's default rules.
 	queryKubeconfig = "kubeconfig"
 	// queryName is the uploaded file's name; only its base name is kept, for the report.
