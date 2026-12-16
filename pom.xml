@@ -39,7 +39,7 @@
              (with its bundled dependencies) and deploys that, so the integration tests exercise the
              released chart. Bump the version here when a new trust-anchor release should be used. -->
         <trust-anchor.chart.ref>oci://quay.io/fiware/helm-charts/trust-anchor</trust-anchor.chart.ref>
-        <trust-anchor.chart.version>2.0.0</trust-anchor.chart.version>
+        <trust-anchor.chart.version>2.0.1</trust-anchor.chart.version>
         <trust-anchor.chart.dir>${project.build.directory}/charts/trust-anchor</trust-anchor.chart.dir>
 
         <!-- Whether to deploy the data space at all: `local`/`consent` here and `test` in the
