@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -284,7 +285,7 @@ func TestSaveSourceStatement(t *testing.T) {
 			}
 			if tc.wantSource {
 				want := profile.Source{File: valuesName, Root: "dsc", SHA256: report.SHA256}
-				if *onDisk.Source != want {
+				if !reflect.DeepEqual(*onDisk.Source, want) {
 					t.Errorf("source = %+v, want %+v", *onDisk.Source, want)
 				}
 			}
@@ -669,7 +670,7 @@ func TestSaveRole(t *testing.T) {
 	operatorTarget := completeTarget()
 	operatorTarget.Chart, operatorTarget.ChartVersion = trustAnchorChart, ""
 	enabled := map[string]profile.FeatureState{"ta.registry": {Enabled: true, Source: profile.SourcePreset}}
-	dscCatalogue := &profile.ModelRef{Chart: dscChart, Version: latestChart, Revision: 37}
+	dscCatalogue := &profile.ModelRef{Chart: dscChart, Version: latestChart, Revision: 40}
 	tests := []struct {
 		name          string
 		profile       profile.Profile

@@ -61,8 +61,7 @@ func postgresLeaves(tree Tree) map[string]any {
 func managedLeaves(operator bool) map[string]any {
 	return map[string]any{
 		pgOperator: operator, pgManaged: true,
-		pgConfig + "users.ngb[0]": "createdb", pgConfig + "users.statuslist[0]": "createdb",
-		pgConfig + "databases.ngb": "ngb", pgConfig + "databases.statuslistdb": "statuslist",
+		pgConfig + "users.statuslist[0]": "createdb", pgConfig + "databases.statuslistdb": "statuslist",
 		pgConfig + "preparedDatabases.ngb.extensions.postgis": "public",
 		statusAuth: operatorStatusSecret,
 	}
@@ -95,9 +94,11 @@ func externalLeaves(db string) map[string]any {
 		scorpioEnv + "[1].name": "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", scorpioEnv + "[1].value": "",
 		scorpioEnv + "[2].name": "QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", scorpioEnv + "[2].value": "grpc",
 		scorpioEnv + "[3].name": "QUARKUS_OTEL_SERVICE_NAME", scorpioEnv + "[3].value": "scorpio",
-		scorpioEnv + "[4].name": "DBPORT", scorpioEnv + "[4].value": pgPort,
+		scorpioEnv + "[4].name": "QUARKUS_FLYWAY_SCHEMAS", scorpioEnv + "[4].value": "public",
+		scorpioEnv + "[5].name": "QUARKUS_FLYWAY_DEFAULT_SCHEMA", scorpioEnv + "[5].value": "public",
+		scorpioEnv + "[6].name": "DBPORT", scorpioEnv + "[6].value": pgPort,
 		// Scorpio and IdentityHub pin the schema public, so they keep their own database in shared.
-		scorpioEnv + "[5].name": "DBNAME", scorpioEnv + "[5].value": "ngb",
+		scorpioEnv + "[7].name": "DBNAME", scorpioEnv + "[7].value": "ngb",
 		"identityhub.postgresql.host": pgServer, "identityhub.postgresql.port": pgPort, "identityhub.postgresql.database": "ih",
 		"identityhub.postgresql.auth.username": "ih", "identityhub.postgresql.auth.existingSecret": secret("identityhub"),
 		"identityhub.postgresql.auth.existingSecretPasswordKey": "password",
@@ -136,7 +137,7 @@ func TestPostgresModeKeySets(t *testing.T) {
 		{"external, row overrides", model.ModeExternal,
 			map[string]any{"server": pgServer, "host.keycloak": pgRowHost, "port.til": pgOtherPort, "port.scorpio": pgOtherPort},
 			with(externalLeaves(""), map[string]any{"keycloak.database.host": pgRowHost, tilDB + "port": pgOtherInt,
-				scorpioEnv + "[4].value": pgOtherPort})},
+				scorpioEnv + "[6].value": pgOtherPort})},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

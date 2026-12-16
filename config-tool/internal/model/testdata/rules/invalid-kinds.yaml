@@ -85,7 +85,7 @@
   rules:
     - {id: r, severity: error, stage: foundations, clusterWideOwner: {}, message: M, doc: doc/a.md}
 - name: clusterWideOwner with a field
-  err: "clusterWideOwner: field is for releaseCollision only"
+  err: "clusterWideOwner: field is for releaseCollision and credentialType only"
   rules:
     - {id: r, severity: error, stage: infrastructure, field: target.namespace, clusterWideOwner: {}, message: M, doc: doc/a.md}
 - name: two ownership kinds
@@ -132,3 +132,31 @@
   err: "combines with no other kind and takes no when"
   rules:
     - {id: r, severity: error, stage: infrastructure, needs: {reason: "off"}, featureConsistency: {conflictMessage: C}, message: M, doc: doc/a.md}
+- name: credentialType with an unknown case
+  err: "credentialType: case \"stale\" is not unknown or missing"
+  rules:
+    - {id: r, severity: error, stage: configuration, field: answers.host.a, credentialType: {case: stale}, message: M, doc: doc/a.md}
+- name: credentialType on a field that is no serviceTable answer
+  err: "credentialType: field \"answers.host.a\" is not answers.<a serviceTable answer>"
+  rules:
+    - {id: r, severity: error, stage: configuration, field: answers.host.a, credentialType: {case: unknown}, message: M, doc: doc/a.md}
+- name: credentialType as a warning
+  err: "credentialType: severity warning is not error"
+  rules:
+    - {id: r, severity: warning, stage: configuration, field: answers.host.a, credentialType: {case: unknown}, message: M, doc: doc/a.md}
+- name: serviceReference as an error
+  err: "serviceReference: severity error is not warning"
+  rules:
+    - {id: r, severity: error, stage: configuration, serviceReference: {}, message: M, doc: doc/a.md}
+- name: serviceReference outside stage configuration
+  err: "serviceReference: stage features is not configuration"
+  rules:
+    - {id: r, severity: warning, stage: features, serviceReference: {}, message: M, doc: doc/a.md}
+- name: serviceReference with a field
+  err: "serviceReference: field is for releaseCollision and credentialType only"
+  rules:
+    - {id: r, severity: warning, stage: configuration, field: answers.host.a, serviceReference: {}, message: M, doc: doc/a.md}
+- name: serviceReference combined with credentialType
+  err: "combines with no other kind and takes no when"
+  rules:
+    - {id: r, severity: warning, stage: configuration, serviceReference: {}, credentialType: {case: unknown}, message: M, doc: doc/a.md}

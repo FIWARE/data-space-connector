@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/configuration"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/dataspace"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
@@ -43,6 +44,31 @@ type featureQuestionBody struct {
 	Renders  []render.TargetRef `json:"renders"`
 	// InheritsFrom names its source with the source's label and stage, so the UI can link it.
 	InheritsFrom *answerLabel `json:"inheritsFrom"`
+	// Services is what a serviceTable field offers (ADR 0046); null for any other type.
+	Services *servicesBody `json:"services,omitempty"`
+}
+
+// servicesBody is the bundle side of the services table: the public hosts rows may use, the seeds, and the choices of
+// a credential. OwnFeature gates own rows; CredentialTypes is the answer whose types are the only ones offered.
+type servicesBody struct {
+	OwnFeature      string            `json:"ownFeature"`
+	CredentialTypes answerLabel       `json:"credentialTypes"`
+	Hosts           []serviceHostBody `json:"hosts"`
+	Seeds           []serviceSeedBody `json:"seeds"`
+	Formats         []string          `json:"formats"`
+	Issuers         []string          `json:"issuers"`
+}
+
+// serviceHostBody is an allowed public host; Seed is the id of the seed that reserves it, "" when none does.
+type serviceHostBody struct {
+	answerLabel
+	Seed string `json:"seed"`
+}
+
+// serviceSeedBody is a bundle seed in its stored answer form, so the UI edits it like a stored row.
+type serviceSeedBody struct {
+	Feature string         `json:"feature"`
+	Row     map[string]any `json:"row"`
 }
 
 // pagesRequest is the body of POST /api/configuration; SourceSHA256 names the loaded slot as on save.
@@ -52,9 +78,11 @@ type pagesRequest struct {
 }
 
 // pagesResponse is the Stage 6 pages in dependency order and the Stage 5 counter of pages that need configuration.
+// ServiceHosts resolves each allowed public host of the services table over the profile's answers; "" when unresolved.
 type pagesResponse struct {
 	Pages             []configuration.Page `json:"pages"`
 	NeedConfiguration int                  `json:"needConfiguration"`
+	ServiceHosts      map[string]string    `json:"serviceHosts"`
 }
 
 // handleQuestions lists the question definitions of chart@version; an empty version means the latest.
@@ -74,12 +102,51 @@ func (s *Server) handleQuestions(w http.ResponseWriter, r *http.Request) {
 			fb.Questions = append(fb.Questions, featureQuestionBody{
 				AnswerID: id, ID: q.ID, Label: q.Label, Help: q.Help, Type: q.Type, Options: nonNil(q.Options),
 				Default: q.Default, Minimum: q.Minimum, Required: q.Required, Docs: q.Docs, Renders: nonNil(render.Targets(b, id)),
-				InheritsFrom: inheritsFromBody(b, q.InheritsFrom),
+				InheritsFrom: inheritsFromBody(b, q.InheritsFrom), Services: servicesBodyOf(b, q.Type),
 			})
 		}
 		body.Features = append(body.Features, fb)
 	}
 	writeJSON(w, body)
+}
+
+// servicesBodyOf is the services table's offer for a question of type t; nil for another type or without a table.
+func servicesBodyOf(b model.Bundle, t model.QuestionType) *servicesBody {
+	c, ok := b.Services()
+	if t != model.QuestionServiceTable || !ok {
+		return nil
+	}
+	body := &servicesBody{
+		OwnFeature: c.OwnFeature, CredentialTypes: newAnswerLabel(b, dataspace.CredentialTypesID),
+		Hosts: make([]serviceHostBody, 0, len(c.Hosts)), Seeds: make([]serviceSeedBody, 0, len(c.Seeds)),
+		Formats: model.ServiceFormats(), Issuers: model.ServiceIssuerChoices(),
+	}
+	for _, h := range c.Hosts {
+		hb := serviceHostBody{answerLabel: newAnswerLabel(b, h)}
+		if i := slices.IndexFunc(c.Seeds, func(r model.ServiceRow) bool { return r.PublicHost == h }); i >= 0 {
+			hb.Seed = c.Seeds[i].ID
+		}
+		body.Hosts = append(body.Hosts, hb)
+	}
+	for _, seed := range c.Seeds {
+		body.Seeds = append(body.Seeds, serviceSeedBody{Feature: seed.Feature, Row: seed.Answer()})
+	}
+	return body
+}
+
+// serviceHostsOf resolves b's allowed public hosts over p's answers; nil without a table.
+func serviceHostsOf(b model.Bundle, p profile.Profile) map[string]string {
+	c, ok := b.Services()
+	if !ok {
+		return nil
+	}
+	answers, _ := render.Answers(b, p)
+	out := make(map[string]string, len(c.Hosts))
+	for _, h := range c.Hosts {
+		v, _ := answers[h].(string)
+		out[h] = v
+	}
+	return out
 }
 
 // inheritsFromBody labels source; nil when the question inherits nothing.
@@ -134,21 +201,25 @@ func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
 		pg.Underived, pg.Missing = nonNil(pg.Underived), nonNil(pg.Missing)
 		pg.Inherited, pg.Overridden = nonNil(pg.Inherited), nonNil(pg.Overridden)
 	}
-	writeJSON(w, pagesResponse{Pages: nonNil(pages), NeedConfiguration: configuration.NeedConfiguration(pages)})
+	writeJSON(w, pagesResponse{
+		Pages: nonNil(pages), NeedConfiguration: configuration.NeedConfiguration(pages), ServiceHosts: nonNilMap(serviceHostsOf(*b, p)),
+	})
 }
 
-// loadedFor is what the loaded overrides of opts tell the pages: the paths a render with them keeps as loaded, and the
-// answer ids the markers could not derive. Zero without overrides.
+// loadedFor is what a render with opts tells the pages: the services table's rows and, with loaded overrides, the
+// paths kept as loaded and the answer ids the markers could not derive.
 func loadedFor(b model.Bundle, p profile.Profile, opts render.Options) (configuration.Loaded, error) {
-	res := opts.Overrides
-	if res == nil {
-		return configuration.Loaded{}, nil
-	}
 	tree, err := render.Render(b, p, opts)
 	if err != nil {
 		return configuration.Loaded{}, err
 	}
-	return configuration.Loaded{Pinned: render.PinnedPaths(tree, res), Underived: underivedOf(res.Report.Markers)}, nil
+	res := opts.Overrides
+	if res == nil {
+		return configuration.Loaded{Services: tree.Services}, nil
+	}
+	return configuration.Loaded{
+		Pinned: render.PinnedPaths(tree, res), Underived: underivedOf(res.Report.Markers), Services: tree.Services,
+	}, nil
 }
 
 // underivedOf is the union of the markers' underived answer ids, sorted.

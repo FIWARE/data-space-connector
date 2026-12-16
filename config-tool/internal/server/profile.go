@@ -33,6 +33,8 @@ const (
 	noteRecentReset    = "the recent list was corrupt and has been reset"
 	noteRecentFailed   = "the recent list was not updated: %v"
 	noteRecentRead     = "the recent list cannot be read: %v"
+	noteWrittenKept    = "table elements of %s: only the stored evidence was kept, because the profile cannot be rendered: %v"
+	noteWrittenNoModel = "table elements of %s: no evidence was recorded, because no model %s %s is shipped"
 	noteNoRecent       = "the recent list is not available: no user config directory (set " + recent.ConfigHomeEnv + ")"
 )
 
@@ -157,11 +159,8 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 	if note != "" {
 		notes = append(notes, note)
 	}
-	s.loadMu.Lock()
-	s.loaded = res
-	s.resetRender()
-	s.loadMu.Unlock()
 	var report *load.Report
+	var written []profile.WrittenElement
 	if res != nil {
 		report = &res.Report
 		// A file value equal to its inherited value would pin nothing; an unresolvable profile seeds it, and the render reports why.
@@ -170,7 +169,17 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 		for _, id := range inherited {
 			delete(p.Answers, id)
 		}
+		var note string
+		written, note = attachWritten(bundles, &p, res)
+		p.Source.Written = written
+		if note != "" {
+			notes = append(notes, note)
+		}
 	}
+	s.loadMu.Lock()
+	s.loaded, s.written = res, written
+	s.resetRender()
+	s.loadMu.Unlock()
 	resp := profileResponse{Path: path, Profile: p, Report: report}
 	resp.Notes = append(notes, s.addRecent(path, p)...)
 	writeJSON(w, resp)
@@ -256,14 +265,14 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 	p.Model = saveModel(bundles, p.Target, p.Model)
 	p.Catalogue = saveCatalogue(bundles, p.Model, p.Role, p.Catalogue)
 	p.Secrets = map[string]profile.SecretRef{}
-	res, err := s.slot(sha)
+	res, written, err := s.slot(sha)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return nil, false
 	}
 	p.Source = nil
 	if res != nil {
-		p.Source = &profile.Source{File: res.Report.Source, Root: res.Root.String(), SHA256: sha}
+		p.Source = &profile.Source{File: res.Report.Source, Root: res.Root.String(), SHA256: sha, Written: written}
 	}
 	normalize(p)
 	if errs := p.Validate(bundles); len(errs) > 0 {
@@ -273,17 +282,42 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 	return res, true
 }
 
-// slot returns the loaded slot when sha names it; empty sha means none (ADR 0025 §2).
-func (s *Server) slot(sha string) (*load.Result, error) {
+// slot returns the loaded slot and its evidence when sha names it; empty sha means none (ADR 0025 §2).
+func (s *Server) slot(sha string) (*load.Result, []profile.WrittenElement, error) {
 	if sha == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
 	if s.loaded == nil || s.loaded.Report.SHA256 != sha {
-		return nil, errSourceMismatch
+		return nil, nil, errSourceMismatch
 	}
-	return s.loaded, nil
+	return s.loaded, slices.Clone(s.written), nil
+}
+
+// attachWritten is the evidence of attaching res to p (ADR 0046, Decision 3): p's stored entries still in the file plus
+// the elements equal to p's attach render. Nil without p or for another chart. When p cannot be rendered only the
+// stored entries still in the file are kept, and the note says why; an unshipped model records none, with a note.
+func attachWritten(bundles []model.Bundle, p *profile.Profile, res *load.Result) ([]profile.WrittenElement, string) {
+	if p == nil || res == nil || p.Model.Chart != res.Report.Chart {
+		return nil, ""
+	}
+	b := findBundle(bundles, p.Model.Chart, p.Model.Version)
+	if b == nil {
+		return nil, fmt.Sprintf(noteWrittenNoModel, res.Report.Source, p.Model.Chart, p.Model.Version)
+	}
+	cat, err := p.FeatureCatalogue(bundles)
+	if err == nil {
+		var written []profile.WrittenElement
+		if written, err = render.Written(*b, *p, cat, res); err == nil {
+			return written, ""
+		}
+	}
+	var prior []profile.WrittenElement
+	if p.Source != nil {
+		prior = p.Source.Written
+	}
+	return render.Held(*b, res, prior), fmt.Sprintf(noteWrittenKept, res.Report.Source, err)
 }
 
 // normalize gives p the shape Marshal writes, so a response shows the profile as stored.

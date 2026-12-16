@@ -15,6 +15,7 @@ is in [mockups/prototype.html](mockups/prototype.html); open it in any browser.
 - [S5 — Features](#s5--features)
 - [S6a — Feature configuration: Dataspace Protocol](#s6a--feature-configuration-dataspace-protocol)
 - [S6b — Feature configuration: credential issuance](#s6b--feature-configuration-credential-issuance)
+- [S6c — Feature configuration: policy enforcement](#s6c--feature-configuration-policy-enforcement)
 - [S7 — Review and generate](#s7--review-and-generate)
 - [S7 — Review: local trial](#s7--review-local-trial)
 - [S7b — Secrets](#s7b--secrets)
@@ -495,6 +496,69 @@ Keycloak's object model.
 │    Wallets            [ ] Lissi    [ ] EUDI (needs credential response encryption) ⓘ           │
 │                                                                                                │
 │  ▾ Advanced (118 chart keys)                                                                   │
+```
+
+## S6c — Feature configuration: policy enforcement
+
+One table, two outputs: each row is a protected service, and the render writes its APISIX routes and its
+verifier registration from the same row ([ADR 0046](../adr/0046-config-tool-protected-services.md)). Seeds come from
+the features that are on; own services are added by in-cluster address.
+
+```
+│  6 · Configuration      Issuance ✓   DID ✓   Verification ✓   ▸ Policies ⚠   DSP   Tracing     │
+│                                                                                                │
+│  Policy enforcement (APISIX + OPA)               Guide ↗   Chart keys: decentralizedIam.odrl…  │
+│  Every request to these services needs an access token from the verifier and passes your       │
+│  policies. Each row writes the service's routes and its verifier registration together.        │
+│                                                                                                │
+│    Protected services                                                                          │
+│    ┌──────────────┬───────────────────────────┬──────────────────────┬──────────────────────┐  │
+│    │ service      │ in-cluster address        │ public host and path │ credentials          │  │
+│    ├──────────────┼───────────────────────────┼──────────────────────┼──────────────────────┤  │
+│    │ data-service │ data-service-scorpio:9090 │ mp-data-service.… /* │ UserCredential ▾     │  │
+│    │ edited · NGSI-LD data service  [reset]   │                      │                      │  │
+│    │ tmf-api      │ tm-forum-api-svc:8080     │ mp-tmf-api.… /*      │ ⚠ pick a type ▾      │  │
+│    │ seeded · TMForum APIs  [edit] [delete]   │                      │                      │  │
+│    │ orders       │ orders.shop:8080 /api     │ contract-management… │ OperatorCredential ▾ │  │
+│    │ own service           [edit] [delete]    │ /orders/*            │ +1 scope             │  │
+│    └──────────────┴───────────────────────────┴──────────────────────┴──────────────────────┘  │
+│    ⚠ TMForum contract APIs: the data space defines no OperatorCredential. Pick a type,         │
+│      delete the row, or turn the feature off. Generate is blocked until then.                  │
+│                                                                                                │
+│    [ + Add own service ]   Own services need a free public host; more hosts come with the      │
+│                            Advanced section.                                                   │
+│                                                                                                │
+│                                          [ ‹ Previous: Verification ]  [ Next: DSP › ]         │
+```
+
+Row states: *seeded* (from a feature, not edited), *edited* (a stored row; *Reset* returns to the seed, and the
+edit survives turning the feature off and on), *own service*, *kept* (read-only, a hand edit in the loaded file) and
+*off* (gated: the row's feature or Credential verification is off). Deleting a seeded row asks first and is
+remembered, so the seed does not come back. *Add own service* appears only while *Your own data services* is on,
+and is disabled when no allowed public host is free:
+
+```
+│    ┌──────────────┬───────────────────────────┬──────────────────────┬──────────────────────┐  │
+│    │ data-service │ data-service-scorpio:9090 │ mp-data-service.… /* │ UserCredential       │  │
+│    │ kept · the loaded file holds a hand-written route or registration for this             │  │
+│    │ service. Remove those elements from the file and load it again to manage it here.      │  │
+│    │ tmf-api      │ tm-forum-api-svc:8080     │ mp-tmf-api.… /*      │ OperatorCredential   │  │
+│    │ off · enable Credential verification ↗ (Stage 5). Nothing is written for this row.     │  │
+│    └──────────────┴───────────────────────────┴──────────────────────┴──────────────────────┘  │
+│    [ + Add own service ]  disabled: no allowed public host is free. Own services need a free   │
+│                           public host; more hosts come with the Advanced section.              │
+```
+
+Editing a row opens it in place. The credential picker offers only the data space's types (Stage 3):
+
+```
+│    ▾ orders                                                                        [ Done ]    │
+│      Service id          [ orders              ]   also the route's client id                  │
+│      In-cluster address  [ orders.shop ] : [ 8080 ]   path prefix [ /api      ]                │
+│      Public host         [ contract-management.mp-operations.org ▾ ]   free hosts only         │
+│      Public path         [ /orders/*           ]                                               │
+│      Scope default   [ OperatorCredential ▾ ]  [ jwt_vc_json ▾ ]  issuers (•) local ( ) any    │
+│      [ + add scope ]     the first scope is the default scope                                  │
 ```
 
 ## S7 — Review and generate

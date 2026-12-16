@@ -7,6 +7,8 @@ export const CONTENT_TYPE_YAML = 'application/yaml'
 export const QUERY_NAME = 'name'
 /** Query parameter naming where the chart's values sit; absent lets the server detect it. */
 export const QUERY_ROOT = 'root'
+/** Query flag of a re-read of the session's file: the server keeps the file's evidence of tool-written elements (ADR 0046). */
+export const QUERY_REREAD = 'reread'
 
 /** Where the report's chart version comes from. */
 export const VersionSource = { Header: 'header', Latest: 'latest' } as const
@@ -78,19 +80,24 @@ export interface LoadReport {
   skipped: LoadEntry[]
   answers: DerivedAnswer[]
   markers: OwnedMarker[]
+  /** Why a session profile sent with the file kept only its stored evidence of tool-written elements (ADR 0046). */
+  notes?: string[]
 }
 
 /** Options of one upload; without `root` the server detects where the chart's values sit. */
 export interface LoadOptions {
   signal?: AbortSignal
   root?: string
+  /** The session's file read again, not a new configuration. */
+  reread?: boolean
 }
 
 /** Uploads `file` as is, never decoded, so a BOM or invalid UTF-8 reaches the server untouched.
  *  413 (too large) and 422 (not one YAML document, or a root that is not a mapping) arrive as ApiError. */
-export function loadValues(file: File, { signal, root }: LoadOptions = {}): Promise<LoadReport> {
+export function loadValues(file: File, { signal, root, reread }: LoadOptions = {}): Promise<LoadReport> {
   const rootParam = root === undefined ? '' : `&${QUERY_ROOT}=${encodeURIComponent(root)}`
-  return api<LoadReport>(`/load?${QUERY_NAME}=${encodeURIComponent(file.name)}${rootParam}`, {
+  const rereadParam = reread ? `&${QUERY_REREAD}` : ''
+  return api<LoadReport>(`/load?${QUERY_NAME}=${encodeURIComponent(file.name)}${rootParam}${rereadParam}`, {
     method: 'POST',
     headers: { 'Content-Type': CONTENT_TYPE_YAML },
     body: file,

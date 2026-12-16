@@ -1,4 +1,5 @@
 # Saved after a load that set the verifier's TIR address: the seeded answer satisfies tir-address-for-verification.
+# UserCredential lets the Scorpio seed of the services table render, so service-credential-missing stays silent.
 format: 1
 model: {chart: data-space-connector, version: 10.16.0, revision: 26}
 target:
@@ -15,5 +16,6 @@ features:
 answers:
   domain.base: example.org
   dataspace.tirAddress: https://tir.example.org/
+  dataspace.credentialTypes: [{type: UserCredential}]
 open: []
 secrets: {}

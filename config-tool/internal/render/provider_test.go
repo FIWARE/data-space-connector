@@ -74,12 +74,21 @@ var referenceValues = map[string]string{
 }
 
 // exclusion is a provider.yaml leaf carrying one of answers that another story owns, so no foundation targets it.
+// A row with elements matches only leaves of the routes or registration elements whose keyedName it matches.
 type exclusion struct {
-	pattern *regexp.Regexp
-	answers []string
-	story   string
-	reason  string
+	pattern  *regexp.Regexp
+	answers  []string
+	story    string
+	reason   string
+	elements *regexp.Regexp
 }
+
+// tableRowReason excludes a services-table row's element from the role-less key-set tests; rowRoutes names those
+// routes by keyedName.
+const (
+	tableRowReason = "a services-table row, written only with a role; TestProviderServices checks it leaf by leaf"
+	rowRoutes      = `^(mp-data-service|mp-tmf-api|contract-management)\.\S+ (/\.well-known/openid-configuration|/\*)$`
+)
 
 // The DID document host is a substring of the DID and of the verifier host, so every row carrying them carries it too.
 var (
@@ -91,45 +100,67 @@ var (
 
 var providerExclusions = []exclusion{
 	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.registration\.services\[\d+\]\.oidcScopes\..+\.credentials\[\d+\]\.trustedParticipantsLists\[\d+\]$`), domainOnly,
-		"US-5.6", "the service registration list, which US-5.6 pre-seeds from the data space's answers"},
+		"US-5.6", tableRowReason, regexp.MustCompile(`^(data-service|tmf-api|contract-management)$`)},
+	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.registration\.services\[\d+\]\.oidcScopes\..+\.credentials\[\d+\]\.trustedParticipantsLists\[\d+\]$`), domainOnly,
+		"US-5.7", "no question covers it, so the TPP page's Advanced section; a registration outside the services table", regexp.MustCompile(`^tpp-service$`)},
+	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.registration\.services\[\d+\]\.oidcScopes\..+\.credentials\[\d+\]\.trustedParticipantsLists\[\d+\]$`), domainOnly,
+		"US-5.7", "no question covers it, so the marketplace page's Advanced section; a registration outside the services table", regexp.MustCompile(`^bae$`)},
+	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.registration\.services\[\d+\]\.oidcScopes\..+\.credentials\[\d+\]\.trustedParticipantsLists\[\d+\]$`), domainOnly,
+		"US-5.7", "no question covers it, so the DSP page's Advanced section; a registration outside the services table", regexp.MustCompile(`^dsp$`)},
 	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.host$`), domainOnly,
-		"US-5.6", "a route is a protected-service row; the list carries content no foundation owns"},
+		"US-5.6", tableRowReason, regexp.MustCompile(rowRoutes)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.host$`), domainOnly,
+		"US-5.7", "a hand-written second route on an own service's host; no row produces its key", regexp.MustCompile(`^contract-management\.\S+ /\* priority=100$`)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.host$`), domainOnly,
+		"US-5.7", "no question covers it, so the TPP page's Advanced section; a route outside the services table", regexp.MustCompile(`^tpp-`)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.host$`), domainOnly,
+		"US-5.7", "no question covers it, so the consent page's Advanced section; a route outside the services table", regexp.MustCompile(`^mp-data-service-consent\.`)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.host$`), domainOnly,
+		"US-5.7", "no question covers it, so the DSP page's Advanced section; DSP, DCP and IdentityHub routes outside the services table", regexp.MustCompile(`^(dsp|dcp|identityhub|identityhub-management)-`)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.host$`), domainOnly,
+		"US-5.7", "no question covers it, so the Vault page's Advanced section; a route outside the services table", regexp.MustCompile(`^vault-`)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.host$`), domainOnly,
+		"US-5.7", "no question covers it, so the DSP page's Advanced section; the controlplanes' management routes", regexp.MustCompile(`^provider-\S+-management\.`)},
 	{regexp.MustCompile(`^keycloak\.realm\.clients\[\d+\]\.`), []string{domainBase, didValueID, hostDIDID},
-		"US-5.5", "realm clients belong to the realm; the list carries content no foundation owns"},
+		"US-5.5", "realm clients belong to the realm; the list carries content no foundation owns", nil},
 	{regexp.MustCompile(`^fdsc-dashboard\.auth\.config\.providers\[\d+\]\.issuer$`), domainOnly,
-		"US-5.7", "no question covers it, so the dashboard page's Advanced section; the list carries content no foundation owns"},
+		"US-5.7", "no question covers it, so the dashboard page's Advanced section; the list carries content no foundation owns", nil},
 	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.tpp\.transfers\.host$`), domainOnly,
-		"US-5.7", "no question covers it, so the DSP page's Advanced section; TPP's in-cluster back-channel to Rainbow, which local k3s reaches through nip.io"},
+		"US-5.7", "no question covers it, so the DSP page's Advanced section; TPP's in-cluster back-channel to Rainbow, which local k3s reaches through nip.io", nil},
 	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.deployment\.initContainers\[\d+\]\.args\[\d+\]$`), didOnly,
-		"US-3.3", "a k3s-local registration at the in-cluster TIR; no chart key, see ADR 0032"},
+		"US-3.3", "a k3s-local registration at the in-cluster TIR; no chart key, see ADR 0032", nil},
 	{regexp.MustCompile(`^registration\.issuer\[\d+\]\.did$`), didOnly,
-		"US-5.5", "local TIL entries, which also name other participants"},
-	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.odrl-pap\.additionalEnvVars\[\d+\]\.value$`), didOnly,
-		"US-5.6", "an env list with other content"},
-	{regexp.MustCompile(`^marketplace\.bizEcosystemLogicProxy\.additionalEnvVars\[\d+\]\.value$`), didOnly,
-		"US-5.6", "the BAE's SIOP client id at the verifier; an env list with other content"},
+		"US-5.5", "local TIL entries, which also name other participants", nil},
+	{regexp.MustCompile(`^marketplace\.siop\.clientId$`), didOnly,
+		"US-5.7", "the BAE's SIOP client id at the verifier; no table row, so the marketplace page's Advanced section", nil},
 	{regexp.MustCompile(`^fdsc-dashboard\.auth\.config\.providers\[\d+\]\.clientId$`), didOnly,
-		"US-5.7", "no question covers it, so the dashboard page's Advanced section; the list carries content no foundation owns"},
+		"US-5.7", "no question covers it, so the dashboard page's Advanced section; the list carries content no foundation owns", nil},
 	{regexp.MustCompile(`^keycloak\.signingKey\.did$`), didOnly,
-		"US-5.5", "alone it yields a java-keystore provider without store, password, alias or algorithm"},
+		"US-5.5", "alone it yields a java-keystore provider without store, password, alias or algorithm", nil},
 	{regexp.MustCompile(`^keycloak\.realm\.verifiableCredentials\..+\.protocolMappers\[\d+\]\.config\.staticValue$`), didOnly,
-		"US-5.5", "realm credentials"},
+		"US-5.5", "realm credentials", nil},
 	{regexp.MustCompile(`^keycloak\.realm\.(clientRoles|users)$`), didOnly,
-		"US-5.5", "JSON strings of the realm"},
+		"US-5.5", "JSON strings of the realm", nil},
 	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.ingress\.(tls\[\d+\]\.|annotations\.)`), verifierOnly,
-		"US-8.11", "the TLS certificate is the verifier's signing key; deriving its name would orphan the mounted secret"},
+		"US-8.11", "the TLS certificate is the verifier's signing key; deriving its name would orphan the mounted secret", nil},
 	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.deployment\.verifier\.clientIdentification\.id$`), verifierOnly,
-		"US-8.11", "x509_san_dns identification needs the signing key and certificate paths with it"},
+		"US-8.11", "x509_san_dns identification needs the signing key and certificate paths with it", nil},
 	{regexp.MustCompile(`^decentralizedIam\.vcAuthentication\.vcverifier\.deployment\.additionalVolumes\[\d+\]\.secret\.secretName$`), verifierOnly,
-		"US-8.11", "the signing-key mount of the TLS secret; the list carries other content"},
+		"US-8.11", "the signing-key mount of the TLS secret; the list carries other content", nil},
 	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.plugins\.openid-connect\.discovery$`), verifierOnly,
-		"US-5.6", "a route is a protected-service row; the list carries content no foundation owns"},
+		"US-5.6", tableRowReason, regexp.MustCompile(rowRoutes)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.plugins\.openid-connect\.discovery$`), verifierOnly,
+		"US-5.7", "no question covers it, so the TPP page's Advanced section; a route outside the services table", regexp.MustCompile(`^tpp-`)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.plugins\.openid-connect\.discovery$`), verifierOnly,
+		"US-5.7", "no question covers it, so the consent page's Advanced section; a route outside the services table", regexp.MustCompile(`^mp-data-service-consent\.`)},
+	{regexp.MustCompile(`^decentralizedIam\.odrlAuthorization\.apisix\.routes\[\d+\]\.plugins\.openid-connect\.discovery$`), verifierOnly,
+		"US-5.7", "no question covers it, so the DSP page's Advanced section; a route outside the services table", regexp.MustCompile(`^dsp-`)},
 	{regexp.MustCompile(`^did\.ingress\.(tls\[\d+\]\.|annotations\.)`), didHostOnly,
-		"US-8.11", "the TLS certificate holds the DID key; deriving its name would orphan the mounted secret"},
+		"US-8.11", "the TLS certificate holds the DID key; deriving its name would orphan the mounted secret", nil},
 	{regexp.MustCompile(`^(did\.volumes|keycloak\.extraVolumes|marketplace\.bizEcosystemLogicProxy\.extraContainerVolumes|vc-operator\.extraVolumes)\[\d+\]\.secret\.secretName$`), didHostOnly,
-		"US-8.11", "a mount of the DID key's TLS secret; the list carries other content"},
+		"US-8.11", "a mount of the DID key's TLS secret; the list carries other content", nil},
 	{regexp.MustCompile(`^statusListServer\.signing\.issuer\.dnsNames\[\d+\]$`), didHostOnly,
-		"US-8.11", "the status list's signing certificate"},
+		"US-8.11", "the status list's signing certificate", nil},
 }
 
 // chartOnlyTarget is the reference of a target provider.yaml lacks; an empty file means no k3s file sets it.
@@ -202,8 +233,9 @@ func answerLeaves(t *testing.T, doc *roundtrip.Document, answer string) []string
 		if others[p] {
 			continue
 		}
+		name := keyedName(t, doc, l.Path)
 		i := slices.IndexFunc(providerExclusions, func(e exclusion) bool {
-			return slices.Contains(e.answers, answer) && e.pattern.MatchString(p)
+			return slices.Contains(e.answers, answer) && e.pattern.MatchString(p) && (e.elements == nil || e.elements.MatchString(name))
 		})
 		if i >= 0 {
 			hits[i]++
@@ -220,10 +252,38 @@ func answerLeaves(t *testing.T, doc *roundtrip.Document, answer string) []string
 	return paths
 }
 
-// otherTargets returns the target paths of the searched answers other than answer whose reference value contains needle.
+// keyedName names the routes or registration element holding path in doc: "<host> <uri>" plus " priority=<n>" when
+// set for a route, the id for a registration; "" for a leaf of neither list.
+func keyedName(t *testing.T, doc *roundtrip.Document, path roundtrip.Path) string {
+	t.Helper()
+	for _, list := range []string{routesPath, registrationsPath} {
+		prefix := mustPath(t, list)
+		if len(path) <= len(prefix) || !slices.Equal(path[:len(prefix)], prefix) {
+			continue
+		}
+		n, err := doc.Lookup(path[:len(prefix)+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var e map[string]any
+		if err := n.Decode(&e); err != nil {
+			t.Fatal(err)
+		}
+		name := elementName(list, e)
+		if p, ok := e["priority"]; ok {
+			name += fmt.Sprintf(" priority=%v", p)
+		}
+		return name
+	}
+	return ""
+}
+
+// otherTargets returns the target paths of the searched answers other than answer whose reference value contains needle;
+// an element target contributes the value leaves it renders, since its path names the whole list.
 func otherTargets(t *testing.T, answer, needle string) map[string]bool {
 	t.Helper()
 	b := providerBundle(t)
+	tree := renderProvider(t, b, referenceAnswers())
 	paths := map[string]bool{}
 	for id, ref := range referenceValues {
 		if id == answer || !strings.Contains(ref, needle) {
@@ -236,8 +296,22 @@ func otherTargets(t *testing.T, answer, needle string) map[string]bool {
 		for _, tg := range f.Targets {
 			paths[tg.Path.String()] = true
 		}
+		for _, l := range tree.Leaves {
+			if l.Provenance.Foundation == id && l.Provenance.Element != "" && !isElementKey(b, l) {
+				paths[l.Path.String()] = true
+			}
+		}
 	}
 	return paths
+}
+
+// referenceAnswers returns every searched answer at its reference value plus the display name.
+func referenceAnswers() map[string]any {
+	answers := map[string]any{orgDisplayName: orgName}
+	for id, v := range referenceValues {
+		answers[id] = v
+	}
+	return answers
 }
 
 func renderProvider(t *testing.T, b model.Bundle, answers map[string]any) Tree {
@@ -262,11 +336,42 @@ func carries(answer string, p Provenance) bool {
 	return p.Foundation == domainBase || !searched && p.Foundation != orgDisplayName
 }
 
-// carrierPaths returns the paths of tree's leaves carrying answer, minus the chart-only targets.
-func carrierPaths(tree Tree, answer string) []string {
+// isElementKey reports whether l is the key field of a keyed element: a bundle literal naming the element, which
+// carries no answer although the element's provenance names one.
+func isElementKey(b model.Bundle, l Leaf) bool {
+	n := len(l.Path)
+	if l.Provenance.Element == "" || n < 2 {
+		return false
+	}
+	field, ok := l.Path[n-1].Key()
+	list, declared := b.List(l.Path[:n-2])
+	return ok && declared && slices.Contains(list.Key, field)
+}
+
+// elementLeaves replaces each element target among paths with the value leaves tree renders for it, because an
+// answer change rewrites an element's values and never its key.
+func elementLeaves(b model.Bundle, tree Tree, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		var below []string
+		for _, l := range tree.Leaves {
+			if l.Provenance.Element != "" && l.Provenance.Origin == "" && !isElementKey(b, l) && strings.HasPrefix(l.Path.String(), p+"[") {
+				below = append(below, l.Path.String())
+			}
+		}
+		if len(below) == 0 {
+			below = []string{p}
+		}
+		out = append(out, below...)
+	}
+	return out
+}
+
+// carrierPaths returns the paths of tree's leaves carrying answer, minus the chart-only targets and element keys.
+func carrierPaths(b model.Bundle, tree Tree, answer string) []string {
 	var paths []string
 	for _, l := range tree.Leaves {
-		if _, chartOnly := chartOnlyTargets[l.Path.String()]; !chartOnly && carries(answer, l.Provenance) {
+		if _, chartOnly := chartOnlyTargets[l.Path.String()]; !chartOnly && !isElementKey(b, l) && carries(answer, l.Provenance) {
 			paths = append(paths, l.Path.String())
 		}
 	}
@@ -292,12 +397,9 @@ func diffSets(want, got []string) (missing, extra []string) {
 func checkKeySet(t *testing.T, answer string) {
 	t.Helper()
 	want := answerLeaves(t, providerDoc(t), answer)
-	answers := map[string]any{orgDisplayName: orgName}
-	for id, v := range referenceValues {
-		answers[id] = v
-	}
-	tree := renderProvider(t, providerBundle(t), answers)
-	missing, extra := diffSets(want, carrierPaths(tree, answer))
+	b := providerBundle(t)
+	tree := renderProvider(t, b, referenceAnswers())
+	missing, extra := diffSets(want, carrierPaths(b, tree, answer))
 	for _, p := range missing {
 		t.Errorf("provider.yaml leaf %s carries %s but is neither a target nor excluded", p, answer)
 	}
@@ -460,7 +562,8 @@ func TestProviderDIDChange(t *testing.T) {
 		fixed map[string]any
 		want  []string
 	}{
-		{"did.value and host.did derived", pinned, slices.Concat(domainLeaves, didHostTargets, didTargets)},
+		{"did.value and host.did derived", pinned, elementLeaves(b, renderProvider(t, b, merge(pinned, map[string]any{domainBase: referenceDomain})),
+			slices.Concat(domainLeaves, didHostTargets, didTargets))},
 		{"did.value given", merge(pinned, map[string]any{didValueID: referenceDID}), slices.Concat(domainLeaves, didHostTargets)},
 		{"host.did given", merge(pinned, map[string]any{hostDIDID: referenceDIDHost}), domainLeaves},
 	}
@@ -496,7 +599,7 @@ func TestProviderDIDMethod(t *testing.T) {
 			tree := renderProvider(t, b, merge(tc.answers, map[string]any{domainBase: referenceDomain}))
 			n := 0
 			for _, l := range tree.Leaves {
-				if l.Provenance.Foundation != didValueID {
+				if l.Provenance.Foundation != didValueID || isElementKey(b, l) {
 					continue
 				}
 				n++
@@ -884,6 +987,169 @@ func TestProviderCA(t *testing.T) {
 	for i, n := range hits {
 		if n == 0 {
 			t.Errorf("CA exclusion %s (%s) matches nothing; drop the stale row", providerCAExclusions[i].pattern, providerCAExclusions[i].reason)
+		}
+	}
+}
+
+// serviceExclusion is a leaf of a provider.yaml table element the table deliberately writes otherwise; element is
+// "<host> <uri>" for a route and the id for a registration, "" for every element of the list.
+type serviceExclusion struct {
+	list, element string
+	field         *regexp.Regexp
+	reason        string
+}
+
+var providerServiceExclusions = []serviceExclusion{
+	{routesPath, "", regexp.MustCompile(`^plugins\.openid-connect\.ssl_verify$`),
+		"ADR 0035: the tool never writes ssl_verify false"},
+	{routesPath, "", regexp.MustCompile(`^plugins\.openid-connect\.proxy_opts\.(http_proxy|no_proxy)$`),
+		"US-3.6: k3s sets only https_proxy in a route; the fan-out sets all three"},
+	{routesPath, "mp-tmf-api." + referenceDomain + " /*", regexp.MustCompile(`^plugins\.openid-connect\.client_id$`),
+		"provider.yaml's irregular client_id contract-management; the table writes the row id, the discovery URL decides"},
+	{registrationsPath, dataServiceID, regexp.MustCompile(`^oidcScopes\.legal\.dcql\.credentials\[0\]\.claims\[`),
+		"US-5.5: dcql claims are a credential's content, not a table field"},
+}
+
+// elementName names a table element as serviceExclusion does.
+func elementName(list string, e map[string]any) string {
+	if list == registrationsPath {
+		id, _ := e["id"].(string)
+		return id
+	}
+	host, _ := e["host"].(string)
+	uri, _ := e["uri"].(string)
+	return host + " " + uri
+}
+
+// elementFields flattens e to its leaves by element-relative path.
+func elementFields(e map[string]any) map[string]any {
+	out := map[string]any{}
+	flattenElement(roundtrip.Path{}, e, func(p roundtrip.Path, v any) { out[p.String()] = v })
+	return out
+}
+
+// TestProviderServices renders provider.yaml's three table services, Scorpio and the TMForum API as edited seeds and
+// contract-management as an own row, and checks both outputs leaf by leaf against provider.yaml (ADR 0046).
+func TestProviderServices(t *testing.T) {
+	bs := shippedBundles(t)
+	p := servicesProfile(t, bs, dataServiceRow(), ownServiceRow())
+	tree := renderTable(t, bs, p, nil)
+	hits := make([]int, len(providerServiceExclusions))
+	want := map[string][]string{
+		routesPath: {
+			"mp-data-service." + referenceDomain + " " + discoveryURI, "mp-data-service." + referenceDomain + " /*",
+			"mp-tmf-api." + referenceDomain + " " + discoveryURI, "mp-tmf-api." + referenceDomain + " /*",
+			"contract-management." + referenceDomain + " " + discoveryURI, "contract-management." + referenceDomain + " /*",
+		},
+		registrationsPath: {dataServiceID, tmfAPIID, ownServiceID},
+	}
+	nested := tree.Nested()
+	for _, list := range []string{routesPath, registrationsPath} {
+		n, err := providerDoc(t).Lookup(mustPath(t, list))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var file []map[string]any
+		if err := n.Decode(&file); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := subtree(nested, mustPath(t, list)).([]any)
+		var names []string
+		for _, g := range got {
+			e := g.(map[string]any)
+			name := elementName(list, e)
+			names = append(names, name)
+			i := slices.IndexFunc(file, func(f map[string]any) bool { return elementName(list, f) == name && f["priority"] == nil })
+			if i < 0 {
+				t.Errorf("%s: rendered %s is not in provider.yaml", list, name)
+				continue
+			}
+			rendered, ref := elementFields(e), elementFields(file[i])
+			for _, field := range slices.Sorted(maps.Keys(maps.Collect(func(yield func(string, bool) bool) {
+				for k := range rendered {
+					yield(k, true)
+				}
+				for k := range ref {
+					yield(k, true)
+				}
+			}))) {
+				x := slices.IndexFunc(providerServiceExclusions, func(x serviceExclusion) bool {
+					return x.list == list && (x.element == "" || x.element == name) && x.field.MatchString(field)
+				})
+				if x >= 0 {
+					hits[x]++
+					continue
+				}
+				if !reflect.DeepEqual(rendered[field], ref[field]) {
+					t.Errorf("%s %s: %s = %#v, provider.yaml has %#v", list, name, field, rendered[field], ref[field])
+				}
+			}
+		}
+		slices.Sort(names)
+		if w := slices.Sorted(slices.Values(want[list])); !slices.Equal(names, w) {
+			t.Errorf("%s elements = %v, want %v", list, names, w)
+		}
+	}
+	for i, n := range hits {
+		if n == 0 {
+			x := providerServiceExclusions[i]
+			t.Errorf("service exclusion %s %q %s matches no leaf; drop the stale row", x.list, x.element, x.field)
+		}
+	}
+	if l, ok := leafAt(tree, "decentralizedIam.vcAuthentication.vcverifier.registration.enabled"); !ok || l.Value != true {
+		t.Errorf("registration.enabled = %v (found %t), want true", l.Value, ok)
+	}
+}
+
+// TestProtectedServiceHosts pins the bundle's allow-list to provider.yaml: an allowed host carries only routes the
+// fixture's rows render (besides a priority route at no row key), every other APISIX host a route outside the table.
+func TestProtectedServiceHosts(t *testing.T) {
+	bs := shippedBundles(t)
+	b := providerBundle(t)
+	c, ok := b.Services()
+	if !ok {
+		t.Fatal("no protectedServices")
+	}
+	p := servicesProfile(t, bs, dataServiceRow(), ownServiceRow())
+	rendered := map[string]bool{}
+	for _, e := range composedList(t, renderTable(t, bs, p, nil), routesPath) {
+		rendered[elementName(routesPath, e.(map[string]any))] = true
+	}
+	n, err := providerDoc(t).Lookup(mustPath(t, routesPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routes []map[string]any
+	if err := n.Decode(&routes); err != nil {
+		t.Fatal(err)
+	}
+	outside := map[string]bool{}
+	for _, r := range routes {
+		if !rendered[elementName(routesPath, r)] && r["priority"] == nil {
+			host, _ := r["host"].(string)
+			outside[host] = true
+		}
+	}
+	allowed := map[string]bool{}
+	for _, id := range c.Hosts {
+		host, _ := p.Answers[id].(string)
+		allowed[host] = true
+		if outside[host] {
+			t.Errorf("allowed host %s (%s) carries a route outside the table", id, host)
+		}
+	}
+	hosts, err := providerDoc(t).Lookup(mustPath(t, "decentralizedIam.odrlAuthorization.apisix.ingress.hosts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ingress []map[string]any
+	if err := hosts.Decode(&ingress); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range ingress {
+		host, _ := h["host"].(string)
+		if !allowed[host] && !outside[host] {
+			t.Errorf("APISIX host %s serves no route outside the table; add it to protectedServices.hosts", host)
 		}
 	}
 }

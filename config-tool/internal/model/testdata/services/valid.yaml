@@ -1,0 +1,124 @@
+# The protected-services table (ADR 0046) over a minimal catalogue: two seeds, three allowed APISIX hosts and
+# host.other, which writes no ingress host. services_test.go derives the invalid cases by replacing lines.
+chart: data-space-connector
+version: 1.0.0
+revision: 1
+topLevelKeys: [decentralizedIam, scorpio, tm-forum-api]
+features:
+  - id: access.verification
+    title: Verification
+    summary: Verifier.
+    group: access
+    keys: [decentralizedIam.vcAuthentication]
+  - id: access.policies
+    title: Policies
+    summary: Policy enforcement.
+    group: access
+    keys: [decentralizedIam.odrlAuthorization]
+    questions:
+      - {id: services, label: Protected services, type: serviceTable}
+  - id: data.scorpio
+    title: Scorpio
+    summary: Context broker.
+    group: data
+    keys: [scorpio]
+  - id: data.external
+    title: Own services
+    summary: Own services.
+    group: data
+    requires: [access.policies]
+    keys: [decentralizedIam.odrlAuthorization.apisix.routes]
+  - id: contract.tmforum
+    title: TMForum
+    summary: TMForum APIs.
+    group: contracts
+    keys: [tm-forum-api]
+lists:
+  - path: decentralizedIam.odrlAuthorization.apisix.routes
+    key: [host, uri, priority]
+  - path: decentralizedIam.vcAuthentication.vcverifier.registration.services
+    key: id
+foundations:
+  - id: host.verifier
+    stage: foundations
+    type: hostname
+    label: Verifier host
+    targets: [{path: decentralizedIam.vcAuthentication.vcverifier.ingress.host, fn: copy, args: ["{{ .host.verifier }}"]}]
+  - id: host.dataService
+    stage: foundations
+    type: hostname
+    label: Data service host
+    targets: [{path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[0].host', fn: copy, args: ["{{ .host.dataService }}"]}]
+  - id: host.tmfApi
+    stage: foundations
+    type: hostname
+    label: TMForum host
+    targets: [{path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[1].host', fn: copy, args: ["{{ .host.tmfApi }}"]}]
+  - id: host.contractManagement
+    stage: foundations
+    type: hostname
+    label: Contract management host
+    targets: [{path: 'decentralizedIam.odrlAuthorization.apisix.ingress.hosts[2].host', fn: copy, args: ["{{ .host.contractManagement }}"]}]
+  - id: host.other
+    stage: foundations
+    type: hostname
+    label: Other host
+    targets: [{path: scorpio.ingress.host, fn: copy, args: ["{{ .host.other }}"]}]
+  - id: dataspace.tirAddress
+    stage: foundations
+    type: url
+    label: TIR address
+  - id: dataspace.public
+    stage: foundations
+    type: bool
+    label: Public
+protectedServices:
+  answer: access.policies.services
+  ownFeature: data.external
+  hostList: decentralizedIam.odrlAuthorization.apisix.ingress.hosts
+  hosts: [host.dataService, host.tmfApi, host.contractManagement]
+  verifierHost: host.verifier
+  routes:
+    list: decentralizedIam.odrlAuthorization.apisix.routes
+    discovery:
+      uri: /.well-known/openid-configuration
+      host: "{{ .row.host }}"
+      upstream: {nodes: {"verifier:3000": 1}, type: roundrobin}
+      plugins:
+        proxy-rewrite: {uri: "/services/{{ .row.id }}/.well-known/openid-configuration"}
+    protected:
+      uri: "{{ .row.path }}"
+      host: "{{ .row.host }}"
+      upstream: {nodes: {"{{ .row.address.host }}:{{ .row.address.port }}": 1}, type: roundrobin}
+      plugins:
+        openid-connect:
+          client_id: "{{ .row.id }}"
+          discovery: "https://{{ .host.verifier }}/services/{{ .row.id }}/.well-known/openid-configuration"
+  registration:
+    list: decentralizedIam.vcAuthentication.vcverifier.registration.services
+    enabled: decentralizedIam.vcAuthentication.vcverifier.registration.enabled
+    element: {id: "{{ .row.id }}", defaultOidcScope: "{{ .row.defaultScope }}"}
+  scope: {}
+  credential:
+    type: "{{ .credential.type }}"
+    trustedParticipantsLists: ["{{ trimSlash .dataspace.tirAddress }}"]
+  issuers:
+    local: {trustedIssuersLists: ["http://trusted-issuers-list:8080"]}
+    any: {trustedIssuersLists: ["*"]}
+  query:
+    jwt_vc_json: {id: "{{ .credential.query }}", meta: {type_values: [["{{ .credential.type }}"]]}}
+    dc+sd-jwt: {id: "{{ .credential.query }}", meta: {vct_values: ["{{ .credential.type }}"]}}
+  rewrite:
+    plugins:
+      proxy-rewrite: {regex_uri: ["^{{ .row.pathPrefix }}/(.*)", "{{ .row.address.path }}/$1"]}
+  seeds:
+    - id: data-service
+      feature: data.scorpio
+      address: {host: data-service-scorpio, port: 9090}
+      publicHost: host.dataService
+      scopes: [{name: default, credentials: [{type: UserCredential}]}]
+    - id: tmf-api
+      feature: contract.tmforum
+      address: {host: tm-forum-api-svc, port: 8080}
+      publicHost: host.tmfApi
+      scopes: [{name: default, credentials: [{type: OperatorCredential}]}]

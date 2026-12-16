@@ -1,6 +1,7 @@
 package render
 
 import (
+	"maps"
 	"slices"
 
 	"gopkg.in/yaml.v3"
@@ -42,8 +43,12 @@ func (v Values) Leaves() []Leaf {
 	return v.tree.Leaves
 }
 
-// Cut reports whether p lies in a loaded element past the end of a list the render shortened.
+// Cut reports whether p lies in a loaded element past the end of a list the render shortened, or in any loaded
+// element of a list the render writes whole.
 func (v Values) Cut(p roundtrip.Path) bool {
+	if v.inReplaced(p) {
+		return true
+	}
 	for k := range p {
 		if i, ok := p[k].Index(); ok {
 			if n, ok := v.tree.Truncated[p[:k].String()]; ok && i >= n {
@@ -54,10 +59,23 @@ func (v Values) Cut(p roundtrip.Path) bool {
 	return false
 }
 
-// Rendered returns the value the tree writes at p; a pinned leaf defers to the loaded file, so it is not one.
+// inReplaced reports whether p lies in an element of a list the render writes whole.
+func (v Values) inReplaced(p roundtrip.Path) bool {
+	for k := range p {
+		if _, isIndex := p[k].Index(); isIndex {
+			if _, ok := slices.BinarySearch(v.tree.Replaced, p[:k].String()); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Rendered returns the value the tree writes at p. A pinned leaf defers to the loaded file, so it is not one, unless
+// it keeps its loaded value inside a list written whole, where the loaded node at p may be another element.
 func (v Values) Rendered(p roundtrip.Path) (any, bool) {
 	l, ok := v.leaves[p.String()]
-	if !ok || l.Provenance.Pinned {
+	if !ok || l.Provenance.Pinned && !(l.Provenance.Kept && v.inReplaced(p)) {
 		return nil, false
 	}
 	return l.Value, true
@@ -129,4 +147,56 @@ func (v Values) Bool(p roundtrip.Path, def bool) bool {
 		return b
 	}
 	return def
+}
+
+// Final is the value the chart receives at p: the rendered leaf, else the children the tree and the loaded file hold
+// below p, else the loaded node; nil when neither holds p.
+func (v Values) Final(p roundtrip.Path) any {
+	if r, ok := v.Rendered(p); ok {
+		return r
+	}
+	keys, indices := map[string]bool{}, map[int]bool{}
+	for _, l := range v.Leaves() {
+		if len(l.Path) > len(p) && slices.Equal(l.Path[:len(p)], p) {
+			if i, ok := l.Path[len(p)].Index(); ok {
+				indices[i] = true
+			} else {
+				k, _ := l.Path[len(p)].Key()
+				keys[k] = true
+			}
+		}
+	}
+	n, loaded := v.Loaded(p)
+	switch {
+	case loaded && n.Kind == yaml.MappingNode:
+		for i := 0; i < len(n.Content); i += 2 {
+			keys[n.Content[i].Value] = true
+		}
+	case loaded && n.Kind == yaml.SequenceNode:
+		for i := range n.Content {
+			if !v.Cut(append(slices.Clone(p), roundtrip.Index(i))) {
+				indices[i] = true
+			}
+		}
+	}
+	switch {
+	case len(indices) > 0:
+		out := make([]any, slices.Max(slices.Collect(maps.Keys(indices)))+1)
+		for i := range indices {
+			out[i] = v.Final(append(slices.Clone(p), roundtrip.Index(i)))
+		}
+		return out
+	case len(keys) > 0:
+		out := map[string]any{}
+		for k := range keys {
+			out[k] = v.Final(append(slices.Clone(p), roundtrip.Key(k)))
+		}
+		return out
+	case loaded:
+		var out any
+		if err := n.Decode(&out); err == nil {
+			return out
+		}
+	}
+	return nil
 }

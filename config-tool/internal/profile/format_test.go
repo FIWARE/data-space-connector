@@ -228,6 +228,18 @@ func TestValidate(t *testing.T) {
 		{name: "source sha256 uppercase", mutate: func(p *Profile) { p.Source.SHA256 = strings.ToUpper(sourceHash) }, want: []string{FieldSourceSHA256}},
 		{name: "source sha256 short", mutate: func(p *Profile) { p.Source.SHA256 = sourceHash[:12] }, want: []string{FieldSourceSHA256}},
 		{name: "source root empty is the whole file", mutate: func(p *Profile) { p.Source.Root = "" }},
+		{name: "source written routes and services", mutate: func(p *Profile) {
+			p.Source.Written = []WrittenElement{{WrittenRoutes, "a /*", sourceHash}, {WrittenServices, "a", sourceHash}}
+		}},
+		{name: "source written unknown list", mutate: func(p *Profile) {
+			p.Source.Written = []WrittenElement{{"hosts", "a", sourceHash}}
+		}, want: []string{FieldSourceWritten + "[0]"}},
+		{name: "source written short hash", mutate: func(p *Profile) {
+			p.Source.Written = []WrittenElement{{WrittenServices, "a", sourceHash[:12]}}
+		}, want: []string{FieldSourceWritten + "[0]"}},
+		{name: "source written repeated key", mutate: func(p *Profile) {
+			p.Source.Written = []WrittenElement{{WrittenServices, "a", sourceHash}, {WrittenServices, "a", strings.Repeat("0", 64)}}
+		}, want: []string{FieldSourceWritten + "[1]"}},
 		{
 			name:   "answer that looks like a secret",
 			mutate: func(p *Profile) { p.Answers = map[string]any{"keycloak.adminPassword": "s3cr3t"} },

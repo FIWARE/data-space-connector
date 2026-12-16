@@ -104,6 +104,11 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 		return Tree{}, fmt.Errorf("render: %w", err)
 	}
 	leaves = append(leaves, features...)
+	services, err := renderServices(b, p, r, opts)
+	if err != nil {
+		return Tree{}, err
+	}
+	leaves = append(leaves, services.switches...)
 	blocks, truncated := compact(leaves, blocks, removed)
 	if opts.Overrides != nil {
 		pin(leaves, blocks, opts.Overrides)
@@ -114,16 +119,22 @@ func Render(b model.Bundle, p profile.Profile, opts Options) (Tree, error) {
 	if err != nil {
 		return Tree{}, err
 	}
-	each, err := eachLeaves(b, r, opts)
+	// The table writes each leaves into the lists it composes itself, at their composed indices.
+	each, err := eachLeaves(b, r, opts, services.lists)
 	if err != nil {
 		return Tree{}, err
 	}
-	leaves = slices.Concat(leaves, elements, each)
+	leaves = slices.Concat(leaves, elements, services.leaves, each)
 	sortLeaves(leaves)
 	if len(truncated) == 0 {
 		truncated = nil
 	}
-	return Tree{Leaves: leaves, Withheld: withheld, Truncated: truncated}, nil
+	whole := slices.Sorted(maps.Keys(services.lists))
+	tree := Tree{Leaves: leaves, Withheld: withheld, Truncated: truncated, Replaced: whole, Services: services.results, Retired: services.retired}
+	if err := markServed(b, p, tree.Services, NewValues(tree, opts.Overrides), r.answers); err != nil {
+		return Tree{}, err
+	}
+	return tree, nil
 }
 
 // Answers returns p's given answers plus the derived defaults, keyed by foundation id; it errors as Render does.

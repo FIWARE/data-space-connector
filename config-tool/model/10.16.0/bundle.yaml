@@ -168,7 +168,8 @@
 #   id       one id segment, unique within the feature and never enabled (the feature's toggle answer)
 #   type     string | url (an http or https URL without user info) | bool | number (a finite int or float) |
 #            integer (a whole number) | enum (one of its options) | stringList (a list of non-empty strings) |
-#            secretRef (the name of an existing Secret, never its value)
+#            secretRef (the name of an existing Secret, never its value) | serviceTable (the protected-services
+#            table; no default, inheritsFrom or renders, as protectedServices renders it)
 #   minimum  the smallest answer a number or integer accepts
 #   label, help, docs (as the feature's docs)
 #   options  an enum's {value, label, note}; only an enum has them
@@ -179,12 +180,12 @@
 #            resolves; an answer is the override (a pin)
 #   required an unanswered required question leaves the page incomplete
 #   renders  chart paths under the feature's keys, each written by a copy of the answer; no other target, feature
-#            render or question writes them. A question that is not a stringList has exactly one recognize rule at
-#            its first path, answering it with stage configuration (toggle for a bool, value otherwise); a stringList
-#            has none
+#            render or question writes them. A question that is not a stringList or serviceTable has exactly one
+#            recognize rule at its first path, answering it with stage configuration (toggle for a bool, value
+#            otherwise); those two have none
 chart: data-space-connector
 version: 10.16.0
-revision: 37
+revision: 40
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
@@ -338,6 +339,14 @@ features:
     renders:
       - {path: decentralizedIam.odrlAuthorization.odrl-pap.enabled, value: true, whenDisabled: render, off: false}
       - {path: decentralizedIam.odrlAuthorization.apisix.enabled, value: true, whenDisabled: render, off: false}
+    questions:
+      # Rendered by protectedServices: each row writes its routes and its verifier registration (ADR 0046).
+      - id: services
+        label: Protected services
+        help: >-
+          Every request to these services needs an access token from the verifier and passes your policies. Each
+          row writes the service's routes and its verifier registration together.
+        type: serviceTable
   - id: data.scorpio
     title: NGSI-LD data service
     group: data
@@ -1000,6 +1009,34 @@ rules:
       conflictMessage: "{{ .feature }} and {{ .other }} cannot be on together. Turn one of them off."
     message: "{{ .feature }} requires {{ .other }}, which is off. Turn {{ .other }} on, or {{ .feature }} off."
     doc: doc/config-tool/FEATURE_MODEL.md#the-feature-catalogue
+  # The services table: a row's credential type, an enabled seed without one, a route nothing registers (ADR 0046).
+  - id: service-credential-unknown
+    severity: error
+    stage: configuration
+    field: answers.access.policies.services
+    credentialType: {case: unknown}
+    message: >-
+      Service {{ .service }} requires {{ .type }}, which the data space does not define. Pick a credential type of
+      the data space, or add {{ .type }} to its credential types.
+    doc: doc/adr/0046-config-tool-protected-services.md#7-two-credential-errors-and-one-reference-warning
+  - id: service-credential-missing
+    severity: error
+    stage: configuration
+    field: answers.access.policies.services
+    credentialType: {case: missing}
+    message: >-
+      {{ .feature }} is on, but its service {{ .service }} has no credential: the data space does not define
+      {{ .type }}, so nothing would protect or expose it. Pick a credential type, delete the service, or turn
+      {{ .feature }} off.
+    doc: doc/adr/0046-config-tool-protected-services.md#7-two-credential-errors-and-one-reference-warning
+  - id: route-service-unregistered
+    severity: warning
+    stage: configuration
+    serviceReference: {}
+    message: >-
+      The route {{ .host }} {{ .uri }} checks credentials against verifier service {{ .service }}, which is not
+      registered, so every request to it fails. Register the service, or fix the route's discovery URL.
+    doc: doc/adr/0046-config-tool-protected-services.md#7-two-credential-errors-and-one-reference-warning
   - id: mongo-server-unset
     severity: error
     stage: infrastructure
@@ -1221,7 +1258,8 @@ resources:
       til: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
       contractManagement: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
 # Lists keyed element targets write into (ADR 0035). base holds the default elements of the layer that supplies the
-# list, the umbrella's values.yaml or the subchart's; internal/render/proxy_test.go pins each against it.
+# list, the umbrella's values.yaml or the subchart's; internal/render/proxy_test.go pins each against it. key is one
+# field or a list of fields that identify an element together (ADR 0046); only a one-field key takes element targets.
 lists:
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalEnvVars
     key: name
@@ -1246,6 +1284,8 @@ lists:
       - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: ""}
       - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, value: grpc}
       - {name: QUARKUS_OTEL_SERVICE_NAME, value: scorpio}
+      - {name: QUARKUS_FLYWAY_SCHEMAS, value: public}
+      - {name: QUARKUS_FLYWAY_DEFAULT_SCHEMA, value: public}
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumes
     key: name
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumeMounts
@@ -1335,6 +1375,104 @@ lists:
   - path: contract-management.deployment.additionalVolumeMounts
     key: name
     unique: [mountPath]
+  # decentralized-iam 3.0.0 defaults odrl-pap's additionalEnvVars (unset), apisix.routes and the verifier's
+  # registration.services (both []) to no element, so none of the three has a base (helm pull, ADR 0046).
+  - path: decentralizedIam.odrlAuthorization.odrl-pap.additionalEnvVars
+    key: name
+  # A route is its host, uri and priority; a missing field compares as empty. The services table writes both lists.
+  - path: decentralizedIam.odrlAuthorization.apisix.routes
+    key: [host, uri, priority]
+  - path: decentralizedIam.vcAuthentication.vcverifier.registration.services
+    key: id
+# The protected-services table (ADR 0046): each row of the answer renders two routes and one verifier service, so
+# the two cannot disagree. Seeds are rows of the features that are on; a stored row of the same id is the edit.
+#   answer, ownFeature  the serviceTable question, and the feature that gates every row no seed owns
+#   hostList, hosts     the APISIX ingress host list, and the host foundations writing one of its hosts that a row may
+#                       take as publicHost; a seed's host is reserved to it until the seed is removed
+#   verifierHost        the answer that is the URL host of the protected route's discovery template; a kept route
+#                       references a verifier service through a discovery URL on that host; the URL's path, and the
+#                       discovery route's proxy-rewrite uri, must be /services/{{ .row.id }}/.well-known/openid-configuration
+#   routes, registration  element templates per row, written into lists the lists table declares; registration.enabled
+#                       is the verifier's registration switch, written true whenever a registration renders
+#   scope, credential, issuers, query  compose into the registration's oidcScopes.<name>, its credentials (issuers
+#                       merged by the credential's issuers) and its dcql.credentials (query picked by format)
+#   rewrite             merged into the protected route when the row's address has a path
+#   seeds               one row per feature, rendered while it is on
+# Templates read answers and the row refs row.{id, host, path, pathPrefix, defaultScope, address.*}, scope.name and
+# credential.{type, format, query}; map keys may be templates, and trimSlash drops trailing slashes. rewrite reads
+# only row.pathPrefix and row.address.path.
+protectedServices:
+  answer: access.policies.services
+  ownFeature: data.external
+  hostList: decentralizedIam.odrlAuthorization.apisix.ingress.hosts
+  # The free APISIX hosts a row may take; every other host already serves routes outside the table (US-5.7 adds more).
+  hosts: [host.dataService, host.tmfApi, host.contractManagement]
+  verifierHost: host.verifier
+  routes:
+    list: decentralizedIam.odrlAuthorization.apisix.routes
+    # The verifier serves each service's discovery document; the route maps it onto the host's well-known path.
+    discovery:
+      uri: /.well-known/openid-configuration
+      host: "{{ .row.host }}"
+      upstream: {nodes: {"verifier:3000": 1}, type: roundrobin}
+      plugins:
+        proxy-rewrite: {uri: "/services/{{ .row.id }}/.well-known/openid-configuration"}
+    protected:
+      uri: "{{ .row.path }}"
+      host: "{{ .row.host }}"
+      upstream: {nodes: {"{{ .row.address.host }}:{{ .row.address.port }}": 1}, type: roundrobin}
+      plugins:
+        openid-connect:
+          bearer_only: true
+          use_jwks: true
+          client_id: "{{ .row.id }}"
+          # bearer_only never exchanges a code, but the plugin requires a secret.
+          client_secret: unused
+          discovery: "https://{{ .host.verifier }}/services/{{ .row.id }}/.well-known/openid-configuration"
+        opa: {host: "http://localhost:8181", policy: policy/main, with_body: true}
+  registration:
+    list: decentralizedIam.vcAuthentication.vcverifier.registration.services
+    # The verifier only runs its registration Job with this on (chart and subchart default false); the render writes
+    # it true whenever a registration element renders.
+    enabled: decentralizedIam.vcAuthentication.vcverifier.registration.enabled
+    element: {id: "{{ .row.id }}", defaultOidcScope: "{{ .row.defaultScope }}", authorizationType: DEEPLINK}
+  # oidcScopes.<scope.name>: the scope, its credentials and the dcql query of each credential.
+  scope: {}
+  credential:
+    type: "{{ .credential.type }}"
+    # The verifier lists TIRs without the trailing slash the TIR address may carry.
+    trustedParticipantsLists: ["{{ trimSlash .dataspace.tirAddress }}"]
+    jwtInclusion: {enabled: true, fullInclusion: true}
+  issuers:
+    local: {trustedIssuersLists: ["http://trusted-issuers-list:8080"]}
+    any: {trustedIssuersLists: ["*"]}
+  # One per format: the dcql shape depends on it.
+  query:
+    jwt_vc_json:
+      id: "{{ .credential.query }}"
+      format: jwt_vc_json
+      multiple: true
+      meta: {type_values: [["{{ .credential.type }}"]]}
+    dc+sd-jwt:
+      id: "{{ .credential.query }}"
+      format: dc+sd-jwt
+      multiple: false
+      meta: {vct_values: ["{{ .credential.type }}"]}
+  # Merged into the protected route of a row whose address has a path.
+  rewrite:
+    plugins:
+      proxy-rewrite: {regex_uri: ["^{{ .row.pathPrefix }}/(.*)", "{{ .row.address.path }}/$1"]}
+  seeds:
+    - id: data-service
+      feature: data.scorpio
+      address: {host: data-service-scorpio, port: 9090}
+      publicHost: host.dataService
+      scopes: [{name: default, credentials: [{type: UserCredential}]}]
+    - id: tmf-api
+      feature: contract.tmforum
+      address: {host: tm-forum-api-svc, port: 8080}
+      publicHost: host.tmfApi
+      scopes: [{name: default, credentials: [{type: OperatorCredential}]}]
 # The in-cluster services a proxied component calls, which the proxy.no default bypasses by bare name (ADR 0035).
 # name is a template over target.release and target.namespace; overrides are the value paths that rename the
 # service, the first set one wins. Otherwise a set nameOverride replaces the chart name in fullname, as Helm's
@@ -1649,9 +1787,7 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [true]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
           - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           # The operator's Secret for the statuslist role of the cluster the CR names postgres.
@@ -1661,9 +1797,7 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
           - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
@@ -2118,8 +2252,7 @@ foundations:
     #     clients, credentials, clientRoles and users)
     #   identityhub.bootstrap.did and fdsc-edc's oid4vp.holder.kid: the kid must be <bootstrap.did>#<keyAlias> once
     #     the bootstrap DID is set (dsc.identityhub.assertHolderKid), and keyAlias is not owned, US-8.11
-    #   the ODRL-PAP and marketplace env lists and the dashboard providers: lists with other content, US-5.6 (env lists), US-5.7 (dashboard
-    #     providers)
+    #   the marketplace env list and the dashboard providers: lists with other content, US-5.7
     #   dataSpaceConfig and APISIX: chart 10.16.0 has no DID key there
     # The fdsc-edc keys sit under common, never under deployment.<name>: the subchart creates one controlplane per
     # deployment entry, and their names are the user's. Each target renders only while a feature owning it is on.
@@ -2134,6 +2267,9 @@ foundations:
       # Names the secret the IdentityHub bootstrap writes for this DID.
       - {path: 'fdsc-edc.common.config.oauth.secretAlias', fn: tpl, args: ["{{ .did.value }}-sts-client-secret"]}
       - {path: 'fdsc-edc.common.config.oid4vp.holder.id', fn: copy, args: ["{{ .did.value }}"]}
+      # The PAP names its own organization in the policies it serves; access.policies owns the list (US-5.6).
+      - {path: 'decentralizedIam.odrlAuthorization.odrl-pap.additionalEnvVars',
+         element: {key: GENERAL_ORGANIZATION_DID, value: {value: "{{ .did.value }}"}}}
   - id: host.keycloak
     stage: foundations
     type: hostname
@@ -2694,7 +2830,7 @@ foundations:
         element:
           key: add-private-ca
           value:
-            image: quay.io/fiware/contract-management:3.4.2
+            image: quay.io/fiware/contract-management:3.5.4
             command:
               - sh
               - -c

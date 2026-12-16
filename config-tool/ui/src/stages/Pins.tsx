@@ -1,9 +1,21 @@
 /** S7 Review's "Set by hand" section: every value that no longer follows what it derives from (ADR 0045). */
-import { PinKind, type Pin } from '../api/render'
+import { PinKind, type Pin, type Retired } from '../api/render'
 import { useStore } from '../state/context'
 import { answerFieldId, sourceFieldId } from '../state/openQuestions'
 import { isStageId } from '../state/stageIds'
-import { answerLabelText, LEAF_PIN_HINT, PINNED_LABEL, PINS_HEADING, PINS_HINT, RESET_PIN_LABEL, SOURCES_LABEL, wouldDerive } from './pinsText'
+import {
+  answerLabelText,
+  LEAF_PIN_HINT,
+  PINNED_LABEL,
+  PINS_HEADING,
+  PINS_HINT,
+  RESET_PIN_LABEL,
+  RETIRED_HEADING,
+  RETIRED_HINT,
+  retiredText,
+  SOURCES_LABEL,
+  wouldDerive,
+} from './pinsText'
 
 const NOT_SET = '—'
 
@@ -26,6 +38,7 @@ function PinItem({ pin }: { pin: Pin }) {
       {pin.path !== undefined && <code>{pin.path}</code>}
       <code>{shown(pin.value)}</code>
       <span className="deliberate">{PINNED_LABEL}</span>
+      {pin.reason && <span className="stage">{pin.reason}</span>}
       {inherited !== NOT_SET && inherited !== shown(pin.value) && <span className="stage">{wouldDerive(inherited)}</span>}
       {pin.sources.length > 0 && (
         <span className="hint">
@@ -77,6 +90,24 @@ export function Pins({ pins, error }: { pins: readonly Pin[]; error?: string }) 
           </ul>
         </>
       )}
+    </div>
+  )
+}
+
+/** The tool-written table elements of the loaded file the output drops; rendered only when there are any. */
+export function RetiredElements({ retired }: { retired: readonly Retired[] }) {
+  if (retired.length === 0) return null
+  return (
+    <div className="panel">
+      <h3>{RETIRED_HEADING}</h3>
+      <p className="hint">{RETIRED_HINT}</p>
+      <ul className="open-questions">
+        {retired.map((r) => (
+          <li key={`${r.list} ${r.key}`}>
+            <code>{retiredText(r.list, r.key, r.service)}</code>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

@@ -77,7 +77,7 @@ secrets: {}
 | `features` | Feature id → `{enabled, source}`, `source` one of `preset`, `loaded`, `user`. A feature the role does not offer is never enabled by the preset; `ApplyPreset` omits it (see 7). The keys a feature renders are not stored. |
 | `answers` | Answer id → scalar. A slot only: CT-4 has no answer ids, so it is always `{}`. |
 | `open` | Fields deliberately left open, one mapping `{field}` per entry so a note can be added later. Field ids are `<section>.<key>`, e.g. `target.namespace`; the section names the stage. |
-| `source` | The values file the overrides layer lives in: base name, root mapping (ADR 0024; always written, `""` is the whole file), SHA-256 of its bytes. Metadata only; omitted when nothing was loaded. |
+| `source` | The values file the overrides layer lives in: base name, root mapping (ADR 0024; always written, `""` is the whole file), SHA-256 of its bytes, and optional `written` (amended by [ADR 0046 §3](0046-config-tool-protected-services.md#3-loaded-elements-are-adopted-pinned-or-retired-on-persisted-evidence)): `{list, key, sha256}` per protected-services element the tool regards as its own. Metadata only; omitted when nothing was loaded. |
 | `secrets` | Epic 8: secret name → `{mode, keys, fingerprints}`, never a value. Always `{}` in CT-4. |
 
 `answers` and `secrets` exist so the format does not change when they get producers. Until then
@@ -109,6 +109,11 @@ server keeps since ADR 0024. A profile is meant to sit next to its values file (
   name: `filepath.Base(f) == f`, no `/` or `\`, not `.` or `..`, not absolute. `source.sha256`
   must be 64 lowercase hex digits. Open can therefore only read a file in the profile's own
   directory.
+
+Amended by [ADR 0046 §3](0046-config-tool-protected-services.md#3-loaded-elements-are-adopted-pinned-or-retired-on-persisted-evidence): `source.written` lists a hash per element of the protected-services lists that
+the tool wrote or that equals the attach render, never a value. It changes only when the source does, so the
+render can tell the tool's own elements from hand edits and retire stale ones the same way in the CLI and the
+server. `format` stays 1.
 
 On open, a changed hash restores the layer with a note, and a missing or unreadable file clears
 it with a note saying that saving again drops the reference (the UI then holds no report).

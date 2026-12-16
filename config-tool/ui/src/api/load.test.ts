@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { REPORT } from '../test/api'
-import { CONTENT_TYPE_YAML, loadValues } from './load'
+import { CONTENT_TYPE_YAML, QUERY_REREAD, loadValues } from './load'
 
 const HTTP_UNPROCESSABLE = 422
 
@@ -45,6 +45,15 @@ describe('loadValues', () => {
     const fetchMock = respond(200, REPORT)
     await loadValues(new File([''], 'values.yaml'), { root })
     expect(new URL(sent(fetchMock).url, 'http://localhost').searchParams.get('root')).toBe(expected)
+  })
+
+  it.each([
+    [undefined, false],
+    [true, true],
+  ])('flags a re-read %j in the query', async (reread, expected) => {
+    const fetchMock = respond(200, REPORT)
+    await loadValues(new File([''], 'values.yaml'), { reread })
+    expect(new URL(sent(fetchMock).url, 'http://localhost').searchParams.has(QUERY_REREAD)).toBe(expected)
   })
 
   it('rejects a refused upload with its status', async () => {

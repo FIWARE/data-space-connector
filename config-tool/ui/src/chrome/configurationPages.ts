@@ -30,7 +30,7 @@ export function useConfigurationPages(): void {
           (result) => {
             if (request !== sequence.current || controller.signal.aborted) return
             started.current = true
-            dispatch({ type: 'pagesLoaded', pages: result.pages })
+            dispatch({ type: 'pagesLoaded', pages: result.pages, serviceHosts: result.serviceHosts })
           },
           (err: Error) => {
             if (request !== sequence.current || controller.signal.aborted) return

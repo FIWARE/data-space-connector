@@ -3,7 +3,10 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"slices"
@@ -27,13 +30,21 @@ const (
 	// maxBodyBytes caps request bodies; a full values.yaml is a few hundred KiB.
 	maxBodyBytes    = 8 << 20
 	contentTypeJSON = "application/json"
-	eventReady      = "ready"
+	// contentTypeMultipart is the POST /api/load body that carries the session profile next to the file.
+	contentTypeMultipart = "multipart/form-data"
+	// formValues and formProfile are the parts of a multipart load: the values file and the session profile.
+	formValues  = "values"
+	formProfile = "profile"
+	eventReady  = "ready"
 	// queryKubeconfig names the explicit kubeconfig path; empty means clientcmd's default rules.
 	queryKubeconfig = "kubeconfig"
 	// queryName is the uploaded file's name; only its base name is kept, for the report.
 	queryName = "name"
 	// queryRoot is where the chart's values sit in the file, in path syntax; absent means detect.
 	queryRoot = "root"
+	// queryReread marks a load as the session's file read again under another root: not a new configuration, so the
+	// slot's evidence (ADR 0046, Decision 3) carries over while the bytes match.
+	queryReread = "reread"
 	// defaultLoadName stands in for a load without a usable name.
 	defaultLoadName = "values.yaml"
 	// pathSeparators covers browser-supplied names from both POSIX and Windows.
@@ -146,6 +157,13 @@ func handleValidate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// loadResponse is the body of POST /api/load: the report plus notes, which say why the session profile's attach
+// render failed and only its stored evidence was kept.
+type loadResponse struct {
+	load.Report
+	Notes []string `json:"notes,omitempty"`
+}
+
 // handleLoad classifies the uploaded values.yaml, keeps it as the loaded slot and returns its report.
 func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 	var opts load.Options
@@ -157,7 +175,7 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.Root = &root
 	}
-	src, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	src, session, err := readLoadBody(w, r)
 	if err != nil {
 		writeError(w, bodyErrorStatus(err), err.Error(), "")
 		return
@@ -167,6 +185,11 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return
 	}
+	if session != nil {
+		// The UI sends the model it holds, empty until one is resolved; settle it as every other profile body is.
+		session.Model = saveModel(bundles, session.Target, session.Model)
+		session.Catalogue = saveCatalogue(bundles, session.Model, session.Role, session.Catalogue)
+	}
 	res, err := load.Load(src, baseName(r.URL.Query().Get(queryName)), bundles, opts)
 	switch {
 	case errors.Is(err, load.ErrNoBundle):
@@ -175,12 +198,60 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	default:
 		markInherited(bundles, &res.Report)
+		written, note := attachWritten(bundles, session, res)
 		s.loadMu.Lock()
-		s.loaded = res
+		if session == nil && r.URL.Query().Has(queryReread) && s.loaded != nil && s.loaded.Report.SHA256 == res.Report.SHA256 {
+			if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
+				written = render.Held(*b, res, s.written)
+			}
+		}
+		s.loaded, s.written = res, written
 		s.resetRender()
 		s.loadMu.Unlock()
-		writeJSON(w, res.Report)
+		resp := loadResponse{Report: res.Report}
+		if note != "" {
+			resp.Notes = []string{note}
+		}
+		writeJSON(w, resp)
 	}
+}
+
+// readLoadBody reads POST /api/load: the values file as the raw body, or a multipart form with the file in part
+// formValues and, optionally, the session profile as JSON in part formProfile, whose evidence the attach keeps.
+func readLoadBody(w http.ResponseWriter, r *http.Request) ([]byte, *profile.Profile, error) {
+	body := http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get(headerContentType))
+	if err != nil || mediaType != contentTypeMultipart {
+		src, err := io.ReadAll(body)
+		return src, nil, err
+	}
+	var src []byte
+	var session *profile.Profile
+	mr := multipart.NewReader(body, params["boundary"])
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch part.FormName() {
+		case formValues:
+			src = data
+		case formProfile:
+			var p profile.Profile
+			if err := json.Unmarshal(data, &p); err != nil {
+				return nil, nil, fmt.Errorf("invalid profile: %w", err)
+			}
+			session = &p
+		}
+	}
+	return src, session, nil
 }
 
 // markInherited flags the answers of r that equal their inherited value over r's own answers alone, as a fresh load

@@ -98,6 +98,12 @@ the status list server is off, leaving an empty, unused database. Resolved by
 [ADR 0044](0044-config-tool-feature-configuration.md) § 4 for profiles with a role: those targets now carry
 `features: [data.scorpio]` / `[identity.statuslist]`.
 
+Amended by US-5.6 (bundle revision 40), following `k3s/provider.yaml`: the tool no longer writes `users.ngb` or
+`databases.ngb`, so no `ngb` role exists. Scorpio's database is the operator's prepared database `ngb`, of which the
+tool writes only `preparedDatabases.ngb.extensions.postgis: public`. Scorpio stays on the `postgres` superuser Secret.
+Unlike `k3s/provider.yaml`, the tool does not switch Scorpio to `ngb_owner_user` (`defaultUsers: true`), which the k3s
+comments call a choice for local and test environments.
+
 **The PostGIS confirmation.** `bundled` installs the operator, whose Spilo image ships PostGIS, so it asks nothing. Every
 other mode asks, because the tool cannot see the image (`cluster`, a `docker_image` the tool cannot see) or the server
 (`external`). Question ids are unique per dependency, so there are two choice questions (`yes`/`no`, no default,

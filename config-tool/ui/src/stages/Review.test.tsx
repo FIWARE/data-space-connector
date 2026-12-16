@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { RootSource, VersionSource, type LoadReport } from '../api/load'
+import { QUERY_REREAD, RootSource, VersionSource, type LoadReport } from '../api/load'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { Environment, TargetType, type Target } from '../state/answers'
@@ -181,8 +181,10 @@ describe('Review', () => {
     await userEvent.selectOptions(picker, WHOLE_FILE)
     expect(await screen.findByText(/Read from/)).toHaveTextContent(`Read from ${WHOLE_FILE} (as chosen)`)
     // The re-read seeds the derived answers, so a render may follow the load.
-    const init = fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/load')).at(-1)?.[1]
+    const [input, init] = fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/load')).at(-1) ?? []
     expect(init?.body).toBe(FILE)
+    // Not a new configuration: the server keeps the file's evidence of tool-written elements.
+    expect(new URL(String(input), 'http://localhost').searchParams.has(QUERY_REREAD)).toBe(true)
   })
 
   it('applies a re-read that answers after the user left Review, without pulling them back', async () => {
