@@ -185,7 +185,7 @@
 #            otherwise); those two have none
 chart: data-space-connector
 version: 10.16.0
-revision: 39
+revision: 40
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
@@ -1284,6 +1284,8 @@ lists:
       - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: ""}
       - {name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, value: grpc}
       - {name: QUARKUS_OTEL_SERVICE_NAME, value: scorpio}
+      - {name: QUARKUS_FLYWAY_SCHEMAS, value: public}
+      - {name: QUARKUS_FLYWAY_DEFAULT_SCHEMA, value: public}
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumes
     key: name
   - path: decentralizedIam.vcAuthentication.vcverifier.deployment.additionalVolumeMounts
@@ -1785,9 +1787,7 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [true]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
           - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           # The operator's Secret for the statuslist role of the cluster the CR names postgres.
@@ -1797,9 +1797,7 @@ infrastructure:
         targets:
           - {path: decentralizedIam.vcAuthentication.postgres-operator.enabled, fn: const, args: [false]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.enabled, fn: const, args: [true]}
-          - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.ngb[0]', fn: const, args: [createdb], features: [data.scorpio]}
           - {path: 'decentralizedIam.vcAuthentication.managedPostgres.config.users.statuslist[0]', fn: const, args: [createdb], features: [identity.statuslist]}
-          - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.ngb, fn: const, args: [ngb], features: [data.scorpio]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.databases.statuslistdb, fn: const, args: [statuslist], features: [identity.statuslist]}
           - {path: decentralizedIam.vcAuthentication.managedPostgres.config.preparedDatabases.ngb.extensions.postgis, fn: const, args: [public], features: [data.scorpio]}
           - {path: statusListServer.postgresql.auth.existingSecret, fn: const, args: [statuslist.postgres.credentials.postgresql.acid.zalan.do]}
@@ -2832,7 +2830,7 @@ foundations:
         element:
           key: add-private-ca
           value:
-            image: quay.io/fiware/contract-management:3.4.2
+            image: quay.io/fiware/contract-management:3.5.4
             command:
               - sh
               - -c

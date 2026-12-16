@@ -262,6 +262,23 @@ func countLeaves(v any) int {
 	return max(n, 1)
 }
 
+// aliasExpansion is how many more leaves the decoded tree holds than Classify, which counts an alias as one leaf.
+func aliasExpansion(t *testing.T, n *yaml.Node) int {
+	t.Helper()
+	extra := 0
+	if n.Kind == yaml.AliasNode {
+		v, err := decodeValue(n.Alias)
+		if err != nil {
+			t.Fatalf("decodeValue(*%s): %v", n.Value, err)
+		}
+		extra = countLeaves(v) - 1
+	}
+	for _, c := range n.Content {
+		extra += aliasExpansion(t, c)
+	}
+	return extra
+}
+
 func TestClassifyCorpus(t *testing.T) {
 	sawConsumer := false
 	for _, path := range corpusFiles(t) {
@@ -275,7 +292,7 @@ func TestClassifyCorpus(t *testing.T) {
 				t.Fatalf("decodeValue: %v", err)
 			}
 			leaves := Classify(d, nil)
-			if want := countLeaves(v); len(leaves) != want {
+			if want := countLeaves(v) - aliasExpansion(t, d.root); len(leaves) != want {
 				t.Errorf("Classify found %d leaves, decoded tree has %d", len(leaves), want)
 			}
 			assertLeavesResolve(t, d, leaves)

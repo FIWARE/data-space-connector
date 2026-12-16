@@ -310,7 +310,7 @@ func findLeaf(t *testing.T, f *corpusFile, ln int, suffix, want string) int {
 
 func TestNamedLeafEdits(t *testing.T) {
 	t.Run("acr multi-line description", func(t *testing.T) {
-		const keyLine = 912
+		const keyLine = 902
 		f := loadCorpusFile(t, chartValues)
 		r := checkLeafEdit(t, f, findLeaf(t, f, keyLine, ".description", "description:"))
 		if r.out == nil {
@@ -322,7 +322,7 @@ func TestNamedLeafEdits(t *testing.T) {
 		}
 	})
 	consumer := filepath.Join(k3sDir, "consumer.yaml")
-	for _, tt := range []struct{ shadowed, live int }{{816, 817}, {845, 846}} {
+	for _, tt := range []struct{ shadowed, live int }{{835, 836}, {864, 865}} {
 		t.Run(fmt.Sprintf("duplicate optionalClientScopes line %d", tt.live), func(t *testing.T) {
 			f := loadCorpusFile(t, consumer)
 			if !strings.Contains(f.lines[tt.shadowed-1], "optionalClientScopes: []") {

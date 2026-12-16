@@ -317,7 +317,7 @@ func TestMergeProvider(t *testing.T) {
 	overrides := m{
 		"cert-manager": m{"enabled": true},
 		"decentralizedIam": m{"vcAuthentication": m{
-			"managedPostgres":      m{"config": m{"volume": m{"size": "2Gi"}, "users": m{"ngb": l{"login"}}}},
+			"managedPostgres":      m{"config": m{"volume": m{"size": "2Gi"}, "users": m{"statuslist": l{"login"}}}},
 			"trusted-issuers-list": m{"deployment": m{"resources": m{"limits": m{"cpu": "1"}}}},
 		}},
 		"zz-added": m{"enabled": true, "list": l{"a"}},

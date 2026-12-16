@@ -22,6 +22,8 @@ var (
 	ErrNotFound = errors.New("roundtrip: path not found")
 	// ErrAliasPath refuses a path that runs through an alias, since editing it would change the anchor.
 	ErrAliasPath = errors.New("roundtrip: path runs through an alias")
+	// ErrAnchorInUse refuses replacing a value that defines an anchor an alias outside it refers to.
+	ErrAnchorInUse = errors.New("roundtrip: value defines an anchor an alias elsewhere uses")
 	// ErrNotMapping refuses a Set whose path needs a key below a non-null scalar or a sequence.
 	ErrNotMapping = errors.New("roundtrip: path runs into a value that is not a mapping")
 	// ErrUnsupportedValue refuses a Set with a Go value of a type the engine does not write.
