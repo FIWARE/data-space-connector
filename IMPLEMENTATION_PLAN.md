@@ -79,6 +79,9 @@ Acceptance (ticket #143):
    - without one, it is an empty document with the root `[]`.
    - Every override is listed with its origin: `loaded` (an unknown or skipped entry of the load report) or `hand`
      (set here).
+   - The layer owns the set of *live* loaded overrides. It starts as the load report's unknown and skipped paths.
+     `Remove` and `Replace` take an entry out of it when they delete that key, and a loaded override edited in place
+     becomes a hand path. The report render reads is rebuilt from this set (Step 3, `Result`), never kept as loaded.
    - Hand edits are byte patches on that document, so comments and positions survive.
    - No second override store exists.
 2. **Hand paths pin like unknown keys.** `load.Result` gains `Hand []string` (file paths in `ParsePath` syntax, root
@@ -142,12 +145,21 @@ Acceptance (ticket #143):
    - The directory is named after the *bundle* version, but its files are the charts at HEAD (today
      data-space-connector 10.24.6 and trust-anchor 1.5.6), so `model/1.3.6/chart/` is not the 1.3.6 chart. The
      README section and the sync target say so.
+   - `make chart-sync` also writes `model/<v>/chart/VERSION`, the `version:` of the copied `Chart.yaml`. This is the
+     only chart version the embedded schema represents, and every validate result names it.
+   - Schema errors block generate only when the file targets that version. The targeted version is the loaded file's
+     header `chartVersion` when it has one. Otherwise it is `chart/VERSION`, because a new file is generated for the
+     chart this binary ships with. The profile's `target.chartVersion` names the *bundle* (10.16.0), which serves a
+     range of chart versions, so it cannot be used here.
+   - On a mismatch, the schema findings are downgraded to warnings and carry the note "validated against chart
+     <VERSION>; this file targets <header version>". A key that the older or newer chart accepts therefore never
+     blocks, and one that it refuses is still shown.
    - Trust-anchor (`model/1.3.6/chart/`) ships `values.yaml` only.
    - `validate.Values` validates the composed values deep-merged over the embedded `values.yaml` defaults, where `null`
      deletes a key as in Helm, because Helm validates coalesced values. Each error carries its path and its line in
      the composed file.
    - The render response and the CLI append these errors as error findings (field `overrides.<path>`, stage
-     `review`), so `check.Blocking` stops generate.
+     `review`), so `check.Blocking` stops generate. On a chart-version mismatch (above) they are appended as warnings.
 8. **No secret value through the hatch.** The bundle gains `overrideGuard`. It matches a leaf's final segment, or its
    whole path through a glob (`*` one segment, `**` any number, `[*]` any list element), because a final segment
    alone cannot tell IdentityHub's `superuser.key` from a Secret reference's `key:`.
@@ -228,15 +240,18 @@ Everything later relies on this. It lives in `config-tool/internal/roundtrip/` o
 ### Step 3: core `internal/overrides` — the layer, compose, replace, remove
 Create a new core package (no `net/http`; `layering_test.go` still passes). Its contents:
 - `Layer`, built with `FromLoad(res *load.Result)` or `Empty()`. It owns a `*roundtrip.Document`, the root, the
-  original loaded bytes (to restore on `Remove`), the load report and the ordered hand paths. It is a value with clone
+  original loaded document (parsed once from the loaded bytes and never patched; `Remove` splices from it), the load
+  report, the set of live loaded override paths (Decision 1) and the ordered hand paths. It is a value with clone
   semantics: every mutator returns a new `Layer`, so a refused edit leaves the old one intact.
 - `Set(path roundtrip.Path, value any) (Layer, error)` calls `Doc.Set(root+path)`, records `hand`, and maps roundtrip
   errors to `RefusalError`.
 - `Remove(path) (Layer, error)`:
-  - A hand edit over a loaded value restores the loaded bytes of that entry (a `Set` of the loaded value; a block that
-    cannot be restored verbatim is refused with a reason).
+  - A hand edit over a loaded value restores that entry verbatim with `Doc.Splice(root+path, original)`. Scalars and
+    blocks alike come back with their quoting, number style and comments. A path through an alias or `<<` is refused
+    by `Splice`'s own errors (`alias-path` / `merge-key`).
   - Otherwise the key is deleted (`Doc.Delete`).
-  - A loaded override is deleted too, so the render or the chart default applies.
+  - A loaded override is deleted too, so the render or the chart default applies, and its path leaves the live
+    loaded set.
 - `Compose(l Layer, tree render.Tree) (Composed, error)` follows Decision 3. `Composed{Bytes, Rendered
   []RenderedUnit{Path, Line, Prior bool, Inherited bool}, Created []Path}`: the units the render wrote (scalars and
   whole lists of `tree.Nested()`, under the root), whether the layer had each one, whether it came through an alias
@@ -246,7 +261,9 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
   - `ReplaceReport` lists the hand paths it added, the overrides it removed, and the rendered keys it will re-render.
 - `List(l Layer, tree render.Tree) []Override` returns `{Path, Origin (loaded|hand), Line, Value preview, Conflict
   bool}`. `Conflict` means a hand path overlaps a rendered, owned leaf.
-- `Result(l Layer) *load.Result` is the view render reads: the current document and `Hand` filled. Add the field
+- `Result(l Layer) *load.Result` is the view render reads: the current document, `Hand` filled, and a report whose
+  `Unknown`/`Skipped` (and their counts) are filtered to the live loaded set. `List`, `render.handEdits` and
+  `render.PinnedPaths` therefore stop seeing a removed override, and the render writes at that path again. Add the field
   `Hand []string` to `load.Result` (`internal/load/load.go`) and append it in `render.handEdits`
   (`render/render.go`).
 - The secret guard (Decision 8):
@@ -293,19 +310,27 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     path for the list), a user key added inside a render-created mapping (mapping kept), a deleted hand override, a
     deleted loaded override, a deleted rendered key (re-rendered, reported), a deleted loaded leaf that is neither an
     override nor rendered (removed from the layer, answers unchanged), and an edit inside a unit written over an
-    alias (`alias-path`).
+    alias (`alias-path`), plus a loaded override edited in place (it moves from the live loaded set to `Hand`).
   - Every refusal code, triggered from the fixtures (alias path, `<<`, duplicate, secret key).
-  - `Remove` restores a loaded value, and deletes a hand-only key.
+  - `Remove` restores a loaded value byte for byte: the layer's bytes equal the loaded file after a hand edit over a
+    single-quoted scalar and over a block with comments is removed. It also deletes a hand-only key.
+  - A removed loaded override is gone everywhere, after `Remove` and after `Replace` step 5 alike: `List` omits it,
+    `Result(l).Report.Unknown` lacks it, `render.PinnedPaths` no longer lists it, and a rendered leaf that overlaps it
+    is no longer pinned, so `Compose` writes the rendered value there.
 
 ### Step 4: embedded chart schema and `internal/validate`
 - `config-tool/model/10.16.0/chart/values.schema.json` and `values.yaml` are copies of
   `charts/data-space-connector/`. `model/1.3.6/chart/values.yaml` is a copy of `charts/trust-anchor/values.yaml`.
 - `model/embed.go` embeds `*/chart/*`.
-- Add a `chart-sync` target to the `Makefile`, next to `trial-sync`.
+- Add a `chart-sync` target to the `Makefile`, next to `trial-sync`. It also writes `chart/VERSION` from the chart's
+  `Chart.yaml` (Decision 7).
 - Add a Go test (in `internal/model`) that fails with "run make chart-sync" when a copy differs. `model.ChartKeys` can
   then be built from the embedded FS (`ReadChartKeys(fs.Sub(...))`) as well.
 - Replace the `internal/validate` stub (no HTTP):
-  - Signature: `Values(chart fs.FS, composed []byte, root roundtrip.Path) ([]Error, error)`.
+  - Signature: `Values(chart fs.FS, composed []byte, root roundtrip.Path) (Result, error)`, where
+    `Result{SchemaVersion string, Errors []Error}` names the `chart/VERSION` it validated against. The caller compares
+    it with the file's header `chartVersion` and picks error or warning severity (Decision 7); `validate` stays
+    severity-free.
   - Coalesce the composed values over `values.yaml`. `null` deletes, and maps merge recursively.
   - Convert through `sigs.k8s.io/yaml` to JSON form and validate with `github.com/santhosh-tekuri/jsonschema/v6`
     (draft-07, compiled once per chart FS and cached).
@@ -323,6 +348,11 @@ Create a new core package (no `net/http`; `layering_test.go` still passes). Its 
     its set, an unknown key under a closed object (`identityhub.nosuchkey`).
   - `null` deletes a default without a false `required` error.
   - **Acceptance 3** at core level: a hand `Set` of an invalid value composes, and `validate.Values` reports it.
+  - Chart version, one row each: a file without a header and a file whose header names `chart/VERSION` get blocking
+    errors; a file whose header names another version gets the same findings as warnings with the version note.
+    The test reads `chart/VERSION` instead of hard-coding it.
+  - A test in `internal/model` fails ("run make chart-sync") when `chart/VERSION` differs from the chart's
+    `Chart.yaml` `version:`.
 
 ### Step 5: core `internal/advanced` — a feature's remaining keys as typed rows
 New core package. `Fields(b model.Bundle, chart fs.FS, feature string, v render.Values, l overrides.Layer)
