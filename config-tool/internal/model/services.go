@@ -1071,3 +1071,47 @@ func checkRegistrationSwitch(b *Bundle) error {
 	}
 	return nil
 }
+
+// ServiceFormats are the credential formats a row may require, in the order a picker offers them.
+func ServiceFormats() []string { return slices.Clone(serviceFormats) }
+
+// ServiceIssuerChoices are the issuer choices of a credential, the default first.
+func ServiceIssuerChoices() []string { return slices.Clone(serviceIssuers) }
+
+// Answer is r in the stored answer form ParseServiceRows reads back; fields at their defaults are left out, so a
+// changed credential type keeps deriving its query id.
+func (r ServiceRow) Answer() map[string]any {
+	if r.Removed {
+		return map[string]any{ServiceFieldID: r.ID, ServiceFieldRemoved: true}
+	}
+	address := map[string]any{AddressFieldHost: r.Address.Host, AddressFieldPort: r.Address.Port}
+	if r.Address.Path != "" {
+		address[AddressFieldPath] = r.Address.Path
+	}
+	scopes := make([]any, 0, len(r.Scopes))
+	for _, s := range r.Scopes {
+		creds := make([]any, 0, len(s.Credentials))
+		for _, c := range s.Credentials {
+			cm := map[string]any{CredentialFieldType: c.Type}
+			if c.Format != FormatJWTVC {
+				cm[CredentialFieldFormat] = c.Format
+			}
+			if c.Query != DefaultQueryID(c.Type) {
+				cm[CredentialFieldQuery] = c.Query
+			}
+			if c.Issuers != IssuersLocal {
+				cm[CredentialFieldIssuers] = c.Issuers
+			}
+			creds = append(creds, cm)
+		}
+		scopes = append(scopes, map[string]any{ScopeFieldName: s.Name, ScopeFieldCredentials: creds})
+	}
+	out := map[string]any{
+		ServiceFieldID: r.ID, ServiceFieldFeature: r.Feature, ServiceFieldAddress: address,
+		ServiceFieldPublicHost: r.PublicHost, ServiceFieldScopes: scopes,
+	}
+	if r.Path != DefaultServicePath {
+		out[ServiceFieldPath] = r.Path
+	}
+	return out
+}

@@ -3,7 +3,10 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"slices"
@@ -27,6 +30,11 @@ const (
 	// maxBodyBytes caps request bodies; a full values.yaml is a few hundred KiB.
 	maxBodyBytes    = 8 << 20
 	contentTypeJSON = "application/json"
+	// contentTypeMultipart is the POST /api/load body that carries the session profile next to the file.
+	contentTypeMultipart = "multipart/form-data"
+	// formValues and formProfile are the parts of a multipart load: the values file and the session profile.
+	formValues  = "values"
+	formProfile = "profile"
 	eventReady      = "ready"
 	// queryKubeconfig names the explicit kubeconfig path; empty means clientcmd's default rules.
 	queryKubeconfig = "kubeconfig"
@@ -157,7 +165,7 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.Root = &root
 	}
-	src, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	src, session, err := readLoadBody(w, r)
 	if err != nil {
 		writeError(w, bodyErrorStatus(err), err.Error(), "")
 		return
@@ -175,12 +183,51 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	default:
 		markInherited(bundles, &res.Report)
+		written := attachWritten(bundles, session, res)
 		s.loadMu.Lock()
-		s.loaded = res
+		s.loaded, s.written = res, written
 		s.resetRender()
 		s.loadMu.Unlock()
 		writeJSON(w, res.Report)
 	}
+}
+
+// readLoadBody reads POST /api/load: the values file as the raw body, or a multipart form with the file in part
+// formValues and, optionally, the session profile as JSON in part formProfile, whose evidence the attach keeps.
+func readLoadBody(w http.ResponseWriter, r *http.Request) ([]byte, *profile.Profile, error) {
+	body := http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get(headerContentType))
+	if err != nil || mediaType != contentTypeMultipart {
+		src, err := io.ReadAll(body)
+		return src, nil, err
+	}
+	var src []byte
+	var session *profile.Profile
+	mr := multipart.NewReader(body, params["boundary"])
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch part.FormName() {
+		case formValues:
+			src = data
+		case formProfile:
+			var p profile.Profile
+			if err := json.Unmarshal(data, &p); err != nil {
+				return nil, nil, fmt.Errorf("invalid profile: %w", err)
+			}
+			session = &p
+		}
+	}
+	return src, session, nil
 }
 
 // markInherited flags the answers of r that equal their inherited value over r's own answers alone, as a fresh load

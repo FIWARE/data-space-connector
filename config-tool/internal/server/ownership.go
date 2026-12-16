@@ -94,3 +94,11 @@ func nonNil[T any](s []T) []T {
 	}
 	return s
 }
+
+// nonNilMap is m, or an empty map when m is nil, so it encodes as {} instead of null.
+func nonNilMap[K comparable, V any](m map[K]V) map[K]V {
+	if m == nil {
+		return map[K]V{}
+	}
+	return m
+}
