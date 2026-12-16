@@ -7,6 +7,7 @@ import (
 	"maps"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -310,5 +311,79 @@ func TestSavedWrittenRetiresAfterReopen(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, valuesName)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRereadKeepsWritten pins that Review's re-read under another root keeps the opened profile's evidence through
+// the next save, while a plain load of the same bytes, a new configuration, starts without it.
+func TestRereadKeepsWritten(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reread bool
+		keep   bool
+	}{
+		{name: "re-read", reread: true, keep: true},
+		{name: "plain load"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ps, p := servicesSession(t)
+			dir := t.TempDir()
+			values := generated(t, p)
+			writeBytes(t, filepath.Join(dir, valuesName), values)
+			sha := ps.loadWith(values, &p).SHA256
+			path := filepath.Join(dir, profileName)
+			saved := ps.mustSave(saveRequest{Path: path, Profile: p, SourceSHA256: sha})
+			status, raw, opened := ps.open(path)
+			if status != http.StatusOK {
+				t.Fatalf("open status = %d: %s", status, raw)
+			}
+
+			q := url.Values{queryName: {valuesName}, queryRoot: {""}}
+			if tc.reread {
+				q.Set(queryReread, "")
+			}
+			resp, raw := do(t, ps.srv, request{method: http.MethodPost, path: "/api/load?" + q.Encode(), origin: ownOrigin(ps.srv), cookie: ps.cookie, body: values})
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("re-read status = %d: %s", resp.StatusCode, raw)
+			}
+			again := ps.mustSave(saveRequest{Path: path, Overwrite: true, Profile: opened.Profile, SourceSHA256: sha})
+			var want []profile.WrittenElement
+			if tc.keep {
+				want = saved.Profile.Source.Written
+			}
+			if !slices.Equal(again.Profile.Source.Written, want) {
+				t.Errorf("written after the load = %v, want %v", again.Profile.Source.Written, want)
+			}
+		})
+	}
+}
+
+// TestAttachWrittenKeepsStoredOnError pins that a profile its attach render fails on keeps the stored entries the
+// file still holds, drops the rest, and says why.
+func TestAttachWrittenKeepsStoredOnError(t *testing.T) {
+	_, p := servicesSession(t)
+	bs, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := load.Load([]byte(generated(t, p)), valuesName, bs, load.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, note := attachWritten(bs, &p, res)
+	if len(stored) == 0 || note != "" {
+		t.Fatalf("attach = %v, %q; want entries and no note", stored, note)
+	}
+	gone := profile.WrittenElement{List: profile.WrittenServices, Key: "gone", SHA256: stored[0].SHA256}
+	broken := p
+	broken.Answers = cloneAnswers(p.Answers)
+	broken.Answers[servicesAnswer] = "not a table"
+	broken.Source = &profile.Source{File: valuesName, Written: append(slices.Clone(stored), gone)}
+	got, note := attachWritten(bs, &broken, res)
+	if !slices.Equal(got, stored) {
+		t.Errorf("written = %v, want the stored entries still in the file %v", got, stored)
+	}
+	if !strings.Contains(note, valuesName) {
+		t.Errorf("note = %q, want one naming %s", note, valuesName)
 	}
 }

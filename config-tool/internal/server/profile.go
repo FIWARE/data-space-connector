@@ -33,6 +33,7 @@ const (
 	noteRecentReset    = "the recent list was corrupt and has been reset"
 	noteRecentFailed   = "the recent list was not updated: %v"
 	noteRecentRead     = "the recent list cannot be read: %v"
+	noteWrittenKept    = "table elements of %s: only the stored evidence was kept, because the profile cannot be rendered: %v"
 	noteNoRecent       = "the recent list is not available: no user config directory (set " + recent.ConfigHomeEnv + ")"
 )
 
@@ -167,8 +168,12 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 		for _, id := range inherited {
 			delete(p.Answers, id)
 		}
-		written = attachWritten(bundles, &p, res)
+		var note string
+		written, note = attachWritten(bundles, &p, res)
 		p.Source.Written = written
+		if note != "" {
+			notes = append(notes, note)
+		}
 	}
 	s.loadMu.Lock()
 	s.loaded, s.written = res, written
@@ -290,25 +295,28 @@ func (s *Server) slot(sha string) (*load.Result, []profile.WrittenElement, error
 }
 
 // attachWritten is the evidence of attaching res to p (ADR 0046, Decision 3): p's stored entries still in the file plus
-// the elements equal to p's attach render. Nil without p, for another chart, or when p cannot be rendered, so a
-// profile that cannot vouch for the file retires nothing.
-func attachWritten(bundles []model.Bundle, p *profile.Profile, res *load.Result) []profile.WrittenElement {
+// the elements equal to p's attach render. Nil without p or for another chart. When p cannot be rendered only the
+// stored entries still in the file are kept, and the note says why.
+func attachWritten(bundles []model.Bundle, p *profile.Profile, res *load.Result) ([]profile.WrittenElement, string) {
 	if p == nil || res == nil || p.Model.Chart != res.Report.Chart {
-		return nil
+		return nil, ""
 	}
 	b := findBundle(bundles, p.Model.Chart, p.Model.Version)
 	if b == nil {
-		return nil
+		return nil, ""
 	}
 	cat, err := p.FeatureCatalogue(bundles)
-	if err != nil {
-		return nil
+	if err == nil {
+		var written []profile.WrittenElement
+		if written, err = render.Written(*b, *p, cat, res); err == nil {
+			return written, ""
+		}
 	}
-	written, err := render.Written(*b, *p, cat, res)
-	if err != nil {
-		return nil
+	var prior []profile.WrittenElement
+	if p.Source != nil {
+		prior = p.Source.Written
 	}
-	return written
+	return render.Held(*b, res, prior), fmt.Sprintf(noteWrittenKept, res.Report.Source, err)
 }
 
 // normalize gives p the shape Marshal writes, so a response shows the profile as stored.

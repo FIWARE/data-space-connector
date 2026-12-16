@@ -55,7 +55,7 @@ function RootPicker({ report, file }: { report: LoadReport; file?: File }) {
     dispatch({ type: 'rootRereadStarted' })
     setError(undefined)
     try {
-      dispatch({ type: 'rootChanged', report: await loadValues(file, { root }), file })
+      dispatch({ type: 'rootChanged', report: await loadValues(file, { root, reread: true }), file })
     } catch (failure) {
       dispatch({ type: 'rootRereadFailed' })
       setError(failure instanceof Error ? failure.message : String(failure))

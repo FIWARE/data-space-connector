@@ -1165,6 +1165,33 @@ func TestWritten(t *testing.T) {
 	}
 }
 
+// TestHeld keeps exactly the prior entries whose element the file still holds, whatever any profile renders.
+func TestHeld(t *testing.T) {
+	bs := shippedBundles(t)
+	base := servicesProfile(t, bs, defaultOnlyRow())
+	host := answer(t, base, hostDataServiceID)
+	protected := routeKey(t, host, protectedURI)
+	_, edited := attach(t, bs, base, editRoute(t, host, protectedURI))
+	held := profile.WrittenElement{List: profile.WrittenRoutes, Key: protected, SHA256: ElementHash(loadedElement(t, edited, routesPath, protected))}
+	stale := strings.Repeat("0", len(held.SHA256))
+	for _, tc := range []struct {
+		name  string
+		prior []profile.WrittenElement
+		want  []profile.WrittenElement
+	}{
+		{name: "no prior entries"},
+		{name: "an entry still in the file", prior: []profile.WrittenElement{held}, want: []profile.WrittenElement{held}},
+		{name: "an entry whose element changed", prior: []profile.WrittenElement{{List: held.List, Key: held.Key, SHA256: stale}}},
+		{name: "an entry at a key the file lacks", prior: []profile.WrittenElement{{List: held.List, Key: "gone", SHA256: held.SHA256}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Held(providerBundle(t), edited, tc.prior); !slices.Equal(got, tc.want) {
+				t.Errorf("Held = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestServicesNoSecret writes only the bundle's client_secret placeholder: bearer_only routes need no secret.
 func TestServicesNoSecret(t *testing.T) {
 	bs := shippedBundles(t)

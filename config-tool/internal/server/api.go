@@ -42,6 +42,9 @@ const (
 	queryName = "name"
 	// queryRoot is where the chart's values sit in the file, in path syntax; absent means detect.
 	queryRoot = "root"
+	// queryReread marks a load as the session's file read again under another root: not a new configuration, so the
+	// slot's evidence (ADR 0046, Decision 3) carries over while the bytes match.
+	queryReread = "reread"
 	// defaultLoadName stands in for a load without a usable name.
 	defaultLoadName = "values.yaml"
 	// pathSeparators covers browser-supplied names from both POSIX and Windows.
@@ -183,8 +186,14 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	default:
 		markInherited(bundles, &res.Report)
-		written := attachWritten(bundles, session, res)
+		// The load answers with the report alone; a UI profile carries no stored evidence, so the note adds nothing.
+		written, _ := attachWritten(bundles, session, res)
 		s.loadMu.Lock()
+		if session == nil && r.URL.Query().Has(queryReread) && s.loaded != nil && s.loaded.Report.SHA256 == res.Report.SHA256 {
+			if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
+				written = render.Held(*b, res, s.written)
+			}
+		}
 		s.loaded, s.written = res, written
 		s.resetRender()
 		s.loadMu.Unlock()

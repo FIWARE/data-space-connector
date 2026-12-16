@@ -112,6 +112,9 @@ every server endpoint decide the same for the same profile and file.
   time, with `each` leaves, through the same code path as the render. Entries for elements no longer in the file are
   dropped. Save copies the result into `source` next to `sha256`. Without a role, or without a profile in the session,
   the attach render is empty.
+- Reading the same file again under another root (Review's root picker, `POST /api/load?reread`) is not a new
+  attach: the server keeps the entries it already holds for those bytes, minus the elements the new root no longer
+  shows. When the attach render fails, opening a profile likewise keeps its stored entries still in the file.
 - US-7.1's write records every table element it writes when it points `source` at the written file.
 - Edits after the attach never change `written`: it says what the file holds, not what the profile now wants.
 - A per-element hash checks itself. After the file is edited on disk, the unchanged elements keep their evidence and
