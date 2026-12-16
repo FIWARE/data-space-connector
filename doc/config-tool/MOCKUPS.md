@@ -817,7 +817,7 @@ And the conflict case — the file changed under the tool:
 | `inherited from X [override]` | Every stage-6 field whose value comes from stage 3 or 4 | Clicking *override* detaches the field; a detached field shows `pinned [reset]` and is excluded from re-renders |
 | `used by N values ⓘ` | Every cross-cutting field | Popover listing the target keys |
 | `⚠` inline | Anywhere a documented gotcha applies | Links to the paragraph of the guide that explains it, never restates it |
-| `▾ Advanced (N chart keys)` | Every feature page | Schema-generated form over the keys of that feature |
+| `▾ Advanced (N chart keys)` | Every feature page | Typed rows over the remaining keys of that feature, from the schema or `values.yaml` ([ADR 0047](../adr/0047-config-tool-overrides.md)) |
 | `⌘E Expert: YAML` | Always, in the rail | Full editor on the generated file; edits become overrides and are preserved |
 | Footer validation counters | Always | Clicking an error jumps to the field that caused it |
 | Secret delivery dropdown | The Secrets screen, every row | `let the chart` · `reference only` · `generate and apply` · `seal for Git` · `external secret`; a mode the cluster cannot support is shown disabled with the reason |

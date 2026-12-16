@@ -310,7 +310,17 @@ Each page is an entry in the rail, and every field has *Ask later*. A question's
 pre-filled, so an unanswered question writes no key. A page is *using defaults*, *incomplete* (a required question is
 unanswered) or *configured*. With a role, a feature that is off contributes no key at all, its Stage 3 and Stage 4
 targets included ([ADR 0044](../adr/0044-config-tool-feature-configuration.md),
-[Configuring a feature](FEATURE_MODEL.md#configuring-a-feature)). *Advanced* comes with US-5.7.
+[Configuring a feature](FEATURE_MODEL.md#configuring-a-feature)).
+
+*Advanced* sits at the end of every page, collapsed by default, and its summary counts the chart keys it offers
+([ADR 0047](../adr/0047-config-tool-overrides.md), [Hand overrides](FEATURE_MODEL.md#hand-overrides)). The rows are the
+feature's remaining keys: typed and described from the chart's schema, or from the chart's `values.yaml` below a
+subchart the schema leaves open. Keys the tool writes, and the maps and lists that contain them, are not listed;
+neither are secret keys, and each key shows on one page only. A search box filters by path and description, and *only changed* hides the rows still at their default. Each
+row shows its type, its default and, once set, its origin (*hand* or *loaded*) with *Remove*. Strings, numbers,
+booleans and enums get an input; objects and arrays take YAML. *Add a key* takes a path under the feature's keys plus
+a YAML value; it, like the Expert editor, refuses a secret path with "set it through a Secret reference". The footer says "Anything you set
+here is kept exactly as typed and never re-rendered."
 
 An inherited field ([ADR 0045](../adr/0045-config-tool-inherited-fields.md),
 [Inherited fields](FEATURE_MODEL.md#inherited-fields)) shows its value with *inherited from Stage N · <source>*. The
@@ -337,6 +347,16 @@ The heaviest page is **credential issuance**: the Keycloak realm, its clients, t
 types the data space defined (from stage 3), the claims each one carries, and the users or
 groups that get them. It is a table editor with the data space's credential types
 pre-seeded, not 40 scalar fields; see the [mockup](MOCKUPS.md#s6b--feature-configuration-credential-issuance).
+
+### Expert: YAML
+
+*Expert: YAML* is always in the rail ([mockup](MOCKUPS.md#recurring-elements)). It opens the generated file, the
+render merged with the overrides, in a YAML editor. Lines the tool writes from answers are marked owned; editing one
+makes it a hand override that wins and is flagged as a conflict on Review. Schema errors show on their lines. *Save*
+keeps the text as typed: an unchanged file comes back byte for byte, a changed or added key becomes a hand override, a
+deleted rendered key is re-rendered, and a deleted override is removed. The save report lists all three, and a refusal
+(invalid YAML, a secret value, an edit inside an alias) names its key and reason. The carried-over overrides of the
+loaded file stay listed under the editor.
 
 ## Stage 7 — Review and generate
 
