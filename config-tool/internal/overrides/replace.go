@@ -108,6 +108,12 @@ func replaceDiff(l Layer, text []byte, c Composed) (Layer, ReplaceReport, error)
 	if err := d.mapping(rootNode(cd), rootNode(n), nil); err != nil {
 		return l, rep, err
 	}
+	// A hand path at or above a rendered unit pins it, so that unit is neither restored nor re-rendered.
+	restore = slices.DeleteFunc(restore, d.underHand)
+	rep.Rerendered = slices.DeleteFunc(rep.Rerendered, func(s string) bool {
+		p, err := roundtrip.ParsePath(s)
+		return err == nil && d.underHand(p)
+	})
 	if err := l.checkSecrets(n, cd, d.hand); err != nil {
 		return l, rep, err
 	}
@@ -225,6 +231,11 @@ func (d *diff) mapping(c, n *yaml.Node, p roundtrip.Path) error {
 		d.hand = append(d.hand, append(p[:len(p):len(p)], roundtrip.Key(k)))
 	}
 	return nil
+}
+
+// underHand reports whether p is a hand path of d or lies below one.
+func (d *diff) underHand(p roundtrip.Path) bool {
+	return slices.ContainsFunc(d.hand, func(h roundtrip.Path) bool { return hasPrefix(p, h) })
 }
 
 // gone records the composed value c at p, which the text deleted, as removed; below p only what the render did not

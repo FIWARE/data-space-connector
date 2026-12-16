@@ -133,7 +133,7 @@ func (l Layer) edit(p roundtrip.Path, apply func(*roundtrip.Document, roundtrip.
 		return l, err
 	}
 	key := full.String()
-	if !bytes.Equal(n.src, l.src) || !(n.isHand(key) || n.live[key]) {
+	if !bytes.Equal(n.src, l.src) || !(n.isHand(key) || n.isLive(key)) {
 		n = n.addHand(key)
 	}
 	return n, nil
@@ -276,6 +276,16 @@ func (l Layer) isHand(key string) bool {
 	return slices.ContainsFunc(l.hand, func(h string) bool { return h == key || isUnder(key, h) })
 }
 
+// isLive reports whether the file path key is a live loaded override or lies below one.
+func (l Layer) isLive(key string) bool {
+	for p := range l.live {
+		if p == key || isUnder(key, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // addHand records key as a hand path. A live loaded override at or below it becomes part of it, and so does a hand
 // path below it. The caller owns l's sets.
 func (l Layer) addHand(key string) Layer {
@@ -304,8 +314,9 @@ func (l Layer) drop(key string) Layer {
 	return l
 }
 
-// checkSecrets refuses a leaf below one of the file paths at that the guard names and whose value in doc is new or
-// differs from before: a value the tool did not write stays as loaded (ADR 0047 §8).
+// checkSecrets refuses a guarded leaf below one of the file paths at whose value in doc is new: a value that some
+// guarded leaf below the same path already held in before stays as loaded (ADR 0047 §8), wherever it moved to, so
+// inserting or deleting a list element in front of a loaded secret is not a new secret.
 func (l Layer) checkSecrets(doc, before *roundtrip.Document, at []roundtrip.Path) error {
 	for _, p := range at {
 		if !hasPrefix(p, l.root) {
@@ -315,12 +326,19 @@ func (l Layer) checkSecrets(doc, before *roundtrip.Document, at []roundtrip.Path
 		if err != nil {
 			continue
 		}
+		var held []*yaml.Node
+		if old, err := before.Lookup(p); err == nil {
+			walkLeaves(old, p, func(q roundtrip.Path, leaf *yaml.Node) bool {
+				if l.guard.Refuses(q[len(l.root):]) {
+					held = append(held, leaf)
+				}
+				return true
+			})
+		}
 		var refused roundtrip.Path
 		walkLeaves(n, p, func(q roundtrip.Path, leaf *yaml.Node) bool {
-			if !l.guard.Refuses(q[len(l.root):]) {
-				return true
-			}
-			if old, err := before.Lookup(q); err == nil && sameValue(old, leaf) {
+			if !l.guard.Refuses(q[len(l.root):]) ||
+				slices.ContainsFunc(held, func(old *yaml.Node) bool { return sameValue(old, leaf) }) {
 				return true
 			}
 			refused = q

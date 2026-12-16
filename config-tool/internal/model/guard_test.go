@@ -54,6 +54,8 @@ func TestGuardVerdicts(t *testing.T) {
 		{"keycloak.realm.clients[0].secret.name", false},                          // below a secret mapping
 		{"identityhub.superuser", false},                                          // the mapping itself
 		{"extraManifests[0].kind", false},                                         // outside the payload
+		// k3s/operators.yaml:32: an operator switch that *_secret would match, excluded by enable_*.
+		{"decentralizedIam.vcAuthentication.postgres-operator.configKubernetes.enable_cross_namespace_secret", false},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			p, err := roundtrip.ParsePath(tc.path)

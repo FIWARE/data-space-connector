@@ -185,12 +185,13 @@ func TestSetTextKeepsBytes(t *testing.T) {
 
 // TestSetEqualValue checks the rule for a value equal to the current one (ADR 0047 §5), one row per kind of path.
 func TestSetEqualValue(t *testing.T) {
-	const src = "owned: a # rendered\nextra: keep\n"
+	const src = "owned: a # rendered\nextra: keep\nextram:\n  sub: keep\n"
 	owned := tree(t, map[string]any{"owned": "a"})
 	for _, tc := range []struct {
 		name      string
 		prior     func(Layer) Layer
 		path      string
+		listed    string
 		value     any
 		changed   bool
 		hand      []string
@@ -201,13 +202,17 @@ func TestSetEqualValue(t *testing.T) {
 		{name: "a key the layer lacks", path: "added", value: 5, changed: true, hand: []string{"added"}, origin: OriginHand},
 		{name: "a loaded owned leaf", path: "owned", value: "a", hand: []string{"owned"}, origin: OriginHand, conflict: true},
 		{name: "a live loaded override", path: "extra", value: "keep", origin: OriginLoaded},
+		{name: "below a live loaded override", path: "extram.sub", listed: "extram", value: "keep", origin: OriginLoaded},
 		{name: "a hand path", path: "added", value: 5, changed: false, hand: []string{"added"}, origin: OriginHand,
 			prior: func(l Layer) Layer { return must(t)(l.Set(path(t, "added"), 5)) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			l := fixture(t, src, "extra")
+			l := fixture(t, src, "extra", "extram")
 			if tc.prior != nil {
 				l = tc.prior(l)
+			}
+			if tc.listed == "" {
+				tc.listed = tc.path
 			}
 			got := must(t)(l.Set(path(t, tc.path), tc.value))
 			if changed := !bytes.Equal(got.Bytes(), l.Bytes()); changed != tc.changed {
@@ -216,7 +221,7 @@ func TestSetEqualValue(t *testing.T) {
 			if !slices.Equal(got.Hand(), tc.hand) {
 				t.Errorf("hand = %v, want %v", got.Hand(), tc.hand)
 			}
-			if o := find(t, got.List(owned), tc.path); o.Origin != tc.origin || o.Conflict != tc.conflict {
+			if o := find(t, got.List(owned), tc.listed); o.Origin != tc.origin || o.Conflict != tc.conflict {
 				t.Errorf("override = %+v, want origin %s, conflict %v", o, tc.origin, tc.conflict)
 			}
 		})

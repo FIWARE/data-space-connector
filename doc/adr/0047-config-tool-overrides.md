@@ -161,8 +161,9 @@ segment, `**` any number, `[*]` any list element):
   `client_secret`, `*-client-secret`, `*_secret`, `token`, `*Token`, `adminKey`, `apiKey`, `privateKey`;
 - `secretPaths`: `identityhub.superuser.key`, `extraManifests[*].stringData.**`, `extraManifests[*].data.**`;
 - `referenceKeys`, which name a Secret or a key inside one and win over the patterns: `existingSecret`, `secretName`,
-  `secretKey`, `passwordKey`, `existingSecret*Key`, `tokenUrl`, `tokenPath`, ..., anything below `secretKeyRef`, and the
-  glob `**.paths.secret`. There is no blanket `*Key` exclusion, because `adminKey` and `apiKey` are secret material.
+  `secretKey`, `passwordKey`, `existingSecret*Key`, `tokenUrl`, `tokenPath`, ..., `enable_*` (operator switches such
+  as `enable_cross_namespace_secret`, which `*_secret` would match), anything below `secretKeyRef`, and the glob
+  `**.paths.secret`. There is no blanket `*Key` exclusion, because `adminKey` and `apiKey` are secret material.
 
 `Set` and `Replace` refuse a hand value at a matching path with `secret-key` ("set it through a Secret reference");
 `Replace` checks every leaf of a changed unit. A `secret:` holding a mapping is not a leaf and never matches. Loaded

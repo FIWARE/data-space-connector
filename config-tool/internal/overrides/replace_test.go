@@ -145,17 +145,61 @@ func TestReplaceRefusals(t *testing.T) {
 	}
 }
 
-// TestReplaceEditedRealmClientSecret refuses a changed secret inside a loaded list the user edits.
+// TestReplaceEditedRealmClientSecret refuses a changed secret inside a loaded list the user edits, and keeps the
+// loaded secrets as loaded when an element moves them to another index.
 func TestReplaceEditedRealmClientSecret(t *testing.T) {
-	const src = "keycloak:\n  realm:\n    clients:\n      - clientId: portal\n        secret: loaded\n"
+	const (
+		clientA = "      - clientId: a\n        secret: sa\n"
+		clientB = "      - clientId: b\n        secret: sb\n"
+		src     = "keycloak:\n  realm:\n    clients:\n" + clientA + clientB
+	)
+	for _, tc := range []struct {
+		name    string
+		edit    func(string) string
+		refused bool
+	}{
+		{name: "a changed secret", edit: replace("secret: sa", "secret: typed"), refused: true},
+		{name: "a new client with a secret in front", refused: true,
+			edit: replace(clientA, "      - {clientId: n, secret: typed}\n"+clientA)},
+		{name: "an edit beside a loaded secret", edit: replace("clientId: a", "clientId: shop")},
+		{name: "the first client deleted", edit: replace(clientA, "")},
+		{name: "a client without a secret in front", edit: replace(clientA, "      - clientId: n\n"+clientA)},
+		{name: "the clients swapped", edit: replace(clientA+clientB, clientB+clientA)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := fixture(t, src, "keycloak.realm.clients")
+			c := composed(t, l, render.Tree{})
+			_, _, err := Replace(l, []byte(tc.edit(string(c.Bytes))), c)
+			if tc.refused {
+				assertRefused(t, err, ReasonSecretKey)
+			} else if err != nil {
+				t.Errorf("Replace: %v", err)
+			}
+		})
+	}
+	// SetText on the list inserts a client in front through the Advanced path.
 	l := fixture(t, src, "keycloak.realm.clients")
-	c := composed(t, l, render.Tree{})
-	_, _, err := Replace(l, []byte(strings.Replace(string(c.Bytes), "secret: loaded", "secret: typed", 1)), c)
-	assertRefused(t, err, ReasonSecretKey)
-	// An unchanged loaded secret beside an edited key stays as loaded.
-	edited := strings.Replace(string(c.Bytes), "clientId: portal", "clientId: shop", 1)
-	if _, _, err := Replace(l, []byte(edited), c); err != nil {
-		t.Errorf("editing beside a loaded secret: %v", err)
+	text := "- clientId: n\n- clientId: a\n  secret: sa\n- clientId: b\n  secret: sb\n"
+	if _, err := l.SetText(path(t, "keycloak.realm.clients"), []byte(text)); err != nil {
+		t.Errorf("SetText: %v", err)
+	}
+}
+
+// TestReplaceRenderedUnitBelowHand checks a rendered unit whose ancestor the text replaced with another value: the
+// hand path pins it, so it is neither restored nor reported as re-rendered.
+func TestReplaceRenderedUnitBelowHand(t *testing.T) {
+	const src = "ext:\n  key: loaded\n"
+	l := fixture(t, src)
+	c := composed(t, l, tree(t, map[string]any{"ext.key": "rendered", "added.key": "new"}))
+	text := strings.NewReplacer("ext:\n  key: rendered\n", "ext: 5\n", "added:\n  key: new\n", "added: 6\n").
+		Replace(string(c.Bytes))
+	got, rep, err := Replace(l, []byte(text), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBytes(t, got.Bytes(), []byte("ext: 5\nadded: 6\n"))
+	if want := []string{"ext", "added"}; !slices.Equal(rep.Hand, want) || len(rep.Rerendered) > 0 {
+		t.Errorf("hand = %v, rerendered = %v, want %v and none", rep.Hand, rep.Rerendered, want)
 	}
 }
 
