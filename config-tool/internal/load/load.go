@@ -70,6 +70,8 @@ type Result struct {
 	Doc    *roundtrip.Document
 	Root   roundtrip.Path
 	Report Report
+	// Hand are the file paths (root included) set by hand in the overrides layer (ADR 0047); Load leaves it empty.
+	Hand []string
 }
 
 // Report is what the UI shows after a load. Lines are file lines, header included.
@@ -254,6 +256,11 @@ func skippedEntry(doc *roundtrip.Document, s roundtrip.SkippedPair) Entry {
 		note = fmt.Sprintf(noteShadowed, doc.FileLine(s.ShadowedBy))
 	}
 	return Entry{Path: path.String(), Line: doc.FileLine(s.Line), Value: preview(s.Value), Note: note}
+}
+
+// Preview is the display string of n, as the report's entries show it.
+func Preview(n *yaml.Node) string {
+	return preview(n)
 }
 
 // preview is the display string of n: the scalar's first line capped at maxValuePreview runes,

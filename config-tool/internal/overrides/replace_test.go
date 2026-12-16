@@ -1,0 +1,192 @@
+package overrides
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+)
+
+const (
+	// replaceSrc is the loaded file of the Replace table: a leaf nobody renders, a loaded override (extra), a leaf the
+	// render writes over and a list the render writes over.
+	replaceSrc = "# head\nneither: 1 # nobody renders it\nextra: keep # a loaded override\nowned: loaded-a # rendered over\n" +
+		"list:\n  - x\n"
+	// aliasSrc has a mapping alias the render writes over.
+	aliasSrc = "base: &b {p: 1}\nuse: *b\n"
+	// handKey is a hand override the table sets before composing.
+	handKey = "mine"
+)
+
+// replaceLeaves render over replaceSrc: owned and list over loaded values, added.key into a mapping the merge
+// creates, rlist as a new list.
+var replaceLeaves = map[string]any{"owned": "rendered-b", "added.key": "new", "rlist[0]": "r1", "rlist[1]": "r2",
+	"list[0]": "y"}
+
+// TestReplace runs one row per case of ADR 0047 §4 over replaceSrc: edit turns the composed file into the editor's
+// text, want is the new layer.
+func TestReplace(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		withHand                  bool
+		edit                      func(string) string
+		want                      string
+		hand, removed, rerendered []string
+		live                      []string
+	}{
+		{name: "a changed scalar with an added comment",
+			edit: replace("neither: 1 #", "# raised by hand\nneither: 2 #"),
+			want: strings.Replace(replaceSrc, "neither: 1 #", "# raised by hand\nneither: 2 #", 1),
+			hand: []string{"neither"}, live: []string{"extra"}},
+		{name: "a new key", edit: func(s string) string { return s + "newKey: v\n" },
+			want: replaceSrc + "newKey: v\n", hand: []string{"newKey"}, live: []string{"extra"}},
+		{name: "unchanged rendered units are taken back", edit: replace("# head\n", "# head edited\n"),
+			want: strings.Replace(replaceSrc, "# head\n", "# head edited\n", 1), live: []string{"extra"}},
+		{name: "a rendered list left unchanged", edit: replace("neither: 1", "neither: 3"),
+			want: strings.Replace(replaceSrc, "neither: 1", "neither: 3", 1), hand: []string{"neither"},
+			live: []string{"extra"}},
+		{name: "a rendered list with one element changed", edit: replace("  - r2\n", "  - r3\n"),
+			want: replaceSrc + "rlist:\n  - r1\n  - r3\n", hand: []string{"rlist"}, live: []string{"extra"}},
+		{name: "a user key inside a render-created mapping", edit: replace("  key: new\n", "  key: new\n  own: 1\n"),
+			want: replaceSrc + "added:\n  own: 1\n", hand: []string{"added.own"}, live: []string{"extra"}},
+		{name: "a deleted hand override", withHand: true, edit: replace(handKey+": 1\n", ""),
+			want: replaceSrc, removed: []string{handKey}, live: []string{"extra"}},
+		{name: "a deleted loaded override", edit: replace("extra: keep # a loaded override\n", ""),
+			want: strings.Replace(replaceSrc, "extra: keep # a loaded override\n", "", 1), removed: []string{"extra"}},
+		{name: "a deleted rendered key", edit: replace("owned: rendered-b # rendered over\n", ""),
+			want: replaceSrc, rerendered: []string{"owned"}, live: []string{"extra"}},
+		{name: "a deleted render-added key", edit: replace("added:\n  key: new\n", ""),
+			want: replaceSrc, rerendered: []string{"added.key"}, live: []string{"extra"}},
+		{name: "a deleted loaded leaf that is neither", edit: replace("neither: 1 # nobody renders it\n", ""),
+			want: strings.Replace(replaceSrc, "neither: 1 # nobody renders it\n", "", 1), removed: []string{"neither"},
+			live: []string{"extra"}},
+		{name: "a loaded override edited in place", edit: replace("extra: keep", "extra: changed"),
+			want: strings.Replace(replaceSrc, "extra: keep", "extra: changed", 1), hand: []string{"extra"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := fixture(t, replaceSrc, "extra")
+			if tc.withHand {
+				l = must(t)(l.Set(path(t, handKey), 1))
+			}
+			c := composed(t, l, tree(t, replaceLeaves))
+			got, rep, err := Replace(l, []byte(tc.edit(string(c.Bytes))), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertBytes(t, got.Bytes(), []byte(tc.want))
+			for _, s := range []struct {
+				what      string
+				got, want []string
+			}{
+				{"report hand", rep.Hand, tc.hand}, {"hand", got.Hand(), tc.hand}, {"removed", rep.Removed, tc.removed},
+				{"rerendered", rep.Rerendered, tc.rerendered}, {"live", liveOf(got), tc.live},
+			} {
+				if !slices.Equal(s.got, s.want) {
+					t.Errorf("%s = %v, want %v", s.what, s.got, s.want)
+				}
+			}
+		})
+	}
+}
+
+// replace returns an edit that replaces the first old by new.
+func replace(old, new string) func(string) string {
+	return func(s string) string { return strings.Replace(s, old, new, 1) }
+}
+
+// liveOf lists the live loaded overrides of l.
+func liveOf(l Layer) []string {
+	var out []string
+	for _, e := range l.Result().Report.Unknown {
+		out = append(out, e.Path)
+	}
+	return out
+}
+
+// TestReplaceAliasUnit checks a unit the render wrote over an alias: unchanged, the alias comes back; edited inside,
+// the save is refused.
+func TestReplaceAliasUnit(t *testing.T) {
+	l := fixture(t, aliasSrc)
+	c := composed(t, l, tree(t, map[string]any{"use.p": 2}))
+	got, _, err := replaceDiff(l, c.Bytes, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBytes(t, got.Bytes(), []byte(aliasSrc))
+	_, _, err = Replace(l, []byte(strings.Replace(string(c.Bytes), "p: 2", "p: 3", 1)), c)
+	assertRefused(t, err, ReasonAliasPath)
+}
+
+// TestReplaceRefusals triggers every refusal an editor save can give; the layer stays as it was.
+func TestReplaceRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		edit   func(string) string
+		reason Reason
+	}{
+		{name: "invalid YAML", edit: func(s string) string { return s + "bad: [unclosed\n" }, reason: ReasonInvalidYAML},
+		{name: "multi-document", edit: func(s string) string { return s + "---\nother: 1\n" }, reason: ReasonMultiDocument},
+		{name: "a new duplicate key", edit: func(s string) string { return s + "neither: 2\n" }, reason: ReasonDuplicateKey},
+		{name: "an added merge key", edit: func(s string) string { return s + "<<: {a: 1}\n" }, reason: ReasonMergeKey},
+		{name: "a realm client secret inside a list", reason: ReasonSecretKey, edit: func(s string) string {
+			return s + "keycloak:\n  realm:\n    clients:\n      - clientId: portal\n        secret: s3cr3t\n"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := fixture(t, replaceSrc, "extra")
+			c := composed(t, l, tree(t, replaceLeaves))
+			got, _, err := Replace(l, []byte(tc.edit(string(c.Bytes))), c)
+			assertRefused(t, err, tc.reason)
+			assertBytes(t, got.Bytes(), []byte(replaceSrc))
+		})
+	}
+}
+
+// TestReplaceEditedRealmClientSecret refuses a changed secret inside a loaded list the user edits.
+func TestReplaceEditedRealmClientSecret(t *testing.T) {
+	const src = "keycloak:\n  realm:\n    clients:\n      - clientId: portal\n        secret: loaded\n"
+	l := fixture(t, src, "keycloak.realm.clients")
+	c := composed(t, l, render.Tree{})
+	_, _, err := Replace(l, []byte(strings.Replace(string(c.Bytes), "secret: loaded", "secret: typed", 1)), c)
+	assertRefused(t, err, ReasonSecretKey)
+	// An unchanged loaded secret beside an edited key stays as loaded.
+	edited := strings.Replace(string(c.Bytes), "clientId: portal", "clientId: shop", 1)
+	if _, _, err := Replace(l, []byte(edited), c); err != nil {
+		t.Errorf("editing beside a loaded secret: %v", err)
+	}
+}
+
+// TestReplaceLineSeparators runs the editor's path on CRLF and BOM files, the text sent with LF and without the BOM:
+// an unchanged save is a no-op, and a real edit keeps the layer's separator and BOM.
+func TestReplaceLineSeparators(t *testing.T) {
+	for _, name := range []string{"crlf.yaml", "bom.yaml"} {
+		t.Run(name, func(t *testing.T) {
+			src, err := os.ReadFile("../roundtrip/testdata/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, b := loaded(t, src, name)
+			l := must(t)(FromLoad(res, b.Guard()))
+			c := composed(t, l, rendered(t, b, res, l, nil))
+			text := normalize(c.Bytes)
+			for variant, replaceFn := range map[string]func(Layer, []byte, Composed) (Layer, ReplaceReport, error){
+				"shortcut": Replace, "diff": replaceDiff,
+			} {
+				got, _, err := replaceFn(l, text, c)
+				if err != nil {
+					t.Fatalf("%s: %v", variant, err)
+				}
+				assertBytes(t, got.Bytes(), src)
+			}
+			edit := roundtrip.Path{roundtrip.Key(editKey)}
+			got, _, err := Replace(l, withSet(t, text, edit, editValue), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertBytes(t, got.Bytes(), withSet(t, src, edit, editValue))
+		})
+	}
+}
