@@ -15,15 +15,6 @@ func (d *Document) Lookup(p Path) (*yaml.Node, error) {
 	return loc.node, err
 }
 
-// Value decodes the node at p as Helm reads it; Lookup's errors apply.
-func (d *Document) Value(p Path) (any, error) {
-	n, err := d.Lookup(p)
-	if err != nil {
-		return nil, err
-	}
-	return decodeValue(n)
-}
-
 // KeyLine is the file line of the key that ends p (of the element for an index); 0 when p is not in d.
 func (d *Document) KeyLine(p Path) int {
 	if len(p) == 0 {
