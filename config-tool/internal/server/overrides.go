@@ -125,11 +125,13 @@ type validateResponse struct {
 // session is a request's settled profile rendered over the layer its sha names.
 type session struct {
 	b, cat model.Bundle
-	p      profile.Profile
-	layer  overrides.Layer
-	res    *load.Result
-	tree   render.Tree
-	chart  fs.FS
+	// raw is the profile before Settle, which a re-render over another layer settles afresh.
+	raw   profile.Profile
+	p     profile.Profile
+	layer overrides.Layer
+	res   *load.Result
+	tree  render.Tree
+	chart fs.FS
 }
 
 // openSession prepares p and renders it over the session layer; the caller holds loadMu. False after writing the error.
@@ -151,14 +153,25 @@ func (s *Server) openSession(w http.ResponseWriter, bundles []model.Bundle, p pr
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return session{}, false
 	}
-	res := renderedOverrides(layer, b.Chart)
-	p = ownership.Settle(*b, p, res)
-	tree, err := render.Render(*b, p, render.Options{Overrides: res, Catalogue: cat})
-	if err != nil {
+	ss := session{b: *b, cat: cat, raw: p, chart: chart}
+	if err := ss.renderOver(layer); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return session{}, false
 	}
-	return session{b: *b, cat: cat, p: p, layer: layer, res: res, tree: tree, chart: chart}, true
+	return ss, true
+}
+
+// renderOver settles the profile and renders it over l, so the tree pins l's hand paths; it replaces the session's
+// layer, overrides, profile and tree.
+func (ss *session) renderOver(l overrides.Layer) error {
+	res := renderedOverrides(l, ss.b.Chart)
+	p := ownership.Settle(ss.b, ss.raw, res)
+	tree, err := render.Render(ss.b, p, render.Options{Overrides: res, Catalogue: ss.cat})
+	if err != nil {
+		return err
+	}
+	ss.layer, ss.res, ss.p, ss.tree = l, res, p, tree
+	return nil
 }
 
 // prepareSession decodes a request embedding sessionRequest, settles its profile and locks loadMu, which the caller
@@ -301,6 +314,10 @@ func (s *Server) handleSetOverride(w http.ResponseWriter, r *http.Request) {
 		writeEditError(w, err)
 		return
 	}
+	if err := ss.renderOver(next); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
 	s.storeLocked(next, ss.b)
 	writeJSON(w, listing(next, ss.tree))
 }
@@ -384,6 +401,12 @@ func (s *Server) handleSaveExpert(w http.ResponseWriter, r *http.Request) {
 	next, report, err := overrides.Replace(ss.layer, []byte(req.Text), c)
 	if err != nil {
 		writeEditError(w, err)
+		return
+	}
+	// The tree rendered over the old layer does not pin the hand paths Replace just added, so composing with it would
+	// write the rendered value back over an edited owned key.
+	if err := ss.renderOver(next); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
 	nc, findings, err := overrides.Check(next, ss.tree, ss.chart)

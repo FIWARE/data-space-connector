@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -180,6 +181,26 @@ func TestExpertEditBecomesHand(t *testing.T) {
 	}
 	if o := origins(ps.listOverrides()); o[typedKey] != overrides.OriginHand {
 		t.Errorf("overrides = %v, want %s from hand", o, typedKey)
+	}
+}
+
+// TestExpertOwnedEditKept: an edited owned key is pinned in the save's response, which matches a fresh composition.
+func TestExpertOwnedEditKept(t *testing.T) {
+	ps := newProfileSession(t)
+	p := domainProfile("one.example")
+	opened := ps.expert(p, "")
+	const owned, edited, ownedKey = "did: did:web:one.example\n", "did: did:web:two.example\n", "contract-management.did"
+	if !strings.Contains(opened.Text, owned) {
+		t.Fatalf("composed file has no owned line %q:\n%s", owned, opened.Text)
+	}
+	text := strings.Replace(opened.Text, owned, edited, 1)
+	var saved expertSaveResponse
+	ps.send(http.MethodPut, "/api/expert", expertPut{Profile: p, Text: text, BaseSHA256: opened.SHA256}, http.StatusOK, &saved)
+	if !slices.Contains(saved.Hand, ownedKey) || strings.Count(saved.Text, owned) != strings.Count(text, owned) {
+		t.Errorf("hand = %v, text keeps the edit = %t, want %s pinned", saved.Hand, strings.Contains(saved.Text, edited), ownedKey)
+	}
+	if fresh := ps.expert(p, ""); fresh.SHA256 != saved.SHA256 || fresh.Text != saved.Text {
+		t.Errorf("save response sha %s differs from a fresh composition %s", saved.SHA256, fresh.SHA256)
 	}
 }
 
