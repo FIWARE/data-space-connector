@@ -524,8 +524,8 @@ export interface FoundationFakes {
   questions?: (chart: string, version: string) => FoundationAnswer<QuestionList>
   pages?: (body: PagesBody) => FoundationAnswer<PagesResult>
   advanced?: (body: AdvancedBody) => FoundationAnswer<AdvancedResult>
-  /** GET /api/overrides: the session layer's listing. */
-  listOverrides?: () => FoundationAnswer<OverrideList>
+  /** GET /api/overrides: the session layer's listing; a promise holds the answer back. */
+  listOverrides?: () => FoundationAnswer<OverrideList> | Promise<FoundationAnswer<OverrideList>>
   /** POST and DELETE /api/overrides; a refusal is the 422 body `{path, reason, message}`. */
   setOverride?: (body: OverrideBody) => FoundationAnswer<OverrideList> | Refused
   removeOverride?: (path: string) => FoundationAnswer<OverrideList>
@@ -1359,7 +1359,7 @@ export function mockApi(
       return foundationAnswer(foundationFakes.advanced(JSON.parse(String(init.body)) as AdvancedBody))
     }
     if (url.pathname === '/api/overrides' && (init?.method ?? 'GET') === 'GET') {
-      return foundationAnswer(foundationFakes.listOverrides())
+      return foundationAnswer(await foundationFakes.listOverrides())
     }
     if (url.pathname === '/api/overrides' && init?.method === 'POST') {
       const answer = foundationFakes.setOverride(JSON.parse(String(init.body)) as OverrideBody)

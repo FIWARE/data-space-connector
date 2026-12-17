@@ -47,10 +47,10 @@ function rootName(root: string): string {
  *  The in-flight flag lives in the store, so only one re-read runs and server and UI apply them in one order. */
 function RootPicker({ report, file }: { report: LoadReport; file?: File }) {
   const { state, dispatch } = useStore()
-  const busy = state.rereading
   const [error, setError] = useState<string>()
   // A re-read is a load, so it replaces the layer and its hand overrides too.
-  const { guard, dialog } = useHandGuard()
+  const { guard, dialog, checking } = useHandGuard()
+  const busy = state.rereading || checking
   const roots = [...new Set([report.root, ...report.rootCandidates, ''])]
   const how = report.rootFrom === RootSource.Detected ? 'detected' : 'as chosen'
 
@@ -207,7 +207,7 @@ function Rendered() {
       <Findings findings={result?.findings ?? []} />
       <Pins pins={result?.pins ?? []} error={error} />
       <RetiredElements retired={result?.tree.retired ?? []} />
-      <ReviewOverrides />
+      <ReviewOverrides rendered={result} />
     </>
   )
 }

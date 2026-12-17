@@ -78,6 +78,20 @@ describe('Review overrides', () => {
     expect(within(row).queryByText(CONFLICT_BADGE) !== null).toBe(shown)
   })
 
+  it('lists again once the render lands, so a conflict the server judges against it shows', async () => {
+    let rendered = false
+    const render = renderWithFindings([])
+    mockApi(undefined, undefined, undefined, {}, {}, {}, {
+      listOverrides: () => ({ overrides: [{ ...HAND, conflict: rendered }], count: 1 }),
+      render: (body) => {
+        rendered = true
+        return render(body)
+      },
+    })
+    renderReview({ answers: { ...initialState.answers, values: { 'domain.base': 'example.org' } }, foundations: FOUNDATIONS.foundations })
+    await waitFor(async () => expect(within((await panel()).getByRole('listitem')).getByText(CONFLICT_BADGE)).toBeInTheDocument())
+  })
+
   it('removes an override only after the confirmation', async () => {
     const { removed } = overridesApi(BOTH, ONLY_LOADED)
     renderReview()
@@ -119,6 +133,19 @@ describe('Loading over hand overrides', () => {
     await pick()
     await waitFor(() => expect(loads(fetchMock)).toHaveLength(1))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('ignores a second pick while the first one is still checking for hand overrides', async () => {
+    const answers: ((list: OverrideList) => void)[] = []
+    const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, {
+      listOverrides: () => new Promise<OverrideList>((resolve) => answers.push(resolve)),
+    })
+    render(<App />)
+    await pick()
+    await pick()
+    expect(answers).toHaveLength(1)
+    answers.forEach((answer) => answer(ONLY_LOADED))
+    await waitFor(() => expect(loads(fetchMock)).toHaveLength(1))
   })
 
   it('asks before a load drops hand overrides and loads after the confirmation', async () => {

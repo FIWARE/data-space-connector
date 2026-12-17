@@ -178,8 +178,9 @@ export function Start() {
   const [trialOpen, setTrialOpen] = useState(false)
   const openPath = useOpenProfile(setLoading, setLoadError)
   // The server may still hold hand overrides of an earlier page load; opening anything replaces its layer.
-  const { guard, dialog } = useHandGuard()
+  const { guard, dialog, checking } = useHandGuard()
   const open = (path: string) => guard(() => void openPath(path))
+  const busy = loading || checking
 
   useEffect(() => {
     const controller = new AbortController()
@@ -205,21 +206,21 @@ export function Start() {
       <h1>FIWARE Data Space Connector — Configurator</h1>
       <p className="lede">Configure and install a connector for your organization.</p>
       <div className="cards">
-        <button type="button" className="card" aria-disabled={loading} onClick={() => !loading && dispatch({ type: 'newConfiguration' })}>
+        <button type="button" className="card" aria-disabled={busy} onClick={() => !busy && dispatch({ type: 'newConfiguration' })}>
           <h3>＋ New configuration</h3>
           <p>Start from a role and go through the wizard.</p>
         </button>
-        <OpenValuesCard busy={loading} setBusy={setLoading} setError={setLoadError} guard={guard} />
-        <OpenProfileCard busy={loading} onClick={() => setPathOpen(true)} />
-        <TrialCard busy={loading} onClick={() => setTrialOpen(true)} />
+        <OpenValuesCard busy={busy} setBusy={setLoading} setError={setLoadError} guard={guard} />
+        <OpenProfileCard busy={busy} onClick={() => setPathOpen(true)} />
+        <TrialCard busy={busy} onClick={() => setTrialOpen(true)} />
       </div>
-      {pathOpen && <OpenProfilePath initial={joinPath(defaultDir, '')} busy={loading} onOpen={(path) => void open(path)} />}
+      {pathOpen && <OpenProfilePath initial={joinPath(defaultDir, '')} busy={busy} onOpen={(path) => void open(path)} />}
       {loadError && (
         <p className="field-error" role="alert">
           {loadError}
         </p>
       )}
-      <Recent entries={recent} busy={loading} onOpen={(path) => void open(path)} />
+      <Recent entries={recent} busy={busy} onOpen={(path) => void open(path)} />
       {recentNotes.map((note) => (
         <p key={note} className="hint">
           {note}

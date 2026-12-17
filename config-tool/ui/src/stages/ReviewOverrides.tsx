@@ -1,6 +1,7 @@
 /** S7 Review's Overrides panel: every key of the session's overrides layer with its origin, removable (ADR 0047). */
 import { useEffect, useState } from 'react'
 import { fetchOverrides, removeOverride, type Override } from '../api/overrides'
+import type { RenderResult } from '../api/render'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { useStore } from '../state/context'
 import {
@@ -18,8 +19,9 @@ import {
   removeText,
 } from './overridesText'
 
-/** Lists the layer, fetched again after every edit of it; Remove asks first, then refetches render and pages too. */
-export function ReviewOverrides() {
+/** Lists the layer, fetched again after every edit of it and every render; Remove asks first, then refetches render and pages too.
+ *  `rendered` is Review's latest render: the server judges `conflict` against it, so the list is stale until it lands. */
+export function ReviewOverrides({ rendered }: { rendered?: RenderResult }) {
   const { state, dispatch } = useStore()
   const revision = state.overridesRevision
   const source = state.loaded?.source
@@ -38,7 +40,7 @@ export function ReviewOverrides() {
       (err: Error) => controller.signal.aborted || setError(err.message),
     )
     return () => controller.abort()
-  }, [revision])
+  }, [revision, rendered])
 
   async function remove(path: string) {
     setRemoving(undefined)
