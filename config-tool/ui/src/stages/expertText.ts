@@ -38,10 +38,11 @@ export function loadErrorText(message: string): string {
   return `The values file could not be composed: ${message}`
 }
 
-/** The line a validation run reports: valid, or how many errors the editor now marks. */
-export function validateSummary(schemaVersion: string, errors: number): string {
+/** The line a validation run reports: valid, or how many errors and where they show (marked lines, the list, or both). */
+export function validateSummary(schemaVersion: string, errors: number, unplaced = 0): string {
   if (errors === 0) return `Valid against chart ${schemaVersion}.`
-  return `${errors} schema ${errors === 1 ? 'error' : 'errors'} against chart ${schemaVersion}; see the marked lines.`
+  const where = unplaced === 0 ? 'the marked lines' : unplaced === errors ? 'the list below' : 'the marked lines and the list below'
+  return `${errors} schema ${errors === 1 ? 'error' : 'errors'} against chart ${schemaVersion}; see ${where}.`
 }
 
 /** A refusal's sentence, prefixed with the path it concerns. */

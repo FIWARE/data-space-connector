@@ -15,9 +15,12 @@ export function ownedLines(owned: readonly OwnedLine[], lineCount: number): numb
 }
 
 /** The findings that name a line of a text of lineCount lines, as diagnostics; the rest stay unplaced. */
-export function lineMarks(findings: readonly Finding[], lineCount: number): { marks: LineMark[]; unplaced: Finding[] } {
+export function lineMarks<T extends Pick<Finding, 'line' | 'severity' | 'message'>>(
+  findings: readonly T[],
+  lineCount: number,
+): { marks: LineMark[]; unplaced: T[] } {
   const marks: LineMark[] = []
-  const unplaced: Finding[] = []
+  const unplaced: T[] = []
   for (const f of findings) {
     if (f.line !== undefined && f.line >= 1 && f.line <= lineCount) {
       marks.push({ line: f.line, severity: f.severity, message: f.message })

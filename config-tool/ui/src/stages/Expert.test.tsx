@@ -184,20 +184,26 @@ describe('Expert', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('validates the current text and marks the reported lines', async () => {
-    const line = 2
+  it.each([
+    ['marks an error on a line of the text', 2, [2], 0],
+    ['lists an error without a line (a chart default)', 0, [], 1],
+  ])('validates the current text and %s', async (_, line, marked, unplaced) => {
+    const error = { path: 'tracing.enabled', line, message: 'expected boolean' }
     let posted = ''
     renderExpert({
       validate: (text) => {
         posted = text
-        return { schemaVersion: SCHEMA_VERSION, errors: [{ path: 'tracing.enabled', line, message: 'expected boolean' }] }
+        return { schemaVersion: SCHEMA_VERSION, errors: [error] }
       },
     })
     const view = await editorView()
     await userEvent.click(screen.getByRole('button', { name: VALIDATE_LABEL }))
-    expect(await screen.findByText(validateSummary(SCHEMA_VERSION, 1))).toBeInTheDocument()
+    expect(await screen.findByText(validateSummary(SCHEMA_VERSION, 1, unplaced))).toBeInTheDocument()
     expect(posted).toBe(COMPOSED)
-    await waitFor(() => expect(diagnosticLines(view)).toEqual([line]))
+    await waitFor(() => expect(diagnosticLines(view)).toEqual(marked))
+    const listed = screen.queryByText(`${error.path}: ${error.message}`)
+    if (unplaced > 0) expect(listed).toBeInTheDocument()
+    else expect(listed).toBeNull()
   })
 
   it('shows a refused save with its reason sentence', async () => {

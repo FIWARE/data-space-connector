@@ -77,7 +77,7 @@ function ExpertEditor() {
   const [stale, setStale] = useState(false)
   const [refusal, setRefusal] = useState<string>()
   const [confirm, setConfirm] = useState(false)
-  const [validated, setValidated] = useState<{ summary: string; marks: LineMark[] }>()
+  const [validated, setValidated] = useState<{ summary: string; marks: LineMark[]; unplaced: LineMark[] }>()
   const [busy, setBusy] = useState(false)
   const [reloads, setReloads] = useState(0)
 
@@ -139,13 +139,16 @@ function ExpertEditor() {
     const { chart, chartVersion } = latest.current.answers.target
     setBusy(true)
     try {
-      const result = await validateText(draft.current, chart, chartVersion, root)
-      setValidated({
-        summary: validateSummary(result.schemaVersion, result.errors.length),
-        marks: result.errors.map((e) => ({ line: e.line, severity: SCHEMA_SEVERITY, message: `${e.path}: ${e.message}` })),
-      })
+      const text = draft.current
+      const result = await validateText(text, chart, chartVersion, root)
+      // An error on a key the text does not hold (a chart default) has line 0, so it is listed instead of marked.
+      const { marks, unplaced } = lineMarks(
+        result.errors.map((e) => ({ line: e.line, severity: SCHEMA_SEVERITY, message: `${e.path}: ${e.message}` })),
+        text.split(lineSeparator(text)).length,
+      )
+      setValidated({ summary: validateSummary(result.schemaVersion, result.errors.length, unplaced.length), marks, unplaced })
     } catch (err) {
-      setValidated({ summary: (err as Error).message, marks: [] })
+      setValidated({ summary: (err as Error).message, marks: [], unplaced: [] })
     } finally {
       setBusy(false)
     }
@@ -204,7 +207,9 @@ function ExpertEditor() {
               {validated.summary}
             </p>
           )}
-          {!validated && placed.unplaced.length > 0 && <FindingList heading={UNPLACED_HEADING} findings={placed.unplaced} />}
+          {validated
+            ? validated.unplaced.length > 0 && <FindingList heading={UNPLACED_HEADING} findings={validated.unplaced} />
+            : placed.unplaced.length > 0 && <FindingList heading={UNPLACED_HEADING} findings={placed.unplaced} />}
         </>
       )}
       {stale && (
@@ -277,13 +282,13 @@ function PathList({ heading, paths }: { heading: string; paths: readonly string[
   )
 }
 
-function FindingList({ heading, findings }: { heading: string; findings: readonly Finding[] }) {
+function FindingList({ heading, findings }: { heading: string; findings: readonly Pick<Finding, 'message'>[] }) {
   return (
     <>
       <h4>{heading}</h4>
       <ul>
-        {findings.map((f) => (
-          <li key={`${f.field}\u0000${f.message}`}>{f.message}</li>
+        {findings.map((f, i) => (
+          <li key={`${i}\u0000${f.message}`}>{f.message}</li>
         ))}
       </ul>
     </>

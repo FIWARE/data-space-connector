@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Finding } from '../api/render'
 import { StageId } from '../state/stageIds'
 import { lineMarks, ownedLines } from './expertMarks'
-import { lineSeparator, nothingChanged } from './expertText'
+import { lineSeparator, nothingChanged, validateSummary } from './expertText'
 
 const LINES = 5
 
@@ -47,5 +47,16 @@ describe('nothingChanged', () => {
     [{ hand: [], removed: [], rerendered: ['a'] }, false],
   ])('%j is %s', (report, want) => {
     expect(nothingChanged(report)).toBe(want)
+  })
+})
+
+describe('validateSummary', () => {
+  it.each([
+    [0, 0, 'Valid against chart 1.0.'],
+    [2, 0, '2 schema errors against chart 1.0; see the marked lines.'],
+    [1, 1, '1 schema error against chart 1.0; see the list below.'],
+    [2, 1, '2 schema errors against chart 1.0; see the marked lines and the list below.'],
+  ])('%i errors, %i unplaced', (errors, unplaced, want) => {
+    expect(validateSummary('1.0', errors, unplaced)).toBe(want)
   })
 })
