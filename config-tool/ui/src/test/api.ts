@@ -15,6 +15,7 @@ import { Reason, type InstallSpec, type Prerequisite } from '../api/prerequisite
 import type { Ownership } from '../api/ownership'
 import type { ProgressEvent } from '../api/client'
 import type { AdvancedResult } from '../api/advanced'
+import type { ExpertSave, ExpertText, ValidateResult } from '../api/expert'
 import type { OverrideList } from '../api/overrides'
 import { PageStatus, type FeatureQuestions, type Page, type PagesResult, type QuestionList } from '../api/configuration'
 import { currentPage, needsConfiguration } from '../state/configuration'
@@ -526,7 +527,23 @@ export interface FoundationFakes {
   /** POST and DELETE /api/overrides; a refusal is the 422 body `{path, reason, message}`. */
   setOverride?: (body: OverrideBody) => FoundationAnswer<OverrideList> | Refused
   removeOverride?: (path: string) => FoundationAnswer<OverrideList>
+  /** POST /api/expert: the composed file the editor opens. */
+  expert?: (body: PagesBody) => FoundationAnswer<ExpertText>
+  /** PUT /api/expert; a 409 or 422 is a Refused. */
+  saveExpert?: (body: ExpertSaveBody) => FoundationAnswer<ExpertSave> | Refused
+  /** POST /api/validate with the posted text and its query. */
+  validate?: (text: string, params: URLSearchParams) => FoundationAnswer<ValidateResult>
 }
+
+/** The body of PUT /api/expert. */
+export interface ExpertSaveBody extends PagesBody {
+  text: string
+  baseSha256: string
+  replaceLoaded?: boolean
+}
+
+/** The composed file POST /api/expert answers by default: an empty layer, nothing rendered. */
+export const EMPTY_EXPERT: ExpertText = { text: '', sha256: 'e3b0c442', owned: [], findings: [] }
 
 /** The body of POST /api/advanced. */
 export interface AdvancedBody extends PagesBody {
@@ -697,6 +714,9 @@ function foundationDefaults(): Required<FoundationFakes> {
     advanced: () => ({ fields: [], count: 0 }),
     setOverride: () => NO_OVERRIDES,
     removeOverride: () => NO_OVERRIDES,
+    expert: () => EMPTY_EXPERT,
+    saveExpert: () => ({ ...EMPTY_EXPERT, hand: [], removed: [], rerendered: [] }),
+    validate: () => ({ schemaVersion: '10.24.6', errors: [] }),
     render: (body) => {
       const leaves = renderLeaves(body.profile)
       const groups = diffLeaves(last, leaves)
@@ -1341,6 +1361,16 @@ export function mockApi(
     }
     if (url.pathname === '/api/overrides' && init?.method === 'DELETE') {
       return foundationAnswer(foundationFakes.removeOverride(url.searchParams.get('path') ?? ''))
+    }
+    if (url.pathname === '/api/expert' && init?.method === 'POST') {
+      return foundationAnswer(foundationFakes.expert(JSON.parse(String(init.body)) as PagesBody))
+    }
+    if (url.pathname === '/api/expert' && init?.method === 'PUT') {
+      const answer = foundationFakes.saveExpert(JSON.parse(String(init.body)) as ExpertSaveBody)
+      return typeof answer === 'object' && 'status' in answer ? json(answer.body, answer.status) : foundationAnswer(answer)
+    }
+    if (url.pathname === '/api/validate' && init?.method === 'POST') {
+      return foundationAnswer(foundationFakes.validate(String(init.body), url.searchParams))
     }
     if (url.pathname === '/api/render' && init?.method === 'POST') {
       return foundationAnswer(await foundationFakes.render(JSON.parse(String(init.body)) as RenderBody))

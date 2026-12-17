@@ -39,6 +39,7 @@ func Findings(res validate.Result, rep *load.Report) []check.Finding {
 		}
 		out = append(out, check.Finding{
 			Rule: RuleSchema, Severity: severity, Stage: model.StageReview, Field: FieldPrefix + e.Path, Message: msg + note,
+			Line: e.Line,
 		})
 	}
 	return out
