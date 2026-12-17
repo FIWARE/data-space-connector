@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,20 +31,22 @@ const (
 
 // overridePost is the body of POST /api/overrides as the UI sends it.
 type overridePost struct {
-	Profile      profile.Profile `json:"profile"`
-	SourceSHA256 string          `json:"sourceSha256"`
-	Feature      string          `json:"feature"`
-	Path         string          `json:"path"`
-	Value        any             `json:"value,omitempty"`
-	YAML         *string         `json:"yaml,omitempty"`
+	Profile       profile.Profile `json:"profile"`
+	SourceSHA256  string          `json:"sourceSha256"`
+	Feature       string          `json:"feature"`
+	Path          string          `json:"path"`
+	Value         any             `json:"value,omitempty"`
+	YAML          *string         `json:"yaml,omitempty"`
+	ReplaceLoaded bool            `json:"replaceLoaded,omitempty"`
 }
 
 // expertPut is the body of PUT /api/expert.
 type expertPut struct {
-	Profile      profile.Profile `json:"profile"`
-	SourceSHA256 string          `json:"sourceSha256"`
-	Text         string          `json:"text"`
-	BaseSHA256   string          `json:"baseSha256"`
+	Profile       profile.Profile `json:"profile"`
+	SourceSHA256  string          `json:"sourceSha256"`
+	Text          string          `json:"text"`
+	BaseSHA256    string          `json:"baseSha256"`
+	ReplaceLoaded bool            `json:"replaceLoaded,omitempty"`
 }
 
 // send posts body as JSON and decodes a response of want status into out, when given.
@@ -315,12 +318,17 @@ func TestExpertRefusals(t *testing.T) {
 	}
 }
 
-// TestRemoveOverride: DELETE takes a hand override out; an unknown path is refused.
+// TestRemoveOverride: DELETE takes a hand override out; a path that is no listed override is refused.
 func TestRemoveOverride(t *testing.T) {
 	ps := newProfileSession(t)
 	p := profile.Profile{Target: completeTarget()}
 	ps.send(http.MethodDelete, "/api/overrides?path="+freeKey, nil, http.StatusNotFound, nil)
 	ps.setOverride(overridePost{Profile: p, Path: freeKey, Value: handValue})
+	// The layer holds scorpio as the parent of the override, which is no override of its own.
+	ps.send(http.MethodDelete, "/api/overrides?path=scorpio", nil, http.StatusNotFound, nil)
+	if got := origins(ps.listOverrides()); got[freeKey] != overrides.OriginHand {
+		t.Fatalf("overrides after a refused remove = %v, want %s kept", got, freeKey)
+	}
 	var got overridesResponse
 	ps.send(http.MethodDelete, "/api/overrides?path="+url.QueryEscape(freeKey), nil, http.StatusOK, &got)
 	if got.Count != 0 {
@@ -340,6 +348,47 @@ func TestLoadReplacesHandEdits(t *testing.T) {
 	got := origins(ps.listOverrides())
 	if _, ok := got[freeKey]; ok || got["unknownTop"] != overrides.OriginLoaded {
 		t.Errorf("overrides = %v, want only the loaded unknownTop", got)
+	}
+}
+
+// TestEditWithoutSourceKeepsLoaded: an edit that names no loaded file is refused with 409 while one is loaded, so
+// the loaded file and the hand edits over it are never dropped silently; replaceLoaded confirms the replace.
+func TestEditWithoutSourceKeepsLoaded(t *testing.T) {
+	const otherKey = "scorpio.image.pullPolicy"
+	p := profile.Profile{Target: completeTarget()}
+	tests := []struct {
+		name string
+		edit func(ps *profileSession, confirm bool, want int) string
+	}{
+		{"advanced set", func(ps *profileSession, confirm bool, want int) string {
+			return ps.send(http.MethodPost, "/api/overrides",
+				overridePost{Profile: p, Path: otherKey, Value: "Always", ReplaceLoaded: confirm}, want, nil)
+		}},
+		{"expert save", func(ps *profileSession, confirm bool, want int) string {
+			e := ps.expert(p, "")
+			return ps.send(http.MethodPut, "/api/expert",
+				expertPut{Profile: p, Text: e.Text, BaseSHA256: e.SHA256, ReplaceLoaded: confirm}, want, nil)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ps := newProfileSession(t)
+			rep := ps.load(valuesName, "unknownTop: 1\n")
+			ps.setOverride(overridePost{Profile: p, SourceSHA256: rep.SHA256, Path: freeKey, Value: handValue})
+			before := origins(ps.listOverrides())
+
+			if raw := tt.edit(ps, false, http.StatusConflict); !strings.Contains(raw, reasonReplacesLayer) {
+				t.Errorf("409 body = %s, want reason %s", raw, reasonReplacesLayer)
+			}
+			if got := origins(ps.listOverrides()); !maps.Equal(got, before) {
+				t.Fatalf("overrides after a refused edit = %v, want %v", got, before)
+			}
+
+			tt.edit(ps, true, http.StatusOK)
+			if got := origins(ps.listOverrides()); got["unknownTop"] != "" || got[freeKey] != "" {
+				t.Errorf("overrides after a confirmed replace = %v, want the loaded layer gone", got)
+			}
+		})
 	}
 }
 

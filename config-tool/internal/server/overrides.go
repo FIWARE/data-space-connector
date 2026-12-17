@@ -22,8 +22,12 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 )
 
-// queryPath names the override DELETE /api/overrides removes, a file path as GET /api/overrides lists it.
-const queryPath = "path"
+const (
+	// queryPath names the override DELETE /api/overrides removes, a file path as GET /api/overrides lists it.
+	queryPath = "path"
+	// reasonReplacesLayer marks the 409 of an edit that would drop the session layer until replaceLoaded confirms it.
+	reasonReplacesLayer = "replaces-layer"
+)
 
 var (
 	errLayerChart   = errors.New("the loaded values file belongs to another chart than the profile")
@@ -32,12 +36,22 @@ var (
 	errValueAndYAML = errors.New("set exactly one of value and yaml")
 	errNotScalar    = errors.New("value must be a string, number, boolean or null; send lists and maps as yaml")
 	errStaleEditor  = errors.New("the generated file changed since the editor opened it")
+	errNotOverride  = errors.New("not an override")
+	errDropsLayer   = errors.New("the edit names no loaded file and would drop the session's overrides; " +
+		"set replaceLoaded to confirm")
 )
 
 // sessionRequest is the session a request works on: the profile and the loaded file it names, as on render.
 type sessionRequest struct {
 	Profile      profile.Profile `json:"profile"`
 	SourceSHA256 string          `json:"sourceSha256"`
+}
+
+// editRequest is a session request that stores a layer. ReplaceLoaded confirms that an edit naming no loaded file
+// drops the session's loaded file or another chart's hand edits (ADR 0047, Decision 10).
+type editRequest struct {
+	sessionRequest
+	ReplaceLoaded bool `json:"replaceLoaded"`
 }
 
 // advancedRequest is the body of POST /api/advanced.
@@ -55,7 +69,7 @@ type advancedResponse struct {
 // overrideRequest is the body of POST /api/overrides: Value for a typed row, YAML for text kept as typed. Feature is
 // the Advanced page the edit comes from; empty skips the outside-feature check.
 type overrideRequest struct {
-	sessionRequest
+	editRequest
 	Feature string          `json:"feature"`
 	Path    string          `json:"path"`
 	Value   json.RawMessage `json:"value,omitempty"`
@@ -70,7 +84,7 @@ type overridesResponse struct {
 
 // expertSaveRequest is the body of PUT /api/expert; BaseSHA256 is the sha256 of the text the editor opened.
 type expertSaveRequest struct {
-	sessionRequest
+	editRequest
 	Text       string `json:"text"`
 	BaseSHA256 string `json:"baseSha256"`
 }
@@ -100,6 +114,12 @@ type staleBody struct {
 	Error  string `json:"error"`
 	Text   string `json:"text"`
 	SHA256 string `json:"sha256"`
+}
+
+// dropBody refuses an edit that would drop the session layer without replaceLoaded.
+type dropBody struct {
+	Error  string `json:"error"`
+	Reason string `json:"reason"`
 }
 
 // refusalBody is a refused override edit (ADR 0047, Decision 9); the UI words it by Reason.
@@ -214,6 +234,20 @@ func (s *Server) layerLocked(sha string, b model.Bundle) (overrides.Layer, error
 	return overrides.Empty(b.Guard()), nil
 }
 
+// keepsLayerLocked is false, after answering 409, when an edit naming sha would drop a loaded file or another chart's
+// hand edits that req has not confirmed replacing; the caller holds loadMu. Those edits live only in the session.
+func (s *Server) keepsLayerLocked(w http.ResponseWriter, req editRequest, b model.Bundle) bool {
+	drops := req.SourceSHA256 == "" && s.layer != nil &&
+		(s.layer.Report() != nil || (s.handChart != b.Chart && len(s.layer.Hand()) > 0))
+	if !drops || req.ReplaceLoaded {
+		return true
+	}
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(dropBody{Error: errDropsLayer.Error(), Reason: reasonReplacesLayer})
+	return false
+}
+
 // storeLocked makes l the session layer; the caller holds loadMu. An empty-based l belongs to b's chart and replaces
 // a loaded file, which the request named no longer.
 func (s *Server) storeLocked(l overrides.Layer, b model.Bundle) {
@@ -276,6 +310,9 @@ func (s *Server) handleSetOverride(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.loadMu.Unlock()
+	if !s.keepsLayerLocked(w, req.editRequest, ss.b) {
+		return
+	}
 	p, err := roundtrip.ParsePath(req.Path)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
@@ -322,7 +359,8 @@ func (s *Server) handleSetOverride(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, listing(next, ss.tree))
 }
 
-// handleRemoveOverride takes one override out of the session layer; the render or the chart default applies again.
+// handleRemoveOverride takes one listed override out of the session layer; the render or the chart default applies
+// again. Any other path is 404, so no value the layer merely holds is deleted.
 func (s *Server) handleRemoveOverride(w http.ResponseWriter, r *http.Request) {
 	file, err := roundtrip.ParsePath(r.URL.Query().Get(queryPath))
 	if err != nil {
@@ -338,6 +376,10 @@ func (s *Server) handleRemoveOverride(w http.ResponseWriter, r *http.Request) {
 	root := s.layer.Root()
 	if len(file) < len(root) || !slices.Equal(file[:len(root)], root) {
 		writeError(w, http.StatusUnprocessableEntity, errOutsideRoot.Error(), "")
+		return
+	}
+	if !slices.ContainsFunc(s.layer.List(s.lastRender), func(o overrides.Override) bool { return o.Path == file.String() }) {
+		writeError(w, http.StatusNotFound, errNotOverride.Error(), "")
 		return
 	}
 	next, err := s.layer.Remove(file[len(root):])
@@ -387,6 +429,9 @@ func (s *Server) handleSaveExpert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.loadMu.Unlock()
+	if !s.keepsLayerLocked(w, req.editRequest, ss.b) {
+		return
+	}
 	c, err := overrides.Compose(ss.layer, ss.tree)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
