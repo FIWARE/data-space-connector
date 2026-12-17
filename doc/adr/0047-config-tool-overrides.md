@@ -123,9 +123,12 @@ A page lists the leaves under its feature's `keys`, minus:
   ([ADR 0046](0046-config-tool-protected-services.md)). The render composes those lists element by element, so an
   array row would turn the whole list into a pinned hand path and silently drop the rendered elements. They have their
   own fields; the Expert editor still shows them, marked owned. An open map that contains a written path is not one
-  YAML value; its other known children are listed as rows;
+  YAML value; its other known children are listed as rows. A target gated by `Only` or `When` is a written path only
+  while its gate holds under the current answers: with `resources.profile: custom` or a `bundled` Postgres, the
+  resources blocks and the `external`-only database keys are rows, and *Add a key* accepts them;
 - keys under a narrower `keys` entry of another feature, so each key shows on one page only;
-- keys the secret guard refuses (§ 8).
+- rows the secret guard refuses (§ 8). The guard judges a row, never a mapping the walk passes through, so
+  `token.enabled` stays a row.
 
 ### 7. A schema per bundle, validated coalesced
 
