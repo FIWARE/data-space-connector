@@ -4,7 +4,9 @@ package advanced
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -49,11 +51,11 @@ func fixture(t *testing.T) (map[string]shipped, model.Bundle) {
 	return out, cat
 }
 
-// rowsByPath lists feature's rows with an empty layer, keyed by path.
-func rowsByPath(t *testing.T, s shipped, cat model.Bundle, feature string) map[string]Field {
+// rowsByPath lists feature's rows under answers with an empty layer, keyed by path.
+func rowsByPath(t *testing.T, s shipped, cat model.Bundle, feature string, answers map[string]any) map[string]Field {
 	t.Helper()
 	l := overrides.Empty(s.b.Guard())
-	fields, err := Fields(s.b, cat, s.chart, feature, render.NewValues(render.Tree{}, l.Result()), l)
+	fields, err := Fields(s.b, cat, s.chart, feature, answers, render.NewValues(render.Tree{}, l.Result()), l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +93,7 @@ func TestFieldsTypedRows(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := rowsByPath(t, all[tt.chart], cat, tt.feature)[tt.path]
+			got, ok := rowsByPath(t, all[tt.chart], cat, tt.feature, nil)[tt.path]
 			switch {
 			case !ok:
 				t.Fatalf("no row %s", tt.path)
@@ -108,7 +110,7 @@ func TestFieldsTypedRows(t *testing.T) {
 
 func TestFieldsDescription(t *testing.T) {
 	all, cat := fixture(t)
-	rows := rowsByPath(t, all[dscChart], cat, "data.scorpio")
+	rows := rowsByPath(t, all[dscChart], cat, "data.scorpio", nil)
 	if got, want := rows["scorpio.service.type"].Description, "ClusterIP is the recommended type for most clusters"; got != want {
 		t.Errorf("description = %q, want %q", got, want)
 	}
@@ -129,7 +131,7 @@ func TestFieldsExcluded(t *testing.T) {
 		t.Run(tt.list, func(t *testing.T) {
 			s := all[dscChart]
 			list := mustPath(t, tt.list)
-			rows := rowsByPath(t, s, cat, tt.feature)
+			rows := rowsByPath(t, s, cat, tt.feature, nil)
 			for p := range rows {
 				if overlaps(mustPath(t, p), list) {
 					t.Errorf("row %s overlaps the rendered list", p)
@@ -138,16 +140,71 @@ func TestFieldsExcluded(t *testing.T) {
 			if _, ok := rows[tt.sibling]; !ok {
 				t.Errorf("sibling %s is missing", tt.sibling)
 			}
-			if !Owned(s.b, cat, list) {
+			if !Owned(s.b, cat, nil, list) {
 				t.Error("Owned = false, want true")
 			}
 		})
 	}
 }
 
+// TestFieldsGatedTargets pins that a target gated by Only or When is written only while its gate holds, so the keys
+// resources.profile custom or an unchosen infra mode leaves to the user are rows and free for Add a key.
+func TestFieldsGatedTargets(t *testing.T) {
+	all, cat := fixture(t)
+	s := all[dscChart]
+	tests := []struct {
+		name, answer, value, feature, path string
+		written                            bool
+	}{
+		{"resources custom", "resources.profile", "custom", "identity.issuer", "keycloak.resources", false},
+		{"resources production", "resources.profile", "production", "identity.issuer", "keycloak.resources", true},
+		{"postgres bundled", "infra.postgres.mode", "bundled", "data.scorpio", "scorpio.db.dbhost", false},
+		{"postgres external", "infra.postgres.mode", "external", "data.scorpio", "scorpio.db.dbhost", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			answers := map[string]any{tt.answer: tt.value}
+			p := mustPath(t, tt.path)
+			if got := Owned(s.b, cat, answers, p); got != tt.written {
+				t.Errorf("Owned = %v, want %v", got, tt.written)
+			}
+			rows := rowsByPath(t, s, cat, tt.feature, answers)
+			hasRow := slices.ContainsFunc(slices.Collect(maps.Keys(rows)), func(r string) bool { return overlaps(mustPath(t, r), p) })
+			if hasRow == tt.written {
+				t.Errorf("row at or below %s = %v, want %v", tt.path, hasRow, !tt.written)
+			}
+			if n, err := Count(s.b, cat, s.chart, tt.feature, answers); err != nil || n != len(rows) {
+				t.Errorf("Count = %d, %v, want %d", n, err, len(rows))
+			}
+		})
+	}
+}
+
+// TestFieldsGuardJudgesRows pins that the guard refuses a row, never a mapping walked through: the marketplace's
+// token mapping keeps its enabled row.
+func TestFieldsGuardJudgesRows(t *testing.T) {
+	all, cat := fixture(t)
+	s := all[dscChart]
+	rows := rowsByPath(t, s, cat, "market.local", nil)
+	var found []string
+	for p, f := range rows {
+		if strings.HasSuffix(p, ".token.enabled") && f.Type == TypeBoolean {
+			found = append(found, p)
+		}
+	}
+	if len(found) == 0 {
+		t.Error("no token.enabled row below the marketplace")
+	}
+	for _, p := range found {
+		if !s.b.Guard().Refuses(mustPath(t, strings.TrimSuffix(p, ".enabled"))) {
+			t.Errorf("%s: the guard does not refuse its parent, so the row proves nothing", p)
+		}
+	}
+}
+
 func TestFieldsOtherFeatureKeys(t *testing.T) {
 	all, cat := fixture(t)
-	if rows := rowsByPath(t, all[taChart], cat, "ta.registry"); len(rows) == 0 {
+	if rows := rowsByPath(t, all[taChart], cat, "ta.registry", nil); len(rows) == 0 {
 		t.Fatal("ta.registry lists no rows")
 	} else {
 		for p := range rows {
@@ -164,14 +221,14 @@ func TestFieldsNeverWrittenOrSecret(t *testing.T) {
 	for _, f := range cat.Features {
 		s := all[f.Chart]
 		t.Run(f.ID, func(t *testing.T) {
-			rows := rowsByPath(t, s, cat, f.ID)
-			n, err := Count(s.b, cat, s.chart, f.ID)
+			rows := rowsByPath(t, s, cat, f.ID, nil)
+			n, err := Count(s.b, cat, s.chart, f.ID, nil)
 			if err != nil || n != len(rows) {
 				t.Errorf("Count = %d, %v, want %d", n, err, len(rows))
 			}
 			for path := range rows {
 				p := mustPath(t, path)
-				if Owned(s.b, cat, p) {
+				if Owned(s.b, cat, nil, p) {
 					t.Errorf("row %s is a written path", path)
 				}
 				if s.b.Guard().Refuses(p) {
@@ -201,7 +258,7 @@ func TestOwned(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Owned(b, cat, tt.path); got != tt.want {
+			if got := Owned(b, cat, nil, tt.path); got != tt.want {
 				t.Errorf("Owned(%s) = %v, want %v", tt.path, got, tt.want)
 			}
 		})
@@ -216,7 +273,7 @@ func TestFieldsOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields, err := Fields(s.b, cat, s.chart, "data.scorpio", render.NewValues(render.Tree{}, l.Result()), l)
+	fields, err := Fields(s.b, cat, s.chart, "data.scorpio", nil, render.NewValues(render.Tree{}, l.Result()), l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +289,7 @@ func TestFieldsOrigin(t *testing.T) {
 func TestFieldsUnknownFeature(t *testing.T) {
 	all, cat := fixture(t)
 	s := all[taChart]
-	if _, err := Fields(s.b, cat, s.chart, "data.scorpio", render.Values{}, overrides.Empty(s.b.Guard())); !errors.Is(err, ErrUnknownFeature) {
+	if _, err := Fields(s.b, cat, s.chart, "data.scorpio", nil, render.Values{}, overrides.Empty(s.b.Guard())); !errors.Is(err, ErrUnknownFeature) {
 		t.Errorf("err = %v, want ErrUnknownFeature", err)
 	}
 }
@@ -251,6 +308,7 @@ func TestVisitSchema(t *testing.T) {
 	const schema = `{"properties": {"app": {"type": "object", "properties": {
   "mode": {"type": "string", "enum": ["fast", "safe"], "default": "fast", "description": "the mode"},
   "replicas": {"type": ["integer", "null"]},
+  "image": {"type": "string", "description": "the image to run.\nUsually a digest.\n\nBoth sources can be  used."},
   "closed": {"type": "object", "additionalProperties": false},
   "labels": {"type": "object", "additionalProperties": true}
 }}}}`
@@ -278,6 +336,7 @@ func TestVisitSchema(t *testing.T) {
 		{"app.mode", Field{Type: TypeString, Enum: []any{"fast", "safe"}, Default: "fast", Description: "the mode"}},
 		{"app.replicas", Field{Type: TypeInteger, Description: "replicas, empty for the default"}},
 		{"app.labels", Field{Type: TypeObject}},
+		{"app.image", Field{Type: TypeString, Description: "the image to run. Usually a digest. Both sources can be used."}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

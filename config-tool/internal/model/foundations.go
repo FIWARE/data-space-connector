@@ -468,6 +468,12 @@ func (t CompiledTarget) unconditional() bool {
 	return len(t.When) == 0 && t.Only == "" && !t.Replaces && t.Element == nil && t.Each == nil
 }
 
+// Holds reports whether t's When and Only hold over the resolved answers; owner is the id of the foundation that
+// writes t. A target without either always holds.
+func (t CompiledTarget) Holds(owner string, answers map[string]any) bool {
+	return !slices.ContainsFunc(t.conditions(owner), func(c TargetCondition) bool { return !c.Holds(answers) })
+}
+
 // conditions are t's When plus its Only, a condition on owner, the id of the foundation that writes it.
 func (t CompiledTarget) conditions(owner string) []TargetCondition {
 	cs := slices.Clone(t.When)

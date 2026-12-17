@@ -91,9 +91,10 @@ type Field struct {
 }
 
 // Fields lists the Advanced rows of feature, a feature of cat for b's chart, read from chart (an embedded chart
-// copy, model.ChartCopy). v and l give each row's value and origin.
-func Fields(b, cat model.Bundle, chart fs.FS, feature string, v render.Values, l overrides.Layer) ([]Field, error) {
-	rows, err := rowsOf(b, cat, chart, feature)
+// copy, model.ChartCopy). answers are the resolved answers (render.Answers), which decide the gated targets the tool
+// writes; v and l give each row's value and origin.
+func Fields(b, cat model.Bundle, chart fs.FS, feature string, answers map[string]any, v render.Values, l overrides.Layer) ([]Field, error) {
+	rows, err := rowsOf(b, cat, chart, feature, answers)
 	if err != nil {
 		return nil, err
 	}
@@ -123,23 +124,28 @@ func Fields(b, cat model.Bundle, chart fs.FS, feature string, v render.Values, l
 }
 
 // Count is the number of rows Fields lists for feature, for the collapsed "Advanced (N chart keys)" summary.
-func Count(b, cat model.Bundle, chart fs.FS, feature string) (int, error) {
-	rows, err := rowsOf(b, cat, chart, feature)
+func Count(b, cat model.Bundle, chart fs.FS, feature string, answers map[string]any) (int, error) {
+	rows, err := rowsOf(b, cat, chart, feature, answers)
 	return len(rows), err
 }
 
 // Owned reports whether the chart path p equals, lies below or is an ancestor of a path the tool writes for b's chart:
 // a target of any foundation or feature question, a feature render of cat, or a list the render composes. A hand
 // edit there would pin the tool's value (or the whole list), so Advanced refuses it.
-func Owned(b, cat model.Bundle, p roundtrip.Path) bool {
-	return slices.ContainsFunc(writtenPaths(b, cat), func(w roundtrip.Path) bool { return overlaps(w, p) })
+func Owned(b, cat model.Bundle, answers map[string]any, p roundtrip.Path) bool {
+	return slices.ContainsFunc(writtenPaths(b, cat, answers), func(w roundtrip.Path) bool { return overlaps(w, p) })
 }
 
-// writtenPaths are the paths the tool writes for b's chart; element and each targets name their list's path.
-func writtenPaths(b, cat model.Bundle) []roundtrip.Path {
+// writtenPaths are the paths the tool writes for b's chart under answers; element and each targets name their list's
+// path. A target gated by Only or When counts only while its gate holds: resources.profile custom or an unchosen
+// infra mode leaves those keys to the user (ADR 0034, 0036).
+func writtenPaths(b, cat model.Bundle, answers map[string]any) []roundtrip.Path {
 	var out []roundtrip.Path
 	for _, f := range b.CompiledFoundations() {
 		for _, t := range f.Targets {
+			if !t.Holds(f.ID, answers) {
+				continue
+			}
 			out = append(out, t.Path)
 			if t.Block != nil {
 				out = append(out, t.Block)
@@ -198,7 +204,7 @@ type scope struct {
 	rows    []row
 }
 
-func rowsOf(b, cat model.Bundle, chart fs.FS, feature string) ([]row, error) {
+func rowsOf(b, cat model.Bundle, chart fs.FS, feature string, answers map[string]any) ([]row, error) {
 	owner := slices.IndexFunc(cat.Features, func(f model.Feature) bool { return f.ID == feature && f.Chart == b.Chart })
 	if owner < 0 {
 		return nil, fmt.Errorf("%w: %s for chart %s", ErrUnknownFeature, feature, b.Chart)
@@ -207,7 +213,7 @@ func rowsOf(b, cat model.Bundle, chart fs.FS, feature string) ([]row, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &scope{guard: b.Guard(), owner: owner, written: writtenPaths(b, cat), schema: schema}
+	s := &scope{guard: b.Guard(), owner: owner, written: writtenPaths(b, cat, answers), schema: schema}
 	for i, f := range cat.Features {
 		if f.Chart != b.Chart {
 			continue
@@ -328,8 +334,12 @@ func (s *scope) container(p roundtrip.Path, t Type, src Source, sch map[string]a
 	}
 }
 
-// add records the row at p.
+// add records the row at p unless the override guard refuses p. The guard judges a row, never a mapping walked
+// through, so a non-secret leaf below a mapping named like a secret key (token.enabled) stays.
 func (s *scope) add(p roundtrip.Path, t Type, src Source, sch map[string]any, val *yaml.Node, comment string) {
+	if s.guard.Refuses(p) {
+		return
+	}
 	f := Field{Path: p.String(), Type: t, Source: src, Description: describe(comment)}
 	if val != nil {
 		var v any
@@ -347,14 +357,14 @@ func (s *scope) add(p roundtrip.Path, t Type, src Source, sch map[string]any, va
 			}
 		}
 		if d, ok := sch[keyDescription].(string); ok && strings.TrimSpace(d) != "" {
-			f.Description = describe(d)
+			f.Description = flatten(d)
 		}
 	}
 	s.rows = append(s.rows, row{path: p, field: f})
 }
 
-// dropped reports whether p is written by the tool or lies below a written path, belongs to another feature's
-// narrower (or earlier equal) keys entry, or is a key the override guard refuses.
+// dropped reports whether p is written by the tool or lies below a written path, or belongs to another feature's
+// narrower (or earlier equal) keys entry.
 func (s *scope) dropped(p roundtrip.Path) bool {
 	if slices.ContainsFunc(s.written, func(w roundtrip.Path) bool { return hasPrefix(p, w) }) {
 		return true
@@ -365,7 +375,7 @@ func (s *scope) dropped(p roundtrip.Path) bool {
 			claim = i
 		}
 	}
-	return claim < 0 || s.keys[claim].owner != s.owner || s.guard.Refuses(p)
+	return claim < 0 || s.keys[claim].owner != s.owner
 }
 
 // holdsClaim reports whether a written path, or another feature's keys entry, lies strictly below p.
@@ -427,8 +437,8 @@ func resolve(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// describe turns a comment block into one line: its last paragraph, without comment marks, helm-docs markers and
-// @schema blocks.
+// describe turns a values.yaml comment block into one line: its last paragraph, without comment marks, helm-docs
+// markers and @schema blocks.
 func describe(comment string) string {
 	if i := strings.LastIndex(comment, paragraphSep); i >= 0 {
 		comment = comment[i+len(paragraphSep):]
@@ -447,6 +457,11 @@ func describe(comment string) string {
 		words = append(words, strings.TrimPrefix(line, helmDocsMark))
 	}
 	return strings.Join(words, descJoin)
+}
+
+// flatten turns a schema description into one line, keeping every paragraph.
+func flatten(desc string) string {
+	return strings.Join(strings.Fields(desc), descJoin)
 }
 
 // schemaTypes are the non-null types a schema node names.
