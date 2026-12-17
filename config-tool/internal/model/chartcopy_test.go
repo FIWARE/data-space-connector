@@ -30,7 +30,7 @@ func TestChartCopiesInSync(t *testing.T) {
 			t.Fatal(err)
 		}
 		dir := chartsDir + b.Chart
-		for _, name := range []string{ChartSchemaFile, ChartValuesFile} {
+		for _, name := range []string{ChartSchemaFile, ChartValuesFile, chartFile} {
 			t.Run(b.Version+"/"+name, func(t *testing.T) {
 				want, wantErr := os.ReadFile(dir + "/" + name)
 				have, haveErr := fs.ReadFile(copied, name)
@@ -58,6 +58,25 @@ func TestChartCopiesInSync(t *testing.T) {
 			}
 			if v := strings.TrimSpace(string(have)); v != string(m[1]) {
 				t.Errorf("model/%s/chart/%s = %q, charts/%s is %s; %s", b.Version, ChartVersionFile, v, b.Chart, m[1], chartSyncHint)
+			}
+		})
+	}
+}
+
+// TestReadChartKeysOnChartCopy pins that each embedded chart copy carries what ReadChartKeys needs at runtime.
+func TestReadChartKeysOnChartCopy(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range got {
+		t.Run(b.Version, func(t *testing.T) {
+			copied, err := ChartCopy(bundles.FS, b.Version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadChartKeys(copied); err != nil {
+				t.Errorf("model/%s/chart: %v; %s", b.Version, err, chartSyncHint)
 			}
 		})
 	}

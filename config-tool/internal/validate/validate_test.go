@@ -22,12 +22,13 @@ const (
 	trustAnchorChart = "trust-anchor"
 	// fixtureVersion is the VERSION of the fixture chart.
 	fixtureVersion = "0.0.1"
-	// fixtureSchema has what the shipped schema lacks: an enum and required keys.
+	// fixtureSchema has what the shipped schema lacks: an enum, required keys and a plain string key.
 	fixtureSchema = `{"$schema": "http://json-schema.org/draft-07/schema#", "additionalProperties": false, "properties": {
 		"mode": {"type": "string", "enum": ["a", "b"]},
+		"name": {"type": "string"}, "flag": {"type": "boolean"},
 		"b": {"type": "object", "required": ["x"], "properties": {"x": {"type": "string"}, "y": {"type": "integer"}}},
 		"open": {"type": "object", "additionalProperties": true},
-		"list": {"type": "array", "items": {"type": "object", "properties": {"n": {"type": "integer"}}}}}}`
+		"list": {"type": "array", "items": {"type": "object", "properties": {"count": {"type": "integer"}}}}}}`
 	fixtureValues = "mode: a\nb:\n  x: v\n"
 )
 
@@ -57,6 +58,16 @@ func chartCopy(t *testing.T, chart string) fs.FS {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// mustDecode decodes YAML text as Helm does.
+func mustDecode(t *testing.T, text string) any {
+	t.Helper()
+	v, err := validate.Decode([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 // mustPath parses a path literal.
@@ -121,8 +132,13 @@ func TestValuesErrors(t *testing.T) {
 			want: []validate.Error{{Path: "identityhub.replicaCount", Line: 5}}},
 		{name: "open subchart key", src: "keycloak:\n  anything: [1, 2]\n"},
 		{name: "enum outside its set", fixed: true, src: "mode: c\n", want: []validate.Error{{Path: "mode", Line: 1}}},
-		{name: "list element", fixed: true, src: "list:\n  - n: 1\n  - n: two\n",
-			want: []validate.Error{{Path: "list[1].n", Line: 3}}},
+		{name: "list element", fixed: true, src: "list:\n  - count: 1\n  - count: two\n",
+			want: []validate.Error{{Path: "list[1].count", Line: 3}}},
+		// Helm reads values with YAML 1.1 rules, where an unquoted yes/on/off is a boolean.
+		{name: "YAML 1.1 yes is a boolean", src: "identityhub:\n  enabled: yes\n"},
+		{name: "YAML 1.1 off is a boolean", fixed: true, src: "flag: off\n"},
+		{name: "YAML 1.1 on is not a string", fixed: true, src: "name: on\n", want: []validate.Error{{Path: "name", Line: 1}}},
+		{name: "quoted on is a string", fixed: true, src: "name: 'on'\n"},
 		{name: "null deletes a default", fixed: true, src: "mode: null\nb: null\n"},
 		{name: "defaults fill a required key", fixed: true, src: "b:\n  y: 1\n"},
 		{name: "null deletes a required key", fixed: true, src: "b:\n  x: null\n",
@@ -184,7 +200,9 @@ func TestField(t *testing.T) {
 		{name: "below an open subchart key", chart: dsc, path: "keycloak.anything.deep", value: "x", ok: true},
 		{name: "enum", chart: fixtureChart, path: "mode", value: "b", ok: true},
 		{name: "enum outside its set", chart: fixtureChart, path: "mode", value: "c"},
-		{name: "list element", chart: fixtureChart, path: "list[0].n", value: "x"},
+		{name: "list element", chart: fixtureChart, path: "list[0].count", value: "x"},
+		{name: "a decoded string keeps its type", chart: fixtureChart, path: "flag", value: "yes"},
+		{name: "a value read with Decode", chart: fixtureChart, path: "flag", value: mustDecode(t, "yes"), ok: true},
 		{name: "defaults fill a required key", chart: fixtureChart, path: "b", value: map[string]any{"y": 1}, ok: true},
 		{name: "null deletes a required key", chart: fixtureChart, path: "b", value: map[string]any{"x": nil}},
 		{name: "mapping of the wrong type", chart: fixtureChart, path: "b", value: map[string]any{"y": "one"}},

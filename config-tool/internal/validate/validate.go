@@ -92,17 +92,12 @@ func Values(chartFS fs.FS, composed []byte, root roundtrip.Path) (Result, error)
 	if err != nil {
 		return res, err
 	}
-	values, err := doc.Value(root)
-	switch {
-	case errors.Is(err, roundtrip.ErrNotFound):
-		values = nil
-	case err != nil:
-		return res, err
-	}
-	inst, err := instance(coalesce(values, c.defaults))
+	// Decoded again, not through doc, so scalars resolve as Helm resolves them (YAML 1.1), not as yaml.v3 does.
+	all, err := Decode(composed)
 	if err != nil {
 		return res, err
 	}
+	inst := coalesce(at(all, root), c.defaults)
 	for _, e := range violations(c.root, inst) {
 		e.Line = doc.KeyLine(append(slices.Clip(root), e.path...))
 		res.Errors = append(res.Errors, e.Error)
@@ -110,8 +105,8 @@ func Values(chartFS fs.FS, composed []byte, root roundtrip.Path) (Result, error)
 	return res, nil
 }
 
-// Field validates one value at the values path p against the sub-schema there, coalesced over the chart default at p
-// as Values does, so a nil value (Helm's delete) passes. It returns an Error, or nil when the schema does not describe
+// Field validates one decoded value at the values path p against the sub-schema there, coalesced over the chart default
+// at p as Values does, so a nil value (Helm's delete) passes. Decode YAML text the user typed with Decode first. It returns an Error, or nil when the schema does not describe
 // p (below an open subchart key, or a chart without a schema).
 func Field(chartFS fs.FS, p roundtrip.Path, value any) error {
 	c, err := load(chartFS)
@@ -128,10 +123,11 @@ func Field(chartFS fs.FS, p roundtrip.Path, value any) error {
 	if err != nil {
 		return err
 	}
-	inst, err := instance(coalesce(value, defaultAt(c.defaults, p)))
+	v, err := instance(value)
 	if err != nil {
 		return err
 	}
+	inst := coalesce(v, at(c.defaults, p))
 	vs := violations(sch, inst)
 	if len(vs) == 0 {
 		return nil
@@ -177,8 +173,8 @@ func (c *chart) pointer(p roundtrip.Path) (ptr string, open bool, err error) {
 	return b.String(), false, nil
 }
 
-// defaultAt is the chart default at p, or nil when values.yaml has none there.
-func defaultAt(defaults any, p roundtrip.Path) any {
+// at is the value at p in a decoded tree, or nil when the tree has none there.
+func at(defaults any, p roundtrip.Path) any {
 	for _, s := range p {
 		if i, isIndex := s.Index(); isIndex {
 			list, _ := defaults.([]any)
@@ -241,11 +237,7 @@ func compile(schema, values []byte) (*chart, error) {
 	if c.root, err = c.compiler.Compile(schemaURL); err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
-	d, err := roundtrip.Parse(values)
-	if err != nil {
-		return nil, fmt.Errorf("validate: %s: %w", model.ChartValuesFile, err)
-	}
-	if c.defaults, err = d.Value(nil); err != nil {
+	if c.defaults, err = Decode(values); err != nil {
 		return nil, fmt.Errorf("validate: %s: %w", model.ChartValuesFile, err)
 	}
 	return c, nil
@@ -281,17 +273,24 @@ func coalesce(over, base any) any {
 	return out
 }
 
-// instance converts a YAML-decoded value into the JSON form the validator takes, through sigs.k8s.io/yaml as Helm does.
+// Decode reads YAML text as Helm reads a values file, through sigs.k8s.io/yaml with YAML 1.1 scalars (an unquoted
+// yes/on/off is a boolean), into the JSON form the validator takes.
+func Decode(text []byte) (any, error) {
+	j, err := sigsyaml.YAMLToJSON(text)
+	if err != nil {
+		return nil, fmt.Errorf("validate: %w", err)
+	}
+	return jsonschema.UnmarshalJSON(bytes.NewReader(j))
+}
+
+// instance converts a Go value into the JSON form the validator takes; yaml.v3 quotes a string that YAML 1.1 would
+// read as another type, so the value keeps its Go type.
 func instance(v any) (any, error) {
 	y, err := yaml.Marshal(v)
 	if err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
-	j, err := sigsyaml.YAMLToJSON(y)
-	if err != nil {
-		return nil, fmt.Errorf("validate: %w", err)
-	}
-	return jsonschema.UnmarshalJSON(bytes.NewReader(j))
+	return Decode(y)
 }
 
 // violation is an Error with its path still split, relative to the validated value.

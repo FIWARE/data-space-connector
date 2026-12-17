@@ -31,8 +31,8 @@ EXE          := $(if $(filter windows,$(HOST_GOOS)),.exe,)
 TRIAL_RELEASES := trust-anchor provider consumer
 # <bundle version>:<chart> pairs; each bundle validates against a copy of its chart at HEAD, not of that chart version (ADR 0047).
 CHART_COPIES := 10.16.0:data-space-connector 1.3.6:trust-anchor
-# The files chart-sync copies when the chart has them; trust-anchor ships no schema.
-CHART_FILES  := values.schema.json values.yaml
+# The files chart-sync copies when the chart has them; trust-anchor ships no schema. Chart.yaml lets ReadChartKeys read a copy.
+CHART_FILES  := values.schema.json values.yaml Chart.yaml
 
 .PHONY: ui build build-window cross test lint trial-sync chart-sync
 

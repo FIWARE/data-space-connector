@@ -14,7 +14,8 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// Files of a chart directory that ReadChartKeys reads; a bundle's embedded chart copy has the first two.
+// Files of a chart directory that ReadChartKeys reads; a bundle's embedded chart copy has them all (no schema for
+// trust-anchor).
 const (
 	ChartSchemaFile = "values.schema.json"
 	ChartValuesFile = "values.yaml"

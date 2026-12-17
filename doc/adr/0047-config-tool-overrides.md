@@ -129,10 +129,13 @@ A page lists the leaves under its feature's `keys`, minus:
 
 ### 7. A schema per bundle, validated coalesced
 
-- The `values.schema.json` and `values.yaml` of the chart a bundle targets are embedded as `model/<v>/chart/`, synced by
-  `make chart-sync`, and a Go test fails when they differ from `charts/<chart>/`. The directory is named after the
-  *bundle* version, but its files are the chart at HEAD; `make chart-sync` writes the copied `Chart.yaml`'s `version:`
-  to `chart/VERSION`, the only chart version the embedded schema stands for. Trust-anchor ships `values.yaml` only.
+- The `values.schema.json`, `values.yaml` and `Chart.yaml` of the chart a bundle targets are embedded as
+  `model/<v>/chart/`, synced by `make chart-sync`, and a Go test fails when they differ from `charts/<chart>/`.
+  `Chart.yaml` lets `model.ReadChartKeys` read the copy at runtime. The directory is named after the *bundle* version,
+  but its files are the chart at HEAD; `make chart-sync` writes the copied `Chart.yaml`'s `version:` to `chart/VERSION`,
+  the only chart version the embedded schema stands for. Trust-anchor ships no schema.
+- Values are decoded as Helm reads them, through `sigs.k8s.io/yaml` with YAML 1.1 scalars (an unquoted `yes`/`on`/`off`
+  is a boolean), never through the yaml.v3 node tree, so a verdict never differs from Helm's.
 - **The header's `chartVersion` keeps its one meaning: a bundle version.** `load.chooseBundle` matches it against the
   bundle versions and [ADR 0024](0024-config-tool-load-classification.md) back-derives it into `target.chartVersion`.
   The field name is kept for compatibility, and no code compares it with `chart/VERSION`.
