@@ -157,6 +157,33 @@ describe('Expert', () => {
     await waitFor(() => expect(diagnosticLines(view)).toEqual([line]))
   })
 
+  it('keeps a diagnostic on its shifted line through a refused save', async () => {
+    const line = 4
+    const inserted = 'a: 1\nb: 2\nc: 3\n'
+    const shift = inserted.split('\n').length - 1
+    renderExpert({
+      expert: () => ({
+        ...FILE,
+        findings: [{ rule: 'schema', severity: 'error', stage: StageId.Review, field: 'overrides.keycloak.replicas', message: 'expected string', doc: '', line }],
+      }),
+      saveExpert: () => ({ status: HTTP_UNPROCESSABLE, body: { path: 'a', reason: RefusalReason.SecretKey, message: 'refused' } }),
+    })
+    const view = await editorView()
+    await waitFor(() => expect(diagnosticLines(view)).toEqual([line]))
+    view.dispatch({ changes: { from: 0, insert: inserted } })
+    await userEvent.click(screen.getByRole('button', { name: SAVE_LABEL }))
+    await screen.findByRole('alert')
+    expect(diagnosticLines(view)).toEqual([line + shift])
+  })
+
+  it('retries a failed compose', async () => {
+    let tries = 0
+    renderExpert({ expert: () => (++tries === 1 ? HTTP_UNPROCESSABLE : FILE) })
+    await userEvent.click(await screen.findByRole('button', { name: RELOAD_LABEL }))
+    expect((await editorView()).state.sliceDoc()).toBe(COMPOSED)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('validates the current text and marks the reported lines', async () => {
     const line = 2
     let posted = ''

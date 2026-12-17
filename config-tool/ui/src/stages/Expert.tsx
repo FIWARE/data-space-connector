@@ -1,5 +1,5 @@
 /** The Expert view: outside the journey, it covers the current stage until the next stage jump. */
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchExpert, isStale, saveExpert, validateText, type ExpertSave, type ExpertText } from '../api/expert'
 import { refusalOf, replacesLayer } from '../api/overrides'
 import { toProfile } from '../api/profile'
@@ -151,16 +151,31 @@ function ExpertEditor() {
     }
   }
 
+  function reload() {
+    setStale(false)
+    setLoadError(undefined)
+    setValidated(undefined)
+    setReloads((n) => n + 1)
+  }
+
   const file = opened?.file
-  const lineCount = file ? file.text.split(lineSeparator(file.text)).length : 0
-  const placed = file ? lineMarks(file.findings, lineCount) : { marks: [], unplaced: [] }
+  // The marks' lines belong to the opened text; CodeMirror maps them through edits, so they must change only when
+  // another file opens, or a re-render (busy, refusal) would put them back on their opened lines.
+  const { owned, placed } = useMemo(() => {
+    if (!file) return { owned: [], placed: { marks: [], unplaced: [] } }
+    const lineCount = file.text.split(lineSeparator(file.text)).length
+    return { owned: ownedLines(file.owned, lineCount), placed: lineMarks(file.findings, lineCount) }
+  }, [file])
   return (
     <div className="panel">
       <h3>{EDITOR_HEADING}</h3>
       <p className="hint">{EDITOR_HINT}</p>
       {loadError && (
         <p className="field-error" role="alert">
-          {loadErrorText(loadError)}
+          {loadErrorText(loadError)}{' '}
+          <button type="button" className="link" onClick={reload}>
+            {RELOAD_LABEL}
+          </button>
         </p>
       )}
       {!file && !loadError && <p className="hint">{LOADING_TEXT}</p>}
@@ -170,7 +185,7 @@ function ExpertEditor() {
             <YamlEditor
               key={opened.revision}
               initial={file.text}
-              owned={ownedLines(file.owned, lineCount)}
+              owned={owned}
               marks={validated?.marks ?? placed.marks}
               label={EDITOR_LABEL}
               onChange={(text) => (draft.current = text)}
@@ -198,12 +213,7 @@ function ExpertEditor() {
           <button
             type="button"
             className="link"
-            onClick={() => {
-              setStale(false)
-              setLoadError(undefined)
-              setValidated(undefined)
-              setReloads((n) => n + 1)
-            }}
+            onClick={reload}
           >
             {RELOAD_LABEL}
           </button>
