@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Finding } from '../api/render'
 import { StageId } from '../state/stageIds'
-import { lineMarks, ownedLines } from './expertMarks'
+import { findingMessage, lineMarks, ownedLines } from './expertMarks'
 import { lineSeparator, nothingChanged, validateSummary } from './expertText'
 
 const LINES = 5
@@ -24,6 +24,15 @@ describe('lineMarks', () => {
     const { marks, unplaced } = lineMarks([inside, finding(undefined, 'no line'), finding(LINES + 1)], LINES)
     expect(marks).toEqual([{ line: 2, severity: 'error', message: inside.message }])
     expect(unplaced.map((f) => f.message)).toEqual(['no line', `at ${LINES + 1}`])
+  })
+})
+
+describe('findingMessage', () => {
+  it.each([
+    ['a schema field', 'overrides.keycloak.replicas', 'keycloak.replicas: m'],
+    ['a field without the prefix', 'answers.domain.base', 'answers.domain.base: m'],
+  ])('prefixes the message with the key of %s', (_, field, want) => {
+    expect(findingMessage({ field, message: 'm' })).toBe(want)
   })
 })
 

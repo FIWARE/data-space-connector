@@ -8,7 +8,7 @@ import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { useStore } from '../state/context'
 import { carriedOverCount } from '../state/report'
 import { refusalText, REPLACE_CANCEL, REPLACE_CONFIRM, REPLACE_TEXT, REPLACE_TITLE } from './advancedText'
-import { lineMarks, ownedLines, type LineMark } from './expertMarks'
+import { findingMessage, keyedMessage, lineMarks, ownedLines, type LineMark } from './expertMarks'
 import {
   EDITOR_HEADING,
   EDITOR_HINT,
@@ -143,7 +143,7 @@ function ExpertEditor() {
       const result = await validateText(text, chart, chartVersion, root)
       // An error on a key the text does not hold (a chart default) has line 0, so it is listed instead of marked.
       const { marks, unplaced } = lineMarks(
-        result.errors.map((e) => ({ line: e.line, severity: SCHEMA_SEVERITY, message: `${e.path}: ${e.message}` })),
+        result.errors.map((e) => ({ line: e.line, severity: SCHEMA_SEVERITY, message: keyedMessage(e.path, e.message) })),
         text.split(lineSeparator(text)).length,
       )
       setValidated({ summary: validateSummary(result.schemaVersion, result.errors.length, unplaced.length), marks, unplaced })
@@ -209,7 +209,12 @@ function ExpertEditor() {
           )}
           {validated
             ? validated.unplaced.length > 0 && <FindingList heading={UNPLACED_HEADING} findings={validated.unplaced} />
-            : placed.unplaced.length > 0 && <FindingList heading={UNPLACED_HEADING} findings={placed.unplaced} />}
+            : placed.unplaced.length > 0 && (
+                <FindingList
+                  heading={UNPLACED_HEADING}
+                  findings={placed.unplaced.map((f) => ({ message: findingMessage(f) }))}
+                />
+              )}
         </>
       )}
       {stale && (

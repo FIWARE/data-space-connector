@@ -9,6 +9,20 @@ export interface LineMark {
   message: string
 }
 
+/** The field prefix of a schema finding (Go `overrides.FieldPrefix`); the rest of the field is the key's path. */
+export const SCHEMA_FIELD_PREFIX = 'overrides.'
+
+/** A finding's message prefixed with its key, for a list where no editor line shows which key it concerns. */
+export function keyedMessage(path: string, message: string): string {
+  return `${path}: ${message}`
+}
+
+/** keyedMessage for a schema finding, whose path sits in its field after SCHEMA_FIELD_PREFIX. */
+export function findingMessage(f: Pick<Finding, 'field' | 'message'>): string {
+  const path = f.field.startsWith(SCHEMA_FIELD_PREFIX) ? f.field.slice(SCHEMA_FIELD_PREFIX.length) : f.field
+  return keyedMessage(path, f.message)
+}
+
 /** The distinct, sorted 1-based lines of owned that lie in a text of lineCount lines. */
 export function ownedLines(owned: readonly OwnedLine[], lineCount: number): number[] {
   return [...new Set(owned.map((o) => o.line))].filter((line) => line >= 1 && line <= lineCount).sort((a, b) => a - b)

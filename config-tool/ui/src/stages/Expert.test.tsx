@@ -24,6 +24,7 @@ import {
   RERENDERED_HEADING,
   SAVE_LABEL,
   STALE_TEXT,
+  UNPLACED_HEADING,
   VALIDATE_LABEL,
   validateSummary,
 } from './expertText'
@@ -155,6 +156,24 @@ describe('Expert', () => {
     })
     const view = await editorView()
     await waitFor(() => expect(diagnosticLines(view)).toEqual([line]))
+  })
+
+  it.each([
+    ['line 0', 0],
+    ['no line', undefined],
+  ])('lists a schema finding with %s under its key', async (_, line) => {
+    const path = 'keycloak.replicas'
+    const message = 'expected boolean'
+    renderExpert({
+      expert: () => ({
+        ...FILE,
+        findings: [{ rule: 'schema', severity: 'error', stage: StageId.Review, field: `overrides.${path}`, message, doc: '', line }],
+      }),
+    })
+    const view = await editorView()
+    expect(await screen.findByRole('heading', { level: 4, name: UNPLACED_HEADING })).toBeInTheDocument()
+    expect(screen.getByText(`${path}: ${message}`)).toBeInTheDocument()
+    expect(diagnosticLines(view)).toEqual([])
   })
 
   it('keeps a diagnostic on its shifted line through a refused save', async () => {
