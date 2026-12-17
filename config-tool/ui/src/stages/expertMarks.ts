@@ -17,10 +17,14 @@ export function keyedMessage(path: string, message: string): string {
   return `${path}: ${message}`
 }
 
+/** The key path of a schema finding's field; undefined for any other finding. */
+export function schemaPath(field: string): string | undefined {
+  return field.startsWith(SCHEMA_FIELD_PREFIX) ? field.slice(SCHEMA_FIELD_PREFIX.length) : undefined
+}
+
 /** keyedMessage for a schema finding, whose path sits in its field after SCHEMA_FIELD_PREFIX. */
 export function findingMessage(f: Pick<Finding, 'field' | 'message'>): string {
-  const path = f.field.startsWith(SCHEMA_FIELD_PREFIX) ? f.field.slice(SCHEMA_FIELD_PREFIX.length) : f.field
-  return keyedMessage(path, f.message)
+  return keyedMessage(schemaPath(f.field) ?? f.field, f.message)
 }
 
 /** The distinct, sorted 1-based lines of owned that lie in a text of lineCount lines. */

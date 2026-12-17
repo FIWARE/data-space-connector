@@ -13,9 +13,11 @@ import { FeatureConfiguration } from './FeatureConfiguration'
 import { Findings } from './Findings'
 import { Pins, RetiredElements } from './Pins'
 import { Placeholder } from './Placeholder'
+import { ReviewOverrides } from './ReviewOverrides'
 import { RoleChanges } from './RoleChanges'
 import { TirCheckSummary } from './TirCheck'
 import { TrialReview } from './TrialReview'
+import { useHandGuard } from './useHandGuard'
 import { useReviewRender } from './useReviewRender'
 
 /** What Review shows without a loaded file. */
@@ -45,8 +47,10 @@ function rootName(root: string): string {
  *  The in-flight flag lives in the store, so only one re-read runs and server and UI apply them in one order. */
 function RootPicker({ report, file }: { report: LoadReport; file?: File }) {
   const { state, dispatch } = useStore()
-  const busy = state.rereading
   const [error, setError] = useState<string>()
+  // A re-read is a load, so it replaces the layer and its hand overrides too.
+  const { guard, dialog, checking } = useHandGuard()
+  const busy = state.rereading || checking
   const roots = [...new Set([report.root, ...report.rootCandidates, ''])]
   const how = report.rootFrom === RootSource.Detected ? 'detected' : 'as chosen'
 
@@ -71,7 +75,10 @@ function RootPicker({ report, file }: { report: LoadReport; file?: File }) {
       {file && roots.length > 1 && (
         <label>
           {ROOT_LABEL}{' '}
-          <select value={report.root} disabled={busy} aria-busy={busy} onChange={(event) => void reread(event.target.value)}>
+          <select value={report.root} disabled={busy} aria-busy={busy} onChange={(event) => {
+              const root = event.target.value
+              void guard(() => void reread(root))
+            }}>
             {roots.map((root) => (
               <option key={root} value={root}>
                 {rootName(root)}
@@ -85,6 +92,7 @@ function RootPicker({ report, file }: { report: LoadReport; file?: File }) {
           {error}
         </p>
       )}
+      {dialog}
     </div>
   )
 }
@@ -191,7 +199,7 @@ function Answers({ report }: { report: LoadReport }) {
   )
 }
 
-/** The sections read from one render of the answers: findings, which never block, and hand-set answers. */
+/** The sections read from one render of the answers: findings, hand-set answers, retired elements, then the overrides layer. */
 function Rendered() {
   const { result, error } = useReviewRender()
   return (
@@ -199,6 +207,7 @@ function Rendered() {
       <Findings findings={result?.findings ?? []} />
       <Pins pins={result?.pins ?? []} error={error} />
       <RetiredElements retired={result?.tree.retired ?? []} />
+      <ReviewOverrides rendered={result} />
     </>
   )
 }

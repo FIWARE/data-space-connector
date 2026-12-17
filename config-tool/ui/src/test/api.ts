@@ -524,6 +524,8 @@ export interface FoundationFakes {
   questions?: (chart: string, version: string) => FoundationAnswer<QuestionList>
   pages?: (body: PagesBody) => FoundationAnswer<PagesResult>
   advanced?: (body: AdvancedBody) => FoundationAnswer<AdvancedResult>
+  /** GET /api/overrides: the session layer's listing; a promise holds the answer back. */
+  listOverrides?: () => FoundationAnswer<OverrideList> | Promise<FoundationAnswer<OverrideList>>
   /** POST and DELETE /api/overrides; a refusal is the 422 body `{path, reason, message}`. */
   setOverride?: (body: OverrideBody) => FoundationAnswer<OverrideList> | Refused
   removeOverride?: (path: string) => FoundationAnswer<OverrideList>
@@ -712,6 +714,7 @@ function foundationDefaults(): Required<FoundationFakes> {
     questions: () => ({ features: [] }),
     pages: (body) => pagesOf(body.profile, []),
     advanced: () => ({ fields: [], count: 0 }),
+    listOverrides: () => NO_OVERRIDES,
     setOverride: () => NO_OVERRIDES,
     removeOverride: () => NO_OVERRIDES,
     expert: () => EMPTY_EXPERT,
@@ -1354,6 +1357,9 @@ export function mockApi(
     }
     if (url.pathname === '/api/advanced' && init?.method === 'POST') {
       return foundationAnswer(foundationFakes.advanced(JSON.parse(String(init.body)) as AdvancedBody))
+    }
+    if (url.pathname === '/api/overrides' && (init?.method ?? 'GET') === 'GET') {
+      return foundationAnswer(await foundationFakes.listOverrides())
     }
     if (url.pathname === '/api/overrides' && init?.method === 'POST') {
       const answer = foundationFakes.setOverride(JSON.parse(String(init.body)) as OverrideBody)
