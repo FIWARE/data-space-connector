@@ -104,6 +104,15 @@ func (l Layer) Root() roundtrip.Path {
 	return slices.Clone(l.root)
 }
 
+// Report is the load report of the layer's file as loaded; nil for a layer built with Empty.
+func (l Layer) Report() *load.Report {
+	if l.original == nil {
+		return nil
+	}
+	rep := l.report
+	return &rep
+}
+
 // Hand returns the file paths set by hand, in the order they were first set.
 func (l Layer) Hand() []string {
 	return slices.Clone(l.hand)

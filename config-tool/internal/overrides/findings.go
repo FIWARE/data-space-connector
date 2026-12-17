@@ -1,11 +1,14 @@
 package overrides
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 )
 
@@ -39,4 +42,22 @@ func Findings(res validate.Result, rep *load.Report) []check.Finding {
 		})
 	}
 	return out
+}
+
+// Check composes tree over l and turns the schema errors of the result into findings, as the render response and
+// generate report them. chart is the bundle's embedded chart copy (model.ChartCopy); one without a VERSION file, as a
+// test bundle FS has, validates nothing.
+func Check(l Layer, tree render.Tree, chart fs.FS) (Composed, []check.Finding, error) {
+	c, err := Compose(l, tree)
+	if err != nil {
+		return Composed{}, nil, err
+	}
+	res, err := validate.Values(chart, c.Bytes, l.root)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return c, nil, nil
+	case err != nil:
+		return c, nil, err
+	}
+	return c, Findings(res, l.Report()), nil
 }

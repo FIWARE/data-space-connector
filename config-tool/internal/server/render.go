@@ -9,6 +9,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -193,8 +194,10 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	// Held across the render, so a concurrent load cannot reset lastRender to a tree it did not pin.
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
-	if res != nil && res != s.loaded {
-		writeError(w, http.StatusUnprocessableEntity, errSourceMismatch.Error(), "")
+	// Read again under the lock, so the render sees the layer a concurrent edit left.
+	res, _, err = s.slotLocked(req.SourceSHA256)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
 	cat, err := p.FeatureCatalogue(bundles)
@@ -219,6 +222,22 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
+	layer, err := s.layerLocked(req.SourceSHA256, *b)
+	if err != nil {
+		// slotLocked accepted the sha, so the file is of another chart, which the render ignored too.
+		layer = overrides.Empty(b.Guard())
+	}
+	chart, err := model.ChartCopy(s.models, b.Version)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error(), "")
+		return
+	}
+	_, schema, err := overrides.Check(layer, tree, chart)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
+	findings = append(findings, schema...)
 	secrets, err := requirements.Secrets(*b, cat, p)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")

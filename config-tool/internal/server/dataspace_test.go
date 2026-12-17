@@ -353,12 +353,12 @@ func TestNoUnaskedNetwork(t *testing.T) {
 			}
 		})
 	}
-	// Raw bodies: a values file that sets a TIR address, and the validate stub.
+	// Raw bodies: a values file that sets a TIR address, and its validation.
 	if status, raw, _ := postLoad(t, ps.srv, ps.cookie, valuesName, tirValues); status != http.StatusOK {
 		t.Errorf("load status = %d: %s", status, raw)
 	}
-	resp, raw := do(t, ps.srv, request{method: http.MethodPost, path: "/api/validate", origin: ownOrigin(ps.srv), cookie: ps.cookie, body: tirValues})
-	if resp.StatusCode != http.StatusNotImplemented {
+	resp, raw := do(t, ps.srv, request{method: http.MethodPost, path: "/api/validate?chart=" + dscChart, origin: ownOrigin(ps.srv), cookie: ps.cookie, body: tirValues})
+	if resp.StatusCode != http.StatusOK {
 		t.Errorf("validate status = %d: %s", resp.StatusCode, raw)
 	}
 }

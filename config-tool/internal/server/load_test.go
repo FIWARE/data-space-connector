@@ -10,6 +10,7 @@ import (
 	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 )
 
 const (
@@ -40,11 +41,11 @@ func postLoad(t *testing.T, srv *Server, cookie *http.Cookie, name, body string)
 	return resp.StatusCode, raw, report
 }
 
-// loadedSlot reads the server's loaded slot under its lock.
-func loadedSlot(srv *Server) *load.Result {
+// loadedSlot reads the server's overrides layer under its lock; a change replaces the pointer.
+func loadedSlot(srv *Server) *overrides.Layer {
 	srv.loadMu.Lock()
 	defer srv.loadMu.Unlock()
-	return srv.loaded
+	return srv.layer
 }
 
 func TestLoadEndpoint(t *testing.T) {
@@ -90,7 +91,7 @@ func TestLoadEndpoint(t *testing.T) {
 			}
 			if tc.want != http.StatusOK {
 				if got := loadedSlot(srv); got != nil {
-					t.Errorf("failed load filled the slot with %q", got.Report.Source)
+					t.Errorf("failed load filled the slot with %q", got.Report().Source)
 				}
 				return
 			}
@@ -101,7 +102,7 @@ func TestLoadEndpoint(t *testing.T) {
 			if report.Counts.Total == 0 {
 				t.Error("report counts no leaves")
 			}
-			if got := loadedSlot(srv); got == nil || got.Report.Source != tc.wantSource {
+			if got := loadedSlot(srv); got == nil || got.Report().Source != tc.wantSource {
 				t.Errorf("slot = %+v, want the load of %s", got, tc.wantSource)
 			}
 		})
@@ -125,7 +126,7 @@ func TestLoadReplacesSlot(t *testing.T) {
 		if status, raw, _ := postLoad(t, srv, cookie, step.file, step.body); status != step.want {
 			t.Fatalf("%s: status = %d, want %d: %s", step.file, status, step.want, raw)
 		}
-		if got := loadedSlot(srv); got == nil || got.Report.Source != step.wantSource {
+		if got := loadedSlot(srv); got == nil || got.Report().Source != step.wantSource {
 			t.Errorf("after %s: slot = %+v, want the load of %s", step.file, got, step.wantSource)
 		}
 	}
@@ -138,10 +139,7 @@ func TestLoadKeepsUploadedBytes(t *testing.T) {
 	if status, raw, _ := postLoad(t, srv, cookie, "bom.yaml", src); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, raw)
 	}
-	got, err := loadedSlot(srv).Doc.Write()
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := loadedSlot(srv).Bytes()
 	if !bytes.Equal(got, []byte(src)) {
 		t.Errorf("Write() = %q, want the uploaded %q", got, src)
 	}
@@ -181,7 +179,7 @@ func TestLoadRoot(t *testing.T) {
 			if report.Root != tc.wantRoot || report.RootFrom != tc.wantFrom {
 				t.Errorf("root = %q from %s, want %q from %s", report.Root, report.RootFrom, tc.wantRoot, tc.wantFrom)
 			}
-			if got := loadedSlot(srv); got == nil || got.Root.String() != tc.wantRoot {
+			if got := loadedSlot(srv); got == nil || got.Root().String() != tc.wantRoot {
 				t.Errorf("slot root = %v, want %q", got, tc.wantRoot)
 			}
 		})

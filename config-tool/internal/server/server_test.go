@@ -338,7 +338,7 @@ func TestEndpoints(t *testing.T) {
 		{request{method: http.MethodPost, path: "/api/render", origin: origin, body: "{} {}"}, http.StatusBadRequest},
 		{request{method: http.MethodPost, path: "/api/render", origin: origin, body: "{}\n"}, http.StatusUnprocessableEntity},
 		{request{method: http.MethodPost, path: "/api/render", origin: origin, body: oversized}, http.StatusRequestEntityTooLarge},
-		{request{method: http.MethodPost, path: "/api/validate", origin: origin, body: "a: 1\n"}, http.StatusNotImplemented},
+		{request{method: http.MethodPost, path: "/api/validate", origin: origin, body: "a: 1\n"}, http.StatusNotFound},
 		{request{method: http.MethodPost, path: "/api/validate", origin: origin, body: oversized}, http.StatusRequestEntityTooLarge},
 		{request{path: "/api/unknown"}, http.StatusNotFound},
 	}
