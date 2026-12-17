@@ -148,3 +148,9 @@ table.entries code { word-break: break-all; }
 .advanced-row textarea, .advanced-add textarea { flex-basis: 100%; font: 12px var(--mono); }
 .advanced-row .field-error, .advanced-add .field-error, .advanced-description { flex-basis: 100%; margin: 0; }
 .advanced-add h4 { flex-basis: 100%; margin: 6px 0 0; font-size: 13px; }
+.yaml-editor { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; margin-top: 8px; }
+.yaml-editor .cm-editor { max-height: 60vh; font: 12.5px var(--mono); background: var(--panel); color: var(--fg); }
+.yaml-editor .cm-scroller { overflow: auto; }
+.cm-owned-line { background: var(--accent-weak); }
+.cm-owned-gutter { color: var(--accent); font-size: 9px; width: 12px; text-align: center; }
+.editor-actions { display: flex; gap: 8px; margin-top: 8px; }

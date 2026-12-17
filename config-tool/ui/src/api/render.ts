@@ -115,6 +115,8 @@ export interface Finding {
   /** The other field of a host-collision or did-web-host finding. */
   related?: string
   message: string
+  /** The composed file's line of a schema finding. */
+  line?: number
   /** A repository-relative doc path, optionally with an anchor. */
   doc: string
 }

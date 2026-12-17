@@ -125,7 +125,10 @@ func TestFindingsSeverity(t *testing.T) {
 				t.Errorf("blocking = %t, want %t: %v", check.Blocking(got), !tt.warn, got)
 			}
 			note := fmt.Sprintf(otherBundleNote, vr.SchemaVersion, b.Version, otherBundle)
-			for _, f := range got {
+			for i, f := range got {
+				if f.Line != vr.Errors[i].Line {
+					t.Errorf("finding %+v at line %d, want %d", f, f.Line, vr.Errors[i].Line)
+				}
 				if f.Rule != RuleSchema || f.Stage != model.StageReview || f.Field != FieldPrefix+invalidKey {
 					t.Errorf("finding %+v, want rule %s in %s at %s", f, RuleSchema, model.StageReview, FieldPrefix+invalidKey)
 				}
