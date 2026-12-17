@@ -14,6 +14,8 @@ import type { ClusterResult, ProbeResult, ScanReason, ScanResult } from '../api/
 import { Reason, type InstallSpec, type Prerequisite } from '../api/prerequisites'
 import type { Ownership } from '../api/ownership'
 import type { ProgressEvent } from '../api/client'
+import type { AdvancedResult } from '../api/advanced'
+import type { OverrideList } from '../api/overrides'
 import { PageStatus, type FeatureQuestions, type Page, type PagesResult, type QuestionList } from '../api/configuration'
 import { currentPage, needsConfiguration } from '../state/configuration'
 import { StageId } from '../state/stageIds'
@@ -520,7 +522,32 @@ export interface FoundationFakes {
   render?: (body: RenderBody) => FoundationAnswer<RenderResult> | Promise<FoundationAnswer<RenderResult>>
   questions?: (chart: string, version: string) => FoundationAnswer<QuestionList>
   pages?: (body: PagesBody) => FoundationAnswer<PagesResult>
+  advanced?: (body: AdvancedBody) => FoundationAnswer<AdvancedResult>
+  /** POST and DELETE /api/overrides; a refusal is the 422 body `{path, reason, message}`. */
+  setOverride?: (body: OverrideBody) => FoundationAnswer<OverrideList> | Refused
+  removeOverride?: (path: string) => FoundationAnswer<OverrideList>
 }
+
+/** The body of POST /api/advanced. */
+export interface AdvancedBody extends PagesBody {
+  feature: string
+}
+
+/** The body of POST /api/overrides: exactly one of `value` and `yaml`. */
+export interface OverrideBody extends AdvancedBody {
+  path: string
+  value?: unknown
+  yaml?: string
+  replaceLoaded?: boolean
+}
+
+/** A refused request answered with `status` and `body` as the server writes it. */
+export interface Refused {
+  status: number
+  body: Record<string, unknown>
+}
+
+const NO_OVERRIDES: OverrideList = { overrides: [], count: 0 }
 
 /** The body of POST /api/configuration. */
 export interface PagesBody {
@@ -667,6 +694,9 @@ function foundationDefaults(): Required<FoundationFakes> {
     foundations: () => FOUNDATIONS,
     questions: () => ({ features: [] }),
     pages: (body) => pagesOf(body.profile, []),
+    advanced: () => ({ fields: [], count: 0 }),
+    setOverride: () => NO_OVERRIDES,
+    removeOverride: () => NO_OVERRIDES,
     render: (body) => {
       const leaves = renderLeaves(body.profile)
       const groups = diffLeaves(last, leaves)
@@ -1301,6 +1331,16 @@ export function mockApi(
     }
     if (url.pathname === '/api/configuration') {
       return foundationAnswer(foundationFakes.questions(url.searchParams.get('chart') ?? '', url.searchParams.get('version') ?? ''))
+    }
+    if (url.pathname === '/api/advanced' && init?.method === 'POST') {
+      return foundationAnswer(foundationFakes.advanced(JSON.parse(String(init.body)) as AdvancedBody))
+    }
+    if (url.pathname === '/api/overrides' && init?.method === 'POST') {
+      const answer = foundationFakes.setOverride(JSON.parse(String(init.body)) as OverrideBody)
+      return typeof answer === 'object' && 'status' in answer ? json(answer.body, answer.status) : foundationAnswer(answer)
+    }
+    if (url.pathname === '/api/overrides' && init?.method === 'DELETE') {
+      return foundationAnswer(foundationFakes.removeOverride(url.searchParams.get('path') ?? ''))
     }
     if (url.pathname === '/api/render' && init?.method === 'POST') {
       return foundationAnswer(await foundationFakes.render(JSON.parse(String(init.body)) as RenderBody))

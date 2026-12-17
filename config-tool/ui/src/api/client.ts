@@ -13,6 +13,16 @@ const CONTENT_TYPE_JSON = 'application/json'
 interface ErrorBody {
   error?: string
   ticket?: string
+  /** A refused override edit carries its text here instead of `error` (ADR 0047). */
+  message?: string
+  reason?: string
+  path?: string
+}
+
+/** The stable code and path some refusals carry beside their message. */
+export interface ErrorDetail {
+  reason?: string
+  path?: string
 }
 
 /** Any non-2xx answer; `status` is the HTTP status. */
@@ -20,6 +30,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly detail: ErrorDetail = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -52,14 +63,14 @@ async function errorFrom(response: Response): Promise<ApiError> {
   } catch {
     // Not every failure has a JSON body; fall back to the status text.
   }
-  const message = body.error ?? response.statusText
+  const message = body.error ?? body.message ?? response.statusText
   switch (response.status) {
     case HTTP_UNAUTHORIZED:
       return new UnauthorizedError(message)
     case HTTP_NOT_IMPLEMENTED:
       return new NotImplementedError(message, body.ticket)
     default:
-      return new ApiError(response.status, message)
+      return new ApiError(response.status, message, { reason: body.reason, path: body.path })
   }
 }
 
