@@ -57,7 +57,7 @@ func chartDependencies(t *testing.T, chart string) []string {
 // valuesTopLevelKeys lists the top-level keys of a chart's values.yaml.
 func valuesTopLevelKeys(t *testing.T, chart string) []string {
 	t.Helper()
-	src, err := os.ReadFile(chartsDir + chart + "/" + chartValuesFile)
+	src, err := os.ReadFile(chartsDir + chart + "/" + ChartValuesFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestOmitRendersAreNoUnsetConditions(t *testing.T) {
 			}
 			if unsetCondition(keys, p) {
 				t.Errorf("features %v: %s is a condition charts/%s/%s leaves unset (on by default); render it with whenDisabled: render",
-					owners, path, c, chartValuesFile)
+					owners, path, c, ChartValuesFile)
 			}
 		}
 	}

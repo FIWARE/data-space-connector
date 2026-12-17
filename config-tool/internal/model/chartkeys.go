@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 
@@ -13,12 +14,22 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// Files of a chart directory that ReadChartKeys reads.
+// Files of a chart directory that ReadChartKeys reads; a bundle's embedded chart copy has them all (no schema for
+// trust-anchor).
 const (
-	chartSchemaFile = "values.schema.json"
-	chartValuesFile = "values.yaml"
+	ChartSchemaFile = "values.schema.json"
+	ChartValuesFile = "values.yaml"
 	chartFile       = "Chart.yaml"
+	// ChartVersionFile of an embedded chart copy holds the version: of the Chart.yaml it was copied from.
+	ChartVersionFile = "VERSION"
+	// chartCopyDir is where a bundle's chart copy sits, next to its bundle.yaml.
+	chartCopyDir = "chart"
 )
+
+// ChartCopy is the chart copy embedded for bundle version v in models (ADR 0047, Decision 7).
+func ChartCopy(models fs.FS, v string) (fs.FS, error) {
+	return fs.Sub(models, path.Join(v, chartCopyDir))
+}
 
 // ChartKeys tells which values keys a chart declares (ADR 0042, Decision 3). It does no I/O after it is built.
 type ChartKeys struct {
@@ -30,13 +41,13 @@ type ChartKeys struct {
 
 // ReadChartKeys builds ChartKeys from a chart directory: values.schema.json when present, values.yaml and Chart.yaml.
 func ReadChartKeys(chart fs.FS) (*ChartKeys, error) {
-	schema, err := fs.ReadFile(chart, chartSchemaFile)
+	schema, err := fs.ReadFile(chart, ChartSchemaFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		schema = nil
 	} else if err != nil {
 		return nil, err
 	}
-	values, err := fs.ReadFile(chart, chartValuesFile)
+	values, err := fs.ReadFile(chart, ChartValuesFile)
 	if err != nil {
 		return nil, err
 	}
@@ -52,12 +63,12 @@ func NewChartKeys(schema, values, chartYAML []byte) (*ChartKeys, error) {
 	k := &ChartKeys{}
 	if schema != nil {
 		if err := json.Unmarshal(schema, &k.schema); err != nil {
-			return nil, fmt.Errorf("%s: %w", chartSchemaFile, err)
+			return nil, fmt.Errorf("%s: %w", ChartSchemaFile, err)
 		}
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(values, &doc); err != nil {
-		return nil, fmt.Errorf("%s: %w", chartValuesFile, err)
+		return nil, fmt.Errorf("%s: %w", ChartValuesFile, err)
 	}
 	if len(doc.Content) > 0 {
 		k.values = doc.Content[0]

@@ -22,7 +22,6 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
-	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/version"
 )
 
@@ -140,21 +139,15 @@ func handleContexts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// errValidatePending answers POST /api/validate until the Expert editor wires it (US-5.7, ADR 0047).
+var errValidatePending = errors.New("validating a values.yaml through the API is not wired yet")
+
 func handleValidate(w http.ResponseWriter, r *http.Request) {
-	values, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
-	if err != nil {
+	if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes)); err != nil {
 		writeError(w, bodyErrorStatus(err), err.Error(), "")
 		return
 	}
-	err = validate.Validate(r.Context(), values)
-	switch {
-	case errors.Is(err, validate.ErrNotImplemented):
-		writeError(w, http.StatusNotImplemented, err.Error(), "")
-	case err != nil:
-		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
-	default:
-		w.WriteHeader(http.StatusNoContent)
-	}
+	writeError(w, http.StatusNotImplemented, errValidatePending.Error(), "")
 }
 
 // loadResponse is the body of POST /api/load: the report plus notes, which say why the session profile's attach

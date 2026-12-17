@@ -84,6 +84,8 @@ type Report struct {
 	ChartVersionFrom VersionSource `json:"chartVersionFrom"`
 	// ChartVersionNote says why the latest bundle was used; empty when the header chose it.
 	ChartVersionNote string `json:"chartVersionNote,omitempty"`
+	// HeaderChartVersion is the header's chartVersion as read, whatever the source; empty without one (ADR 0047).
+	HeaderChartVersion string `json:"headerChartVersion,omitempty"`
 	// Root is where the chart's values sit, in path syntax; "" is the whole file.
 	Root     string     `json:"root"`
 	RootFrom RootSource `json:"rootFrom"`
@@ -177,8 +179,9 @@ func Load(src []byte, name string, bundles []model.Bundle, opts Options) (*Resul
 
 	r := Report{
 		Source: name, SHA256: digest(src), Chart: bundle.Chart, ChartVersion: bundle.Version,
-		ChartVersionFrom: from, ChartVersionNote: note, Generated: doc.Generated(),
-		Root: root.String(), RootFrom: rootFrom, RootCandidates: make([]string, 0, len(candidates)),
+		ChartVersionFrom: from, ChartVersionNote: note, HeaderChartVersion: doc.Header().ChartVersion,
+		Generated: doc.Generated(),
+		Root:      root.String(), RootFrom: rootFrom, RootCandidates: make([]string, 0, len(candidates)),
 		Owned: []Entry{}, Recognized: []Entry{}, Unknown: []Entry{}, Skipped: []Entry{},
 		Answers: c.answerList(), Markers: c.markerList(),
 	}

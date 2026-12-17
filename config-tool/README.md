@@ -14,6 +14,7 @@ make cross         # ui, then bin/dsc-config-<os>-<arch> for the five release ta
 make build-window  # ui, then bin/dsc-config-window[.exe] with a native window (see below)
 make test          # go test ./... and the UI's Vitest suite
 make lint          # go vet, and gofmt must list no file
+make chart-sync    # copy each bundle's chart values.yaml / values.schema.json / Chart.yaml under model/<version>/chart/
 ```
 
 The Playwright smoke test runs against a built binary, `bin/dsc-config` (`bin/dsc-config.exe` on
@@ -116,7 +117,8 @@ internal/roundtrip  core: parse / classify / merge / write of a values.yaml, byt
 internal/load       core: owned / recognized / unknown classification and the load report
 internal/check      core: L2 rules of the bundle into warnings and blocking errors (ADR 0031)
 internal/dataspace  core: data space descriptor parse and import preview, credential types for later stories (ADR 0032)
-internal/validate   core: values against the chart's schema
+internal/validate   core: coalesced values against the schema of the bundle's embedded chart copy (ADR 0047)
+internal/overrides  core: the one overrides layer, its composition with the render, and schema findings (ADR 0047)
 internal/trial      core: local trial descriptor, rendered outputs, production warnings, all-or-nothing write
 model/<version>/    question-model bundles, embedded
 trial/              local trial descriptor and k3s/ values copies, embedded (ADR 0026)
@@ -1457,3 +1459,11 @@ A profile records `chart`, `version` and `revision` of the bundle it was built w
 `roles:` rate the features of `features:`, and `roleMatrix:` needs `roles:`.
 Two charts are shipped: `data-space-connector` (`model/10.16.0/`) and `trust-anchor` (`model/1.3.6/`, only
 `topLevelKeys` and two foundations without targets, no rules and no roles). Their version numbers differ, so they fit the one-bundle-per-version layout.
+
+Next to each bundle, `model/<version>/chart/` holds the `values.yaml`, `values.schema.json` (trust-anchor has none) and
+`Chart.yaml` of the chart **at HEAD**, not of that chart version, plus `VERSION`, the `version:` of that `Chart.yaml`, so
+`model.ReadChartKeys` works on the copy at runtime. `make chart-sync` refreshes them and a test fails when they drift ([ADR 0047](../doc/adr/0047-config-tool-overrides.md)).
+`internal/validate` checks the composed values, coalesced over that `values.yaml` as Helm does (`null` deletes), against
+the schema; each error names its path and line. The errors become `overrides.<path>` findings in Review. They block
+generate unless the file's header names another bundle than the one it was loaded with; then they warn and name
+`VERSION`, the bundle used and the header's bundle. The header's `chartVersion` stays a bundle version.

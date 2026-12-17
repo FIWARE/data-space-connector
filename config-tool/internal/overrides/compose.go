@@ -66,7 +66,7 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 		return Composed{}, err
 	}
 	for i := range w.units {
-		w.units[i].Line = keyLine(cd, w.units[i].Path)
+		w.units[i].Line = cd.KeyLine(w.units[i].Path)
 	}
 	return Composed{Bytes: out, Rendered: w.units, Created: w.created, merged: merged}, nil
 }

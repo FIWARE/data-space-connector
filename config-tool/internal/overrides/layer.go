@@ -272,7 +272,7 @@ func (l Layer) List(tree render.Tree) []Override {
 		o := Override{Path: e.Path, Origin: OriginLoaded, Line: e.Line, Value: e.Value}
 		if p, err := roundtrip.ParsePath(e.Path); err == nil {
 			if n, err := l.doc.Lookup(p); err == nil {
-				o.Line, o.Value = keyLine(l.doc, p), load.Preview(n)
+				o.Line, o.Value = l.doc.KeyLine(p), load.Preview(n)
 			}
 		}
 		out = append(out, o)
@@ -297,7 +297,7 @@ func (l Layer) List(tree render.Tree) []Override {
 		o := Override{Path: h, Origin: OriginHand}
 		if p, err := roundtrip.ParsePath(h); err == nil {
 			if n, err := l.doc.Lookup(p); err == nil {
-				o.Line, o.Value = keyLine(l.doc, p), load.Preview(n)
+				o.Line, o.Value = l.doc.KeyLine(p), load.Preview(n)
 			}
 		}
 		o.Conflict = slices.ContainsFunc(owned, func(leaf string) bool { return overlaps(leaf, h) })
@@ -629,34 +629,6 @@ func inherit(m map[string]any, v any) {
 			inherit(m, e)
 		}
 	}
-}
-
-// keyLine is the file line of the key that ends p (of the element for an index); 0 when p is not in d.
-func keyLine(d *roundtrip.Document, p roundtrip.Path) int {
-	if len(p) == 0 {
-		return 0
-	}
-	parent, err := d.Lookup(p[:len(p)-1])
-	if err != nil {
-		return 0
-	}
-	line := 0
-	if i, ok := p[len(p)-1].Index(); ok {
-		if parent.Kind == yaml.SequenceNode && i < len(parent.Content) {
-			line = parent.Content[i].Line
-		}
-	} else if k, _ := p[len(p)-1].Key(); parent.Kind == yaml.MappingNode {
-		// A duplicated key resolves to its last occurrence, as Lookup does.
-		for i := 0; i+1 < len(parent.Content); i += 2 {
-			if parent.Content[i].Value == k {
-				line = parent.Content[i].Line
-			}
-		}
-	}
-	if line == 0 {
-		return 0
-	}
-	return d.FileLine(line)
 }
 
 // hasPrefix reports whether p starts with q.
