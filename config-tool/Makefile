@@ -74,6 +74,6 @@ chart-sync:
 	@set -e; for pair in $(CHART_COPIES); do \
 		bundle=$${pair%%:*}; chart=../charts/$${pair#*:}; dir=model/$$bundle/chart; \
 		mkdir -p $$dir; \
-		for f in $(CHART_FILES); do [ ! -f $$chart/$$f ] || cp $$chart/$$f $$dir/$$f; done; \
+		for f in $(CHART_FILES); do if [ -f $$chart/$$f ]; then cp $$chart/$$f $$dir/$$f; else rm -f $$dir/$$f; fi; done; \
 		sed -n 's/^version:[[:space:]]*//p' $$chart/Chart.yaml > $$dir/VERSION; \
 	done

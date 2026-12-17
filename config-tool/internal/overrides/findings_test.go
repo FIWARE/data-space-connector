@@ -122,7 +122,7 @@ func TestFindingsSeverity(t *testing.T) {
 				t.Fatal("no findings")
 			}
 			if check.Blocking(got) == tt.warn {
-				t.Errorf("blocking = %t, want %t: %v", !tt.warn, !tt.warn, got)
+				t.Errorf("blocking = %t, want %t: %v", check.Blocking(got), !tt.warn, got)
 			}
 			note := fmt.Sprintf(otherBundleNote, vr.SchemaVersion, b.Version, otherBundle)
 			for _, f := range got {

@@ -110,11 +110,12 @@ func Values(chartFS fs.FS, composed []byte, root roundtrip.Path) (Result, error)
 	return res, nil
 }
 
-// Field validates one value at the values path p against the sub-schema there; it returns an Error, or nil when the
-// schema does not describe p (below an open subchart key, or a chart without a schema).
+// Field validates one value at the values path p against the sub-schema there, coalesced over the chart default at p
+// as Values does, so a nil value (Helm's delete) passes. It returns an Error, or nil when the schema does not describe
+// p (below an open subchart key, or a chart without a schema).
 func Field(chartFS fs.FS, p roundtrip.Path, value any) error {
 	c, err := load(chartFS)
-	if err != nil || c.schema == nil {
+	if err != nil || c.schema == nil || value == nil {
 		return err
 	}
 	ptr, open, err := c.pointer(p)
@@ -127,7 +128,7 @@ func Field(chartFS fs.FS, p roundtrip.Path, value any) error {
 	if err != nil {
 		return err
 	}
-	inst, err := instance(value)
+	inst, err := instance(coalesce(value, defaultAt(c.defaults, p)))
 	if err != nil {
 		return err
 	}
@@ -174,6 +175,24 @@ func (c *chart) pointer(p roundtrip.Path) (ptr string, open bool, err error) {
 		node = sub
 	}
 	return b.String(), false, nil
+}
+
+// defaultAt is the chart default at p, or nil when values.yaml has none there.
+func defaultAt(defaults any, p roundtrip.Path) any {
+	for _, s := range p {
+		if i, isIndex := s.Index(); isIndex {
+			list, _ := defaults.([]any)
+			if i < 0 || i >= len(list) {
+				return nil
+			}
+			defaults = list[i]
+			continue
+		}
+		k, _ := s.Key()
+		m, _ := defaults.(map[string]any)
+		defaults = m[k]
+	}
+	return defaults
 }
 
 // escape makes a key one JSON pointer token inside a URL fragment.

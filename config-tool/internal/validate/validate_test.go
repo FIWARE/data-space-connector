@@ -178,13 +178,16 @@ func TestField(t *testing.T) {
 		ok    bool
 	}{
 		{name: "integer", chart: dsc, path: "identityhub.replicaCount", value: 2, ok: true},
+		{name: "null deletes", chart: dsc, path: "identityhub.replicaCount", value: nil, ok: true},
 		{name: "string for an integer", chart: dsc, path: "identityhub.replicaCount", value: "two"},
 		{name: "unknown key under a closed object", chart: dsc, path: "identityhub.nosuchkey", value: 1},
 		{name: "below an open subchart key", chart: dsc, path: "keycloak.anything.deep", value: "x", ok: true},
 		{name: "enum", chart: fixtureChart, path: "mode", value: "b", ok: true},
 		{name: "enum outside its set", chart: fixtureChart, path: "mode", value: "c"},
 		{name: "list element", chart: fixtureChart, path: "list[0].n", value: "x"},
-		{name: "mapping", chart: fixtureChart, path: "b", value: map[string]any{"y": 1}},
+		{name: "defaults fill a required key", chart: fixtureChart, path: "b", value: map[string]any{"y": 1}, ok: true},
+		{name: "null deletes a required key", chart: fixtureChart, path: "b", value: map[string]any{"x": nil}},
+		{name: "mapping of the wrong type", chart: fixtureChart, path: "b", value: map[string]any{"y": "one"}},
 		{name: "no schema", chart: chartCopy(t, trustAnchorChart), path: "any.thing", value: 1, ok: true},
 	}
 	for _, tt := range tests {
