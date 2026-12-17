@@ -1,0 +1,4271 @@
+# values.schema.json is generated from this file, see AGENTS.md. The `# @schema` blocks adjust what
+# the generator infers from the defaults. Every subchart's key is left open there: Helm validates
+# this chart's schema against values that already contain the subchart's own defaults, and the
+# subchart's keys are the subchart's to validate.
+
+# -- overrides the chart name used in the names of the resources this chart creates itself
+nameOverride: ""
+# -- overrides the full name used in the names of the resources this chart creates itself
+fullnameOverride: ""
+# -- pull secrets for the images of the workloads this chart templates itself (the identityhub)
+imagePullSecrets: []
+
+# -- configuration to be shared between the issuance components
+issuance:
+  generatePasswords:
+    # -- should a password for the database connection of issuance components be generated in the cluster
+    enabled: true
+    #-- name of the secret to put the generated password into
+    secretName: issuance-secret
+
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+decentralizedIam:
+  enabled: true
+
+  # -- configuration for the vc-authentication to be deployed as part of the connector, see https://github.com/FIWARE/vc-authentication/tree/master
+  vcAuthentication:
+    ## Usage of the postgres-operator - see https://github.com/zalando/postgres-operator
+    managedPostgres:
+      # -- should it be enabled? Requires the postgres-operator CRDs to be installed before applying the chart
+      enabled: true
+      # -- config as defined in https://github.com/zalando/postgres-operator/blob/master/charts/postgres-operator/crds/postgresqls.yaml
+      config:
+        teamId: "dsc"
+        numberOfInstances: 1
+        postgresql:
+          version: "16"
+        volume:
+          size: 1Gi
+        # one user and database per component (`ih` is the IdentityHub's); the operator creates its
+        # `postgres` superuser itself
+        users:
+          til:
+            - createdb
+          ccs:
+            - createdb
+          pap:
+            - createdb
+          keycloak:
+            - createdb
+          ih:
+            - createdb
+        databases:
+          tildb: til
+          ccsdb: ccs
+          papdb: pap
+          keycloakdb: keycloak
+          ih: ih
+
+    # -- configuration for the trusted-issuers-list to be deployed as part of the connector, see https://github.com/FIWARE/helm-charts/tree/main/charts/trusted-issuers-list for all options
+    trusted-issuers-list:
+      # -- should it be enabled? set to false if one outside the chart is used.
+      enabled: true
+      # -- allows to set a fixed name for the services
+      fullnameOverride: trusted-issuers-list
+      # -- connection to the database
+      database:
+        # -- should persistence be used?
+        persistence: true
+        # -- name of the db dialect
+        dialect: POSTGRES
+        # -- name of the db user
+        username: postgres
+        # -- configuration for the existing secret to get the passwords from
+        existingSecret:
+          enabled: true
+          name: postgres.postgres.credentials.postgresql.acid.zalan.do
+          key: password
+        # -- host of the database
+        host: postgres
+        # -- host of the database
+        port: 5432
+        # -- name of the schema inside the db
+        name: tildb
+
+    # -- configuration for the vcverifier to be deployed as part of the connector, see https://github.com/FIWARE/helm-charts/tree/main/charts/vcverifier for all options
+    vcverifier:
+      # -- should it be enabled? set to false if one outside the chart is used.
+      enabled: true
+      # -- allows to set a fixed name for the services
+      fullnameOverride: verifier
+      registration:
+        job:
+          # -- how long the registration job may run, including its wait for the verifier. On a
+          # fresh install the verifier only becomes ready once Postgres, the trusted-issuers-list
+          # and the PAP are up, which regularly takes longer than the subchart's 300 seconds and
+          # fails the release.
+          activeDeadlineSeconds: 1200
+      deployment:
+        server:
+          # -- port of /metrics (and a copy of /health), apart from the main port, so that the
+          # verifier's Ingress, which publishes the main port, does not publish the metrics. It is
+          # added to the verifier Service as `metrics`. Set it to the main port (3000) to serve the
+          # metrics there, as before 10.15.0.
+          metricsPort: 9090
+        # -- configuration for the m2m flow, in case the tir is requiring authentication
+        m2m:
+          # -- we do not need authentication here
+          authEnabled: false
+        database:
+          name: ccsdb
+          host: postgres
+          type: postgres
+          existingSecret:
+            name: postgres.postgres.credentials.postgresql.acid.zalan.do
+            usernameKey: username
+            passwordKey: password
+        # -- configuration for eIDAS 2.0 trust list validation (VCVerifier ≥ 6.22.0). Enables built-in PKIX certificate chain validation against EU Trusted Lists (ETSI TS 119 612), replacing the external dss-validation-service.
+        eidas:
+          # -- enable eIDAS 2.0 trust list validation for did:elsi credentials
+          enabled: false
+          # -- URL of the EU List of Trusted Lists (LOTL). When unset, the official EU LOTL (https://ec.europa.eu/tools/lotl/eu-lotl.xml) is used.
+          lotlUrl: ""
+          # -- interval in seconds between background LOTL refreshes
+          refreshInterval: 86400
+          # -- ISO 3166-1 alpha-2 country filter; empty means all EU member states
+          countries: []
+          # -- number of concurrent trust list fetch workers
+          maxWorkers: 5
+          # -- HTTP timeout in seconds per individual trust list fetch
+          fetchTimeout: 30
+          # -- accept trust lists past their NextUpdate timestamp
+          allowStaleTrustLists: false
+          # -- when to evaluate trust-service status: "current" (at time of verification) or "issuance" (at credential issuance time)
+          statusEvaluation: "current"
+          # -- OCSP/CRL revocation checking mode: "off", "soft" (best-effort), or "hard" (fail-closed)
+          revocationCheck: "soft"
+          # -- HTTP timeout in seconds for OCSP/CRL requests
+          revocationTimeout: 10
+          # -- cache lifetime in seconds for revocation check results
+          revocationCacheExpiry: 3600
+    # -- configuration for the credentials-config-service to be deployed as part of the connector, see https://github.com/FIWARE/helm-charts/tree/main/charts/credentials-config-service for all options
+    credentials-config-service:
+      # -- should it be enabled? set to false if one outside the chart is used.
+      enabled: false
+      # -- allows to set a fixed name for the services
+      fullnameOverride: credentials-config-service
+      # -- connection to the database
+      database:
+        # -- should persistence be used?
+        persistence: true
+        # -- name of the db dialect
+        dialect: POSTGRES
+        # -- name of the db user
+        username: postgres
+        # -- configuration for the existing secret to get the passwords from
+        existingSecret:
+          enabled: true
+          name: postgres.postgres.credentials.postgresql.acid.zalan.do
+          key: password
+        # -- host of the database
+        host: postgres
+        # -- host of the database
+        port: 5432
+        # -- name of the schema inside the db
+        name: ccsdb
+      registration:
+        enabled: false
+
+    # -- @deprecated Superseded by VCVerifier's built-in eIDAS 2.0 trust list validation (vcverifier.deployment.eidas) since decentralized-iam ≥ 2.1.23 / VCVerifier ≥ 6.22.0. The bundled VCVerifier no longer supports DSS at all - `verifier.elsi.validationEndpoint` was removed in vcverifier 4.13.0 - so this block has no effect and is NOT a backward-compatibility path: using DSS again means pinning decentralized-iam < 2.1.23. Use the eidas block above.
+    dss:
+      # -- should it be enabled? Deprecated: use vcverifier.deployment.eidas.enabled instead.
+      enabled: false
+      # -- allows to set a fixed name for the services
+      fullnameOverride: dss
+      # -- can be used to provide the crl for ca's provided as truststore to the dss
+      crl:
+        # -- should it be enabled?
+        enabled: false
+
+  # configuration for the odrl-authorization to be deployed as part of the connector, see https://github.com/FIWARE/odrl-authorization/tree/master
+  odrlAuthorization:
+    # -- configuration for the odrl-pap to be deployed as part of the connector, see https://apisix.apache.org/
+    # The data space events routes go into `routes`: see doc/eventing/examples/events-routes.yaml.
+    apisix:
+      ingress-controller:
+        enabled: false
+
+      podAnnotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /apisix/prometheus/metrics
+        prometheus.io/port: "9091"
+      apisix:
+        prometheus:
+          enabled: true
+      etcd:
+        # -- deploy an etcd for APISIX. Only needed when APISIX reads its configuration from etcd,
+        # e.g. in traditional mode with `config_provider: etcd`; the default standalone mode reads
+        # the routes from a ConfigMap. odrl-authorization defaults to false as well, but this chart
+        # has to repeat it: three charts down, Helm decides whether to deploy the etcd chart
+        # without odrl-authorization's default.
+        enabled: false
+
+    # -- configuration for the odrl-pap to be deployed as part of the connector, see https://github.com/FIWARE/helm-charts/tree/main/charts/odrl-pap for all options
+    odrl-pap:
+      # -- should it be enabled? set to false if one outside the chart is used.
+      enabled: true
+      deployment:
+        # -- OPA sidecar deployed as a native Kubernetes sidecar (init container with restartPolicy: Always), available at localhost:8181
+        initContainers:
+          - name: open-policy-agent
+            restartPolicy: Always
+            image: openpolicyagent/opa:1.19.0
+            imagePullPolicy: IfNotPresent
+            ports:
+              - name: opa-http
+                containerPort: 8181
+                protocol: TCP
+            args:
+              - "run"
+              - "--ignore=.*"
+              - "--server"
+              - "-l"
+              - "debug"
+              - "-c"
+              - "/config/opa.yaml"
+              - "--addr"
+              - "0.0.0.0:8181"
+            volumeMounts:
+              - name: opa-config
+                mountPath: /config
+        additionalVolumes:
+          - name: opa-config
+            configMap:
+              name: opa-config
+      # -- allows to set a fixed name for the services
+      fullnameOverride: odrl-pap
+      # -- connection to the database
+      database:
+        # -- url to connect the db at
+        url: jdbc:postgresql://postgres:5432/papdb
+        # -- username to access the db
+        username: postgres
+        # -- secret to take the password from
+        existingSecret:
+          enabled: true
+          name: postgres.postgres.credentials.postgresql.acid.zalan.do
+          key: password
+    # -- integration of checks for the transfer process protocol
+    tpp:
+      # -- should checking for a running transfer process be enabled
+      enabled: false
+      transfers:
+        # -- host of the endpoint to check the process id, e.g. rainbow
+        host: ""
+        # -- path to check the id at
+        path: /transfers
+
+## configuration of the context-broker - see https://github.com/FIWARE/helm-charts/tree/main/charts/scorpio-broker-aaio for details
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+scorpio:
+  fullnameOverride: data-service-scorpio
+  # -- should scorpio be enabled
+  enabled: true
+  ## configuration of the image to be used
+  image:
+    # -- repository to be used - resource friendly all-in-one-runner without kafka
+    repository: scorpiobroker/all-in-one-runner
+    # -- tag of the image to be used - latest java image without kafka
+    tag: java-4.1.10
+  ## configuration of the database to be used by broker
+  db:
+    # -- host of the db
+    dbhost: postgres
+    # -- port of the db; leave empty for Scorpio's default (5432)
+    port: ""
+    # -- name of the db; leave empty for Scorpio's default (ngb)
+    name: ""
+    # -- username to be used
+    user: postgres
+    existingSecret:
+      enabled: true
+      name: postgres.postgres.credentials.postgresql.acid.zalan.do
+      key: password
+  ## configuration of the readiness probe
+  readinessProbe:
+    # -- path to be used for the readiness probe, older versions used /actuator/health
+    path: /q/health
+  ## configuration of the liveness probe
+  livenessProbe:
+    # -- path to be used for the readiness probe, older versions used /actuator/health
+    path: /q/health
+  ## configuration to be used for the service offered by scorpio
+  service:
+    # -- ClusterIP is the recommended type for most clusters
+    type: ClusterIP
+  # -- distributed-tracing configuration for the scorpio subchart.
+  # Scorpio is a Quarkus application with native OpenTelemetry support.
+  # Because scorpio is a third-party subchart whose templates are not
+  # owned by this umbrella chart, tracing is wired through the subchart's
+  # `additionalEnvVars` extension point rather than conditional template
+  # blocks. The Quarkus OTEL runtime gate (`QUARKUS_OTEL_ENABLED`) is set
+  # to `false` by default so tracing has no runtime effect until
+  # explicitly enabled. To activate tracing, override the env vars below
+  # (or pass `--set scorpio.additionalEnvVars[0].value=true`) together
+  # with `--set tracing.enabled=true`.
+  tracing:
+    # -- toggle OpenTelemetry tracing on the scorpio workload. Leave
+    # unset (default) to inherit `tracing.enabled` from the global
+    # block; set to `true` / `false` to override.
+    enabled:
+    # -- logical service name exposed as `QUARKUS_OTEL_SERVICE_NAME` and
+    # recorded as the service identity on every span emitted by scorpio.
+    serviceName: scorpio
+  # -- additional environment variables for the scorpio container.
+  # The Quarkus OpenTelemetry vars below are included by default with
+  # `QUARKUS_OTEL_ENABLED=false` so the runtime skips OTEL
+  # initialisation. When overriding, include all entries below to keep
+  # tracing functional (adjust the endpoint to match your release name
+  # or external collector):
+  #   - name: QUARKUS_OTEL_ENABLED
+  #     value: "true"
+  #   - name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+  #     value: "http://<release>-opentelemetry-collector:4317"
+  #   - name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL
+  #     value: "grpc"
+  #   - name: QUARKUS_OTEL_SERVICE_NAME
+  #     value: "scorpio"
+  # The Flyway vars after them keep the migrations in the `public` schema, see below.
+  additionalEnvVars:
+    # -- Quarkus OTEL runtime gate. Set to "true" to enable tracing.
+    - name: QUARKUS_OTEL_ENABLED
+      value: "false"
+    # -- OTLP traces endpoint. Adjust to match your release name or
+    # external collector.
+    - name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+      value: ""
+    # -- OTLP protocol (`grpc` | `http/protobuf`).
+    - name: QUARKUS_OTEL_EXPORTER_OTLP_TRACES_PROTOCOL
+      value: "grpc"
+    # -- Quarkus OTEL service name. Override via
+    # `scorpio.tracing.serviceName`.
+    - name: QUARKUS_OTEL_SERVICE_NAME
+      value: "scorpio"
+    # -- schema of Scorpio's migrations. They name `public.` explicitly, and Flyway reads a search
+    # path such as `"$user", data` (the one the operator gives the users of a prepared database) as a
+    # single schema name, so it is set: needed when Scorpio connects with its own user of a prepared
+    # database (`ngb_owner_user`), the same as the default for the `postgres` superuser.
+    - name: QUARKUS_FLYWAY_SCHEMAS
+      value: public
+    - name: QUARKUS_FLYWAY_DEFAULT_SCHEMA
+      value: public
+
+# -- configuration to issue credentials, using a did:elsi
+elsi:
+  # -- should a did:elsi be used
+  enabled: false
+  # -- keystore to be used for signing the credentials, as the data of the elsi-secret Secret: file
+  # names mapped to their base64-encoded content, e.g. `store.p12: <THE_ENCODED_CONTENT>`
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  keystore: {}
+  # -- the did to be used
+  # @schema
+  # type: [string, "null"]
+  # @schema
+  did:
+  # -- algorithm of the signing key
+  # @schema
+  # type: [string, "null"]
+  # @schema
+  keyAlgorithm:
+  # -- path to the keystore
+  # @schema
+  # type: [string, "null"]
+  # @schema
+  storePath:
+  # -- password for the keystore
+  # @schema
+  # type: [string, "null"]
+  # @schema
+  storePassword:
+  # -- alias of the key
+  # @schema
+  # type: [string, "null"]
+  # @schema
+  keyAlias:
+  # -- password of the key
+  # @schema
+  # type: [string, "null"]
+  # @schema
+  keyPassword:
+
+## configuration of the keycloak - see https://github.com/CloudPirates-io/helm-charts/tree/main/charts/keycloak for details
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+keycloak:
+  # -- should it be enabled? set to false if one outside the chart is used.
+  enabled: true
+  # -- keycloak server configuration
+  keycloak:
+    # -- admin user. password is read from the secret referenced by `existingSecret`
+    adminUser: keycloak-admin
+    existingSecret: issuance-secret
+    secretKeys:
+      adminPasswordKey: keycloak-admin
+    # -- proxy headers used when TLS is terminated at an upstream ingress/proxy
+    proxyHeaders: xforwarded
+  image:
+    # -- pull policy of the Keycloak image. The subchart pins the image by digest, so pulling it on
+    # every start only makes restarts depend on the registry being reachable.
+    imagePullPolicy: IfNotPresent
+  # -- @param preserveProviders Disable mounting an emptyDir over /opt/keycloak/providers, preserving the providers bundled in the image.
+  preserveProviders: true
+  # -- TLS terminated at the ingress; the container does not serve HTTPS itself
+  tls:
+    enabled: false
+  service:
+    httpPort: 8080
+  # -- expose the management/health port (9000) via a dedicated metrics service
+  metrics:
+    enabled: true
+  # -- enable Keycloak features. Beyond the base `oid4vc-vci` we need two
+  # sub-features that KC main split out from the original flag:
+  #   * `oid4vc-vci-preauth-code` (KC 26.4+) — gates the pre-authorized_code
+  #     grant on /create-credential-offer.
+  #   * `oid4vc-vci-rest-credential-offer` (upstream since 26.7.0) — gates the
+  #     /create-credential-offer REST endpoint itself. Without it Keycloak answers
+  #     `403 invalid_client: "REST credential offer functionality is not enabled"`.
+  features:
+    enabled:
+      - oid4vc-vci
+      - oid4vc-vci-preauth-code
+      - oid4vc-vci-rest-credential-offer
+
+  # -- sets memory requests for keycloak
+  # increased above the chart defaults to prevent OOMs in linux kernel >=6.14
+  resources:
+    requests:
+      memory: "500Mi"
+      cpu: "0.5"
+    limits:
+      memory: "2Gi"
+      cpu: "1"
+
+  # -- increase thresholds to prevent crashloops in low resource deployments
+  livenessProbe:
+    failureThreshold: 20
+  readinessProbe:
+    failureThreshold: 20
+
+  # -- the chart ships an embedded postgres subchart; disable it and use the external db below
+  postgres:
+    enabled: false
+  # -- external db connection details. when `existingSecret` is set the chart reads
+  # both username and password from it via `secretKeys.{usernameKey,passwordKey}`,
+  # so the keys must match what the postgres operator (Zalando) writes: `username` / `password`.
+  database:
+    host: postgres
+    name: keycloakdb
+    username: postgres
+    existingSecret: postgres.postgres.credentials.postgresql.acid.zalan.do
+    secretKeys:
+      usernameKey: username
+      passwordKey: password
+
+  # -- mount the realm ConfigMap rendered by the umbrella chart at the official import path
+  extraVolumeMounts:
+    - name: realms
+      mountPath: /opt/keycloak/data/import
+
+  # -- extra env vars to be set
+  extraEnvVars:
+    # set in accordance with the memory requests, will result in OOM otherwise
+    - name: KC_HEAP_SIZE
+      value: "1024m"
+
+  # -- name of a Secret whose keys are injected as environment variables
+  # via `envFrom.secretRef` in the Keycloak StatefulSet. The default
+  # points at the Secret created by `keycloak-env-secret.yaml`; when no
+  # features (tracing, proxy) are enabled the Secret exists but is empty,
+  # so no extra env vars are added.
+  extraEnvVarsSecret: "dsc-keycloak-env"
+
+  # -- HTTP forward proxy configuration for outbound requests from Keycloak.
+  # When enabled, the standard HTTPS_PROXY / HTTP_PROXY / NO_PROXY env vars
+  # and the Keycloak SPI proxy mapping are injected via the extra-env ConfigMap.
+  # The token-status-list plugin reads these env vars to route requests
+  # to the status-list-server through the proxy.
+  proxy:
+    # -- toggle proxy injection for Keycloak
+    enabled: false
+    # -- proxy URL used for HTTPS connections (e.g. http://squid-proxy.infra.svc.cluster.local:8888)
+    httpsProxy: ""
+    # -- proxy URL used for plain HTTP connections (defaults to httpsProxy if empty)
+    httpProxy: ""
+    # -- comma-separated list of hosts/domains that should bypass the proxy
+    noProxy: "localhost,*.cluster.local,*.svc"
+    # -- Keycloak SPI proxy mapping regex applied to the built-in HTTP client
+    # (KC_SPI_CONNECTIONS_HTTP_CLIENT_DEFAULT_PROXY_MAPPINGS).
+    # Leave empty to skip the SPI mapping.
+    spiProxyMappings: ""
+
+  # -- distributed-tracing configuration for Keycloak (25+ native OTEL).
+  # When enabled, a Secret with the standard `OTEL_*` env vars and
+  # `KC_TRACING_ENABLED=true` is created and injected via
+  # `extraEnvVarsSecret`. No upstream Keycloak chart modifications are needed
+  # because the env vars are delivered through the `envFrom` hook.
+  tracing:
+    # -- toggle OpenTelemetry tracing on Keycloak. Leave unset (default)
+    # to inherit `tracing.enabled` from the global block; set to `true`
+    # / `false` to override independently.
+    enabled:
+    # -- logical service name exposed as `OTEL_SERVICE_NAME` and recorded
+    # as `service.name` on every span emitted by Keycloak.
+    serviceName: keycloak
+
+  # -- configuration of the realm to be imported
+  realm:
+    # -- should the realm be imported
+    import: true
+    # -- name of the realm
+    name: test-realm
+    # -- frontend url to be used for the realm. `frontendUrl` is accepted as well; both end up in
+    # the realm's `frontendUrl` attribute.
+    frontendURL: http://localhost:8080
+    # -- custom displayNameHtml for the realm. If empty, defaults to "<div class="kc-logo-text"><span>{realm.name}</span></div>"
+    displayNameHtml: ""
+    # -- when the realm requires HTTPS: `external` (except for requests from private addresses,
+    # such as the components calling Keycloak inside the cluster), `all` or `none`. Keycloak takes
+    # the client address from the ingress (`keycloak.keycloak.proxyHeaders`) and the scheme from
+    # `frontendURL`: with an https frontendURL, refusing plain HTTP is the ingress's job.
+    sslRequired: external
+    # -- realm attributes. Support string (old style) or key-value
+    attributes:
+    defaultClientScopes:
+      - name: basic
+        description: OpenID Connect scope for add all basic claims to the token
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "false"
+          display.on.consent.screen: "false"
+        protocolMappers:
+          - name: sub
+            protocol: openid-connect
+            protocolMapper: oidc-sub-mapper
+            consentRequired: false
+            config:
+              introspection.token.claim: "true"
+              access.token.claim: "true"
+          - name: auth_time
+            protocol: openid-connect
+            protocolMapper: oidc-usersessionmodel-note-mapper
+            consentRequired: false
+            config:
+              user.session.note: AUTH_TIME
+              id.token.claim: "true"
+              introspection.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: auth_time
+              jsonType.label: long
+      - name: roles
+        description: OpenID Connect scope for add user roles to the access token
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "false"
+          display.on.consent.screen: "true"
+          consent.screen.text: ${rolesScopeConsentText}
+        protocolMappers:
+          - name: audience resolve
+            protocol: openid-connect
+            protocolMapper: oidc-audience-resolve-mapper
+            consentRequired: false
+            config:
+              introspection.token.claim: "true"
+              access.token.claim: "true"
+          - name: realm roles
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-realm-role-mapper
+            consentRequired: false
+            config:
+              introspection.token.claim: "true"
+              multivalued: "true"
+              user.attribute: foo
+              access.token.claim: "true"
+              claim.name: realm_access.roles
+              jsonType.label: String
+          - name: client roles
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-client-role-mapper
+            consentRequired: false
+            config:
+              introspection.token.claim: "true"
+              multivalued: "true"
+              user.attribute: foo
+              access.token.claim: "true"
+              claim.name: resource_access.${client_id}.roles
+              jsonType.label: String
+      - name: offline_access
+        description: "OpenID Connect built-in scope: offline_access"
+        protocol: openid-connect
+        attributes:
+          consent.screen.text: ${offlineAccessScopeConsentText}
+          display.on.consent.screen: "true"
+      - name: microprofile-jwt
+        description: Microprofile - JWT built-in scope
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "true"
+          display.on.consent.screen: "false"
+        protocolMappers:
+          - name: upn
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-property-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: username
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: upn
+              jsonType.label: String
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-realm-role-mapper
+            consentRequired: false
+            config:
+              multivalued: "true"
+              user.attribute: foo
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: groups
+              jsonType.label: String
+      - name: email
+        description: "OpenID Connect built-in scope: email"
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "true"
+          display.on.consent.screen: "true"
+          consent.screen.text: ${emailScopeConsentText}
+        protocolMappers:
+          - name: email
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-property-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: email
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: email
+              jsonType.label: String
+          - name: email verified
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-property-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: emailVerified
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: email_verified
+              jsonType.label: boolean
+      - name: phone
+        description: "OpenID Connect built-in scope: phone"
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "true"
+          display.on.consent.screen: "true"
+          consent.screen.text: ${phoneScopeConsentText}
+        protocolMappers:
+          - name: phone number verified
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: phoneNumberVerified
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: phone_number_verified
+              jsonType.label: boolean
+          - name: phone number
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: phoneNumber
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: phone_number
+              jsonType.label: String
+      - name: address
+        description: "OpenID Connect built-in scope: address"
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "true"
+          display.on.consent.screen: "true"
+          consent.screen.text: ${addressScopeConsentText}
+        protocolMappers:
+          - name: address
+            protocol: openid-connect
+            protocolMapper: oidc-address-mapper
+            consentRequired: false
+            config:
+              user.attribute.formatted: formatted
+              user.attribute.country: country
+              user.attribute.postal_code: postal_code
+              userinfo.token.claim: "true"
+              user.attribute.street: street
+              id.token.claim: "true"
+              user.attribute.region: region
+              access.token.claim: "true"
+              user.attribute.locality: locality
+      - name: profile
+        description: "OpenID Connect built-in scope: profile"
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "true"
+          display.on.consent.screen: "true"
+          consent.screen.text: ${profileScopeConsentText}
+        protocolMappers:
+          - name: zoneinfo
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: zoneinfo
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: zoneinfo
+              jsonType.label: String
+          - name: nickname
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: nickname
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: nickname
+              jsonType.label: String
+          - name: profile
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: profile
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: profile
+              jsonType.label: String
+          - name: full name
+            protocol: openid-connect
+            protocolMapper: oidc-full-name-mapper
+            consentRequired: false
+            config:
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+          - name: birthdate
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: birthdate
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: birthdate
+              jsonType.label: String
+          - name: family name
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-property-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: lastName
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: family_name
+              jsonType.label: String
+          - name: picture
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: picture
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: picture
+              jsonType.label: String
+          - name: website
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: website
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: website
+              jsonType.label: String
+          - name: locale
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: locale
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: locale
+              jsonType.label: String
+          - name: username
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-property-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: username
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: preferred_username
+              jsonType.label: String
+          - name: given name
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-property-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: firstName
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: given_name
+              jsonType.label: String
+          - name: updated at
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: updatedAt
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: updated_at
+              jsonType.label: String
+          - name: middle name
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: middleName
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: middle_name
+              jsonType.label: String
+          - name: gender
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-attribute-mapper
+            consentRequired: false
+            config:
+              userinfo.token.claim: "true"
+              user.attribute: gender
+              id.token.claim: "true"
+              access.token.claim: "true"
+              claim.name: gender
+              jsonType.label: String
+      - name: web-origins
+        description: OpenID Connect scope for add allowed web origins to the access token
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "false"
+          display.on.consent.screen: "false"
+          consent.screen.text: ""
+        protocolMappers:
+          - name: allowed web origins
+            protocol: openid-connect
+            protocolMapper: oidc-allowed-origins-mapper
+            consentRequired: false
+            config: {}
+      - name: acr
+        description:
+          OpenID Connect scope for add acr (authentication context class
+          reference) to the token
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "false"
+          display.on.consent.screen: "false"
+        protocolMappers:
+          - name: acr loa level
+            protocol: openid-connect
+            protocolMapper: oidc-acr-mapper
+            consentRequired: false
+            config:
+              id.token.claim: "true"
+              introspection.token.claim: "true"
+              access.token.claim: "true"
+
+    # -- extra non-VC client scopes to be imported. For VC scopes, use
+    # `verifiableCredentials.<name>` further below — each entry there
+    # renders a `protocol: oid4vc` ClientScope with its own protocolMappers.
+    clientScopes: []
+
+    # -- default client roles
+    defaultClientRoles:
+      account:
+        - name: delete-account
+          description: ${role_delete-account}
+          composite: false
+          clientRole: true
+          attributes: {}
+        - name: view-consent
+          description: ${role_view-consent}
+          composite: false
+          clientRole: true
+          attributes: {}
+        - name: view-groups
+          description: ${role_view-groups}
+          composite: false
+          clientRole: true
+          attributes: {}
+        - name: manage-account
+          description: ${role_manage-account}
+          composite: true
+          composites:
+            client:
+              account:
+                - manage-account-links
+          clientRole: true
+          attributes: {}
+        - name: view-profile
+          description: ${role_view-profile}
+          composite: false
+          clientRole: true
+          attributes: {}
+        - name: view-applications
+          description: ${role_view-applications}
+          composite: false
+          clientRole: true
+          attributes: {}
+        - name: manage-consent
+          description: ${role_manage-consent}
+          composite: true
+          composites:
+            client:
+              account:
+                - view-consent
+          clientRole: true
+          attributes: {}
+        - name: manage-account-links
+          description: ${role_manage-account-links}
+          composite: false
+          clientRole: true
+          attributes: {}
+
+    # -- client roles to be imported, as a map of clientId to its roles; a string (old style) is
+    # taken as the JSON fields of that map. Env vars are replaced. None by default: the roles a
+    # deployment's credentials carry are its own decision.
+    clientRoles:
+
+    defaultUsers: []
+    # -- users to be imported, as a list; a string (old style) is taken as its JSON elements. Env
+    # vars are replaced. None by default: a user shipped with the chart has a password everyone
+    # knows.
+    users: []
+
+    # -- the standard Keycloak clients, keyed by clientId. Values given for a client are merged into
+    # its defaults; set a client to null to leave it out of the realm. Env vars are replaced.
+    # `account-console` and `admin-cli` are public clients and come without the password grant
+    # (`directAccessGrantsEnabled`), which would let anyone who knows a password get a token
+    # without the login page, and so without its second factor. Machines get their credentials
+    # with a confidential client (client credentials, see `vcCredentials`), people with a wallet.
+    defaultClients:
+      account:
+        name: ${client_account}
+        rootUrl: ${authBaseUrl}
+        baseUrl: /realms/{{ .Values.keycloak.realm.name }}/account/
+        surrogateAuthRequired: false
+        enabled: true
+        alwaysDisplayInConsole: false
+        clientAuthenticatorType: client-secret
+        redirectUris:
+          - /realms/{{ .Values.keycloak.realm.name }}/account/*
+        webOrigins: []
+        notBefore: 0
+        bearerOnly: false
+        consentRequired: false
+        standardFlowEnabled: true
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        publicClient: true
+        frontchannelLogout: false
+        protocol: openid-connect
+        attributes:
+          realm_client: "false"
+          post.logout.redirect.uris: +
+        authenticationFlowBindingOverrides: {}
+        fullScopeAllowed: true
+        nodeReRegistrationTimeout: 0
+        defaultClientScopes:
+          - web-origins
+          - acr
+          - roles
+          - profile
+          - basic
+          - email
+        optionalClientScopes:
+          - address
+          - phone
+          - offline_access
+          - microprofile-jwt
+      account-console:
+        name: ${client_account-console}
+        rootUrl: ${authBaseUrl}
+        baseUrl: /realms/{{ .Values.keycloak.realm.name }}/account/
+        surrogateAuthRequired: false
+        enabled: true
+        alwaysDisplayInConsole: false
+        clientAuthenticatorType: client-secret
+        redirectUris:
+          - /realms/{{ .Values.keycloak.realm.name }}/account/*
+        webOrigins: []
+        notBefore: 0
+        bearerOnly: false
+        consentRequired: false
+        standardFlowEnabled: true
+        implicitFlowEnabled: false
+        # the password grant is off: see `keycloak.realm.defaultClients`
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        publicClient: true
+        frontchannelLogout: false
+        protocol: openid-connect
+        attributes:
+          realm_client: "false"
+          post.logout.redirect.uris: +
+          pkce.code.challenge.method: S256
+          # KC 26.4+ (PR keycloak#39768): the bearer token used to call
+          # /protocol/oid4vc/create-credential-offer must come from a client
+          # with `oid4vci.enabled=true`. The IT wallet logs in via account-console,
+          # so opt this default client into OID4VCI.
+          oid4vci.enabled: "true"
+        authenticationFlowBindingOverrides: {}
+        fullScopeAllowed: true
+        nodeReRegistrationTimeout: 0
+        protocolMappers:
+          - id: 706c5202-1b03-4fad-a5b8-484287e941f8
+            name: audience resolve
+            protocol: openid-connect
+            protocolMapper: oidc-audience-resolve-mapper
+            consentRequired: false
+            config: {}
+        defaultClientScopes:
+          - web-origins
+          - acr
+          - roles
+          - profile
+          - basic
+          - email
+        optionalClientScopes:
+          - address
+          - phone
+          - offline_access
+          - microprofile-jwt
+      admin-cli:
+        name: ${client_admin-cli}
+        surrogateAuthRequired: false
+        enabled: true
+        alwaysDisplayInConsole: false
+        clientAuthenticatorType: client-secret
+        redirectUris: []
+        webOrigins: []
+        notBefore: 0
+        bearerOnly: false
+        consentRequired: false
+        standardFlowEnabled: false
+        implicitFlowEnabled: false
+        # the password grant is off: see `keycloak.realm.defaultClients`
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        publicClient: true
+        frontchannelLogout: false
+        protocol: openid-connect
+        attributes:
+          realm_client: "false"
+          client.use.lightweight.access.token.enabled: "true"
+        authenticationFlowBindingOverrides: {}
+        fullScopeAllowed: true
+        nodeReRegistrationTimeout: 0
+        protocolMappers:
+          - name: audience resolve
+            protocol: openid-connect
+            protocolMapper: oidc-audience-resolve-mapper
+            consentRequired: false
+            config: {}
+        defaultClientScopes:
+          - web-origins
+          - acr
+          - roles
+          - profile
+          - basic
+          - email
+        optionalClientScopes:
+          - address
+          - phone
+          - offline_access
+          - microprofile-jwt
+    clients:
+      - clientId: ${DID}
+        enabled: true
+        description: Client to manage itself
+        surrogateAuthRequired: false
+        alwaysDisplayInConsole: false
+        clientAuthenticatorType: client-secret
+        defaultRoles: []
+        redirectUris: []
+        webOrigins: []
+        notBefore: 0
+        bearerOnly: false
+        consentRequired: false
+        standardFlowEnabled: true
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        publicClient: false
+        frontchannelLogout: false
+        # KC 26.4+: clients keep `protocol: openid-connect` and opt into VC issuance
+        # via the `oid4vci.enabled` attribute. Mappers and credential metadata move
+        # to the per-VC ClientScopes (rendered from `realm.verifiableCredentials`),
+        # which `dsc.defaultClients` auto-extends into the client's optionalClientScopes.
+        protocol: openid-connect
+        attributes:
+          oid4vci.enabled: "true"
+          client.secret.creation.time: "1675260539"
+        protocolMappers: []
+        authenticationFlowBindingOverrides: {}
+        fullScopeAllowed: true
+        nodeReRegistrationTimeout: -1
+        defaultClientScopes: []
+        optionalClientScopes: []
+
+    # -- default realm roles
+    defaultRealmRoles:
+      - name: offline_access
+        description: ${role_offline-access}
+        composite: false
+        clientRole: false
+        attributes: {}
+      - name: uma_authorization
+        description: ${role_uma_authorization}
+        composite: false
+        clientRole: false
+        attributes: {}
+      - name: user
+        description: User privileges
+        composite: false
+        clientRole: false
+        attributes: {}
+      - name: default-roles-{{ .Values.keycloak.realm.name }}
+        description: ${role_default-roles}
+        composite: true
+        composites:
+          realm:
+            - offline_access
+            - uma_authorization
+          client:
+            account:
+              - view-profile
+              - manage-account
+        clientRole: false
+        attributes: {}
+    # -- extra realm roles to be added to the realm
+    extraRealmRoles: []
+
+    defaultGroups:
+      - name: admin
+        path: /admin
+        realmRoles:
+          - user
+          - default-roles-{{ .Values.keycloak.realm.name }}
+      - name: consumer
+        path: /consumer
+        realmRoles:
+          - user
+          - default-roles-{{ .Values.keycloak.realm.name }}
+    extraGroups: []
+
+    defaultDefaultClientScopes:
+      - acr
+      - roles
+      - email
+      - web-origins
+      - profile
+    extraDefaultClientScopes: []
+
+    defaultOptionalClientScopes:
+      - microprofile-jwt
+      - phone
+      - address
+      - offline_access
+    extraOptionalClientScopes: []
+
+    defaultKeyProviders:
+      - name: ecdh-generated
+        providerId: ecdh-generated
+        subComponents: {}
+        config:
+          ecGenerateCertificate: ["false"]
+          active: ["true"]
+          priority: ["0"]
+          ecdhAlgorithm: ["ECDH-ES"]
+          ecdhEllipticCurveKey: ["P-256"]
+          enabled: ["true"]
+    extraKeyProviders: []
+
+    # -- Map of verifiable credentials supported by the realm. Each key is the
+    # credential (and ClientScope) name. The chart renders one ClientScope per
+    # entry with protocol "oid4vc" and the entry's `attributes` attached to it.
+    # Attribute keys are auto-prefixed with `vc.` if the user didn't already.
+    # Set `clientScope.create: false` to skip ClientScope generation for an entry.
+    #
+    # ref: https://github.com/keycloak/keycloak/blob/26.7.0/server-spi-private/src/main/java/org/keycloak/models/oid4vci/CredentialScopeModel.java
+    # NOTE: this model is the post-26.4 redesign (PR keycloak#39768). The pre-26.4
+    # `vc.{name}.*` realm-attribute scheme and `components.CredentialBuilder`
+    # block were removed. Format strings also changed: `jwt_vc` -> `jwt_vc_json`,
+    # `vc+sd-jwt` -> `dc+sd-jwt`.
+    #
+    # verifiableCredentials:
+    #   LegalPersonCredential:
+    #     attributes:
+    #       # -- VC format (e.g. "dc+sd-jwt", "jwt_vc_json"). Maps to vc.format
+    #       format: "dc+sd-jwt"
+    #       # -- VC type URI. Maps to vc.verifiable_credential_type (drives the
+    #       # SD-JWT `vct` claim and the metadata `vct` field). When
+    #       # `supported_credential_types` is not set explicitly below, the
+    #       # template uses this same value for it (which drives the
+    #       # JWT_VC_JSON `type` array and the metadata `credential_definition.type`).
+    #       # Set `supported_credential_types` explicitly only if you need a
+    #       # different VCT in the JWT_VC_JSON `type` array.
+    #       verifiable_credential_type: "LegalPersonCredential"
+    #       # -- Signing algorithm. Maps to vc.credential_signing_alg
+    #       credential_signing_alg: "ES256"
+    #       # -- `typ` of the JWS header. Maps to vc.credential_build_config.token_jws_type
+    #       credential_build_config.token_jws_type: "vc+sd-jwt"
+    #       # -- Claims kept disclosed in the SD-JWT. KC 26.4+ enforces a "red list"
+    #       # of standard claims that must NOT be undisclosed (iss, iat, nbf, exp,
+    #       # cnf, vct, status). Always include those if you override this list,
+    #       # otherwise issuance fails with `UndisclosedClaims contains red listed
+    #       # claim names`.
+    #       credential_build_config.sd_jwt.visible_claims: "iss,iat,nbf,exp,cnf,vct,status,roles,email"
+    #       # -- Number of SD-JWT decoys
+    #       sd_jwt.number_of_decoys: "3"
+    #       # -- Whether holder binding is required
+    #       binding_required: "true"
+    #       # -- Allowed proof types (CSV)
+    #       binding_required_proof_types: "jwt"
+    #     clientScope:
+    #       create: true
+    #     # -- protocolMappers belong to this scope only. KC 26.4+ removed the
+    #     # legacy `supportedCredentialTypes` filter; mapper-to-VC association
+    #     # is now structural. Renamed: `subjectProperty` -> `claim.name`.
+    #     protocolMappers:
+    #       - name: context-mapper
+    #         protocol: oid4vc
+    #         protocolMapper: oid4vc-context-mapper
+    #         config:
+    #           context: https://www.w3.org/2018/credentials/v1
+    #       - name: email-mapper
+    #         protocol: oid4vc
+    #         protocolMapper: oid4vc-user-attribute-mapper
+    #         config:
+    #           claim.name: email
+    #           userAttribute: email
+    #       - name: role-mapper
+    #         protocol: oid4vc
+    #         protocolMapper: oid4vc-target-role-mapper
+    #         config:
+    #           claim.name: roles
+    #           clientId: did:web:my-client.example.org
+    verifiableCredentials: {}
+
+    # -- Wallet preset — opinionated, off by default. Turn `enabled` on to
+    # ship a realm with the OIDC clients that Lissi (iOS/Android) and the
+    # EUDI Reference Wallet (iOS/Android) need. Every wallet-specific value
+    # below has a default; override any leaf without redefining the whole
+    # client (e.g. `wallets.lissi.clientId: foo` changes just that field).
+    #
+    # This flag DOES NOT define the credentials the realm issues — that is
+    # the deployer's job via `keycloak.realm.verifiableCredentials` above
+    # (each entry there becomes an OID4VC client scope rendered by
+    # `dsc.vcClientScopes`).
+    wallets:
+      # -- Master toggle. When true, the chart adds the Lissi + EUDI public
+      # OIDC clients (see `lissi.*` / `eudi.*` below). It does NOT touch
+      # `verifiableCredentials` — if you want SD-JWT VC issuance to work,
+      # declare the credentials there as well.
+      enabled: false
+      # -- Global flag. When true, users in `keycloak.realm.users` that do
+      # NOT already declare their own `verifiableCredentials` get an
+      # auto-populated array with the name of every entry in
+      # `keycloak.realm.verifiableCredentials`. Keycloak then auto-issues
+      # those credentials at first login, avoiding the manual "Issue
+      # credential" admin step. Users that DO declare an explicit
+      # `verifiableCredentials` array are left untouched — set it to `[]`
+      # to opt that user out entirely. If `verifiableCredentials` is empty,
+      # turning this flag on is a no-op.
+      issueCredentialsToUsers: false
+      # -- Lissi defaults. The clientId is what the Lissi iOS/Android app
+      # currently looks for in the realm — override only if Lissi rotates it.
+      lissi:
+        clientId: 9c481dc3-2ad0-4fe0-881d-c32ad02fe0fc
+        name: "Lissi ID Wallet"
+        description: "Hardcoded clientId expected by the Lissi ID Wallet (iOS/Android)."
+        redirectUri:
+          - https://oob.lissi.io/vci-cb
+          - https://wallet.lissi.io/lite/vci-cb
+        attributes:
+          oid4vci.enabled: "true"
+          post.logout.redirect.uris: "+"
+          pkce.code.challenge.method: "S256"
+      # -- EUDI Reference Wallet (.DEV variant) defaults. PAR + DPoP + PKCE
+      # S256 are mandatory for the wallet's OID4VCI flow.
+      eudi:
+        clientId: wallet-dev
+        name: "EUDI Reference Wallet (dev)"
+        description: "Public client used by EUDI Reference Wallet (.DEV variant). PKCE + PAR + DPoP-bound access tokens."
+        redirectUri:
+          - eu.europa.ec.euidi://authorization
+        attributes:
+          oid4vci.enabled: "true"
+          post.logout.redirect.uris: "+"
+          pkce.code.challenge.method: "S256"
+          require.pushed.authorization.requests: "true"
+          dpop.bound.access.tokens: "true"
+
+  # -- DID of the credential issuer, used for the realm's `issuerDid` attribute and each credential's
+  # `vc.issuer_did`. Ignored when `elsi` is enabled, which uses `elsi.did`; when empty, `${DID}` is
+  # left for the realm import to resolve.
+  issuerDid: ""
+  # -- keystore holding the key the credentials are signed with, ignored when `elsi` is enabled.
+  # Its keys: `storePath` (path of the keystore), `storePassword`, `keyAlias`, `keyPassword`,
+  # `keyAlgorithm` and `did` (the key's DID, `${DID}` when unset). When empty, the realm uses the
+  # keystore at `/opt/keycloak/data/<realm name>/cert.pfx` with the password in `${STORE_PASS}`.
+  signingKey: {}
+
+  # -- Configuration for the token-status-list Keycloak plugin (keycloak-token-status-plugin).
+  # -- Enables credential revocation via the Token Status List specification (RFC draft-ietf-oauth-status-list).
+  # -- See https://github.com/ADORSYS-GIS/token-status-link for plugin documentation.
+  # -- Should be enabled alongside statusListServer.enabled for a complete revocation setup.
+  tokenStatusList:
+    # -- should the token-status-list plugin be loaded into Keycloak
+    enabled: false
+    # -- configuration of the plugin JAR to download from Maven Central
+    plugin:
+      # -- Maven group ID of the keycloak-token-status-plugin
+      groupId: io.github.wistefan
+      # -- Maven artifact ID of the keycloak-token-status-plugin
+      artifactId: keycloak-token-status-plugin
+      # -- version of the keycloak-token-status-plugin to download
+      version: "0.3.7"
+      # -- base URL of the Maven repository to download the plugin JAR from
+      mavenBaseUrl: https://repo1.maven.org/maven2
+    # -- configuration of the init container that downloads the plugin JAR at pod startup
+    initContainer:
+      # -- container image used for the init container (must have curl available)
+      image: curlimages/curl:8.18.0
+    # -- URL of the status-list-server for credential revocation (e.g., http://status-list-server:8081).
+    # -- Injected as the "status-list-server-url" realm attribute.
+    serverUrl: ""
+    # -- optional issuer prefix for the token status list.
+    # -- If empty, the plugin auto-generates a UUID as the issuer prefix.
+    issuerPrefix: ""
+    # -- whether status list inclusion is mandatory for credential issuance.
+    # -- When true, credentials cannot be issued without a status list entry.
+    mandatory: true
+    # -- maximum number of entries per status list
+    maxEntries: 10000
+    # -- timeout in milliseconds for status list issuance calls to the status-list-server
+    issuanceTimeout: 10000
+    # -- timeout in milliseconds for issuer registration with the status-list-server
+    registrationTimeout: 30000
+    # -- number of retries for issuer registration with the status-list-server
+    registrationRetries: 1
+    # -- cooldown in milliseconds between issuer registration retries
+    registrationCooldown: 60000
+    # -- number of failures before the circuit breaker opens, disabling status list calls temporarily
+    circuitBreakerFailureThreshold: 5
+    # -- when true, the plugin accepts any TLS certificate from the status-list-server (insecure, use for development only)
+    tlsTrustAll: false
+    # -- path to a PEM-encoded CA certificate file mounted into the Keycloak container for verifying
+    # -- the status-list-server's TLS certificate. Leave empty to use the JVM default trust store.
+    tlsCaCertPath: ""
+    # -- list of credential type names that should include the oid4vc-status-list-claim-mapper.
+    # -- These credential types will be revocable via the token status list.
+    # -- Example: ["LegalPersonCredential", "OperatorCredential"]
+    # -- Use the dsc.keycloak.tokenStatusList.claimMapper helper template to generate the
+    # -- protocol mapper JSON for each credential type in your client scope definitions.
+    credentialTypes: []
+
+## configuration of the tm-forum-api - see https://github.com/FIWARE/helm-charts/tree/main/charts/tm-forum-api for details
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+tm-forum-api:
+  # -- should it be enabled? set to false if one outside the chart is used.
+  enabled: true
+  # -- All TM Forum APIs in a single deployment, using the all-in-one image. This is recommended for testing and development, but not for production use. When set to false, every API will be deployed separately, allowing for more flexibility and scalability.
+  allInOne:
+    enabled: false
+
+  # -- distributed-tracing configuration for the tm-forum-api subchart.
+  # tm-forum-api is a Java application that supports the standard
+  # OpenTelemetry SDK environment variables. Because tm-forum-api is a
+  # third-party subchart whose templates are not owned by this umbrella
+  # chart, tracing is wired through the subchart's
+  # `defaultConfig.additionalEnvVars` extension point. The SDK disable
+  # flag (`OTEL_SDK_DISABLED`) is set to `true` by default so tracing has
+  # no runtime effect until explicitly enabled. To activate tracing,
+  # override the env vars below (or pass
+  # `--set tm-forum-api.defaultConfig.additionalEnvVars[4].value=false`)
+  # together with `--set tracing.enabled=true`.
+  tracing:
+    # -- toggle OpenTelemetry tracing on the tm-forum-api workload. Leave
+    # unset (default) to inherit `tracing.enabled` from the global
+    # block; set to `true` / `false` to override.
+    enabled:
+    # -- logical service name exposed as `OTEL_SERVICE_NAME` and recorded
+    # as the service identity on every span emitted by tm-forum-api.
+    serviceName: tm-forum-api
+
+  ## configuration to be used by every api-deployment if nothing specific is provided.
+  defaultConfig:
+    # --  ngsi-ld broker connection information
+    ngsiLd:
+      # -- address of the broker
+      url: http://data-service-scorpio:9090
+    contextUrl: https://raw.githubusercontent.com/SEAMWARE/fdsc-edc/refs/heads/main/schemas/odrl-context.jsonld
+    additionalEnvVars:
+      - name: API_EXTENSION_ENABLED
+        value: "true"
+      - name: GENERAL_NGSILDORQUERYVALUE
+        value: ","
+      - name: GENERAL_NGSILDORQUERYKEY
+        value: ","
+      - name: GENERAL_ENCLOSEQUERY
+        value: "false"
+      # -- OpenTelemetry SDK disable flag. Set to "false" to enable
+      # tracing. When "true" the OTEL SDK is completely deactivated so
+      # the remaining OTEL_* vars below are inert.
+      - name: OTEL_SDK_DISABLED
+        value: "true"
+      # -- OTEL service name. Override via
+      # `tm-forum-api.tracing.serviceName`.
+      - name: OTEL_SERVICE_NAME
+        value: "tm-forum-api"
+      # -- OTLP endpoint. Adjust to match your release name or external
+      # collector.
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: ""
+      # -- OTLP protocol (`grpc` | `http/protobuf`).
+      - name: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: "grpc"
+      # -- trace sampler name.
+      - name: OTEL_TRACES_SAMPLER
+        value: "parentbased_traceidratio"
+      # -- trace sampler argument (sampling probability).
+      - name: OTEL_TRACES_SAMPLER_ARG
+        value: "1.0"
+      # -- propagators for distributed context propagation.
+      - name: OTEL_PROPAGATORS
+        value: "tracecontext,baggage"
+      # -- disable metrics exporter (traces-only configuration).
+      - name: OTEL_METRICS_EXPORTER
+        value: "none"
+      # -- disable logs exporter (traces-only configuration).
+      - name: OTEL_LOGS_EXPORTER
+        value: "none"
+  # enable the api proxy
+  apiProxy:
+    enabled: true
+    image:
+      # -- envoy image of the proxy. Pinned to the last release of the 1.27 line, which is what
+      # `distroless-v1.27-latest` resolves to; a newer envoy line needs the tm-forum-api chart to
+      # support it first.
+      tag: distroless-v1.27.7
+    service:
+      # -- name to be used for the proxy service.
+      nameOverride: tm-forum-api
+
+  # -- list of apis to be deployed
+  # -- every api needs to define a name and image. Basepath is required when routes or ingress will be enabled. Beside that, they can overwrite the default-config by using the same keys.
+  # -- be aware: when you change the image repositrory or the tag for an api, you have to provide both values for the changes to take effect
+  apis:
+    - name: party-catalog
+      image: tmforum-party-catalog
+      basePath: /tmf-api/party/v4
+
+    - name: customer-bill-management
+      image: tmforum-customer-bill-management
+      basePath: /tmf-api/customerBillManagement/v4
+
+    - name: customer-management
+      image: tmforum-customer-management
+      basePath: /tmf-api/customerManagement/v4
+
+    - name: product-catalog
+      image: tmforum-product-catalog
+      basePath: /tmf-api/productCatalogManagement/v4
+
+    - name: product-inventory
+      image: tmforum-product-inventory
+      basePath: /tmf-api/productInventory/v4
+
+    - name: product-ordering-management
+      image: tmforum-product-ordering-management
+      basePath: /tmf-api/productOrderingManagement/v4
+
+    - name: resource-catalog
+      image: tmforum-resource-catalog
+      basePath: /tmf-api/resourceCatalog/v4
+
+    - name: resource-function-activation
+      image: tmforum-resource-function-activation
+      basePath: /tmf-api/resourceFunctionActivation/v4
+
+    - name: resource-inventory
+      image: tmforum-resource-inventory
+      basePath: /tmf-api/resourceInventoryManagement/v4
+
+    - name: service-catalog
+      image: tmforum-service-catalog
+      basePath: /tmf-api/serviceCatalogManagement/v4
+
+    - name: agreement
+      image: tmforum-agreement
+      basePath: /tmf-api/agreementManagement/v4
+
+    - name: usage-management
+      image: tmforum-usage-management
+      basePath: /tmf-api/usageManagement/v4
+
+    - name: quote
+      image: tmforum-quote
+      basePath: /tmf-api/quote/v4
+
+    - name: account
+      image: tmforum-account
+      basePath: /tmf-api/accountManagement/v4
+
+  # redis caching
+  redis:
+    enabled: false
+
+
+## Configuration of the status-list-server for Token Status List (RFC draft-ietf-oauth-status-list) support.
+## Provides credential revocation infrastructure for Verifiable Credentials issued by Keycloak.
+## See https://github.com/adorsys/status-list-server for upstream documentation.
+## NOTE: For a complete revocation setup, also enable keycloak.tokenStatusList.enabled
+## and set keycloak.tokenStatusList.serverUrl to point to this server
+## (e.g., http://status-list-server:8081 for in-cluster access).
+statusListServer:
+  # -- should the status-list-server be deployed? Enable alongside keycloak.tokenStatusList to provide credential revocation support.
+  enabled: false
+  image:
+    # -- container image repository for the status-list-server
+    repository: quay.io/wi_stefan/status-list-server
+    # -- container image tag
+    tag: 1.0.1
+    # -- image pull policy
+    pullPolicy: IfNotPresent
+  service:
+    # -- Kubernetes Service type
+    serviceType: ClusterIP
+    # -- service port (external)
+    port: 8081
+  # -- container port the status-list-server listens on
+  containerPort: 8000
+  # -- resource requests and limits for the status-list-server container
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "250m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+  # -- environment variables controlling the status-list-server application
+  env:
+    # -- Rust log level (e.g., info, debug, warn)
+    rustLog: "info"
+    # -- application environment (e.g., development, production)
+    appEnv: "production"
+    # -- host address the server binds to
+    serverHost: "0.0.0.0"
+    # -- domain name used by the server for status list URLs
+    serverDomain: ""
+    # -- whether to enable the Prometheus metrics endpoint
+    enableMetrics: "false"
+    # -- in-memory cache TTL in seconds
+    # @schema
+    # type: [string, integer]
+    # @schema
+    cacheTtl: "300"
+    # -- in-memory cache maximum capacity (number of entries)
+    # @schema
+    # type: [string, integer]
+    # @schema
+    cacheMaxCapacity: "1000"
+  # -- PostgreSQL database configuration for the status-list-server
+  postgresql:
+    # -- database connection URL in the format postgres://user:password@host:port/dbname
+    # -- if set, this takes precedence over individual host/port/database/username fields
+    url: ""
+    # -- database host (used when url is empty)
+    host: "postgres"
+    # -- database port
+    # @schema
+    # type: [string, integer]
+    # @schema
+    port: "5432"
+    # -- database name
+    database: "statuslistdb"
+    auth:
+      # -- database username
+      username: "statuslist"
+      # -- database password (used when existingSecret is empty)
+      password: ""
+      # -- name of an existing Secret containing the database password
+      existingSecret: ""
+      # -- key within the existing Secret that holds the password
+      existingSecretPasswordKey: "password"
+  # -- Redis configuration for the status-list-server
+  redis:
+    # -- should an in-chart Redis instance be deployed? Disable when pointing to an external Redis.
+    enabled: true
+    # -- Redis connection URI (e.g., redis://redis:6379). When redis.enabled is true, defaults to the in-chart Redis service.
+    uri: ""
+    # -- whether Redis requires client certificate authentication
+    requireClientAuth: "false"
+    # -- TTL in seconds for certificate cache entries in Redis
+    # @schema
+    # type: [string, integer]
+    # @schema
+    certCacheTtl: "3600"
+    # -- TTL in seconds for secrets cache entries in Redis
+    # @schema
+    # type: [string, integer]
+    # @schema
+    secretsCacheTtl: "300"
+    image:
+      # -- Redis container image repository
+      repository: redis
+      # -- Redis container image tag
+      tag: "7"
+      # -- Redis image pull policy
+      pullPolicy: IfNotPresent
+    # -- resource requests and limits for the in-chart Redis container
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "100m"
+      limits:
+        memory: "256Mi"
+        cpu: "250m"
+    # -- selector template
+    # ref: https://kubernetes.io/docs/user-guide/node-selection/
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    nodeSelector: {}
+    # -- affinity template
+    # ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    affinity: {}
+    # -- tolerations template
+    # ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+    tolerations: []
+    # -- topology spread constraints template
+    # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+    topologySpreadConstraints: []
+    # -- priority class to be assigned to the pods
+    # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+    priorityClassName: ""
+  # -- signing key and certificate chain configuration for token signing.
+  # -- Mount an externally managed Secret (e.g. from cert-manager) containing tls.key and tls.crt.
+  # -- When enabled, the built-in ACME certificate manager is bypassed entirely.
+  # -- Files are re-read on each request so cert-manager rotation is picked up without a pod restart.
+  signing:
+    # -- should the signing key secret be mounted?
+    enabled: false
+    # -- name of the Kubernetes Secret containing tls.key and tls.crt (e.g. created by cert-manager)
+    secretName: "signing-key"
+    # -- mount path inside the container for the signing secret
+    mountPath: "/signing"
+    # -- issuer to be used for getting the signing key
+    issuer:
+      # -- name of the issuer to be used
+      # @schema
+      # type: [string, "null"]
+      # @schema
+      name:
+      # -- kind of the issuer to be used
+      kind: ClusterIssuer
+      # -- alogorithm to be used for the cert
+      algorithm: ECDSA
+      # -- size of the key to be used
+      size: 256
+      # -- encoding of the certificate
+      encoding: PKCS8
+      # -- dns names to be included in the certificate
+      dnsNames: []
+  # -- ingress configuration for external access to the status-list-server
+  ingress:
+    # -- should the ingress be enabled
+    enabled: false
+    # -- annotations to be added to the ingress
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    annotations: {}
+      # kubernetes.io/ingress.class: "ambassador"
+      # kubernetes.io/tls-acme: "true"
+      # ingress.kubernetes.io/ssl-redirect: "true"
+    # -- ingress class name
+    className: ""
+    # -- all hosts to be provided
+    hosts: []
+      ## provide hosts and the paths that should be available
+      # - host: status-list.example.com
+      #   paths:
+      #     - /
+    # -- configure the ingress' TLS
+    tls: []
+  # -- selector template
+  # ref: https://kubernetes.io/docs/user-guide/node-selection/
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  nodeSelector: {}
+  # -- affinity template
+  # ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  affinity: {}
+  # -- tolerations template
+  # ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+  tolerations: []
+  # -- topology spread constraints template
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+  topologySpreadConstraints: []
+  # -- priority class to be assigned to the pods
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  priorityClassName: ""
+      # - secretName: status-list-tls
+      #   hosts:
+      #     - status-list.example.com
+
+
+
+## configuration of rainbow to provide integration with the Dataspace Protocol
+rainbow:
+  # -- should rainbow be enabled
+  enabled: false
+  # -- database configuration of rainbow
+  db:
+    # -- host of the database to be used
+    # @schema
+    # type: [string, "null"]
+    # @schema
+    url:
+    # -- user to be used when accesing the database
+    # @schema
+    # type: [string, "null"]
+    # @schema
+    user:
+    # -- secret containing the password for the database
+    # @schema
+    # type: [string, "null"]
+    # @schema
+    existingSecret:
+    # -- key of the password inside that secret
+    # @schema
+    # type: [string, "null"]
+    # @schema
+    passwordKey:
+  # -- configuration for external access to rainbow
+  ingress:
+    # -- should the ingress be enabled
+    enabled: false
+    # -- annotations to be added to the ingress
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    annotations: {}
+      # kubernetes.io/ingress.class: "ambassador"
+      ## example annotations, allowing cert-manager to automatically create tls-certs and forcing everything to use ssl.
+      # kubernetes.io/tls-acme: "true"
+      # ingress.kubernetes.io/ssl-redirect: "true"
+    # -- ingress class to use
+    className: ""
+    # -- all hosts to be provided
+    hosts: []
+      ## provide a hosts and the paths that should be available
+      # - host: localhost
+      # paths:
+      # - /
+    # -- configure the ingress' tls
+    tls: []
+      # - secretName: rainbow-tls
+      # hosts:
+      # - rainbow.fiware.org
+  # -- configuration of service access to rainbow
+  service:
+    # -- service type to be used
+    serviceType: ClusterIP
+    # -- port of the service
+    port: 8080
+  # -- selector template
+  # ref: https://kubernetes.io/docs/user-guide/node-selection/
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  nodeSelector: {}
+  # -- affinity template
+  # ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  affinity: {}
+  # -- tolerations template
+  # ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+  tolerations: []
+  # -- topology spread constraints template
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+  topologySpreadConstraints: []
+  # -- priority class to be assigned to the pods
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  priorityClassName: ""
+
+## configuration of the tm-forum-api - see https://github.com/FIWARE/helm-charts/tree/main/charts/contract-management for details
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+contract-management:
+  # -- should it be enabled? set to false if one outside the chart is used.
+  enabled: true
+  fullnameOverride: contract-management
+  # -- integrate with rainbow for DSP negotiations. Turn it on together with `rainbow.enabled`:
+  # without rainbow, contract management fails to register at it on start and on every order.
+  enableRainbow: false
+  # -- distributed-tracing configuration for the contract-management subchart.
+  # contract-management is a Micronaut (Java) application that supports the
+  # standard OpenTelemetry SDK environment variables. Because
+  # contract-management is a third-party subchart whose templates are not
+  # owned by this umbrella chart, tracing is wired through the subchart's
+  # `additionalEnvVars` extension point. The SDK disable flag
+  # (`OTEL_SDK_DISABLED`) is set to `true` by default so tracing has no
+  # runtime effect until explicitly enabled. To activate tracing, copy the
+  # full default `additionalEnvVars` list below into a values file, set
+  # `OTEL_SDK_DISABLED` to "false" there, and set `tracing.enabled=true`.
+  # Helm replaces lists: a `--set additionalEnvVars[0].value=...` keeps only
+  # that one entry and drops every other `OTEL_*` variable.
+  tracing:
+    # -- toggle OpenTelemetry tracing on the contract-management workload.
+    # Leave unset (default) to inherit `tracing.enabled` from the global
+    # block; set to `true` / `false` to override.
+    enabled:
+    # -- logical service name exposed as `OTEL_SERVICE_NAME` and recorded
+    # as the service identity on every span emitted by contract-management.
+    serviceName: contract-management
+  # -- read the policy and credential configuration from the
+  # ServiceSpecifications a ProductSpecification is composed of, in
+  # addition to the ProductSpecification itself. Off by default: it adds
+  # one TMForum read per referenced ServiceSpecification to the
+  # activation of an order, and it changes which configuration an order
+  # activates.
+  enableSpecificationComposition: false
+  # -- how many specification levels below the ordered
+  # ProductSpecification are resolved when composition is enabled. The
+  # default of 2 covers a ProductSpecification and the
+  # ServiceSpecifications it references; bundled ProductSpecifications
+  # consume the same budget. References deeper than the limit are skipped
+  # with a warning naming them.
+  specificationCompositionMaxDepth: 2
+  til:
+    credentialType: OperatorCredential
+  services:
+    ## Config for Trusted Issuers List
+    trusted-issuers-list:
+      ## URL of the Trusted Issuers List Service
+      url: http://trusted-issuers-list:8080
+    ## Config for the TM Forum Service hosting the APIs
+    product-order:
+      ## URL of the TM Forum Service hosting the Product Ordering API
+      url: http://tm-forum-api:8080
+    party:
+      ## URL of the TM Forum Service hosting the Party API
+      url: http://tm-forum-api:8080
+    product-catalog:
+      ## URL of the TM Forum Service hosting the Product Catalog API
+      url: http://tm-forum-api:8080
+    service-catalog:
+      ## URL of the TM Forum Service hosting the Service Catalog API
+      url: http://tm-forum-api:8080
+    tmforum-agreement-api:
+      ## URL of the TM Forum Service hosting the Agreement API
+      url: http://tm-forum-api:8080
+    quote:
+      ## URL of the TM Forum Service hosting the Quote API
+      url: http://tm-forum-api:8080
+    rainbow:
+      ## URL for the Rainbow service
+      url: http://rainbow:8080
+    odrl:
+      ## URL to the ODRL-PAP
+      url: http://odrl-pap:8080
+  # -- additional environment variables for the contract-management container.
+  # The OpenTelemetry SDK vars below are included by default with
+  # `OTEL_SDK_DISABLED=true` so the SDK skips initialisation. When
+  # overriding, include all entries below to keep tracing functional
+  # (adjust the endpoint to match your release name or external collector):
+  #   - name: OTEL_SDK_DISABLED
+  #     value: "false"
+  #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+  #     value: "http://<release>-opentelemetry-collector:4317"
+  additionalEnvVars:
+    # -- OpenTelemetry SDK disable flag. Set to "false" to enable
+    # tracing. When "true" the OTEL SDK is completely deactivated so
+    # the remaining OTEL_* vars below are inert.
+    - name: OTEL_SDK_DISABLED
+      value: "true"
+    # -- OTEL service name. Override via
+    # `contract-management.tracing.serviceName`.
+    - name: OTEL_SERVICE_NAME
+      value: "contract-management"
+    # -- OTLP endpoint. Adjust to match your release name or external
+    # collector.
+    - name: OTEL_EXPORTER_OTLP_ENDPOINT
+      value: ""
+    # -- OTLP protocol (`grpc` | `http/protobuf`).
+    - name: OTEL_EXPORTER_OTLP_PROTOCOL
+      value: "grpc"
+    # -- trace sampler name.
+    - name: OTEL_TRACES_SAMPLER
+      value: "parentbased_traceidratio"
+    # -- trace sampler argument (sampling probability).
+    - name: OTEL_TRACES_SAMPLER_ARG
+      value: "1.0"
+    # -- propagators for distributed context propagation.
+    - name: OTEL_PROPAGATORS
+      value: "tracecontext,baggage"
+    # -- disable metrics exporter (traces-only configuration).
+    - name: OTEL_METRICS_EXPORTER
+      value: "none"
+    # -- disable logs exporter (traces-only configuration).
+    - name: OTEL_LOGS_EXPORTER
+      value: "none"
+  # Data space eventing, participant side (needs contract-management >= 3.5.4). The namespace is
+  # `dataspace.events`, not `events` (D-12 of doc/eventing/architecture.md). The tree is passed verbatim
+  # as the Micronaut property tree, so keys are kebab-case. With listener or subscriber enabled the
+  # subchart renders it into the ConfigMap `contract-management-dataspace-events`, mounted as a directory
+  # and watched, so a change to `publishers` reaches the running pod. Only the participant side is
+  # configured here; the publisher and tir-watcher belong to the trust anchor.
+  # Never leave `dataspace:` empty (null): contract-management 3.6.7 then fails the render with
+  # `nil pointer evaluating interface {}.events`. Remove the key instead; an empty `events:` is fine.
+  dataspace:
+    events:
+      # Not declared here, so contract-management's own fallbacks apply:
+      # own-participant-id: falls back to `general.did`;
+      # dataspace-id: when set, events carrying another dataspaceid are rejected.
+      listener:
+        # -- receive events on `POST /events`. Startup-only: a change rolls the pod. Expose the path
+        # through a gateway that verifies the token and sets `X-Userinfo`; contract-management does not.
+        enabled: false
+      subscriber:
+        # -- register at the publishers' subscriptions APIs. Requires the listener and `subscriber.sink`,
+        # the public URL of the own `POST /events`. Startup-only: a change rolls the pod.
+        enabled: false
+        # sink: "https://cm.provider.org/events"
+      # -- publishers whose events are accepted. Reloaded at runtime. The id of the one publisher with
+      # `org.fiware.dataspace.participant.removed` in `types` is also the default `scope` of the
+      # `registration.issuer` grants.
+      publishers: []
+      # publishers:
+      #   - id: "did:web:trust-anchor.org"
+      #     origin: "cm.trust-anchor.org"
+      #     types: [ "org.fiware.dataspace.participant.removed" ]
+      #     # without it the publisher is listener-only and never subscribed to
+      #     subscriptions-url: "https://cm.trust-anchor.org/subscriptions"
+      #     # fall back to subscriber.client-id and subscriber.scopes
+      #     client-id: "contract-management"
+      #     scopes: [ "default" ]
+      #     on-participant-removed:
+      #       # report (writes nothing), dataspace, granted or full; writing modes require registry-url
+      #       mode: report
+      #       registry-url: "https://tir.trust-anchor.org"
+
+# -- configuration for the did-helper, see https://github.com/wistefan/did-helper
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+did:
+  enabled: false
+
+# -- checks of the data space events routes (templates/eventing-validation.yaml)
+eventingRouteValidation:
+  # -- refuse install/upgrade when a route named dataspace-events, dataspace-events-handshake or
+  # dataspace-events-discovery weakens access control. false skips every check and leaves the
+  # route security to the operator.
+  enabled: true
+
+# -- configuration for registering a participant at the til. Allows to preconfigure trust-relationships on deployment
+registration:
+  # -- should the issuers below be registered at the trusted-issuers list
+  enabled: false
+  # -- name of the ConfigMap holding the generated registration script
+  configMap: til-registration
+  # -- address of the trusted-issuers list to register at, e.g. `http://trusted-issuers-list:8080`
+  til: ""
+  # -- shell snippet prepended to the generated script. Must be a single line: it is interpolated
+  # without `nindent`, so a multi-line value breaks the `init.sh` block scalar.
+  prepScript: ""
+  image:
+    repository: quay.io/curl/curl
+    tag: 8.1.2
+    # -- [Kubernetes image pull policy](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy) to use
+    pullPolicy: IfNotPresent
+  command: [ /bin/sh, -c, /bin/init.sh ]
+  # -- hook annotations of the registration Job. post-upgrade matters: with post-install only, a
+  # release that already exists never runs it again, so nothing added to `issuer` after the first
+  # install ever reaches the list. Re-running is safe: an issuer that is already registered (409)
+  # is left as it is, so a change to the credentials of an existing issuer does not reach the list
+  # either - that takes the trusted-issuers-list API. Any other error fails the Job.
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  extraEnvVars: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  # -- issuers to register. `scope`/`scopeType` are sent as query parameters of `POST /issuer`, so
+  # contract-management's `on-participant-removed.mode: dataspace` can revoke the grant on a
+  # `participant.removed`. When `scope` is unset it defaults to the `id` of the one
+  # `contract-management.dataspace.events.publishers` entry whose `types` contain
+  # `org.fiware.dataspace.participant.removed` (several such publishers fail the render), and
+  # `scopeType` to `dataspace-membership`; `scope: ""` registers the issuer unscoped, as before.
+  # That default fits a membership grant only, in a TIL whose contract-management subscribes to the
+  # same publisher id: this release's own TIL, or another release's TIL subscribing to the same data
+  # space publisher. For any other grant (e.g. an eIDAS `UserCredential` issuer, which a
+  # `participant.removed` for that DID would revoke) set `scope` explicitly or `scope: ""`.
+  # Needs a trusted-issuers-list >= 0.10.1, an older one silently drops the scope, and a
+  # contract-management >= 3.5.4 to act on it; contract-management's removal handling needs
+  # trusted-issuers-list >= 0.10.2 (>= 0.10.3 with `adopt-unattributed`). An issuer that is
+  # already registered answers 409 and keeps its unscoped grant; contract-management's
+  # `on-participant-removed.adopt-unattributed` covers those.
+  # issuer:
+  # - did: ${DID}
+  #   credentialTypes:
+  #     - LegalPersonCredential
+  #     - OperatorCredential
+  #   scope: did:web:dataspace-operator.org
+  #   scopeType: dataspace-membership
+  issuer: []
+  # -- priority class to be assigned to the pods
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  priorityClassName: ""
+
+# -- configuration for the .well-known/data-space-configuration endpoint document
+dataSpaceConfig:
+  enabled: false
+
+  # -- Kubernetes Service type
+  serviceType: ClusterIP
+
+  # -- Kubernetes Service port
+  port: 3002
+
+  # -- Supported data models by the service (array of links to JSON schemas)
+  supportedModels: []
+
+  # -- Supported protocols (e.g.: http,https)
+  supportedProtocols: []
+
+  # -- Supported authentication protocols (e.g.: oid4vp)
+  authenticationProtocols: []
+  # -- selector template
+  # ref: https://kubernetes.io/docs/user-guide/node-selection/
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  nodeSelector: {}
+  # -- affinity template
+  # ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  affinity: {}
+  # -- tolerations template
+  # ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+  tolerations: []
+  # -- topology spread constraints template
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+  topologySpreadConstraints: []
+  # -- priority class to be assigned to the pods
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  priorityClassName: ""
+
+## Installation of the mongo-operator - see https://github.com/mongodb/helm-charts/tree/main/charts/community-operator
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+mongo-operator:
+  # -- should the mongo-operator be installed
+  enabled: false
+
+## Usage of the mongo-operator - see https://github.com/mongodb/mongodb-kubernetes-operator
+managedMongo:
+  # -- should it be enabled?
+  enabled: false
+  # -- service account of the MongoDB pods. Without one of its own, they run as the operator's
+  # `mongodb-database`, which the operator's chart creates in a single namespace only
+  serviceAccount:
+    # -- create a service account, with its Role and RoleBinding, for the MongoDB pods. With false,
+    # they run as `name` if given, or as the operator's `mongodb-database`
+    create: true
+    # -- name of the service account; empty for `<release>-mongodb`
+    name: ""
+  # -- spec as defined in https://github.com/mongodb/helm-charts/tree/main/charts/community-operator-crds
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  spec:
+    additionalMongodConfig:
+      storage.wiredTiger.engineConfig.journalCompressor: zlib
+
+# -- configuration for the marketplace components
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+marketplace:
+  enabled: false
+
+  # -- should random passwords for the database connection of marketplace components be generated in the cluster.
+  # When `true` (and on `helm install` only) the chart creates `mongodb-admin-password`, `mongodb-charging-password`
+  # and `mongodb-belp-password` Secrets with random values. The Secrets are annotated with
+  # `helm.sh/resource-policy: keep` so they survive `helm upgrade` and `helm uninstall` and the passwords are
+  # never rotated by Helm. This is convenient for local/demo deployments but NOT recommended for production:
+  # since the Secrets are annotated as kept, Helm will not adopt or update them, and re-installs may collide
+  # with stale Secrets. For production, set this to `false` and provide the three Secrets externally
+  # (e.g. via External Secrets Operator, Sealed Secrets, SOPS, or an out-of-band `kubectl apply`).
+  generatePasswords: true
+
+  # -- distributed-tracing configuration for the marketplace workload.
+  # Because marketplace (business-api-ecosystem) is a third-party subchart
+  # whose templates are not owned by this umbrella chart, tracing is wired
+  # through the subchart's extension points (`extraEnvVars` for the Charging
+  # Backend and `additionalEnvVars` for the Logic Proxy). The SDK disable
+  # flag (`OTEL_SDK_DISABLED`) is set to `true` by default so tracing has no
+  # runtime effect until explicitly enabled. To activate tracing, override
+  # the env vars below (or pass
+  # `--set marketplace.bizEcosystemChargingBackend.extraEnvVars[0].value=false`)
+  # together with `--set tracing.enabled=true`.
+  tracing:
+    # -- toggle OpenTelemetry tracing on the marketplace workload.
+    # Leave unset (default) to inherit `tracing.enabled` from the global
+    # block; set to `true` / `false` to override.
+    enabled:
+    # -- logical service name exposed as `OTEL_SERVICE_NAME` and recorded
+    # as the service identity on every span emitted by marketplace components.
+    serviceName: marketplace
+
+  # -- should the tmforum deployed together with the marketplace?
+  bizEcosystemApis:
+    enabled: false
+  # -- should RSS be enabled?
+  bizEcosystemRss:
+    enabled: false
+  # -- should vc based auth enabled?
+  siop:
+    enabled: true
+    # -- should the market place automatically registered in the credentials config service?
+    ccs:
+      enabled: false
+    # -- paths to the verifier
+    verifier:
+      qrCodePath: /api/v2/loginQR
+      tokenPath: /token
+      jwksPath: /.well-known/jwks
+    # -- roles allowed by the market
+    allowedRoles:
+      - seller
+      - customer
+      - admin
+
+  # -- configuration for the charging backend
+  bizEcosystemChargingBackend:
+    existingSecret: mongodb-charging-password
+
+    # -- max size to be used for the market
+    maxUploadSize: "5242880"
+
+    serviceAccount:
+      create: false
+
+
+    # -- should plugin support be enabled
+    plugins:
+      enabled: false
+
+    media:
+      enabled: false
+
+    port: 8006
+
+    loglevel: debug
+
+    payment:
+      method: None
+
+    backup:
+      enabled: false
+
+    initContainers: false
+    propagateToken: true
+    basePath: /opt/business-ecosystem-charging-backend
+    token:
+      enabled: false
+
+    db:
+      host: mongodb-svc
+      database: charging_db
+      user: charging
+      secretKey: password
+
+    # -- additional environment variables for the Charging Backend container.
+    # The OpenTelemetry SDK vars below are included by default with
+    # `OTEL_SDK_DISABLED=true` so the SDK skips initialisation. When
+    # overriding, include all entries below to keep tracing functional
+    # (adjust the endpoint to match your release name or external collector):
+    #   - name: OTEL_SDK_DISABLED
+    #     value: "false"
+    #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    #     value: "http://<release>-opentelemetry-collector:4317"
+    extraEnvVars:
+      # -- OpenTelemetry SDK disable flag. Set to "false" to enable
+      # tracing. When "true" the OTEL SDK is completely deactivated so
+      # the remaining OTEL_* vars below are inert.
+      - name: OTEL_SDK_DISABLED
+        value: "true"
+      # -- OTEL service name. Override via
+      # `marketplace.tracing.serviceName`.
+      - name: OTEL_SERVICE_NAME
+        value: "marketplace"
+      # -- OTLP endpoint. Adjust to match your release name or external
+      # collector.
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: ""
+      # -- OTLP protocol (`grpc` | `http/protobuf`).
+      - name: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: "grpc"
+      # -- trace sampler name.
+      - name: OTEL_TRACES_SAMPLER
+        value: "parentbased_traceidratio"
+      # -- trace sampler argument (sampling probability).
+      - name: OTEL_TRACES_SAMPLER_ARG
+        value: "1.0"
+      # -- propagators for distributed context propagation.
+      - name: OTEL_PROPAGATORS
+        value: "tracecontext,baggage"
+      # -- disable metrics exporter (traces-only configuration).
+      - name: OTEL_METRICS_EXPORTER
+        value: "none"
+      # -- disable logs exporter (traces-only configuration).
+      - name: OTEL_LOGS_EXPORTER
+        value: "none"
+
+  oauth:
+    provider: "vc"
+
+  # -- configuration for the logic proxy
+  bizEcosystemLogicProxy:
+    serviceAccount:
+      create: true
+
+    existingSecret: mongodb-belp-password
+
+    port: 8004
+    nodeEnvironment: production
+
+    # -- db config
+    db:
+      host: mongodb-svc
+      database: belp_db
+      user: belp
+      secretKey: password
+    basePath: /opt/business-ecosystem-logic-proxy
+
+    externalIdp:
+      enabled: true
+    initContainers: false
+    propagateToken: true
+
+    # -- additional environment variables for the Logic Proxy container.
+    # The OpenTelemetry SDK vars below are included by default with
+    # `OTEL_SDK_DISABLED=true` so the SDK skips initialisation. When
+    # overriding, include all entries below to keep tracing functional
+    # (adjust the endpoint to match your release name or external collector):
+    #   - name: OTEL_SDK_DISABLED
+    #     value: "false"
+    #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    #     value: "http://<release>-opentelemetry-collector:4317"
+    additionalEnvVars:
+      # -- OpenTelemetry SDK disable flag. Set to "false" to enable
+      # tracing. When "true" the OTEL SDK is completely deactivated so
+      # the remaining OTEL_* vars below are inert.
+      - name: OTEL_SDK_DISABLED
+        value: "true"
+      # -- OTEL service name. Override via
+      # `marketplace.tracing.serviceName`.
+      - name: OTEL_SERVICE_NAME
+        value: "marketplace"
+      # -- OTLP endpoint. Adjust to match your release name or external
+      # collector.
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: ""
+      # -- OTLP protocol (`grpc` | `http/protobuf`).
+      - name: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: "grpc"
+      # -- trace sampler name.
+      - name: OTEL_TRACES_SAMPLER
+        value: "parentbased_traceidratio"
+      # -- trace sampler argument (sampling probability).
+      - name: OTEL_TRACES_SAMPLER_ARG
+        value: "1.0"
+      # -- propagators for distributed context propagation.
+      - name: OTEL_PROPAGATORS
+        value: "tracecontext,baggage"
+      # -- disable metrics exporter (traces-only configuration).
+      - name: OTEL_METRICS_EXPORTER
+        value: "none"
+      # -- disable logs exporter (traces-only configuration).
+      - name: OTEL_LOGS_EXPORTER
+        value: "none"
+
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+fdsc-edc:
+  # -- distributed-tracing configuration for the fdsc-edc workload.
+  # Because fdsc-edc is a third-party subchart whose templates are not
+  # owned by this umbrella chart, tracing is wired through the subchart's
+  # extension points (`additionalEnvVars`, `initContainers`,
+  # `additionalVolumes`, `additionalVolumeMounts`) rather than conditional
+  # template blocks. The tracing entries are included in the default
+  # `common.deployment` lists below, so every fdsc-edc deployment
+  # automatically carries the OpenTelemetry Java agent and the standard
+  # `OTEL_*` SDK env vars.  Operators who override these lists must merge
+  # the tracing entries manually; see the inline comments for a
+  # ready-to-copy snippet.
+  # NOTE: since `fdsc-edc.deployment` defaults to an empty map, no
+  # fdsc-edc pods are rendered unless the operator explicitly defines at
+  # least one deployment entry; the default chart output is therefore
+  # unaffected.
+  tracing:
+    # -- toggle OpenTelemetry tracing on the fdsc-edc workload. Leave
+    # unset (default) to inherit `tracing.enabled` from the global
+    # block; set to `true` / `false` to override.
+    enabled:
+    # -- logical service name exposed as `OTEL_SERVICE_NAME` and recorded
+    # as `service.name` on every span emitted by this workload.
+    serviceName: fdsc-edc
+    # -- OpenTelemetry Java auto-instrumentation agent configuration.
+    # The agent JAR is shipped as a container image and copied into a
+    # shared `emptyDir` volume (`otel-agent`) by an init container; the
+    # main container then mounts the volume read-only and the JVM picks
+    # the agent up via `JAVA_TOOL_OPTIONS`.
+    javaagent:
+      # -- toggle the Java agent init container. Disable to run fdsc-edc
+      # without auto-instrumentation (e.g. when the runtime already
+      # carries the agent or manual SDK instrumentation is used). Only
+      # meaningful when `fdsc-edc.tracing.enabled` (or the global
+      # `tracing.enabled`) is true.
+      enabled: true
+      # -- container image providing the OpenTelemetry Java agent JAR
+      # at `/javaagent.jar`. Pinned to a stable upstream release so
+      # behaviour is reproducible across chart versions.
+      image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.11.0"
+      # -- [Kubernetes image pull policy](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy)
+      # for the agent init container.
+      pullPolicy: IfNotPresent
+  common:
+    ## configuration for the k8s service to access cp
+    service:
+      # -- service type
+      type: ClusterIP
+      # -- port to be used by the service
+      port: 8081
+      # -- additional annotations, if required
+      annotations: {}
+      # -- define the name of the service and avoid generating one
+      serviceNameOverride: ""
+      protocol:
+        port: 8080
+      control:
+        port: 8082
+      catalog:
+        port: 8083
+      version:
+        port: 8084
+      management:
+        port: 8085
+
+    ## deployment specific configuration
+    deployment:
+      image:
+        # -- image tag of every fdsc-edc deployment without a tag of its own. Stands in for the
+        # fdsc-edc chart's appVersion (1.8.7) until a chart with appVersion >= 2.1.1 is published.
+        tag: "2.1.1"
+      # -- port that the cp container uses
+      port: 8080
+      # -- base path of the controlplane
+      path: /api
+      # -- initial number of target replications, can be different if autoscaling is enabled
+      replicaCount: 1
+      # -- number of old replicas to be retained
+      revisionHistoryLimit: 3
+      ## configuration of the cp update strategy
+      updateStrategy:
+        # -- type of the update
+        type: RollingUpdate
+        # -- new pods will be added gradually
+        rollingUpdate:
+          # -- number of pods that can be created above the desired amount while updating
+          maxSurge: 1
+          # -- number of pods that can be unavailable while updating
+          maxUnavailable: 0
+      # -- secrets for pulling images from a private repository
+      # ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
+      imagePullSecrets: []
+      # -- additional labels for the deployment, if required
+      additionalLabels: {}
+      # -- additional annotations for the deployment, if required
+      additionalAnnotations: {}
+
+      # -- additional environment variables for the fdsc-edc containers.
+      # The subchart template renders these via
+      # `$cfg.deployment.additionalEnvVars`.
+      # When overriding, include the tracing entries below to keep
+      # OpenTelemetry instrumentation functional (adjust the endpoint to
+      # match your release name or external collector):
+      #   - name: JAVA_TOOL_OPTIONS
+      #     value: "-javaagent:/otel-agent/opentelemetry-javaagent.jar"
+      #   - name: OTEL_SERVICE_NAME
+      #     value: "fdsc-edc"
+      #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+      #     value: "http://<release>-opentelemetry-collector:4317"
+      #   - name: OTEL_EXPORTER_OTLP_PROTOCOL
+      #     value: "grpc"
+      #   - name: OTEL_EXPORTER_OTLP_INSECURE
+      #     value: "true"
+      #   - name: OTEL_TRACES_SAMPLER
+      #     value: "parentbased_traceidratio"
+      #   - name: OTEL_TRACES_SAMPLER_ARG
+      #     value: "1.0"
+      #   - name: OTEL_PROPAGATORS
+      #     value: "tracecontext,baggage"
+      #   - name: OTEL_RESOURCE_ATTRIBUTES
+      #     value: "service.name=fdsc-edc"
+      #   - name: OTEL_METRICS_EXPORTER
+      #     value: "none"
+      #   - name: OTEL_LOGS_EXPORTER
+      #     value: "none"
+      additionalEnvVars:
+        # tracing: attach the OpenTelemetry Java agent to the JVM.
+        # Any user-provided JAVA_TOOL_OPTIONS value should be
+        # concatenated after the agent flag to preserve both.
+        - name: JAVA_TOOL_OPTIONS
+          value: "-javaagent:/otel-agent/opentelemetry-javaagent.jar"
+        # tracing: standard OpenTelemetry SDK environment variables.
+        # These mirror the settings from the global `tracing` section.
+        # Adjust `OTEL_EXPORTER_OTLP_ENDPOINT` to match your deployment
+        # – the default targets the bundled collector using a release
+        # name of "dsc"; override when the Helm release name differs or
+        # an external collector is used.
+        - name: OTEL_SERVICE_NAME
+          value: "fdsc-edc"
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: ""
+        - name: OTEL_EXPORTER_OTLP_PROTOCOL
+          value: "grpc"
+        - name: OTEL_EXPORTER_OTLP_INSECURE
+          value: "true"
+        - name: OTEL_TRACES_SAMPLER
+          value: "parentbased_traceidratio"
+        - name: OTEL_TRACES_SAMPLER_ARG
+          value: "1.0"
+        - name: OTEL_PROPAGATORS
+          value: "tracecontext,baggage"
+        - name: OTEL_RESOURCE_ATTRIBUTES
+          value: "service.name=fdsc-edc"
+        - name: OTEL_METRICS_EXPORTER
+          value: "none"
+        - name: OTEL_LOGS_EXPORTER
+          value: "none"
+
+      # -- additional volume mounts for the fdsc-edc containers.
+      # When overriding, include the `otel-agent` entry below to keep
+      # tracing functional:
+      #   - name: otel-agent
+      #     mountPath: /otel-agent
+      #     readOnly: true
+      additionalVolumeMounts:
+        - name: credential-repo
+          mountPath: /credential-repo
+        - name: signing-key
+          mountPath: /signing-key
+        # add the self generated root ca to the system truststore
+        - name: root-ca
+          mountPath: /etc/ssl/cacert.pem
+          subPath: cacert.pem
+        - name: cacerts
+          mountPath: /usr/lib/jvm/java-21/lib/security/cacerts
+          subPath: cacerts
+        # tracing: read-only view of the `otel-agent` volume seeded
+        # by the `otel-agent-init` init container.
+        - name: otel-agent
+          mountPath: /otel-agent
+          readOnly: true
+      # -- additional volumes to be added for the fdsc-edc containers.
+      # When overriding, include the `otel-agent` entry below to keep
+      # tracing functional:
+      #   - name: otel-agent
+      #     emptyDir:
+      #       sizeLimit: 32Mi
+      additionalVolumes:
+        - name: marketplace-credential-script
+          configMap:
+            name: marketplace-credential
+            defaultMode: 0755
+        - name: ca-certs-script
+          configMap:
+            name: ca-certs-script
+            defaultMode: 0755
+        - name: credential-repo
+          emptyDir: {}
+        # -- signing-key holds the PKCS#8-converted private key, written by the convert-signing-key init container
+        - name: signing-key
+          emptyDir: {}
+        # -- signing-key-raw holds the cert-manager TLS secret whose EC key is in SEC1 format;
+        # override secretName per participant (e.g. fancy-marketplace.biz-tls or mp-operations.org-tls)
+        - name: signing-key-raw
+          secret:
+            secretName: signing-key
+        - name: root-ca
+          secret:
+            secretName: root-ca
+        - name: cacerts
+          emptyDir: {}
+        # tracing: shared scratch volume that holds the copy of
+        # `opentelemetry-javaagent.jar` produced by the init container.
+        - name: otel-agent
+          emptyDir:
+            sizeLimit: 32Mi
+      # -- init containers for the fdsc-edc deployment.
+      # When overriding, include the `otel-agent-init` entry below to
+      # keep tracing functional:
+      #   - name: otel-agent-init
+      #     image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.11.0"
+      #     imagePullPolicy: IfNotPresent
+      #     command: ["cp", "/javaagent.jar", "/otel-agent/opentelemetry-javaagent.jar"]
+      #     securityContext:
+      #       runAsNonRoot: true
+      #       readOnlyRootFilesystem: true
+      #       allowPrivilegeEscalation: false
+      #       capabilities:
+      #         drop: [ALL]
+      #     volumeMounts:
+      #       - name: otel-agent
+      #         mountPath: /otel-agent
+      initContainers:
+        # -- converts the SEC1 EC private key from the cert-manager TLS secret to PKCS#8 format
+        - name: convert-signing-key
+          image: alpine/openssl:3.5.5
+          command: ["sh", "-c", "openssl pkcs8 -topk8 -nocrypt -in /signing-key-raw/tls.key -out /signing-key/tls.key"]
+          volumeMounts:
+            - name: signing-key-raw
+              mountPath: /signing-key-raw
+            - name: signing-key
+              mountPath: /signing-key
+        # tracing: copy the OpenTelemetry Java agent JAR from the
+        # pinned upstream image into the shared `otel-agent` volume so
+        # the main container can attach it via `JAVA_TOOL_OPTIONS`.
+        - name: otel-agent-init
+          image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.11.0"
+          imagePullPolicy: IfNotPresent
+          command:
+            - cp
+            - /javaagent.jar
+            - /otel-agent/opentelemetry-javaagent.jar
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: otel-agent
+              mountPath: /otel-agent
+      ## cp resource requests and limits, we leave the default empty to make that a concious choice by the user.
+      ## for the autoscaling to make sense, you should configure this.
+      # resources:
+      # limits:
+      # cpu: 100m
+      # memory: 128Mi
+      # requests:
+      # cpu: 100m
+      # memory: 128Mi
+      # -- selector template
+      # ref: https://kubernetes.io/docs/user-guide/node-selection/
+      nodeSelector: {}
+      # -- tolerations template
+      # ref: ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+      tolerations: []
+      # -- affinity template
+      # ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+      affinity: {}
+      ## liveness and readiness probes
+      # ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+      livenessProbe:
+        initialDelaySeconds: 30
+        periodSeconds: 10
+        successThreshold: 1
+        timeoutSeconds: 30
+      readinessProbe:
+        initialDelaySeconds: 31
+        periodSeconds: 10
+        successThreshold: 1
+        timeoutSeconds: 30
+      # -- arguments to be set for the container
+      args: []
+      # -- command to be used for starting the container
+      command: []
+      # -- individual ports and paths
+
+    ## pod autoscaling configuration, use for automatic scaling of the broker pods
+    autoscaling:
+      #  -- should autoscaling be enabled for cp
+      enabled: false
+
+    # -- a list of additional env vars to be set
+    additonalEnvVars: []
+
+    config:
+      oauth:
+        tokenUrl:
+      # -- configuration for the OID4VP extension
+      oid4vp:
+        # -- should the extension be enabled
+        enabled: false
+        # -- client id to be used for OID4VP
+        clientId: "dsp"
+        # -- scope to be used
+        scope: "openid"
+        # -- trust all certificates presented at https, i.e. disable TLS verification for the
+        # OID4VP exchange. Only useful in local deployments with self-signed certificates; leave it
+        # off everywhere else. A private CA is handled by pointing `trustAnchorsFolder` at a folder
+        # holding it instead.
+        trustAll: false
+        # -- identification of the credentials holder
+        holder:
+          # -- id of the holder
+          id:
+          # -- kid to be used for signing, often the same as id
+          kid:
+          # -- algorithm to be used for signing the verifiable presentations
+          signatureAlgorithm: ECDH-ES
+          # -- key to be used for signing the presentations
+          key:
+            # -- type of the key
+            type: EC
+            # -- path to the key
+            path: oid4vp/private-key.pem
+        # -- folder of the credentials to be used for authentication
+        credentialsFolder: oid4vp/credentials
+        # -- additional trust-anchors to be used for client identification(e.g. the verifier)
+        trustAnchorsFolder:
+        # -- claim used inside the jwts for identifying the organization
+        organizationClaim: verifiableCredential.issuer
+        # -- configuration of the proxy to be used for OID4VP authentication
+        proxy:
+          # -- should a proxy be used at all
+          enabled: false
+          # -- host of the proxy
+          host:
+          # port of the proxy
+          port:
+      # -- configuration of the test-extension. Only relevant for running conformance tests
+      testExtension:
+        # -- should it be enabled
+        enabled: false
+        # -- configuration of the test controller
+        controller:
+          # -- should the controller providing additional test endpoints be enabled
+          enabled: false
+          # -- port that the test endpoints are available at
+          port: 8687
+          # -- path that the test endpoints are available at
+          path: /tck
+        # -- configuration of the test identity service
+        identity:
+          enabled: false
+
+      # -- configuration of the TMForum extension. Enabling it requires ALL seven addresses below:
+      # TMFConfig converts them with `URI.create(...).toURL()` while the runtime boots, so a single
+      # empty one aborts startup with `IllegalArgumentException: URI is not absolute`. That is why
+      # the default is off rather than on-with-empty-values.
+      #
+      # But turning it OFF is not free either, and the coupling is not obvious. The extension is
+      # what registers the connector's ObjectMapper - imperatively, at the end of
+      # TMFContractNegotiationExtension.initialize(), which returns early when disabled - and
+      # several extensions inject one. With TMF off, OID4VPExtension is simply the next to boot and
+      # dies with `No default provider for required injection point Field "objectMapper"`, a wiring
+      # error that says nothing about TMForum. So a deployment that uses the OID4VP lane needs this
+      # on, with all seven addresses filled in.
+      tmfExtension:
+        # -- should the extension be enabled. Read the note above before turning this off: it also
+        # takes the connector's ObjectMapper with it.
+        enabled: false
+        # -- address of the quote api to be used
+        quoteApi:
+        # -- address of the agreement api to be used
+        agreementApi:
+        # -- address of the product ordering api to be used
+        productOrderApi:
+        # -- address of the product catalog api to be used
+        productCatalogApi:
+        # -- address of the product inventory api to be used
+        productInventoryApi:
+        # -- address of the usage management api to be used
+        usageManagementApi:
+        # -- address of the party catalog api to be used
+        partyCatalogApi:
+        # -- should the tmforum extension for the catalog endpoint be enable
+        catalog:
+          enabled: true
+
+      # -- configuration of the transfer process extension
+      fdscTransfer:
+        # -- should it be enabled
+        enabled: true
+        # -- host to be used for offering the transfer processes
+        transferHost:
+        # -- configuration to be used in case provisioning of DCP secured resources is supported
+        dcp:
+          # -- should it be enabled
+          enabled: false
+          # -- address of the dsp-jwks endpoint
+          oid:
+            host:
+            jwksPath: /.well-known/jwks
+            openIdPath: /.well-known/openid-configuration
+
+        # -- configuration to be used in case provisioning of OID4VC secured resources is supported
+        oid4vc:
+          # -- should OID4VC provisioning be enabled
+          enabled: false
+          # -- address of the credentials config service to be used
+          credentialsConfigAddress:
+          # -- external host of the verifier to be used for OID4VP on transfers
+          verifierHost:
+          # -- internal host of the verifier to be used for OID4VP on transfers, the external one can also be reused here
+          verifierInternalHost:
+          # -- internal address of the open policy agent - to be used as PDP on the incoming routes
+          opaHost: http://localhost:8181
+          # -- host of the ODRL-PAP to register the policies
+          odrlPapHost: http://odrl-pap:8080
+        # -- configuration of the apisix to be confiugured for serving the process
+        apisix:
+          # -- address of the management api of apisix
+          address:
+          # -- token to be used as an API-Key at the mangement api
+          token:
+          # -- in case the route should use a proxy, configure it here
+          httpsProxy:
+
+      ## -- configuration of the trusted issuers list to be use in case of DCP
+      ebsiTir:
+        ## -- should an ebsi-api based tir be used?
+        enabled: false
+        ## -- address to the trusted issuers list
+        tilAddress:
+
+      ## -- configuration for dcp based authn/z
+      dcp:
+        ## -- should it be enabled
+        enabled: false
+        ## -- configuration of the default scopes for the endpoints
+        scopes:
+          ## -- scope for the catalog
+          catalog:
+          ## -- scope for interacting with the negotiation protocol
+          negotiation:
+          ## -- scope for interacting with the transfer protocol
+          transfer:
+          ## -- scope for the version endpoint
+          version:
+
+      ## -- configuration for the ODRL PAP policy enforcement
+      odrlPap:
+        policy:
+          ## -- should ODRL policy enforcement be enabled
+          enabled: true
+          ## -- host of the ODRL PAP
+          host: http://odrl-pap:8080
+          ## -- additional JSON-LD contexts for ODRL policy evaluation, rendered as JSON and mounted as a ConfigMap
+          additionalContexts: [
+            {
+              "odrl:action": {
+                "@id": "http://www.w3.org/ns/odrl/2/action",
+                "@type": "@id",
+                "@context": {
+                  "odrl": null,
+                  "dspace": { "@id": "http://www.w3.org/ns/odrl/2/", "@prefix": true }
+                }
+              }
+            }
+          ]
+          ## -- scope mappings for ODRL constraint-to-scope resolution, rendered as JSON and mounted as a ConfigMap
+          scopeMappings: {
+            "mappings": [
+              {
+                "match": { "http://www.w3.org/ns/odrl/2/leftOperand": "http://www.w3.org/ns/odrl/2/dayOfWeek" },
+                "scopes": ["transfer.process"]
+              },
+              {
+                "match": { "http://www.w3.org/ns/odrl/2/leftOperand": "https://w3id.org/dspace/2024/1/membershipType" },
+                "scopes": ["contract.negotiation", "catalog"]
+              }
+            ]
+          }
+
+      ## -- general configuration for the edc
+      edc:
+        participant:
+          ## -- id of the participant to be used
+          id:
+        log:
+          ## -- loglevel to be used. DEBUG logs every DSP message including token contents, which is
+          ## useful while integrating and too noisy - and too revealing - to leave on in production.
+          level: INFO
+        # -- handling of edc internal json-ld resolution
+        jsonld:
+          https:
+            enabled: true
+          http:
+            enabled: trusted
+      ## -- endpoints to be provided by the edc
+      web:
+        http:
+          port: 8081
+          ## -- configuration of the dsp protocol
+          protocol:
+            path: /api/dsp
+            port: 8080
+          ## -- configuration of the control api
+          control:
+            path: /api/control
+            port: 8082
+          ## -- configuration of the catalog api
+          catalog:
+            path: /api/catalog
+            port: 8083
+          ## -- configuration of the version api
+          version:
+            path: /api/version
+            port: 8084
+          ## -- configuration of the management api
+          management:
+            path: /api/v1/management
+            port: 8085
+
+      vault:
+        hashicorp:
+          enabled: true
+          url: "http://{{ .Release.Name }}-vault:8200"
+          # This is a STATIC mirror of `vault.hashicorp` above: a subchart cannot read the parent's
+          # values, so changing the top-level block does NOT reach fdsc-edc. Both have to be set.
+          token: "root"
+          # -- name of a Secret holding the vault token, same contract as `vault.hashicorp`: the
+          # property is omitted from the connector's properties file and injected as
+          # EDC_VAULT_HASHICORP_TOKEN instead. Needs fdsc-edc >= the version that supports it.
+          existingSecret: ""
+          # -- key within that Secret holding the token
+          existingSecretTokenKey: token
+          timeout: 30
+
+# -- vc-operator managed credentials (replacement for the legacy credentials script)
+vcCredentials:
+  # -- should vc-operator credential management be enabled
+  enabled: false
+  # -- configuration of the CredentialIssuer (Keycloak OID4VCI endpoint)
+  issuer:
+    # -- name of the CredentialIssuer resource
+    name: keycloak-issuer
+    # -- base URL of the OID4VCI issuer (e.g. http://<keycloak>:8080/realms/<realm>)
+    issuerURL: ""
+    # -- issuer implementation type ("generic" or "keycloak")
+    issuerType: keycloak
+    # -- override the token endpoint URL (required when the issuer metadata does not include token_endpoint directly)
+    tokenURL: ""
+  # -- authentication secret for the CredentialIssuer (OAuth 2.0 client credentials)
+  auth:
+    # -- name of the Secret to create
+    secretName: vc-operator-auth
+    # -- OAuth 2.0 client_id registered in Keycloak
+    clientId: ""
+    # -- OAuth 2.0 client_secret for the above client
+    clientSecret: ""
+    # -- reference to an existing secret (if set, clientId/clientSecret are ignored)
+    existingSecret: ""
+  # -- list of VerifiableCredentialRequest resources to create
+  requests: []
+    # -- name of the VCR resource
+    # - name:
+    #   -- credential type to request (must match one of the issuer's supported types)
+    #   credentialType:
+    #   -- credential format (jwt_vc_json, ldp_vc, jwt_vc, vc+sd-jwt)
+    #   format: jwt_vc_json
+    #   -- name of the target Secret for storing the credential
+    #   targetSecretName:
+    #   -- key in the target Secret (defaults to "credential")
+    #   targetSecretKey: credential
+    #   -- filename when the secret is projected as a volume (for backward compatibility)
+    #   targetFile:
+    #   -- duration before expiry to trigger renewal (e.g. 5m, 1h)
+    #   renewBefore: 5m
+    #   -- additional issuer-specific claims
+    #   additionalClaims: {}
+    #   -- holder binding configuration (enables proof-of-possession during OID4VCI issuance)
+    #   holderBinding:
+    #     -- enable holder binding for this credential request
+    #     enabled: false
+    #     -- name of the Secret to create for the holder's ECDSA P-256 private key (auto-generated with tls.key entry)
+    #     keySecretName:
+    #     -- reference to an existing Secret (if set, key generation is skipped)
+    #     existingKeySecret: ""
+    #     -- optional DID URL for the proof JWT kid header; when omitted the operator embeds the full JWK
+    #     holderDID: ""
+  # -- several CredentialIssuers, each with its own `name`, `issuerURL`, `issuerType`, `tokenURL`,
+  # `auth` and `requests` as above. When set, it replaces `issuer`, `auth` and `requests`.
+  issuers: []
+
+# -- vc-operator subchart configuration
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+vc-operator:
+  enabled: false
+
+identityhub:
+  enabled: false
+  image:
+    repository: "tractusx/identityhub"
+    # -- tag of the identityhub image. Required, and with no default on purpose: this is an
+    # upstream image whose versioning has nothing to do with this chart's appVersion, so falling
+    # back to it produced a tag that does not exist.
+    tag: 0.5.0-rc1
+    # -- [Kubernetes image pull policy](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy) to use
+    pullPolicy: IfNotPresent
+  # -- additional init containers to run before the identityhub starts
+  initContainers: []
+  # -- extra CA certificates the identityhub has to trust, as a map of file name to PEM content.
+  # They are imported into a copy of the JVM truststore by an init container, so they extend the
+  # bundled roots instead of replacing them. Needed to reach a vault, an issuer or a counterparty
+  # that uses a private CA.
+  # -- extra CA certificates the identityhub has to TRUST, given as PEM inline: the CA of a vault,
+  # of an issuer or of a counterparty that does not use a publicly trusted certificate. These are
+  # not the certificates that identify this participant - those come from cert-manager and are used
+  # straight from their Secret. Keys become filenames and, through them, truststore aliases. Use
+  # this for a CA that does not exist in the cluster as an object; otherwise prefer
+  # `customCaCertsFrom` and skip the copy.
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  customCaCerts: {}
+  # -- the same, but read from Secrets and ConfigMaps that already exist in the cluster, so a
+  # cert-manager Secret can be pointed at directly instead of having its PEM copied into values.
+  # Both sources can be used together. Each entry names either a `secret` or a `configMap`:
+  #
+  #   customCaCertsFrom:
+  #     - secret: mp-operations.org-tls   # keys default to [ca.crt]
+  #     - secret: some-issuer-tls
+  #       keys: [ca.crt, tls.crt]
+  #     - configMap: corporate-root-ca    # no keys: every key in the ConfigMap
+  #
+  # `keys` defaults to `ca.crt` for Secrets on purpose. A kubernetes.io/tls Secret also carries
+  # tls.key, which does not belong in this pod and which `keytool -importcert` fails on, taking the
+  # init container down with it. Named keys are projected as `<source>-<key>` so that two sources
+  # cannot collide on a filename, which in a projected volume is a mount failure rather than a
+  # warning.
+  customCaCertsFrom: []
+  # -- additional volumes to attach to the identityhub pod
+  additionalVolumes: []
+  # -- additional volume mounts for the identityhub container
+  additionalVolumeMounts: []
+  # -- configuration of the super user to be created in the identity hub
+  # -- the api key needs to be in form base64(<username>).<random-string>
+  superuser:
+    # -- reference to the existing secret containing the key
+    # @schema
+    # type: [string, "null"]
+    # @schema
+    existingSecret:
+    # -- key in the secret containing the key
+    # @schema
+    # type: [string, "null"]
+    # @schema
+    existingSecretKeyKey:
+    # -- the plain key, will be ignored if existingSecret is set
+    # @schema
+    # type: [string, "null"]
+    # @schema
+    key:
+  # -- sidecar that keeps the identityhub's copy of a credential in step with the Secret the
+  # vc-operator maintains. The identityhub holds its own copy of everything a DCP connector
+  # presents, and a copy pushed once at deploy time expires on its own schedule and takes the DCP
+  # lane down with nothing having changed in the cluster.
+  #
+  # It runs inside the identityhub pod and writes over localhost on purpose: the Identity API is a
+  # component-internal API, so the only thing allowed to write to it is the pod that owns it. The
+  # sidecar does not speak OID4VCI - obtaining and renewing the credential stays with the
+  # vc-operator, which writes it to a Secret; this only mirrors that Secret into the identityhub.
+  credentialSync:
+    # -- should the sidecar be rendered. It only mirrors the credential into a participant context
+    # that already exists, so on its own it does nothing: `identityhub.bootstrap.enabled` has to be
+    # set as well, or the sidecar will keep reporting a 404 for the participant. The two switches
+    # are separate because a context is also provisioned by hand or by an earlier release, and such
+    # a deployment wants the sidecar without the Job.
+    enabled: false
+    # -- Secret holding the credential, as written by the vc-operator. Defaults to
+    # identityhub.bootstrap.credential.secretName.
+    secretName: ""
+    # -- key within that Secret holding the raw JWT
+    key: credential
+    # -- id the credential is stored under in the identityhub
+    id: membership-credential
+    # -- how often the mounted Secret is re-read. The kubelet refreshes mounted Secrets on its own,
+    # so this is the only thing standing between a renewal and the identityhub seeing it; there is
+    # no watch on the Kubernetes API and therefore no RBAC to grant.
+    resyncSeconds: 60
+  # -- the identityhub's own credential watchdog, which re-requests expiring credentials from a
+  # DCP issuer service.
+  credentialWatchdog:
+    # -- `edc.iam.credential.status.check.period`, in seconds. 0 or less disables the watchdog.
+    # Off by default because the credentials in this chart come from an OID4VCI issuer (Keycloak)
+    # via the vc-operator: there is no DCP issuer service for the identityhub to ask, so leaving it
+    # on only produces a failing request every period.
+    checkPeriodSeconds: 0
+    # -- `edc.iam.credential.renewal.graceperiod`, in seconds: how long before expiry renewal is
+    # triggered. Upstream defaults to a week, which for a credential that only lives a week means
+    # it is considered renewable from the moment it is issued - keep this a fraction of the
+    # credential's lifetime.
+    renewalGracePeriodSeconds: 86400
+  # -- provisioning of the participant context, its signing key and its credentials.
+  # Without this, a deployed identityhub is inert: it holds no participant, no key in vault and no
+  # credential, and every DCP flow fails. The steps are the ones documented in
+  # doc/DSP_INTEGRATION.md, run in-cluster and idempotently instead of by hand from a workstation.
+  bootstrap:
+    # -- should the participant context be provisioned by the chart. This creates the context, the
+    # keypair and the super-user api key, but it does NOT put a credential in it: that is
+    # `identityhub.credentialSync.enabled`, and a participant without a credential presents nothing
+    # and is rejected by every counterparty. A complete provisioning needs both.
+    enabled: false
+    # -- DID of this participant, e.g. `did:web:my-connector.org`. Must match
+    # `fdsc-edc.common.config.edc.participant.id` and the DID the issuer signs credentials for.
+    did: ""
+    # -- vault alias the signing key is stored under, and the fragment the public key is published
+    # as in the DID document (`<did>#<keyAlias>`). Changing it on an existing deployment breaks
+    # every credential already issued; rotate the key material instead (see `rotation` below).
+    keyAlias: key-1
+    # -- public base URL a counterparty reaches this participant's DCP credential service at. It
+    # must route `/api/credentials/*` to the identityhub credentials endpoint, and it is published
+    # in the DID document, so it has to resolve from outside the cluster.
+    credentialServiceUrl: ""
+    # -- participant context id of the identityhub super user. The identityhub derives the vault
+    # alias of its api key as `<superUserId>-apikey`, and the api key itself must decode to exactly
+    # this value, so it is not freely choosable.
+    superUserId: super-user
+    # -- the participant's identity private key. Every other copy of this identity - the JWK in
+    # vault, the public key in the DID document, the issuer's signing key, the holder key of
+    # fdsc-edc - is derived from this one Secret.
+    identityKey:
+      # -- name of the Secret holding the private key, typically a cert-manager TLS Secret
+      secretName: ""
+      # -- key within that Secret holding the PEM-encoded private key
+      key: tls.key
+      # -- algorithm of that key, `EC` or `RSA`. Getting this wrong is silent: extracting an RSA
+      # modulus from an EC key yields a valid-looking JWK full of garbage, and the mismatch only
+      # shows up later as counterparties rejecting every signature.
+      algorithm: EC
+    # -- shared secret between the fdsc-edc oauth client and the identityhub's embedded STS. Both
+    # sides only ever compare against the value stored in vault, so it may be chosen freely - which
+    # is what makes the bootstrap idempotent, unlike the secret the identityhub generates once and
+    # never reveals again.
+    stsClientSecret:
+      # -- name of the Secret holding the shared secret
+      existingSecret: ""
+      # -- key within that Secret
+      existingSecretKey: sts-client-secret
+    # -- verify that the issuer signs credentials with `<did>#<keyAlias>` before inserting any
+    # credential. The check cannot repair a mismatch (Keycloak never re-imports an existing realm
+    # and `kid` is not settable through its Admin API), so it aborts and prints the one-off repair.
+    kidCheck:
+      # -- should the issuer's kid be verified
+      enabled: false
+      # -- in-cluster base URL of the Keycloak that issues the credentials
+      keycloakUrl: ""
+      # -- realm that issues the credentials
+      realm: ""
+    # -- DEPRECATED, use `identityhub.credentialSync`. Inserting the credential is not a bootstrap
+    # concern: it has to happen again on every renewal, and a Job that only runs on install and
+    # upgrade leaves the identityhub serving a stale copy. These keys are still read as defaults
+    # for `identityhub.credentialSync` and will be removed in a future release.
+    credential:
+      # -- DEPRECATED. `enabled: true` turns on identityhub.credentialSync.
+      enabled: false
+      # -- DEPRECATED, use identityhub.credentialSync.secretName. Empty by default so that the
+      # values under identityhub.credentialSync keep their documented defaults; these only take
+      # effect when explicitly set.
+      secretName: ""
+      # -- DEPRECATED, use identityhub.credentialSync.key
+      key: ""
+      # -- DEPRECATED, use identityhub.credentialSync.id
+      id: ""
+    # -- replacement of the signing key, keeping the same alias and DID fragment. There is no
+    # overlap window: the moment the key is replaced everything signed with the previous one stops
+    # verifying, so this is opt-in, runs as its own Job and never as an upgrade hook. Enable it,
+    # let it run, set it back to false.
+    rotation:
+      # -- should the rotation Job be rendered. The rotation is not atomic: the old keypair is
+      # revoked before the new one is published, and if the vault write in between fails the Job
+      # exits without publishing anything. Nothing wrong is ever served - the DID document is only
+      # updated after the key is safely stored - but the participant is left unable to sign until
+      # the Job is re-run, which is safe to do and picks up where it left off.
+      enabled: false
+      # -- suffix of the Job name. Bump it for each rotation so a new run is a new, immutable Job
+      # instead of a failing patch of a completed one.
+      instance: 1
+    # -- how many times the Job polls the identityhub before giving up, five seconds apart. The
+    # default covers a vault the chart unseals for you. A vault unsealed by hand is not ready until
+    # the key holders have shown up, which can be hours: either raise this, or unseal first and let
+    # the Job run on the next deploy.
+    waitRetries: 30
+    # -- image used for the steps that only need openssl
+    opensslImage:
+      repository: alpine/openssl
+      tag: "3.5.5"
+      # -- [Kubernetes image pull policy](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy) to use
+      pullPolicy: IfNotPresent
+    # -- image used for the steps that talk to vault and the identityhub
+    curlImage:
+      repository: quay.io/curl/curl
+      tag: "8.1.2"
+      # -- [Kubernetes image pull policy](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy) to use
+      pullPolicy: IfNotPresent
+    # -- number of retries before the Job is considered failed
+    backoffLimit: 6
+    # -- hook annotations of the bootstrap Job. post-upgrade is required while vault runs in dev
+    # mode, since a vault restart drops everything the Job writes and only a re-run restores it.
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    annotations:
+      "helm.sh/hook": post-install,post-upgrade
+      "helm.sh/hook-weight": "10"
+      "helm.sh/hook-delete-policy": before-hook-creation
+    # -- priority class to be assigned to the pods
+    # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+    priorityClassName: ""
+  # -- the liveness probe only runs once the startup probe has passed, so a slow start is not killed half way. A restart in the middle of the first start can leave the super-user with an API key other than the configured one
+  startupProbe:
+    # -- Whether to enable kubernetes [startup-probe](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
+    enabled: true
+    # -- seconds to wait before performing the first startup check
+    initialDelaySeconds: 5
+    # -- this fields specifies that kubernetes should perform a startup check every 10 seconds
+    periodSeconds: 10
+    # -- number of seconds after which the probe times out
+    timeoutSeconds: 5
+    # -- number of failed checks before the container is restarted, 30 x 10 seconds gives the identityhub 5 minutes to start
+    failureThreshold: 30
+  livenessProbe:
+    # -- Whether to enable kubernetes [liveness-probe](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
+    enabled: true
+    # -- seconds to wait before performing the first liveness check
+    initialDelaySeconds: 5
+    # -- this fields specifies that kubernetes should perform a liveness check every 5 seconds
+    periodSeconds: 5
+    # -- number of seconds after which the probe times out
+    timeoutSeconds: 5
+    # -- when a probe fails kubernetes will try 6 times before giving up
+    failureThreshold: 6
+    # -- number of consecutive successes for the probe to be considered successful after having failed
+    successThreshold: 1
+  readinessProbe:
+    # -- Whether to enable kubernetes [readiness-probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
+    enabled: true
+    # -- seconds to wait before performing the first readiness check
+    initialDelaySeconds: 5
+    # -- this fields specifies that kubernetes should perform a readiness check every 5 seconds
+    periodSeconds: 5
+    # -- number of seconds after which the probe times out
+    timeoutSeconds: 5
+    # -- when a probe fails kubernetes will try 6 times before giving up
+    failureThreshold: 6
+    # -- number of consecutive successes for the probe to be considered successful after having failed
+    successThreshold: 1
+  # -- ingress publishing the DID document of the identityhub
+  didIngress:
+    # -- should the ingress be created
+    enabled: true
+    # -- name of the identityhub service port to route to
+    port: did
+    # -- ingress class to use
+    className: ""
+    # -- annotations to be added to the ingress
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    annotations: {}
+    # -- hosts to publish, each with its `host` and the `paths` to route
+    hosts: []
+    # -- tls configuration, each entry with its `hosts` and `secretName`
+    tls: []
+  # -- endpoints of the control plane
+  endpoints:
+    # -- default api for health checks, should not be added to any ingress
+    default:
+      # -- port for incoming api calls
+      port: 8081
+      # -- path for incoming api calls
+      path: /api
+    # -- management api, used by internal users, can be added to an ingress and must not be internet facing
+    identity:
+      # -- port for incoming api calls
+      port: 8082
+      # -- path for incoming api calls
+      path: /api/identity
+      # -- authentication key, must be attached to each 'X-Api-Key' request header
+      # @schema
+      # type: [string, "null"]
+      # @schema
+      authKeyAlias:
+    # -- DCP Presentation API endpoint
+    credentials:
+      # -- port for incoming api calls
+      port: 8083
+      # -- path for incoming api calls
+      path: /api/credentials
+    # -- DID service endpoint. DID documents can be resolved from here.
+    did:
+      # -- port for incoming api calls
+      port: 8084
+      # -- path for incoming api calls
+      path: /
+    # -- STS Accounts API, used to manipulate STS accounts
+    accounts:
+      port: 8085
+      path: /api/accounts
+    # -- Version API, used to obtain exact version information about all APIs at runtime
+    version:
+      port: 8086
+      path: /.well-known/api
+    # -- STS Endpoint, used to obtain tokens
+    sts:
+      port: 8087
+      path: /api/sts
+  service:
+    # -- [Service type](https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types) to expose the running application on a set of Pods as a network service.
+    type: ClusterIP
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    annotations: {}
+  # -- additional labels for the pod
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  podLabels: {}
+  # -- additional annotations for the pod
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  podAnnotations: {}
+  # -- The [pod security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod) defines privilege and access control settings for a Pod within the deployment
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  podSecurityContext:
+    seccompProfile:
+      # -- Restrict a Container's Syscalls with seccomp
+      type: RuntimeDefault
+    # -- Runs all processes within a pod with a special uid
+    runAsUser: 10100
+    # -- Processes within a pod will belong to this guid
+    runAsGroup: 10100
+    # -- The owner for volumes and any files created within volumes will belong to this guid
+    fsGroup: 10100
+  # The [container security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container) defines privilege and access control settings for a Container within a pod
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  securityContext:
+    capabilities:
+      # -- Specifies which capabilities to drop to reduce syscall attack surface
+      drop:
+        - ALL
+      # -- Specifies which capabilities to add to issue specialized syscalls
+      add: []
+    # -- Whether the root filesystem is mounted in read-only mode
+    readOnlyRootFilesystem: true
+    # -- Controls [Privilege Escalation](https://kubernetes.io/docs/concepts/security/pod-security-policy/#privilege-escalation) enabling setuid binaries changing the effective user ID
+    allowPrivilegeEscalation: false
+    # -- Requires the container to run without root privileges
+    runAsNonRoot: true
+    # -- The container's process will run with the specified uid
+    runAsUser: 10100
+  # Extra environment variables that will be pass onto deployment pods
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  env: {}
+  #  ENV_NAME: value
+
+  # "valueFrom" environment variable references that will be added to deployment pods. Name is templated.
+  # ref: https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.19/#envvarsource-v1-core
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  envValueFrom: {}
+  #  ENV_NAME:c
+  #    configMapKeyRef:
+  #      name: configmap-name
+  #      key: value_key
+  #    secretKeyRef:
+  #      name: secret-name
+  #      key: value_key
+
+  # [Kubernetes Secret Resource](https://kubernetes.io/docs/concepts/configuration/secret/) names to load environment variables from
+  envSecretNames: []
+  #  - first-secret
+  #  - second-secret
+
+  # [Kubernetes ConfigMap Resource](https://kubernetes.io/docs/concepts/configuration/configmap/) names to load environment variables from
+  envConfigMapNames: ["identityhub-config", "identityhub-datasource-config"]
+  #  - first-config-map
+  #  - second-config-map
+
+  # -- declare where to mount [volumes](https://kubernetes.io/docs/concepts/storage/volumes/) into the container
+  volumeMounts: []
+  # -- [volume](https://kubernetes.io/docs/concepts/storage/volumes/) directories
+  volumes: []
+  # -- [resource management](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) for the container
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  resources:
+    limits:
+      cpu: 1.5
+      memory: 512Mi
+    requests:
+      cpu: 500m
+      memory: 128Mi
+  replicaCount: 1
+  autoscaling:
+    # -- Enables [horizontal pod autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
+    enabled: false
+    # -- Minimal replicas if resource consumption falls below resource threshholds
+    minReplicas: 1
+    # -- Maximum replicas if resource consumption exceeds resource threshholds
+    maxReplicas: 100
+    # -- targetAverageUtilization of cpu provided to a pod
+    targetCPUUtilizationPercentage: 80
+    # -- targetAverageUtilization of memory provided to a pod
+    targetMemoryUtilizationPercentage: 80
+  # Configuration of the [Java Util Logging Facade](https://docs.oracle.com/javase/7/docs/technotes/guides/logging/overview.html)
+  logging:
+    # -- Enable logging to create .log files
+    enabled: true
+    # -- List of handlers to use in the logger
+    handlers:
+      - java.util.logging.ConsoleHandler
+      - java.util.logging.FileHandler
+    handlersConfig:
+      # -- Console handler configuration
+      java.util.logging.ConsoleHandler:
+        level: FINE
+        formatter: org.eclipse.tractusx.monitor.formatter.ColorfulFormatter
+      java.util.logging.FileHandler:
+        # -- Log level of handler
+        level: FINE
+        # -- Formatter to use in handler, formatter must be set in identityhub.logging.formatters
+        formatter: org.eclipse.tractusx.monitor.formatter.ColorfulFormatter
+        # -- Path where the log is created, must be the same path as the logging.path values
+        pattern: /app/logs/identityhub.log
+        # -- Limit of bytes to write before log file rotation
+        limit: 0
+        # -- Number of files to use in log file rotation
+        count: 1
+        # -- Append logs to the file or create new file every deployment
+        append: true
+    formatters:
+      # -- configuration of custom colorful formatter
+      org.eclipse.tractusx.monitor.formatter.ColorfulFormatter:
+        format: "%7$s[%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS] [%4$s] %5$s%6$s%n%8$s"
+    # -- root log level
+    level: INFO
+    # -- package level control
+    # @default -- `{"org.eclipse.edc": "FINE"}`
+    logLevels:
+      org.glassfish: "OFF"
+      jdk.event: "OFF"
+      jakarta.json: "OFF"
+      org.jvnet: "OFF"
+      okhttp3.internal: "OFF"
+      org.flywaydb: "OFF"
+      org.postgresql: "OFF"
+      org.eclipse.edc: "FINE"
+      org.eclipse.tractusx: "FINE"
+    # -- path where the log resides, must be the same path as the fileHandler pattern
+    path: /app/logs
+    # -- default logging properties if logging is not enabled
+    default: |-
+      .level=INFO
+      org.eclipse.edc.level=INFO
+      handlers=java.util.logging.ConsoleHandler
+      java.util.logging.ConsoleHandler.formatter=org.eclipse.tractusx.monitor.formatter.ColorfulFormatter
+      java.util.logging.ConsoleHandler.level=ALL
+      org.eclipse.tractusx.monitor.formatter.ColorfulFormatter.format=%7$s[%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS] [%4$s] %5$s%6$s%n%8$s
+  # [node selector](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector) to constrain pods to nodes
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  nodeSelector: {}
+  # [tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) to configure preferred nodes
+  tolerations: []
+  # [affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity) to configure which nodes the pods can be scheduled on
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  affinity: {}
+  url:
+    # -- Explicitly declared url for reaching the dsp api (e.g. if ingresses not used)
+    protocol: ""
+    public: ""
+    readiness: ""
+  postgresql:
+    host: postgres
+    # @schema
+    # type: [string, integer]
+    # @schema
+    port: "5432"
+    database: "ih"
+    auth:
+      username: ih
+      # @schema
+      # type: [string, "null"]
+      # @schema
+      password:
+      existingSecret: ih.postgres.credentials.postgresql.acid.zalan.do
+      existingSecretPasswordKey: password
+  # -- distributed-tracing configuration for the IdentityHub component.
+  # Values here override or complement the global `tracing:` block. When
+  # tracing is active the deployment gains an init container that copies
+  # the OpenTelemetry Java auto-instrumentation agent into a shared
+  # volume, mounts the volume read-only into the IdentityHub container,
+  # prepends `-javaagent:/otel-agent/opentelemetry-javaagent.jar` to
+  # `JAVA_TOOL_OPTIONS`, and receives the standard `OTEL_*` SDK
+  # environment variables rendered by the `dsc.otel.env` helper.
+  tracing:
+    # -- toggle OpenTelemetry tracing on the IdentityHub workload. Leave
+    # unset (default) to inherit `tracing.enabled` from the global
+    # block; set to `true` / `false` to override.
+    # @schema
+    # type: [boolean, "null"]
+    # @schema
+    enabled:
+    # -- logical service name exposed as `OTEL_SERVICE_NAME` and recorded
+    # as `service.name` on every span emitted by this workload.
+    serviceName: identityhub
+    # -- OpenTelemetry Java auto-instrumentation agent configuration.
+    # The agent JAR is shipped as a container image and copied into a
+    # shared `emptyDir` volume (`otel-agent`) by an init container; the
+    # main container then mounts the volume read-only and the JVM picks
+    # the agent up via `JAVA_TOOL_OPTIONS`.
+    javaagent:
+      # -- toggle the Java agent init container. Disable to run the
+      # IdentityHub without auto-instrumentation (e.g. when the runtime
+      # already carries the agent or manual SDK instrumentation is
+      # used). Only meaningful when `identityhub.tracing.enabled` (or
+      # the global `tracing.enabled`) is true.
+      enabled: true
+      # -- container image providing the OpenTelemetry Java agent JAR
+      # at `/javaagent.jar`. Pinned to a stable upstream release so
+      # behaviour is reproducible across chart versions.
+      image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.11.0"
+      # -- [Kubernetes image pull policy](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy)
+      # for the agent init container.
+      pullPolicy: IfNotPresent
+  # -- topology spread constraints template
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+  topologySpreadConstraints: []
+  # -- priority class to be assigned to the pods
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  priorityClassName: ""
+
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+vault:
+  # -- should the bundled HashiCorp Vault be deployed. The identityhub and fdsc-edc need a vault to
+  # hold the participant's signing key and the STS client secret; set this to false only to point
+  # them at a vault managed outside this chart (via `vault.hashicorp.url`).
+  enabled: false
+  # -- should the vault agent injector be deployed. Not used by any component of this chart.
+  injector:
+    enabled: false
+  server:
+    # -- development mode: in-memory storage, auto-unsealed, single replica, HTTP only, and a fixed
+    # root token. Convenient for local deployments and the integration tests, and NOT usable in
+    # production: every restart of the vault pod loses the participant's signing key, the
+    # identityhub super-user credential, the STS client secret and the transfer signing key that
+    # fdsc-edc generates for itself, which takes the DCP lane down until the bootstrap Job re-runs.
+    # `vault.unattended.enabled: true` turns this off and gives vault persistent storage.
+    dev:
+      enabled: true
+      devRootToken: "root"
+    # -- lifecycle postStart hook of the vault pod, passed straight through to the HashiCorp
+    # subchart. Nothing in this chart uses it: unsealing is done by the vault-unsealer Deployment,
+    # which keeps watching instead of running once at start.
+    postStart:
+    # -- single-node vault with file storage. Enable it together with `production` and with
+    # `dev.enabled: false`; the persistence itself comes from this subchart, not from `production`.
+    standalone:
+      enabled: "-"
+    # -- persistent volume for the vault data. This is what actually survives a restart, so a
+    # production vault needs it. Rendered as a StatefulSet volumeClaimTemplate, which is
+    # IMMUTABLE: pick the size and the class before the first install, or the StatefulSet has to
+    # be deleted to change them.
+    dataStorage:
+      enabled: true
+      # -- size of the volume. Left at the subchart default; 2Gi is ample for the handful of
+      # secrets this chart stores, so it is worth lowering deliberately rather than by accident.
+      size: 10Gi
+      # -- storage class to use. Empty means the cluster default.
+      storageClass: null
+  # -- how the components of this chart reach vault. These keys are read by the umbrella's own
+  # templates (the identityhub) and are NOT understood by the HashiCorp subchart itself.
+  #
+  # `fdsc-edc.common.config.vault.hashicorp` carries a hand-copied duplicate of them: a subchart
+  # cannot read its parent's values, so setting these does not reach the connector. Keep the two in
+  # step by hand.
+  hashicorp:
+    # -- address of the vault instance
+    url: "http://{{ .Release.Name }}-vault:8200"
+    # -- vault token, in clear. Rendered into a ConfigMap, so anyone who can read ConfigMaps in the
+    # namespace can read it: acceptable for a dev deployment with a dev-mode vault, not for
+    # production. Use `existingSecret` instead, which injects it as an environment variable and
+    # keeps it out of the ConfigMap entirely.
+    token: "root"
+    # -- name of a Secret holding the vault token. Takes precedence over `token`.
+    existingSecret: ""
+    # -- key within that Secret holding the token
+    existingSecretTokenKey: token
+    # -- timeout to be used when talking to vault
+    timeout: 30
+    healthCheck:
+      # -- should the vault health check be enabled
+      enabled: true
+      # -- should a standby vault be considered healthy
+      standbyOk: true
+    paths:
+      # -- base path of the KV v2 secret engine
+      secret: /v1/secret
+      # -- path of the health endpoint
+      health: /v1/sys/health
+  # -- unattended operation of the bundled vault: persistent storage, and the chart initialising
+  # and unsealing it for you so a pod restart recovers on its own.
+  #
+  # **This is not a production security posture, and it is not meant to be read as one.** A vault
+  # that unseals itself keeps its unseal keys next to it, in a Secret of this same namespace, so
+  # the cluster's Secret store is as trusted as the vault it opens. It is a good fit for demo and
+  # staging, where the alternative - dev mode - loses the participant's identity on every restart
+  # and does not put it back until the next deploy.
+  #
+  # A real production vault is unsealed by people: several key holders in the operating
+  # organisation, each with a share, present them on every start. That cannot be automated away,
+  # and this chart does not pretend to. Set `autoUnseal: false` and `secretShares`/`secretThreshold`
+  # to something meaningful, and see doc/deployment-integration/production/VAULT.md for the manual
+  # procedure.
+  #
+  # Two things worth knowing either way:
+  #
+  #   * Initialisation happens exactly once, on the first start of an empty vault. The resulting
+  #     Secret is annotated `helm.sh/resource-policy: keep`, so it survives uninstall - deleting it
+  #     while the storage volume still exists leaves a vault nobody can unseal.
+  #   * `secretShares: 1` and `autoUnseal: true` only make sense together. Splitting the master key
+  #     across several holders and then leaving all the shares in one Secret buys nothing.
+  unattended:
+    # -- should vault run with persistent storage, initialised and unsealed by the chart
+    enabled: false
+    # -- number of key shares to split the master key into
+    secretShares: 1
+    # -- number of key shares required to unseal
+    secretThreshold: 1
+    # -- should the chart initialise vault and unseal it automatically. When false, the operator
+    # must run `vault operator init` and `vault operator unseal` after every start.
+    autoUnseal: true
+    # -- name of the Secret the unseal keys and the root token are written to
+    secretName: vault-unseal-keys
+    # -- should the unsealer also mint the token the components authenticate with and store it in
+    # `vault.hashicorp.existingSecret`. Without it that Secret has to be created by hand, and it
+    # cannot be created before vault has been initialised - so every install, fresh ones included,
+    # needs a manual step in the middle while the identityhub waits in CreateContainerConfigError.
+    #
+    # The token is periodic and scoped by an ACL policy to the KV paths the deployment uses. Note
+    # what it replaces: without a policy the only token that works is the root one.
+    provisionToken: true
+    # -- lifetime granted to that token. Periodic, so it can be renewed indefinitely - which EDC
+    # does on its own, in process, without the token itself ever changing.
+    tokenPeriod: "768h"
+    # -- name of the ACL policy created for it
+    tokenPolicyName: dsc-connector
+    # -- priority class to be assigned to the pods
+    # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+    priorityClassName: ""
+
+# -- configuration for the cert-manager component (https://github.com/cert-manager/cert-manager/blob/master/deploy/charts/cert-manager/values.yaml)
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+cert-manager:
+  enabled: false
+  startupapicheck:
+    # -- Hook annotations to ensure the cert-manager webhook is ready
+    # before creating Issuers/Certificates in the post-install hooks.
+    jobAnnotations:
+      "helm.sh/hook": post-install,post-upgrade
+      "helm.sh/hook-weight": "0"
+      "helm.sh/hook-delete-policy": hook-succeeded,before-hook-creation
+    # -- The job's service account and RBAC are hooks too, deleted once they succeed: they have to
+    # be created again on every upgrade, or the job finds no service account and never starts.
+    serviceAccount:
+      annotations:
+        "helm.sh/hook": post-install,post-upgrade
+        "helm.sh/hook-weight": "-5"
+        "helm.sh/hook-delete-policy": hook-succeeded,before-hook-creation
+    rbac:
+      annotations:
+        "helm.sh/hook": post-install,post-upgrade
+        "helm.sh/hook-weight": "-5"
+        "helm.sh/hook-delete-policy": hook-succeeded,before-hook-creation
+
+# -- configuration for additional resources to be deployed for cert-manager, like ClusterIssuers
+certManagerResources:
+  # -- Toggle for deploying additional ClusterIssuers and bootstrap resources.
+  # Set to true to automate certificate infrastructure after the subchart install.
+  enabled: false
+  # -- The namespace where cert-manager is deployed.
+  # Required to place the CA Secret for the 'selfsigned' mode.
+  namespace: cert-manager
+  # -- Type of certificate issuer to configure.
+  # "selfsigned": Generates a local self-signed CA (ideal for Dev/Internal labs).
+  # "prod": Configures Let's Encrypt Production issuer (real trusted SSL).
+  type: "prod"
+  # -- Email address for ACME registration (required for "prod" mode).
+  # Let's Encrypt will send expiration notifications to this address.
+  acmeEmail: "admins@example.com"
+  # -- The Ingress Class that cert-manager will use for HTTP-01 challenges (required for "prod" mode).
+  # Must match the 'ingressClassName' of your controller (e.g., nginx, traefik).
+  ingressClass: "nginx"
+
+# -- list of extra Kubernetes manifests to deploy alongside the chart.
+# Each entry can be a string (raw YAML, supports Helm templating) or an object.
+# Set `metadata.namespace: {{ .Release.Namespace }}` on every entry: unlike the chart's own
+# templates these manifests are passed through verbatim, so an object without a namespace is
+# applied to `default` whenever the rendered tree is applied without an explicit `-n`.
+extraManifests: []
+
+# -- dashboard for operating the FIWARE Data Space Connector
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+fdsc-dashboard:
+  enabled: false
+
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+prometheus:
+  enabled: false
+
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+grafana:
+  enabled: false
+
+# -- global distributed-tracing configuration used by every component that
+# supports OpenTelemetry. The values under this block are fed into the
+# `dsc.otel.env` template helper and rendered as the standard `OTEL_*`
+# environment variables on each workload. Flipping `tracing.enabled` off
+# disables tracing everywhere; per-component toggles live under each
+# subchart's `tracing:` key and default to the global value.
+tracing:
+  # -- global on/off switch for OpenTelemetry tracing across the data-space
+  # connector. When false, no `OTEL_*` env vars are injected and the
+  # `opentelemetry-collector` subchart stays disabled by default.
+  enabled: false
+  # -- OTLP exporter configuration used by every traced workload. The
+  # default endpoint targets the in-cluster OpenTelemetry Collector
+  # deployed by this umbrella chart; override to point at an external
+  # collector or directly at a backend (Tempo, Jaeger, Honeycomb, ...).
+  exporter:
+    otlp:
+      # -- OTLP endpoint the workloads export spans to. The default targets
+      # the bundled collector service
+      # (`<release>-opentelemetry-collector:4317`).
+      endpoint: ""
+      # -- OTLP protocol: `grpc` (default, port 4317) or `http/protobuf`
+      # (port 4318). Must match the collector's listening protocol.
+      protocol: "grpc"
+      # -- disable TLS on the OTLP exporter. Set to false and configure
+      # the collector / backend with certificates for production.
+      insecure: true
+  # -- trace sampler name, passed as `OTEL_TRACES_SAMPLER`. Accepts any
+  # value supported by the OpenTelemetry SDK: `always_on`, `always_off`,
+  # `traceidratio`, `parentbased_always_on`, `parentbased_traceidratio`.
+  sampler: "parentbased_traceidratio"
+  # -- argument for the sampler, passed as `OTEL_TRACES_SAMPLER_ARG`. For
+  # ratio-based samplers this is the sampling probability in [0.0, 1.0].
+  samplerArg: "1.0"
+  # -- extra resource attributes merged into `OTEL_RESOURCE_ATTRIBUTES`
+  # for every traced workload. Service-specific attributes (such as
+  # `service.name`) are added automatically by the helper.
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
+  resourceAttributes: {}
+  #   deployment.environment: "production"
+  #   service.namespace: "dsc"
+  # -- propagators to use, passed as `OTEL_PROPAGATORS`. Comma-separated
+  # list; see
+  # https://opentelemetry.io/docs/languages/sdk-configuration/general/#otel_propagators
+  propagators: "tracecontext,baggage"
+  # -- auto-instrumentation via the OpenTelemetry Operator. When enabled,
+  # renders an `Instrumentation` CR that the Operator's mutating webhook
+  # uses to inject language-specific agents into annotated pods. Requires
+  # `opentelemetry-operator.enabled: true` and cert-manager.
+  autoInstrumentation:
+    # -- master gate for auto-instrumentation. When true, the chart renders
+    # the `Instrumentation` CR. Pods still need the matching
+    # `instrumentation.opentelemetry.io/inject-<lang>: "true"` annotation
+    # to be instrumented.
+    enabled: false
+    # -- Java auto-instrumentation agent settings.
+    java:
+      # -- container image for the Java auto-instrumentation agent init
+      # container injected by the Operator.
+      image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.11.0"
+    # -- Python auto-instrumentation agent settings.
+    python:
+      # -- container image for the Python auto-instrumentation agent init
+      # container injected by the Operator. The agent runs in the application's own Python, so
+      # it has to work with its version: the marketplace charging backend runs Python 3.9, and
+      # 0.61b0 is the last image whose bundled libraries still load on it (0.62b1 ships a
+      # urllib3 that needs Python 3.10).
+      image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-python:0.61b0"
+      # -- OTLP/HTTP endpoint the Python agent exports to. The Operator's Python agent ships no
+      # gRPC exporter, so it always uses `http/protobuf`; the default targets port 4318 of the
+      # bundled collector (`http://<release>-opentelemetry-collector:4318`). Set it when
+      # `tracing.exporter.otlp.endpoint` points to another collector.
+      endpoint: ""
+    # -- Node.js auto-instrumentation agent settings.
+    nodejs:
+      # -- container image for the Node.js auto-instrumentation agent init
+      # container injected by the Operator. The agent runs in the application's own Node.js, so it has
+      # to work with its version: the marketplace logic proxy runs Node 18. 0.81.2 is the newest agent
+      # image that still supports Node 18.19+; 0.82.0 and up require Node 22 (OpenTelemetry JS SDK 3.0).
+      # It also carries the updated semantic conventions (the Operator published no 0.79/0.80 image).
+      # Revisit when the proxy moves to Node >= 20.
+      image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-nodejs:0.81.2"
+  # -- priority class to be assigned to the pods
+  # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  priorityClassName: ""
+
+# -- values passed to the bundled `opentelemetry-operator` subchart
+# (chart: open-telemetry/opentelemetry-operator). The operator provides
+# Kubernetes-native auto-instrumentation by injecting language-specific
+# agents into annotated pods via a mutating webhook. Requires cert-manager
+# for webhook certificate management.
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+opentelemetry-operator:
+  # -- toggle the bundled OpenTelemetry Operator subchart. When enabled,
+  # deploys the operator which watches for `Instrumentation` CRs and
+  # injects auto-instrumentation agents into annotated pods.
+  enabled: false
+  # -- admission webhook configuration. Both policies must be `Ignore`
+  # when the operator and workloads are deployed in the same Helm
+  # release, because the pod injection webhook (`mpod.kb.io`)
+  # intercepts ALL pod creation — including the operator's own pods —
+  # creating a circular dependency with `Fail`. On first install, pods
+  # created before the operator is ready will lack injection; a
+  # `kubectl rollout restart` of the annotated deployments resolves
+  # this. Subsequent upgrades work without restart because the operator
+  # is already running.
+  admissionWebhooks:
+    failurePolicy: Ignore
+    pods:
+      failurePolicy: Ignore
+  # -- operator manager configuration.
+  manager:
+    # -- collector image used by the operator when creating
+    # OpenTelemetryCollector CRs. Required by the chart since v0.86.0.
+    collectorImage:
+      repository: "otel/opentelemetry-collector-contrib"
+    # -- resource limits for the operator manager pod.
+    resources:
+      limits:
+        cpu: 200m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+
+# -- values passed to the bundled `opentelemetry-collector` subchart
+# (chart: open-telemetry/opentelemetry-collector). The collector is only
+# rendered when `opentelemetry-collector.enabled` is true; by default it
+# stays off so existing deployments are unaffected. When `tracing.enabled`
+# is flipped on, operators typically also flip `opentelemetry-collector.enabled`
+# on to get an in-cluster collector reachable on port 4317/4318.
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+opentelemetry-collector:
+  # -- toggle the bundled OpenTelemetry Collector subchart. Keep false
+  # when pointing `tracing.exporter.otlp.endpoint` at an external
+  # collector.
+  enabled: false
+  # -- deployment topology for the collector. Valid values are
+  # `deployment`, `daemonset`, and `statefulset`. `deployment` is the
+  # right default for a dedicated, shared collector workload.
+  mode: deployment
+  # -- number of collector replicas when `mode=deployment`.
+  replicaCount: 1
+  # -- the chart requires an image repository to be set explicitly; we
+  # use the upstream contrib image so extra exporters (Tempo, Jaeger,
+  # Honeycomb, ...) are available out of the box.
+  image:
+    repository: otel/opentelemetry-collector-contrib
+  # -- CPU / memory resources for the collector. Sized for small
+  # deployments; raise for production traffic.
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  # -- disable the subchart's auto-generated ConfigMap; the umbrella
+  # chart renders its own ConfigMap via `otel-collector-config-cm.yaml`
+  # so that the `otlp/tempo` exporter can be auto-injected when
+  # `tempo.enabled=true`.
+  configMap:
+    # -- when false, the subchart does not create a ConfigMap and instead
+    # mounts the one referenced by `existingName`.
+    create: false
+    # -- name of the externally managed ConfigMap containing the collector
+    # pipeline configuration under the `relay` key. The subchart processes
+    # this value through `tpl`, so Helm template expressions work.
+    existingName: "{{ .Release.Name }}-otel-collector-config"
+  # -- collector pipeline configuration. These values are used as the base
+  # pipeline definition; the actual ConfigMap is generated by
+  # `otel-collector-config-cm.yaml`. When `tempo.enabled=true`, an
+  # `otlp/tempo` exporter targeting the in-cluster Tempo instance is
+  # auto-injected into the exporters and the traces pipeline. See the
+  # commented-out examples below for connecting to external backends.
+  config:
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: ${env:MY_POD_IP}:4317
+          http:
+            endpoint: ${env:MY_POD_IP}:4318
+    processors:
+      # -- batch processor groups spans before export to reduce network
+      # overhead. Defaults are suitable for most workloads.
+      batch:
+        send_batch_size: 512
+        timeout: 5s
+        send_batch_max_size: 1024
+      # -- filter processor drops noisy spans that are not useful for
+      # debugging (health/readiness probes, Prometheus scrapes). Uses
+      # the OTTL (OpenTelemetry Transformation Language) syntax supported
+      # by the contrib collector image.
+      filter/healthcheck:
+        error_mode: ignore
+        traces:
+          span:
+            - 'IsMatch(attributes["url.path"], ".*/health.*") or IsMatch(attributes["url.path"], ".*/ready.*") or IsMatch(attributes["url.path"], ".*/prometheus.*")'
+            - 'IsMatch(attributes["http.target"], ".*/health.*") or IsMatch(attributes["http.target"], ".*/ready.*") or IsMatch(attributes["http.target"], ".*/prometheus.*")'
+      # -- memory_limiter prevents the collector from consuming unbounded
+      # memory under load. The percentage-based limits adapt to the pod's
+      # memory limit automatically.
+      memory_limiter:
+        check_interval: 5s
+        limit_percentage: 80
+        spike_limit_percentage: 25
+      # -- resource processor injects deployment-level attributes into
+      # every span. Add custom attributes here for your organisation.
+      resource:
+        attributes:
+          - key: deployment.environment
+            value: "development"
+            action: upsert
+          - key: service.namespace
+            value: "fiware-dsc"
+            action: upsert
+    exporters:
+      # -- debug exporter writes spans to the collector's stdout. Safe
+      # default that works out of the box with no external dependencies.
+      # Set `verbosity: detailed` to see full span payloads.
+      debug:
+        verbosity: basic
+      ## -------------------------------------------------------------------
+      ## Example: OTLP exporter to an external backend
+      ## Uncomment and configure ONE of the blocks below (or add your own).
+      ## Then add the exporter name to `service.pipelines.traces.exporters`.
+      ## -------------------------------------------------------------------
+      ##
+      ## -- OTLP exporter to Grafana Tempo (gRPC).
+      ## Replace <TEMPO_HOST> with the Tempo distributor address.
+      # otlp/tempo:
+      #   endpoint: "<TEMPO_HOST>:4317"
+      #   tls:
+      #     insecure: true
+      ##
+      ## -- OTLP exporter to a generic Jaeger backend (gRPC).
+      ## Jaeger v2+ supports native OTLP ingestion on port 4317.
+      # otlp/jaeger:
+      #   endpoint: "<JAEGER_HOST>:4317"
+      #   tls:
+      #     insecure: true
+      ##
+      ## -- OTLP exporter to Honeycomb (gRPC with API key header).
+      # otlp/honeycomb:
+      #   endpoint: "api.honeycomb.io:443"
+      #   headers:
+      #     "x-honeycomb-team": "<YOUR_HONEYCOMB_API_KEY>"
+      #     "x-honeycomb-dataset": "fiware-dsc"
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, filter/healthcheck, resource, batch]
+          exporters: [debug]
+          ## To export to a backend, add its exporter name to the list:
+          ## exporters: [debug, otlp/tempo]
+  ## -------------------------------------------------------------------
+  ## Collector configuration examples
+  ## -------------------------------------------------------------------
+  ##
+  ## 1) Point at an external Grafana Tempo instance:
+  ##
+  ##    opentelemetry-collector:
+  ##      enabled: true
+  ##      config:
+  ##        exporters:
+  ##          otlp/tempo:
+  ##            endpoint: "tempo-distributor.monitoring:4317"
+  ##            tls:
+  ##              insecure: true
+  ##        service:
+  ##          pipelines:
+  ##            traces:
+  ##              receivers: [otlp]
+  ##              processors: [memory_limiter, resource, batch]
+  ##              exporters: [debug, otlp/tempo]
+  ##
+  ## 2) Enable the Jaeger receiver (Thrift Compact on port 6831) in
+  ##    addition to OTLP so legacy Jaeger-instrumented services can
+  ##    report traces to the same collector:
+  ##
+  ##    opentelemetry-collector:
+  ##      enabled: true
+  ##      config:
+  ##        receivers:
+  ##          jaeger:
+  ##            protocols:
+  ##              thrift_compact:
+  ##                endpoint: ${env:MY_POD_IP}:6831
+  ##        service:
+  ##          pipelines:
+  ##            traces:
+  ##              receivers: [otlp, jaeger]
+  ##              processors: [memory_limiter, resource, batch]
+  ##              exporters: [debug]
+  ##
+  ## 3) Switch workloads to HTTP/protobuf instead of gRPC:
+  ##
+  ##    tracing:
+  ##      enabled: true
+  ##      exporter:
+  ##        otlp:
+  ##          protocol: "http/protobuf"
+  ##          endpoint: "http://<release>-opentelemetry-collector:4318"
+  ##
+  ##    The collector already listens on both 4317 (gRPC) and 4318 (HTTP)
+  ##    by default, so only the workload-side values need to change.
+
+# -- values passed to the bundled `tempo` subchart
+# (chart: grafana/tempo). Tempo provides an in-cluster trace storage backend
+# that the OpenTelemetry Collector can export spans to. When `tempo.enabled`
+# is true a Tempo single-binary instance is deployed; operators can query
+# stored traces via Grafana or the Tempo HTTP API on port 3200.
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+tempo:
+  # -- toggle the bundled Grafana Tempo subchart. When enabled, deploys a
+  # single-binary Tempo instance for trace storage. Keep false when using
+  # an external trace backend (e.g. hosted Tempo, Jaeger, Honeycomb).
+  enabled: false
+  tempo:
+    # -- trace retention period. Traces older than this value are
+    # automatically purged. Increase for production workloads.
+    retention: 48h
+    # -- receiver configuration for Tempo. Only OTLP gRPC and HTTP are
+    # enabled; Jaeger and OpenCensus receivers are disabled to minimise
+    # the attack surface.
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            # -- OTLP gRPC listen address for Tempo.
+            endpoint: "0.0.0.0:4317"
+          http:
+            # -- OTLP HTTP listen address for Tempo.
+            endpoint: "0.0.0.0:4318"
+      jaeger:
+        protocols:
+          # -- Jaeger Thrift HTTP receiver -- disabled.
+          thrift_http: null
+          # -- Jaeger gRPC receiver -- disabled.
+          grpc: null
+      opencensus: null
+    # -- trace storage configuration. Defaults to local filesystem storage
+    # suitable for development and testing. For production, override with
+    # an S3, GCS, or Azure backend; see the Tempo documentation at
+    # https://grafana.com/docs/tempo/latest/configuration/storage/
+    storage:
+      trace:
+        # -- storage backend type. Supported values: local, s3, gcs, azure.
+        backend: local
+        local:
+          # -- filesystem path for completed trace blocks (local backend).
+          path: /var/tempo/traces
+        wal:
+          # -- filesystem path for the write-ahead log (local backend).
+          path: /var/tempo/wal
+  # -- CPU / memory resources for the Tempo pod. Sized for small
+  # deployments; raise limits for production traffic volumes.
+  resources:
+    limits:
+      cpu: 500m
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+## Consent Management -- provider-side only. The consent-manager (dsc-consent-manager on
+## PostgreSQL) lives in the trust-anchor chart (charts/trust-anchor); the provider APISIX
+## consent-plugin calls its `/v1` API directly, with a VCVerifier JWT from the provider-local
+## `consent-facade`. This chart has no `consentManagement` key: the provider side is the two
+## subcharts below plus the consent-plugin wiring on the provider's APISIX
+## (`decentralizedIam.odrlAuthorization.apisix`). See doc/CONSENT_MANAGEMENT.md.
+
+## The consent-facade, deployed from its own published FIWARE chart
+## (oci://quay.io/fiware/helm-charts/consent-facade). A provider runs one locally when the
+## owner-resolver resolves the governing contract, and as the token service of the
+## consent-plugin (`POST /internal/tokens`, a VCVerifier JWT for the consent-manager).
+## See https://github.com/FIWARE/helm-charts/tree/main/charts/consent-facade
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+consent-facade:
+  # -- deploy a provider-local consent-facade
+  enabled: false
+  # -- keep the resource names stable (`consent-facade` rather than
+  # `<release>-consent-facade`): the consent-plugin route config and the owner-resolver
+  # address it by that name.
+  fullnameOverride: consent-facade
+  ## the TM Forum api the facade projects. If provider-local instance reads its OWN
+  ## TM Forum api in-namespace, it needs no OID4VP and no proxy.
+  tmForum:
+    # -- base url of the TM Forum api
+    url: http://tm-forum-api-svc:8080
+  ## OID4VP, for a facade that reads a TM Forum api it does not own
+  oid4vp:
+    # -- authenticate the outbound TM Forum reads over OID4VP
+    enabled: false
+
+## The consent-owner-resolver, deployed from its own published FIWARE chart
+## (oci://quay.io/fiware/helm-charts/consent-owner-resolver). It answers, from the
+## response data, whether a consent check is required and who owns the data - which is a
+## provider-side question, because it depends on the provider's data model.
+## See https://github.com/FIWARE/helm-charts/tree/main/charts/consent-owner-resolver
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
+consent-owner-resolver:
+  # -- deploy the owner-resolver
+  enabled: false
+  # -- keep the resource name stable (`owner-resolver`): the consent-plugin route config
+  # addresses it by that name.
+  fullnameOverride: owner-resolver
+  # -- keep the `app.kubernetes.io/name` label stable too (`owner-resolver` rather than
+  # the chart name): the provider's consent-facade NetworkPolicy selects the resolver as a
+  # client by that label, and so would any other selector written against it.
+  nameOverride: owner-resolver
+  # -- the DSC data model: an `OperatorProfile`-style NGSI-LD entity carries its data owner
+  # in `dataOwner`, and the requested object is the entity `id`. With `contractService`
+  # enabled the matcher additionally takes the data resource from the contract whose ODRL
+  # asset target names that id; without it the check stays owner-level.
+  rules:
+    - name: mp-data-service-entity
+      match:
+        service: mp-data-service
+        pathPattern: "/entities/[^/]+$"
+      consentRequired: true
+      matcher:
+        type: json
+        items: ""
+        itemsIsArray: false
+        owner: /dataOwner/value

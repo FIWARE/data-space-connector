@@ -53,7 +53,7 @@ func TestQuestionDefaultsMatchChart(t *testing.T) {
 				}
 				vs, ok := values[f.Chart]
 				if !ok {
-					raw, err := os.ReadFile(chartsDir + f.Chart + "/" + chartValuesFile)
+					raw, err := os.ReadFile(chartsDir + f.Chart + "/" + ChartValuesFile)
 					if err != nil {
 						t.Fatal(err)
 					}

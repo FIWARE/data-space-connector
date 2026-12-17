@@ -122,7 +122,7 @@ func providerLayer(t *testing.T) ([]byte, *load.Result, model.Bundle, Layer) {
 // TestAdvancedKeySurvives is acceptance 1: a key no question renders is written verbatim, survives a changed
 // foundation and is listed as a hand override.
 func TestAdvancedKeySurvives(t *testing.T) {
-	const key = "identityhub.deployment.replicaCount"
+	const key = "identityhub.replicaCount"
 	_, res, b, l := providerLayer(t)
 	l = must(t)(l.Set(path(t, key), 3))
 	want := span(t, l.Bytes(), key)

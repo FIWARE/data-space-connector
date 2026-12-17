@@ -15,6 +15,43 @@ func (d *Document) Lookup(p Path) (*yaml.Node, error) {
 	return loc.node, err
 }
 
+// Value decodes the node at p as Helm reads it; Lookup's errors apply.
+func (d *Document) Value(p Path) (any, error) {
+	n, err := d.Lookup(p)
+	if err != nil {
+		return nil, err
+	}
+	return decodeValue(n)
+}
+
+// KeyLine is the file line of the key that ends p (of the element for an index); 0 when p is not in d.
+func (d *Document) KeyLine(p Path) int {
+	if len(p) == 0 {
+		return 0
+	}
+	parent, err := d.Lookup(p[:len(p)-1])
+	if err != nil {
+		return 0
+	}
+	line := 0
+	if i, ok := p[len(p)-1].Index(); ok {
+		if parent.Kind == yaml.SequenceNode && i < len(parent.Content) {
+			line = parent.Content[i].Line
+		}
+	} else if k, _ := p[len(p)-1].Key(); parent.Kind == yaml.MappingNode {
+		// A duplicated key resolves to its last occurrence, as Lookup does.
+		for i := 0; i+1 < len(parent.Content); i += 2 {
+			if parent.Content[i].Value == k {
+				line = parent.Content[i].Line
+			}
+		}
+	}
+	if line == 0 {
+		return 0
+	}
+	return d.FileLine(line)
+}
+
 // located is a node found by locate, with the context its value text is scanned in.
 type located struct {
 	node *yaml.Node

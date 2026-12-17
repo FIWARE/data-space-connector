@@ -56,10 +56,10 @@ func TestChartKeysHas(t *testing.T) {
 // TestChartKeysFixture covers what the shipped charts do not: list items, comma-separated conditions and aliases.
 func TestChartKeysFixture(t *testing.T) {
 	chart := fstest.MapFS{
-		chartSchemaFile: {Data: []byte(`{"properties": {
+		ChartSchemaFile: {Data: []byte(`{"properties": {
 			"list": {"type": "array", "items": {"properties": {"name": {"type": "string"}}}},
 			"open": {"additionalProperties": true, "properties": {"listed": {"type": "string"}}}}}`)},
-		chartValuesFile: {Data: []byte("base: &b {x: 1}\nopen:\n  extra: *b\n")},
+		ChartValuesFile: {Data: []byte("base: &b {x: 1}\nopen:\n  extra: *b\n")},
 		chartFile:       {Data: []byte("dependencies:\n  - {name: a, condition: 'a.enabled, open.sub.enabled'}\n")},
 	}
 	k, err := ReadChartKeys(chart)
@@ -98,10 +98,10 @@ func TestReadChartKeysErrors(t *testing.T) {
 		chart fstest.MapFS
 	}{
 		{"no values.yaml", fstest.MapFS{chartFile: {Data: []byte("{}")}}},
-		{"no Chart.yaml", fstest.MapFS{chartValuesFile: {Data: []byte("{}")}}},
-		{"bad schema", fstest.MapFS{chartSchemaFile: {Data: []byte("{")}, chartValuesFile: {Data: []byte("{}")},
+		{"no Chart.yaml", fstest.MapFS{ChartValuesFile: {Data: []byte("{}")}}},
+		{"bad schema", fstest.MapFS{ChartSchemaFile: {Data: []byte("{")}, ChartValuesFile: {Data: []byte("{}")},
 			chartFile: {Data: []byte("{}")}}},
-		{"bad condition", fstest.MapFS{chartValuesFile: {Data: []byte("{}")},
+		{"bad condition", fstest.MapFS{ChartValuesFile: {Data: []byte("{}")},
 			chartFile: {Data: []byte("dependencies: [{condition: 'a[x'}]")}}},
 	}
 	for _, tc := range tests {
