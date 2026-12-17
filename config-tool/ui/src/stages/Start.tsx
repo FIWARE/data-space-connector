@@ -6,6 +6,7 @@ import { fetchRecent, joinPath, openProfile, PATH_HINT, sinceSaved, type RecentE
 import { DOCUMENTATION_URL, RELEASE_NOTES_URL } from '../links'
 import { useStore } from '../state/context'
 import { TrialPrerequisites } from './TrialPrerequisites'
+import { useHandGuard } from './useHandGuard'
 
 const HTTP_PAYLOAD_TOO_LARGE = 413
 /** The server's upload cap (`maxBodyBytes`), in MiB. */
@@ -24,18 +25,31 @@ function loadFailure(name: string, error: unknown): string {
 
 /** The Open values.yaml card: uploads the picked file and enters Review with its report; a failure stays on S0.
  *  Unmounting aborts the upload, so a late report never replaces a session started meanwhile. */
-function OpenValuesCard({ busy, setBusy, setError }: { busy: boolean; setBusy: (busy: boolean) => void; setError: (error?: string) => void }) {
+function OpenValuesCard({
+  busy,
+  setBusy,
+  setError,
+  guard,
+}: {
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  setError: (error?: string) => void
+  guard: (action: () => void) => Promise<void>
+}) {
   const { dispatch } = useStore()
   const input = useRef<HTMLInputElement>(null)
   const upload = useRef<AbortController>()
 
   useEffect(() => () => upload.current?.abort(), [])
 
-  async function open(event: ChangeEvent<HTMLInputElement>) {
+  function pick(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     // Cleared so picking the same file again after a failure fires change again.
     event.target.value = ''
-    if (!file) return
+    if (file) void guard(() => void open(file))
+  }
+
+  async function open(file: File) {
     const controller = new AbortController()
     upload.current = controller
     setBusy(true)
@@ -57,7 +71,7 @@ function OpenValuesCard({ busy, setBusy, setError }: { busy: boolean; setBusy: (
         <p>Read an existing file, change it, keep everything it already contains.</p>
         {busy && <p className="hint">Reading…</p>}
       </button>
-      <input ref={input} type="file" accept=".yaml,.yml" aria-label={OPEN_INPUT_LABEL} hidden onChange={(event) => void open(event)} />
+      <input ref={input} type="file" accept=".yaml,.yml" aria-label={OPEN_INPUT_LABEL} hidden onChange={pick} />
     </>
   )
 }
@@ -162,7 +176,10 @@ export function Start() {
   const [recentNotes, setRecentNotes] = useState<readonly string[]>([])
   const [pathOpen, setPathOpen] = useState(false)
   const [trialOpen, setTrialOpen] = useState(false)
-  const open = useOpenProfile(setLoading, setLoadError)
+  const openPath = useOpenProfile(setLoading, setLoadError)
+  // The server may still hold hand overrides of an earlier page load; opening anything replaces its layer.
+  const { guard, dialog } = useHandGuard()
+  const open = (path: string) => guard(() => void openPath(path))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -192,7 +209,7 @@ export function Start() {
           <h3>＋ New configuration</h3>
           <p>Start from a role and go through the wizard.</p>
         </button>
-        <OpenValuesCard busy={loading} setBusy={setLoading} setError={setLoadError} />
+        <OpenValuesCard busy={loading} setBusy={setLoading} setError={setLoadError} guard={guard} />
         <OpenProfileCard busy={loading} onClick={() => setPathOpen(true)} />
         <TrialCard busy={loading} onClick={() => setTrialOpen(true)} />
       </div>
@@ -208,6 +225,7 @@ export function Start() {
           {note}
         </p>
       ))}
+      {dialog}
       <p className="links">
         <a href={DOCUMENTATION_URL} target="_blank" rel="noreferrer">
           Documentation ↗

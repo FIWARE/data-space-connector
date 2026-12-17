@@ -117,6 +117,7 @@ internal/roundtrip  core: parse / classify / merge / write of a values.yaml, byt
 internal/load       core: owned / recognized / unknown classification and the load report
 internal/check      core: L2 rules of the bundle into warnings and blocking errors (ADR 0031)
 internal/dataspace  core: data space descriptor parse and import preview, credential types for later stories (ADR 0032)
+internal/advanced   core: a feature's keys flattened into typed Advanced rows, schema first, values.yaml below (ADR 0047)
 internal/validate   core: coalesced values against the schema of the bundle's embedded chart copy (ADR 0047)
 internal/overrides  core: the one overrides layer, its composition with the render, and schema findings (ADR 0047)
 internal/trial      core: local trial descriptor, rendered outputs, production warnings, all-or-nothing write
@@ -1376,6 +1377,75 @@ carries `services` and `retired`. `internal/render/provider_test.go` renders Sco
 and the composite list keys (`[host, uri, priority]` for routes, `id` for services). Revision 39 adds the
 `credentialType` and `serviceReference` rules. Revision 40 follows the chart: Scorpio's database is a prepared one,
 so the operator modes no longer write `users.ngb`/`databases.ngb`.
+
+## Overrides and the expert escape hatch
+
+An override is a key kept exactly as written, over whatever the answers render
+([ADR 0047](../doc/adr/0047-config-tool-overrides.md)). Core package `internal/overrides` holds the one **layer**: a
+`roundtrip.Document` (the loaded file, or an empty document) plus the set of hand paths. There is no second store.
+Every override has an origin:
+
+- `loaded`: an unknown or skipped key of the load report. A key removed or replaced leaves that set, and one edited in
+  place becomes a hand path.
+- `hand`: set in this session through an Advanced row or the Expert editor. A hand path pins like an unknown key
+  (`load.Result.Hand` feeds the render's hand edits), so a hand edit of a key the tool writes wins and is listed as a
+  `conflict`. US-9.4 resolves conflicts; this version only marks them.
+
+Three ways edit the layer, always as byte patches, so comments and positions survive:
+
+- **Advanced** (each Stage 6 page). `internal/advanced` flattens the feature's `keys` into typed rows: from the chart
+  schema where it describes a key, else from the leaves of the chart's `values.yaml` (type from the default,
+  description from the `# --` comment). A page leaves out every path the tool writes and everything overlapping one,
+  keys a narrower `keys` entry of another feature owns, and keys the secret guard refuses. A typed row goes through
+  `Layer.Set`; an object or array row and *Add a key* go through `Layer.SetText`, which keeps the typed YAML verbatim,
+  re-indented only.
+- **Expert** (⌘E). `Compose(layer, tree)` merges the render's `Nested()` over the layer with `roundtrip.Merge`, so the
+  overrides win. The result is the file the editor shows, with the units the render wrote marked owned, and the file
+  US-7.1 will write. Saving runs `Replace(layer, text, composed)`: an unchanged text returns the layer byte for byte;
+  otherwise the new layer is built from the text, every rendered unit the user left alone (or deleted) is taken back,
+  every changed or new unit becomes a hand path, and a key the text dropped leaves the layer. `TestCorpusEditorPath`
+  runs the corpus through that path.
+- **Review**. The *Overrides* panel lists every override with its origin, line and conflict badge; *Remove*
+  (`Layer.Remove`) asks first, then the answers or the chart default apply again.
+
+**Refusals.** Every refused edit is a `RefusalError{Path, Reason}`; the server answers 422 with
+`{path, reason, message}` and the UI shows one sentence per code: `alias-path`, `merge-key`, `duplicate-key`,
+`unsupported-scalar`, `anchor-in-use`, `not-mapping`, `invalid-yaml`, `multi-document`, `secret-key`,
+`outside-feature`, `owned-key` (an Advanced path that overlaps a written path; use the Expert editor), `flow-context`
+and `schema`.
+
+**Secret guard.** The bundle's `overrideGuard:` names the leaves no hand override may set: `secretKeyPatterns` (final
+key), `secretPaths` (path globs: `*` one segment, `**` any number, `[*]` any element), `secretEnvNames` with
+`secretEnvMaps` (env entries and env maps), and `referenceKeys`, which name a Secret or a key in one and win over the
+rest. `Set`, `SetText` and `Replace` refuse such a value with `secret-key`; set it through a Secret reference instead.
+Loaded values stay as loaded, and no override value reaches a log line or the profile. A secret inside a string that
+embeds JSON or YAML is out of reach. `internal/model/guard_test.go` pins the verdicts over the corpus.
+
+**Schema.** `overrides.Check` composes, validates against the embedded chart copy (see [Chart versions](#chart-versions)
+and `make chart-sync`) and turns errors into `overrides.<path>` findings with `overrides.Findings`. The render response,
+the Expert endpoints and the CLI share it. Review lists them with a link to the Expert editor, which marks the line.
+
+**Endpoints.**
+
+| Endpoint | Does |
+|---|---|
+| `POST /api/advanced` | a feature's Advanced rows with value and origin |
+| `GET /api/overrides` | the layer's listing: `path`, `origin`, `line`, `value` preview, `conflict` |
+| `POST /api/overrides` | one Advanced edit: `value` for a typed row, `yaml` for text kept as typed |
+| `DELETE /api/overrides?path=` | removes one override |
+| `POST /api/expert` | the composed text, its `sha256`, the owned lines and the schema findings |
+| `PUT /api/expert` | `Replace` with the editor's text; 409 with the fresh text when `baseSha256` is stale |
+| `POST /api/validate` | validates an uploaded file against the bundle's embedded schema |
+
+An edit that names no loaded file while the session holds one (or another chart's hand edits) answers 409 with reason
+`replaces-layer` until it is sent again with `replaceLoaded: true`.
+
+**Persistence.** The profile never copies overrides (ADR 0025). Hand overrides persist through the written values file
+(US-7.1), and a reopened file brings them back as `loaded` overrides. Until then, saving a profile with hand overrides
+adds the note "N hand-made overrides live only in this session until the values file is written", and Start (or
+Review's root picker) asks before a load or a profile open drops them.
+
+**Bundle.** Revision 41 adds `overrideGuard:`; revision 42 adds `secretEnvNames`' `*_PASS` and `secretEnvMaps`.
 
 ## Try it locally
 
