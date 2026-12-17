@@ -83,7 +83,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ownership", s.handleOwnership)
 	mux.HandleFunc("POST /api/dataspace/check", s.handleDataspaceCheck)
 	mux.HandleFunc("POST /api/dataspace/import", s.handleDataspaceImport)
-	mux.HandleFunc("POST /api/validate", handleValidate)
+	mux.HandleFunc("POST /api/validate", s.handleValidate)
+	mux.HandleFunc("POST /api/advanced", s.handleAdvanced)
+	mux.HandleFunc("GET /api/overrides", s.handleListOverrides)
+	mux.HandleFunc("POST /api/overrides", s.handleSetOverride)
+	mux.HandleFunc("DELETE /api/overrides", s.handleRemoveOverride)
+	mux.HandleFunc("POST /api/expert", s.handleExpert)
+	mux.HandleFunc("PUT /api/expert", s.handleSaveExpert)
 	mux.HandleFunc("GET "+pathWS, s.handleWebSocket)
 	mux.HandleFunc(pathAPI, func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "no such endpoint", "")
@@ -139,17 +145,6 @@ func handleContexts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// errValidatePending answers POST /api/validate until the Expert editor wires it (US-5.7, ADR 0047).
-var errValidatePending = errors.New("validating a values.yaml through the API is not wired yet")
-
-func handleValidate(w http.ResponseWriter, r *http.Request) {
-	if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes)); err != nil {
-		writeError(w, bodyErrorStatus(err), err.Error(), "")
-		return
-	}
-	writeError(w, http.StatusNotImplemented, errValidatePending.Error(), "")
-}
-
 // loadResponse is the body of POST /api/load: the report plus notes, which say why the session profile's attach
 // render failed and only its stored evidence was kept.
 type loadResponse struct {
@@ -192,13 +187,18 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 	default:
 		markInherited(bundles, &res.Report)
 		written, note := attachWritten(bundles, session, res)
+		layer, err := loadedLayer(bundles, res)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error(), "")
+			return
+		}
 		s.loadMu.Lock()
-		if session == nil && r.URL.Query().Has(queryReread) && s.loaded != nil && s.loaded.Report.SHA256 == res.Report.SHA256 {
+		if session == nil && r.URL.Query().Has(queryReread) && s.loadedSHA() == res.Report.SHA256 {
 			if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
 				written = render.Held(*b, res, s.written)
 			}
 		}
-		s.loaded, s.written = res, written
+		s.layer, s.written = layer, written
 		s.resetRender()
 		s.loadMu.Unlock()
 		resp := loadResponse{Report: res.Report}

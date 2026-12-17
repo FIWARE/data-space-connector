@@ -18,6 +18,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 )
 
 // Type is the editor a row gets; object and array rows take YAML text.
@@ -134,6 +135,37 @@ func Count(b, cat model.Bundle, chart fs.FS, feature string, answers map[string]
 // edit there would pin the tool's value (or the whole list), so Advanced refuses it.
 func Owned(b, cat model.Bundle, answers map[string]any, p roundtrip.Path) bool {
 	return slices.ContainsFunc(writtenPaths(b, cat, answers), func(w roundtrip.Path) bool { return overlaps(w, p) })
+}
+
+// CheckEdit refuses a hand edit of the chart path p from feature's Advanced section before the layer sees it, with a
+// RefusalError at p: outside-feature when p is not under the feature's keys (an empty feature skips that check),
+// owned-key when Owned, schema when validate.Field rejects value (decoded, as validate.Decode gives it).
+func CheckEdit(b, cat model.Bundle, chart fs.FS, feature string, answers map[string]any, p roundtrip.Path, value any) error {
+	if feature != "" {
+		i := slices.IndexFunc(cat.Features, func(f model.Feature) bool { return f.ID == feature && f.Chart == b.Chart })
+		if i < 0 {
+			return fmt.Errorf("%w: %s for chart %s", ErrUnknownFeature, feature, b.Chart)
+		}
+		if !slices.ContainsFunc(cat.Features[i].Keys, func(k string) bool {
+			kp, err := roundtrip.ParsePath(k)
+			return err == nil && hasPrefix(p, kp)
+		}) {
+			return &overrides.RefusalError{Path: p.String(), Reason: overrides.ReasonOutsideFeature}
+		}
+	}
+	if Owned(b, cat, answers, p) {
+		return &overrides.RefusalError{Path: p.String(), Reason: overrides.ReasonOwnedKey}
+	}
+	err := validate.Field(chart, p, value)
+	var verr validate.Error
+	switch {
+	case errors.As(err, &verr):
+		return &overrides.RefusalError{Path: p.String(), Reason: overrides.ReasonSchema, Err: errors.New(verr.Message)}
+	case errors.Is(err, fs.ErrNotExist):
+		// A chart copy without values.yaml (a test bundle FS) describes nothing.
+		return nil
+	}
+	return err
 }
 
 // writtenPaths are the paths the tool writes for b's chart under answers; element and each targets name their list's

@@ -18,6 +18,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -224,7 +225,30 @@ func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
+	schema, err := schemaFindings(models, b, res, tree)
+	if err != nil {
+		return rendering{}, fmt.Errorf("%s: %w", path, err)
+	}
+	findings = append(findings, schema...)
 	return rendering{tree: tree, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
+}
+
+// schemaFindings composes tree over the overrides layer of res (empty without one) and validates the result against
+// b's embedded chart copy, as POST /api/render does (ADR 0047, Decision 7).
+func schemaFindings(models fs.FS, b model.Bundle, res *load.Result, tree render.Tree) ([]check.Finding, error) {
+	layer := overrides.Empty(b.Guard())
+	if res != nil {
+		var err error
+		if layer, err = overrides.FromLoad(res, b.Guard()); err != nil {
+			return nil, err
+		}
+	}
+	chart, err := model.ChartCopy(models, b.Version)
+	if err != nil {
+		return nil, err
+	}
+	_, findings, err := overrides.Check(layer, tree, chart)
+	return findings, err
 }
 
 // loadSource loads the values file the profile at path references, resolved against its directory; nil without
@@ -294,10 +318,8 @@ func writeOutput(stdout io.Writer, path string, data []byte) error {
 		_, err := stdout.Write(data)
 		return err
 	}
-	// TODO(render): replace an existing file through replaceOutput once the render epic decides
-	// (a) the precedence: overrides win, only owned or absent keys are written (FEATURE_MODEL,
-	// ADR 0024), so a blind roundtrip.Merge is wrong; and (b) how the rendered output reaches
-	// Merge: Render returns a map[string]any, or its bytes are decoded with yaml.v3 into one.
+	// The bytes come from overrides.Compose, which merges the render under the overrides layer so the overrides win
+	// (ADR 0047); replacing an existing file lands with US-7.1.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, roundtrip.ValuesFileMode)
 	if errors.Is(err, fs.ErrExist) {
 		return &outputExistsError{path}
