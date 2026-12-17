@@ -70,6 +70,8 @@ type Result struct {
 	Doc    *roundtrip.Document
 	Root   roundtrip.Path
 	Report Report
+	// Hand are the file paths (root included) set by hand in the overrides layer (ADR 0047); Load leaves it empty.
+	Hand []string
 }
 
 // Report is what the UI shows after a load. Lines are file lines, header included.
@@ -196,9 +198,7 @@ func Load(src []byte, name string, bundles []model.Bundle, opts Options) (*Resul
 	for _, cand := range candidates {
 		r.RootCandidates = append(r.RootCandidates, cand.path.String())
 	}
-	for _, s := range roundtrip.Skipped(doc) {
-		r.Skipped = append(r.Skipped, skippedEntry(doc, s))
-	}
+	r.Skipped = append(r.Skipped, SkippedEntries(doc)...)
 	r.Counts = Counts{Owned: len(r.Owned), Recognized: len(r.Recognized), Unknown: len(r.Unknown),
 		Skipped: len(r.Skipped)}
 	r.Counts.Total = r.Counts.Owned + r.Counts.Recognized + r.Counts.Unknown + r.Counts.Skipped
@@ -239,6 +239,15 @@ func chooseBundle(doc *roundtrip.Document, bundles []model.Bundle) (model.Bundle
 	return *latest, FromLatest, note, nil
 }
 
+// SkippedEntries reports the pairs Classify skips in doc, in document order, as the report lists them.
+func SkippedEntries(doc *roundtrip.Document) []Entry {
+	var out []Entry
+	for _, s := range roundtrip.Skipped(doc) {
+		out = append(out, skippedEntry(doc, s))
+	}
+	return out
+}
+
 // skippedEntry reports a pair Classify skipped; its path ends in the key as it reads.
 func skippedEntry(doc *roundtrip.Document, s roundtrip.SkippedPair) Entry {
 	key := complexKeyLabel
@@ -254,6 +263,11 @@ func skippedEntry(doc *roundtrip.Document, s roundtrip.SkippedPair) Entry {
 		note = fmt.Sprintf(noteShadowed, doc.FileLine(s.ShadowedBy))
 	}
 	return Entry{Path: path.String(), Line: doc.FileLine(s.Line), Value: preview(s.Value), Note: note}
+}
+
+// Preview is the display string of n, as the report's entries show it.
+func Preview(n *yaml.Node) string {
+	return preview(n)
 }
 
 // preview is the display string of n: the scalar's first line capped at maxValuePreview runes,

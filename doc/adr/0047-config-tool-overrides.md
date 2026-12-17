@@ -41,7 +41,8 @@ or skipped entry of the load report) or `hand` (set in this session).
 
 The layer owns the set of *live* loaded overrides. It starts as the load report's unknown and skipped paths. `Remove`
 and `Replace` take an entry out of it when they delete that key, and a loaded override edited in place becomes a hand
-path. The report the render reads is rebuilt from this set (`overrides.Result`), never kept as loaded. Hand edits are
+path. A key taken out of the layer stays out: removing a later hand edit at that key deletes it instead of restoring
+the loaded bytes. The report the render reads is rebuilt from this set (`overrides.Result`), never kept as loaded. Hand edits are
 byte patches on the document, so comments and positions survive. There is no second override store.
 
 ### 2. Hand paths pin like unknown keys
@@ -85,7 +86,12 @@ survive verbatim, and then takes back what the render put there:
 7. `Compose` of the new layer must decode to the same values as the text, except for the re-rendered keys.
 
 A unit the render wrote over an alias or a `<<`-inherited value is restored whole when unchanged; an edit inside it is
-refused (`alias-path` / `merge-key`), and the user edits the anchor instead.
+refused (`alias-path` / `merge-key`), and the user edits the anchor instead. An edit of an anchor is a hand path where
+the anchor is defined; the mappings that merge it and the aliases that use it stay unchanged. A changed, added or
+deleted `<<` source is refused with `merge-key`. An anchor edit that changes what such a restored unit resolves to is
+refused with that unit's code too: the text still holds the render's inlined copy, so the save could not compose back
+to it. That anchor is edited in the loaded file. Deleting a whole mapping that merges an anchor reports the keys `<<`
+gave it as removed.
 
 ### 5. Advanced rows come from the core, not from a form library
 
@@ -161,12 +167,23 @@ segment, `**` any number, `[*]` any list element):
   `client_secret`, `*-client-secret`, `*_secret`, `token`, `*Token`, `adminKey`, `apiKey`, `privateKey`;
 - `secretPaths`: `identityhub.superuser.key`, `extraManifests[*].stringData.**`, `extraManifests[*].data.**`;
 - `referenceKeys`, which name a Secret or a key inside one and win over the patterns: `existingSecret`, `secretName`,
-  `secretKey`, `passwordKey`, `existingSecret*Key`, `tokenUrl`, `tokenPath`, ..., anything below `secretKeyRef`, and the
-  glob `**.paths.secret`. There is no blanket `*Key` exclusion, because `adminKey` and `apiKey` are secret material.
+  `secretKey`, `passwordKey`, `existingSecret*Key`, `tokenUrl`, `tokenPath`, ..., `enable_*` (operator switches such
+  as `enable_cross_namespace_secret`, which `*_secret` would match), anything below `secretKeyRef`, and the glob
+  `**.paths.secret`. There is no blanket `*Key` exclusion, because `adminKey` and `apiKey` are secret material;
+- `secretEnvNames`, for Kubernetes env lists, whose leaf is always `value`: the literal `value` of a list element
+  whose `name` matches, case-insensitively, `*PASSWORD*`, `*PASSWD*`, `*_PASS`, `*SECRET`, `*TOKEN`, `*_KEY`,
+  `*APIKEY` or `*CREDENTIALS` (`POSTGRES_PASSWORD` in `tm-forum-api.additionalEnvVars`). A `valueFrom` reference passes;
+- `secretEnvMaps` (`**.env`, `**.extraEnv`), for map-style env blocks such as `identityhub.env`, whose keys are env
+  names: a key matching `secretEnvNames` is refused. `envValueFrom` is not an env map, so it passes.
 
 `Set` and `Replace` refuse a hand value at a matching path with `secret-key` ("set it through a Secret reference");
-`Replace` checks every leaf of a changed unit. A `secret:` holding a mapping is not a leaf and never matches. Loaded
-values stay as loaded, because the tool did not write them. Override values never reach a log line or the profile.
+`Replace` checks every leaf of a changed unit. The guard reads a value as Helm does: a mapping's `<<` keys and an alias
+of a mapping or list are judged as leaves at the path that uses them, so an anchor edit is also judged wherever a
+`<<` or an alias reaches it. A `Set` of an env element's `name` judges the
+whole element, so a rename cannot turn a typed `value` into a guarded one. A `secret:` holding a mapping is not a leaf
+and never matches. Loaded values stay as loaded, because the tool did not write them, even when an edit moves them to
+another list index or renames their element.
+Override values never reach a log line or the profile.
 
 ### 9. Typed refusals
 

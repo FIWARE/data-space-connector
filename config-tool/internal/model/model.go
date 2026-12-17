@@ -61,6 +61,8 @@ type Bundle struct {
 	Ingresses []Ingress `yaml:"ingresses"`
 	// ProtectedServices fans each row of the services table out to its routes and registration (ADR 0046).
 	ProtectedServices *ProtectedServices `yaml:"protectedServices"`
+	// OverrideGuard names the leaves a hand override may not set (ADR 0047 §8); nil guards nothing.
+	OverrideGuard *OverrideGuard `yaml:"overrideGuard"`
 	// Latest marks the default version; Versions sets it, bundle files never do.
 	Latest bool `yaml:"-"`
 	// rules is Recognize compiled; readBundle sets it after validating every rule.
@@ -79,6 +81,8 @@ type Bundle struct {
 	mechanisms []CompiledMechanism
 	// services is ProtectedServices compiled; nil without the section.
 	services *CompiledServices
+	// guard is OverrideGuard compiled.
+	guard Guard
 }
 
 // Rules returns the validated recognition rules in bundle order.
@@ -311,6 +315,9 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := checkCatalogue(&b); err != nil {
+		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	}
+	if b.guard, err = compileGuard(b.OverrideGuard); err != nil {
 		return versioned{}, fmt.Errorf("%s: %w", file, err)
 	}
 	if b.lists, err = compileLists(b.Lists, b.TopLevelKeys); err != nil {

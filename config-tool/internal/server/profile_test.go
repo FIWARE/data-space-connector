@@ -670,7 +670,7 @@ func TestSaveRole(t *testing.T) {
 	operatorTarget := completeTarget()
 	operatorTarget.Chart, operatorTarget.ChartVersion = trustAnchorChart, ""
 	enabled := map[string]profile.FeatureState{"ta.registry": {Enabled: true, Source: profile.SourcePreset}}
-	dscCatalogue := &profile.ModelRef{Chart: dscChart, Version: latestChart, Revision: 40}
+	dscCatalogue := &profile.ModelRef{Chart: dscChart, Version: latestChart, Revision: 42}
 	tests := []struct {
 		name          string
 		profile       profile.Profile

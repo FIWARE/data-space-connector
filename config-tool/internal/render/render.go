@@ -431,14 +431,19 @@ func pin(leaves []Leaf, blocks map[string]roundtrip.Path, r *load.Result) {
 	}
 }
 
-// handEdits are the loaded entries a render keeps as written: every unknown and every skipped entry of r's report.
+// handEdits are the entries a render keeps as written: every unknown and every skipped entry of r's report, and
+// every path set by hand in the overrides layer (ADR 0047).
 func handEdits(r *load.Result) []edit {
 	var edits []edit
+	paths := make([]string, 0, len(r.Report.Unknown)+len(r.Hand))
 	for _, e := range r.Report.Unknown {
-		p, err := roundtrip.ParsePath(e.Path)
+		paths = append(paths, e.Path)
+	}
+	for _, path := range append(paths, r.Hand...) {
+		p, err := roundtrip.ParsePath(path)
 		n, lerr := r.Doc.Lookup(p)
 		empty := err == nil && lerr == nil && n.Kind == yaml.MappingNode && len(n.Content) == 0
-		edits = append(edits, edit{path: e.Path, emptyMap: empty})
+		edits = append(edits, edit{path: path, emptyMap: empty})
 	}
 	for _, e := range r.Report.Skipped {
 		edits = append(edits, edit{path: e.Path})
