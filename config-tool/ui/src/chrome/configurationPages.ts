@@ -5,7 +5,7 @@ import { toProfile } from '../api/profile'
 import { useStore } from '../state/context'
 import { RENDER_DEBOUNCE_MS } from '../stages/debounce'
 
-/** Re-fetches the pages (debounced) whenever the answers change once the questions are loaded. A response older than
+/** Re-fetches the pages (debounced) whenever the answers or the overrides change once the questions are loaded. A response older than
  *  the latest request is dropped; a failed one records its error and keeps the last pages, which `currentPage` re-judges
  *  against each edit. */
 export function useConfigurationPages(): void {
@@ -15,6 +15,7 @@ export function useConfigurationPages(): void {
   const sequence = useRef(0)
   const { answers, questions } = state
   const sha = state.loaded?.sha256
+  const revision = state.overridesRevision
 
   useEffect(() => {
     latest.current = state
@@ -43,5 +44,5 @@ export function useConfigurationPages(): void {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [answers, questions, sha, dispatch])
+  }, [answers, questions, sha, revision, dispatch])
 }
