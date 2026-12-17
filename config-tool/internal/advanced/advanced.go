@@ -45,7 +45,7 @@ const (
 	SourceValues Source = "values"
 )
 
-// OriginDefault is a row the layer does not set, so the chart default applies.
+// OriginDefault is a row that is not exactly one listed override (the layer may still hold a value there).
 const OriginDefault overrides.Origin = "default"
 
 // ErrUnknownFeature is returned for a feature the catalogue does not declare for the bundle's chart.
@@ -100,24 +100,19 @@ func Fields(b, cat model.Bundle, chart fs.FS, feature string, answers map[string
 		return nil, err
 	}
 	res := l.Result()
-	var hand []roundtrip.Path
-	for _, h := range res.Hand {
-		if p, err := roundtrip.ParsePath(h); err == nil {
-			hand = append(hand, p)
-		}
+	// Only an exact listed override is the row's origin: DELETE /api/overrides removes nothing else, and a recognized
+	// loaded leaf or an edit below an object row is not an override of the row.
+	origins := map[string]overrides.Origin{}
+	for _, o := range l.List(render.Tree{}) {
+		origins[o.Path] = o.Origin
 	}
 	out := make([]Field, len(rows))
 	for i, r := range rows {
 		f := r.field
 		f.Value = v.Final(r.path)
-		file := slices.Concat(res.Root, r.path)
-		switch {
-		case slices.ContainsFunc(hand, func(h roundtrip.Path) bool { return overlaps(h, file) }):
-			f.Origin = overrides.OriginHand
-		case lookup(res.Doc, file):
-			f.Origin = overrides.OriginLoaded
-		default:
-			f.Origin = OriginDefault
+		f.Origin = OriginDefault
+		if o, ok := origins[slices.Concat(res.Root, r.path).String()]; ok {
+			f.Origin = o
 		}
 		out[i] = f
 	}
@@ -573,13 +568,4 @@ func hasPrefix(p, q roundtrip.Path) bool {
 // overlaps reports whether a and b are equal or one lies below the other.
 func overlaps(a, b roundtrip.Path) bool {
 	return hasPrefix(a, b) || hasPrefix(b, a)
-}
-
-// lookup reports whether d holds a node at p.
-func lookup(d *roundtrip.Document, p roundtrip.Path) bool {
-	if d == nil {
-		return false
-	}
-	_, err := d.Lookup(p)
-	return err == nil
 }

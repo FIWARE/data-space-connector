@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -265,24 +268,59 @@ func TestOwned(t *testing.T) {
 	}
 }
 
+// providerFile is a corpus file whose load holds both loaded overrides and loaded leaves that are not overrides.
+const providerFile = "../../../k3s/provider.yaml"
+
+// TestFieldsOrigin pins that a row has an origin only when it is exactly one listed override, which is all
+// DELETE /api/overrides removes.
 func TestFieldsOrigin(t *testing.T) {
 	all, cat := fixture(t)
 	s := all[dscChart]
-	const path = "scorpio.image.tag"
-	l, err := overrides.Empty(s.b.Guard()).Set(mustPath(t, path), "custom")
+	src, err := os.ReadFile(providerFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields, err := Fields(s.b, cat, s.chart, "data.scorpio", nil, render.NewValues(render.Tree{}, l.Result()), l)
+	res, err := load.Load(src, filepath.Base(providerFile), []model.Bundle{s.b}, load.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(fields, func(f Field) bool { return f.Path == path })
-	if i < 0 {
-		t.Fatalf("no row %s", path)
+	loaded, err := overrides.FromLoad(res, s.b.Guard())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := fields[i]; got.Origin != overrides.OriginHand || got.Value != "custom" {
-		t.Errorf("origin/value = %s/%v, want %s/custom", got.Origin, got.Value, overrides.OriginHand)
+	tests := []struct {
+		name    string
+		layer   overrides.Layer
+		set     string
+		feature string
+		path    string
+		want    overrides.Origin
+	}{
+		{name: "hand edit of the row", layer: overrides.Empty(s.b.Guard()), set: "scorpio.image.tag", feature: "data.scorpio", path: "scorpio.image.tag", want: overrides.OriginHand},
+		{name: "hand edit below an object row", layer: overrides.Empty(s.b.Guard()), set: "keycloak.signingKey.zzKey", feature: "identity.issuer", path: "keycloak.signingKey", want: OriginDefault},
+		{name: "loaded override", layer: loaded, feature: "data.scorpio", path: "scorpio.db.user", want: overrides.OriginLoaded},
+		{name: "loaded leaf that is no override", layer: loaded, feature: "identity.issuer", path: "keycloak.realm.clients", want: OriginDefault},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := tt.layer
+			if tt.set != "" {
+				if l, err = l.Set(mustPath(t, tt.set), "custom"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fields, err := Fields(s.b, cat, s.chart, tt.feature, nil, render.NewValues(render.Tree{}, l.Result()), l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(fields, func(f Field) bool { return f.Path == tt.path })
+			if i < 0 {
+				t.Fatalf("no row %s", tt.path)
+			}
+			if got := fields[i]; got.Origin != tt.want || got.Value == nil {
+				t.Errorf("origin/value = %s/%v, want %s and a value", got.Origin, got.Value, tt.want)
+			}
+		})
 	}
 }
 

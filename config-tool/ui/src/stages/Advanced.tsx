@@ -5,6 +5,7 @@ import { filePath, refusalOf, removeOverride, replacesLayer, setOverride, type O
 import { toProfile } from '../api/profile'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { useStore } from '../state/context'
+import { RENDER_DEBOUNCE_MS } from './debounce'
 import {
   ADD_HEADING,
   ADD_LABEL,
@@ -15,6 +16,7 @@ import {
   fieldsErrorText,
   LOADING_TEXT,
   NO_MATCH_TEXT,
+  NOT_SET_TEXT,
   ONLY_CHANGED_LABEL,
   refusalText,
   REMOVE_LABEL,
@@ -30,6 +32,8 @@ import {
 
 // The refusal slot of the Add a key form, which no chart path can equal.
 const ADD_SLOT = ''
+// The enum draft while no option of the enum is current; Set posts nothing from it.
+const ENUM_UNSET = ''
 const YAML_ROWS = 4
 const JSON_INDENT = 2
 
@@ -42,6 +46,8 @@ export function Advanced({ feature }: { feature: string }) {
   const sha = state.loaded?.sha256
   const root = state.loaded?.root ?? ''
   const revision = state.overridesRevision
+  const answers = state.answers.values
+  const started = useRef(false)
   const [listed, setListed] = useState<{ result?: AdvancedResult; error?: string }>({})
   const [query, setQuery] = useState('')
   const [onlyChanged, setOnlyChanged] = useState(false)
@@ -52,14 +58,27 @@ export function Advanced({ feature }: { feature: string }) {
     latest.current = state
   }, [state])
 
+  // The rows depend on the answers (a gated target may now be written by the tool), so an answer refetches them,
+  // debounced like the render; the first fetch of the page goes out at once.
   useEffect(() => {
     const controller = new AbortController()
-    fetchAdvanced(toProfile(latest.current), feature, sha, controller.signal).then(
-      (result) => setListed({ result }),
-      (err: Error) => controller.signal.aborted || setListed({ error: err.message }),
+    const timer = setTimeout(
+      () =>
+        fetchAdvanced(toProfile(latest.current), feature, sha, controller.signal).then(
+          (result) => {
+            if (controller.signal.aborted) return
+            started.current = true
+            setListed({ result })
+          },
+          (err: Error) => controller.signal.aborted || setListed({ error: err.message }),
+        ),
+      started.current ? RENDER_DEBOUNCE_MS : 0,
     )
-    return () => controller.abort()
-  }, [feature, sha, revision])
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [feature, sha, revision, answers])
 
   async function run(slot: string, edit: Edit, replaceLoaded = false): Promise<boolean> {
     try {
@@ -141,7 +160,7 @@ interface AdvancedRowProps {
   onRemove: () => void
 }
 
-/** One typed row: the input its type calls for, its default and origin, and Remove once overridden. */
+/** One typed row: the input its type calls for, its default and origin, and Remove when it is exactly a listed override. */
 function AdvancedRow({ field, refusal, onSet, onRemove }: AdvancedRowProps) {
   const [draft, setDraft] = useState(() => initialDraft(field))
   const enumValues = field.enum ?? []
@@ -158,7 +177,9 @@ function AdvancedRow({ field, refusal, onSet, onRemove }: AdvancedRowProps) {
       <RowInput field={field} enumValues={enumValues} draft={draft} onDraft={setDraft} />
       <span className="hint">{defaultText(field.default)}</span>
       {field.origin !== 'default' && <span className="badge">{field.origin}</span>}
-      <button type="submit">{SET_LABEL}</button>
+      <button type="submit" disabled={enumValues.length > 0 && draft === ENUM_UNSET}>
+        {SET_LABEL}
+      </button>
       {field.origin !== 'default' && (
         <button type="button" className="link" onClick={onRemove}>
           {REMOVE_LABEL}
@@ -187,6 +208,7 @@ function RowInput({ field, enumValues, draft, onDraft }: RowInputProps) {
   if (enumValues.length > 0) {
     return (
       <select aria-label={label} value={draft} onChange={(e) => onDraft(e.target.value)}>
+        <option value={ENUM_UNSET}>{NOT_SET_TEXT}</option>
         {enumValues.map((v, i) => (
           <option key={i} value={String(i)}>
             {String(v)}
@@ -214,7 +236,7 @@ function initialDraft(field: AdvancedField): string {
   const shown = field.value ?? (isYaml(field) ? null : field.default)
   if (enumValues.length > 0) {
     const index = enumValues.findIndex((v) => v === shown)
-    return String(Math.max(index, 0))
+    return index < 0 ? ENUM_UNSET : String(index)
   }
   if (shown === null || shown === undefined) return field.type === 'boolean' ? 'false' : ''
   // JSON is YAML, so a structured value is shown in flow style until the user retypes it.

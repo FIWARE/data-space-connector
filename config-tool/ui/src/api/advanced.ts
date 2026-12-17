@@ -16,7 +16,7 @@ export interface AdvancedField {
   /** What described the row: the chart schema, or values.yaml below an open subchart key. */
   source: 'schema' | 'values'
   value: unknown
-  /** `default` when the layer does not set the row. */
+  /** `default` unless the row is exactly one listed override, which is all Remove can take out. */
   origin: OverrideOrigin | 'default'
 }
 

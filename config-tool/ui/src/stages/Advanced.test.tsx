@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AdvancedField, AdvancedResult } from '../api/advanced'
 import { RefusalReason, type OverrideValue } from '../api/overrides'
+import { useStore } from '../state/context'
 import { initialState, type AppState } from '../state/reducer'
 import { StoreProvider } from '../state/store'
 import { mockApi, REPORT, type FoundationFakes, type OverrideBody } from '../test/api'
@@ -13,6 +14,7 @@ import {
   ADD_PATH_LABEL,
   ADD_VALUE_LABEL,
   ADVANCED_FOOTER,
+  NOT_SET_TEXT,
   ONLY_CHANGED_LABEL,
   refusalText,
   REMOVE_LABEL,
@@ -33,14 +35,29 @@ const NAME = field('tracing.serviceName', 'string', { default: 'dsc', value: 'mi
 const ENABLED = field('tracing.enabled', 'boolean', { default: false })
 const PROTOCOL = field('tracing.protocol', 'string', { enum: ['grpc', 'http'], default: 'grpc' })
 const RESOURCES = field('tracing.resources', 'object', { default: {}, value: { a: 1 }, origin: 'loaded', source: 'values' })
-const FIELDS = [RATIO, NAME, ENABLED, PROTOCOL, RESOURCES]
+// A value the loaded file holds that is no listed override (a recognized leaf): it is neither changed nor removable.
+const ENDPOINT = field('tracing.endpoint', 'string', { value: 'http://collector:4317' })
+const FIELDS = [RATIO, NAME, ENABLED, PROTOCOL, RESOURCES, ENDPOINT]
 const RESULT: AdvancedResult = { fields: FIELDS, count: FIELDS.length }
+
+const ANSWER_LABEL = 'answer a question'
+
+/** Answers a question on the page, as a Stage 6 field does. */
+function AnswerButton() {
+  const { dispatch } = useStore()
+  return (
+    <button type="button" onClick={() => dispatch({ type: 'setAnswer', id: 'tracing.question', value: 'yes' })}>
+      {ANSWER_LABEL}
+    </button>
+  )
+}
 
 function renderAdvanced(fakes: FoundationFakes = {}, state: AppState = initialState) {
   const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, { advanced: () => RESULT, ...fakes })
   render(
     <StoreProvider initial={state}>
       <Advanced feature={FEATURE} />
+      <AnswerButton />
     </StoreProvider>,
   )
   return fetchMock
@@ -102,6 +119,33 @@ describe('Advanced', () => {
     expect(within(row(NAME.path)).getByText('hand')).toBeInTheDocument()
     expect(within(row(RESOURCES.path)).getByText('loaded')).toBeInTheDocument()
     expect(within(row(NAME.path)).getByRole('button', { name: REMOVE_LABEL })).toBeInTheDocument()
+  })
+
+  it('offers no Remove for a value that is not exactly a listed override', async () => {
+    renderAdvanced()
+    await expand()
+    expect(within(row(ENDPOINT.path)).queryByRole('button', { name: REMOVE_LABEL })).not.toBeInTheDocument()
+    expect(within(row(ENDPOINT.path)).queryByText('loaded')).not.toBeInTheDocument()
+  })
+
+  it('selects no enum option when the value is outside the enum, and posts nothing from it', async () => {
+    const unset = field('tracing.mode', 'string', { enum: ['a', 'b'] })
+    const fetchMock = renderAdvanced({ advanced: () => ({ fields: [unset], count: FIELDS.length }) })
+    const user = await expand()
+    expect(screen.getByLabelText(unset.path)).toHaveDisplayValue(NOT_SET_TEXT)
+    const set = within(row(unset.path)).getByRole('button', { name: SET_LABEL })
+    expect(set).toBeDisabled()
+    await user.selectOptions(screen.getByLabelText(unset.path), 'b')
+    await user.click(set)
+    await waitFor(() => expect(posted(fetchMock)).toHaveLength(1))
+    expect(posted(fetchMock)[0]).toMatchObject({ path: unset.path, value: 'b' })
+  })
+
+  it('lists the rows again when an answer changes', async () => {
+    const fetchMock = renderAdvanced()
+    const user = await expand()
+    await user.click(screen.getByRole('button', { name: ANSWER_LABEL }))
+    await waitFor(() => expect(advancedCalls(fetchMock)).toBe(2))
   })
 
   it('words the default or its absence', async () => {
