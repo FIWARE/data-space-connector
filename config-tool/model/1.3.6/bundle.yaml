@@ -162,10 +162,14 @@ features:
         required: true
         docs: doc/CONSENT_MANAGEMENT.md
         renders: [consent-facade.oid4vp.holder.id]
+        # OID4VP turns on only with the holder key and the credential: the facade mounts both Secrets by name.
         targets:
-          - {path: consent-facade.oid4vp.enabled, fn: const, args: [true], requires: [consent.authority.holderDid]}
+          - {path: consent-facade.oid4vp.enabled, fn: const, args: [true],
+             requires: [consent.authority.holderDid, consent.authority.signingKeySecret,
+                        consent.authority.operatorCredentialSecret]}
           - {path: consent-facade.oid4vp.credentialsFolder, fn: const, args: [/credential-repo],
-             requires: [consent.authority.holderDid]}
+             requires: [consent.authority.holderDid, consent.authority.signingKeySecret,
+                        consent.authority.operatorCredentialSecret]}
       - id: clientId
         label: Client id
         help: >-
@@ -192,12 +196,14 @@ features:
         label: Holder key Secret
         help: The Secret of the consent-authority release that holds the holder's signing key as tls.key.
         type: secretRef
+        required: true
         renders: [consent-facade.oid4vp.signingKey.secretName]
       # The facade's credential list is written whole; load reads the Secret name back from its first element.
       - id: operatorCredentialSecret
         label: OperatorCredential Secret
         help: The Secret of the consent-authority release that holds the issued OperatorCredential as credential.
         type: secretRef
+        required: true
         targets:
           - {path: 'consent-facade.oid4vp.credentials[0].secretName', fn: copy,
              args: ["{{ .consent.authority.operatorCredentialSecret }}"]}

@@ -507,3 +507,39 @@ func TestTrustAnchorResources(t *testing.T) {
 		})
 	}
 }
+
+// TestTrustAnchorOID4VPSwitch: the facade's OID4VP turns on only once the holder DID and both Secrets it mounts by
+// name are given, since an empty secretName renders a volume the API server rejects.
+func TestTrustAnchorOID4VPSwitch(t *testing.T) {
+	const (
+		authority  = "consent.authority."
+		oid4vpOn   = "consent-facade.oid4vp.enabled"
+		holderDid  = authority + "holderDid"
+		keySecret  = authority + "signingKeySecret"
+		credSecret = authority + "operatorCredentialSecret"
+	)
+	given := map[string]any{holderDid: "did:web:dataspace-authority.org", keySecret: "dataspace-authority.org-tls",
+		credSecret: "vc-operator-credential"}
+	bs := shippedBundles(t)
+	tests := []struct {
+		name    string
+		omitted string
+		want    bool
+	}{
+		{name: "all three", want: true},
+		{name: "no holder DID", omitted: holderDid},
+		{name: "no holder key Secret", omitted: keySecret},
+		{name: "no OperatorCredential Secret", omitted: credSecret},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := toggled(t, bs, presetProfile(t, bs, roleOperator), map[string]bool{"consent.authority": true})
+			p.Answers = maps.Clone(given)
+			delete(p.Answers, tc.omitted)
+			got := slices.ContainsFunc(renderRole(t, bs, p, "").Leaves, func(l Leaf) bool { return l.Path.String() == oid4vpOn })
+			if got != tc.want {
+				t.Errorf("%s written = %t, want %t", oid4vpOn, got, tc.want)
+			}
+		})
+	}
+}

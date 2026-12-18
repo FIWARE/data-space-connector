@@ -104,7 +104,25 @@ type SubchartOnlyKey struct {
 	Subchart, Version string
 	// Default is the subchart's value at Path; nil for a subtree.
 	Default any
+	// Leaves are the paths below a subtree row that bundles may name, relative to Path, so a typo below it still fails.
+	Leaves []string
 }
+
+// Covers reports whether p is the row's path or one of its listed leaves.
+func (s SubchartOnlyKey) Covers(chart, p string) bool {
+	if s.Chart != chart {
+		return false
+	}
+	return p == s.Path || slices.ContainsFunc(s.Leaves, func(l string) bool { return p == s.Path+"."+l })
+}
+
+// resourceLeaves are the container resource leaves the resources table writes below a deployment.resources row.
+var resourceLeaves = []string{"requests.cpu", "requests.memory", "limits.cpu", "limits.memory"}
+
+// ingressLeaves are the leaves a host foundation and the certManager modes write below a subchart ingress row.
+var ingressLeaves = []string{"enabled", "hosts[0].host", `annotations."cert-manager.io/common-name"`,
+	`annotations."cert-manager.io/alt-names"`, `annotations."cert-manager.io/cluster-issuer"`, "tls[0].secretName",
+	"tls[0].hosts[0]"}
 
 // SubchartOnlyKeys are the feature and registration-switch paths of the shipped bundles that ChartKeys cannot resolve. Each was checked by hand
 // against the subchart release it names; re-check on a dependency bump. Tests in model and render read them.
@@ -115,21 +133,36 @@ var SubchartOnlyKeys = []SubchartOnlyKey{
 		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4", Default: true},
 	{Chart: "data-space-connector", Path: "decentralizedIam.vcAuthentication.vcverifier.registration.enabled",
 		Subchart: "vcverifier (in decentralized-iam 3.0.0)", Version: "4.17.2", Default: false},
-	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.til", Subchart: "trusted-issuers-list", Version: "0.20.1"},
-	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.tir", Subchart: "trusted-issuers-list", Version: "0.20.1"},
-	{Chart: "trust-anchor", Path: "trusted-issuers-list.deployment.resources", Subchart: "trusted-issuers-list", Version: "0.20.1"},
-	{Chart: "trust-anchor", Path: "consent-manager.deployment.resources", Subchart: "dsc-consent-manager", Version: "0.1.1"},
-	{Chart: "trust-anchor", Path: "consent-facade.deployment.resources", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.til", Subchart: "trusted-issuers-list", Version: "0.20.1",
+		Leaves: ingressLeaves},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.tir", Subchart: "trusted-issuers-list", Version: "0.20.1",
+		Leaves: ingressLeaves},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.deployment.resources", Subchart: "trusted-issuers-list", Version: "0.20.1",
+		Leaves: resourceLeaves},
+	{Chart: "trust-anchor", Path: "consent-manager.deployment.resources", Subchart: "dsc-consent-manager", Version: "0.1.1",
+		Leaves: resourceLeaves},
+	{Chart: "trust-anchor", Path: "consent-facade.deployment.resources", Subchart: "consent-facade", Version: "0.2.4",
+		Leaves: resourceLeaves},
 	{Chart: "trust-anchor", Path: "consent-facade.deployment.additionalVolumes", Subchart: "consent-facade", Version: "0.2.4"},
 	{Chart: "trust-anchor", Path: "consent-facade.deployment.additionalVolumeMounts", Subchart: "consent-facade", Version: "0.2.4"},
-	{Chart: "trust-anchor", Path: "consent-facade.ingress", Subchart: "consent-facade", Version: "0.2.4"},
-	{Chart: "trust-anchor", Path: "consent-facade.oid4vp", Subchart: "consent-facade", Version: "0.2.4"},
-	{Chart: "trust-anchor", Path: "consent-facade.tmForum", Subchart: "consent-facade", Version: "0.2.4"},
-	{Chart: "trust-anchor", Path: "consent-facade.truststore", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.ingress", Subchart: "consent-facade", Version: "0.2.4",
+		Leaves: append([]string{"hosts[0].paths[0]", "hosts[0].paths[1]"}, ingressLeaves...)},
+	{Chart: "trust-anchor", Path: "consent-facade.oid4vp", Subchart: "consent-facade", Version: "0.2.4",
+		Leaves: []string{"enabled", "credentialsFolder", "holder.id", "holder.signatureAlgorithm", "clientId", "scopes",
+			"signingKey.secretName", "credentials[0].secretName", "credentials[0].secretKey", "credentials[0].fileName",
+			"trustAnchors[0]"}},
+	{Chart: "trust-anchor", Path: "consent-facade.tmForum", Subchart: "consent-facade", Version: "0.2.4",
+		Leaves: []string{"url"}},
+	{Chart: "trust-anchor", Path: "consent-facade.truststore", Subchart: "consent-facade", Version: "0.2.4",
+		Leaves: []string{"enabled", "caSecret.name"}},
 	{Chart: "trust-anchor", Path: "consent-facade.selfUrl", Subchart: "consent-facade", Version: "0.2.4", Default: ""},
 	{Chart: "trust-anchor", Path: "consent-manager.config.consentManagerUrl", Subchart: "dsc-consent-manager", Version: "0.1.1", Default: ""},
-	{Chart: "trust-anchor", Path: "consent-manager.identityProviders", Subchart: "dsc-consent-manager", Version: "0.1.1"},
-	{Chart: "trust-anchor", Path: "consent-manager.serviceMonitor", Subchart: "dsc-consent-manager", Version: "0.1.1"},
+	{Chart: "trust-anchor", Path: "consent-manager.identityProviders", Subchart: "dsc-consent-manager", Version: "0.1.1",
+		Leaves: []string{"primary.issuer", "primary.discoveryUrl", "primary.audience", "primary.claims.userIdentifier",
+			"primary.claims.participantIdentifier", "primary.claims.roles", "primary.roleMapping.user",
+			"primary.roleMapping.participant", "primary.roleMapping.catalog"}},
+	{Chart: "trust-anchor", Path: "consent-manager.serviceMonitor", Subchart: "dsc-consent-manager", Version: "0.1.1",
+		Leaves: []string{"enabled"}},
 }
 
 // IsCondition reports whether path is one of the chart's dependency conditions, which Helm reads as on while unset.

@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -356,11 +357,15 @@ func TestPagesTrustAnchor(t *testing.T) {
 		holder    = "did:web:dataspace-authority.org"
 	)
 	bs := shipped(t)
-	required := map[string]any{
+	identity := map[string]any{
 		authority + ".issuer":       "https://verifier.example.org",
 		authority + ".discoveryUrl": "https://verifier.example.org/.well-known/openid-configuration",
 		authority + ".holderDid":    holder,
 	}
+	// OID4VP is on only with the holder key and the credential, so both Secrets are required too.
+	required := maps.Clone(identity)
+	required[authority+".signingKeySecret"] = "dataspace-authority.org-tls"
+	required[authority+".operatorCredentialSecret"] = "vc-operator-credential"
 	all := map[string]bool{onboard: true, authority: true, metrics: true}
 	tests := []struct {
 		name    string
@@ -371,6 +376,10 @@ func TestPagesTrustAnchor(t *testing.T) {
 	}{
 		{name: "the preset", want: map[string]Status{registry: StatusDefaults}, order: []string{registry}},
 		{name: "every feature, nothing answered", set: all,
+			want: map[string]Status{registry: StatusDefaults, onboard: StatusDefaults, authority: StatusIncomplete,
+				metrics: StatusDefaults},
+			order: []string{authority, registry, onboard, metrics}},
+		{name: "every feature, holder DID without its Secrets", set: all, answers: identity,
 			want: map[string]Status{registry: StatusDefaults, onboard: StatusDefaults, authority: StatusIncomplete,
 				metrics: StatusDefaults},
 			order: []string{authority, registry, onboard, metrics}},
