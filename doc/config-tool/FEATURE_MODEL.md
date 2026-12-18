@@ -127,6 +127,25 @@ A shared key is needed while any feature that lists it is enabled ([ADR 0027](..
 | `ta.registry` | Keep the list of issuers the data space trusts and serve it to every participant | `trusted-issuers-list.*` |
 | `ta.onboarding` | Let new participants register with the data space | `trusted-issuers-list.*` + ingress |
 
+### Operator role (trust-anchor chart)
+
+The catalogue (ids, titles, offers) stays in the `data-space-connector` bundle, because roles must be the same five
+everywhere. A feature's *body* (`keys`, `renders`, `questions`, `secrets`, `requires`/`conflicts`/`needs`/`suggests`)
+lives in the bundle of the chart it configures, and the catalogue merges it in for that target
+([ADR 0048](../adr/0048-config-tool-operator-role.md)). The trust-anchor bundle (`model/1.3.6/`) declares four bodies:
+
+| Feature | Renders | Stage 6 questions |
+|---|---|---|
+| `ta.registry` | `trusted-issuers-list.enabled` (also `false` when off), the TIR ingress | the Service name |
+| `ta.onboarding` | the TIL ingress | — (the page links [participant onboarding](../deployment-integration/roles/operator/README.md#participant-onboarding)) |
+| `consent.authority` | consent-manager, facade and its ingress (`/participants`, `/catalog` only) | identity provider and claim contract, facade OID4VP (holder DID, keys, OperatorCredential), TM Forum URL, network-policy clients, setup Job switches, SMTP Secret |
+| `obs.metrics` | `consent-manager.serviceMonitor.enabled` | the pods allowed to scrape; requires `consent.authority` |
+
+`dsp.config`, `obs.tracing` and `obs.traceStore` are not offered: the chart has no `dataSpaceConfig`, tracing or OTEL
+keys. The separate `consent-authority` connector release serves them, and owns the identity the facade presents, so
+the holder DID is a `consent.authority` question rather than a `did.*` foundation. Foundations, Stage 4 and class-A
+secrets are listed in the [tool README](../../config-tool/README.md#operator-role-trust-anchor).
+
 ### Observability
 
 | Feature | Gives you | Chart keys |
@@ -274,7 +293,7 @@ feature belongs to the role's chart, [ADR 0028](../adr/0028-config-tool-delibera
 | `ta.onboarding` | – | – | – | o | – |
 | `obs.tracing` | o | o | o | – | o |
 | `obs.traceStore` | o | o | o | – | o |
-| `obs.metrics` | o | o | o | – | o |
+| `obs.metrics` | o | o | o | o | o |
 
 The component matrix in [roles/README.md](../deployment-integration/roles/README.md#component-matrix) is
 authoritative: `Required` is **Req** (offer `required`, which behaves like `recommended` and only badges
@@ -283,7 +302,8 @@ differently), `Optional` is o, `-` is –, and `Built into X` takes row X's valu
 maps to (`data.scorpio`, `market.*`, `obs.*`, ...) follow this document.
 
 A role offers only features of the chart it deploys. Operator deploys `trust-anchor`, so it offers the three
-trust-anchor features and nothing else, `dsp.config` and `obs.*` included. Custom deploys `data-space-connector`:
+trust-anchor features and `obs.metrics`, whose trust-anchor body ([above](#operator-role-trust-anchor-chart)) makes it
+one of that chart's features; `dsp.config`, `obs.tracing` and `obs.traceStore` stay off. Custom deploys `data-space-connector`:
 it offers all of that chart's features and recommends none ([ADR 0027](../adr/0027-config-tool-role-presets.md)).
 
 Changing the role re-applies the new preset only to features whose state came from the old preset: a toggle set by

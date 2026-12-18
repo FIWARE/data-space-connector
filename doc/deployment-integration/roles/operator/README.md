@@ -356,6 +356,10 @@ helm install trust-anchor fiware-dsc/trust-anchor --version <version> -n trust-a
 
 Start from the reference profile [`examples/trust-anchor.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/charts/trust-anchor/examples/trust-anchor.yaml), an example values file to adapt to your installation. Its [README](https://github.com/FIWARE/data-space-connector/blob/main/charts/data-space-connector/examples/README.md) explains the prerequisites, the installation and how to register the participants.
 
+The configuration tool [`dsc-config`](../../../../config-tool/README.md#operator-role-trust-anchor) writes this values
+file for you: its **Operator** role asks for the hosts, the database and certificate setup, and the consent authority,
+validates the result against the chart's `values.schema.json`, and reopens an existing trust-anchor values file.
+
 ## Production deployment
 
 ### Dedicated infrastructure
@@ -398,3 +402,7 @@ Key metrics to monitor:
 - Number of registered issuers (unexpected changes may indicate unauthorized access)
 - Certificate expiry dates
 - Audit logs of all management API operations (registrations, removals)
+
+With the consent authority on, `consent-manager.serviceMonitor.enabled: true` lets a Prometheus Operator scrape the
+consent-manager, and `consentManagement.networkPolicy.metricsScrapers` lists the pods allowed to reach its management
+port (feature `obs.metrics` in `dsc-config`).

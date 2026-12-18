@@ -72,6 +72,9 @@ banner names the chart and its version instead.
 *Update (#122):* a trust-anchor bundle (`model/1.3.6/`) now exists, so the remaining reason is the
 header: loading still reads its chart version as a `data-space-connector` one.
 
+*Update (#144):* amended by [ADR 0048](0048-config-tool-operator-role.md): a bundle version names one chart, so
+every output carries its chart version and reopens against its own chart.
+
 ## Consequences
 
 - The trial works before the renderer exists and yields exactly what the Quick Start deploys.

@@ -34,7 +34,7 @@ have an opinion about them rather than inventing a parallel one.
 | `mongodb-charging-password` | per `marketplace.bizEcosystemChargingBackend.db.secretKey` | same | same |
 | `mongodb-belp-password` | per `marketplace.bizEcosystemLogicProxy.db.secretKey` | same | same |
 | vc-operator signing key | ECDSA private key | `vc-operator` enabled | `lookup`, else `genPrivateKey "ecdsa"` |
-| `consent-manager-env`, `consent-manager-signing-keys` *(trust-anchor)* | DB, pseudonym and erasure keys; receipt JWK | `consentManagement.enabled` | a plain setup Job that creates them once with `kubectl create secret` and never rotates |
+| `consent-manager-env`, `consent-manager-signing-keys` *(trust-anchor)* | DB, pseudonym and erasure keys; receipt JWK | `consent-manager.enabled`; the signing keys also `consentManagement.signingKey.generate` (default **true**) | a plain setup Job that creates them once with `kubectl create secret` and never rotates |
 
 Two of those mechanisms depend on Helm running against a live cluster. **`lookup` returns
 nothing under `helm template`**, and ArgoCD and Flux do not enable it by default — so every
@@ -46,6 +46,14 @@ which is why it exists.
 
 The tool knows this table, knows which rendering path the user chose, and never leaves the
 combination "GitOps target + chart-generated passwords" silently in place.
+
+The two trust-anchor rows are modelled as typed `secrets:` entries of the `consent.authority` feature
+([ADR 0048](../adr/0048-config-tool-operator-role.md), field table in the
+[tool README](../../config-tool/README.md#operator-role-trust-anchor)): the name the chart reads (`nameFrom`), the
+leaf that makes the Secret needed (`neededWhen`), the switches that must all be true for the Job to create it
+(`createdBy`), `rotation: never`, and `otherwise: user` for the signing keys, which become a Secret the user creates
+when `signingKey.generate` is off. Review lists them with the requirements as *created once by the chart's setup Job*.
+The connector rows above are not modelled this way yet.
 
 ### B — Credentials of things outside the chart
 
