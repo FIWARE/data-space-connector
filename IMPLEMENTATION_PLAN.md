@@ -38,11 +38,16 @@ Write down the decisions, then give every finding a layer. Ship no new behaviour
     the schema(s)"). If that stayed on, any L1 error would hide every template error, and the umbrella schema error
     would come back twice, once from L1 with attribution and once from L3 without template or line. So the render
     sets `SkipSchemaValidation = true`. The umbrella's schema is L1's job. Subchart schemas, which L1 cannot see
-    because its embedded copy is the umbrella schema only, are checked in a separate pass in `helmrender`. For each
-    `chart.Dependencies()` entry, Helm's `util.ValidateAgainstSchema(sub, coalesced[<key>])` runs on the subchart's
-    coalesced values. A failure becomes one `subchart-schema` error per subchart with `layer: schema`, field
-    `overrides.<key>` and stage `review`. The pass runs whether or not the render succeeds, and the render runs
-    whether or not the pass finds anything.
+    because its embedded copy is the umbrella schema only, are checked in a separate pass in `helmrender`. Aliases,
+    conditions and `import-values` are applied only by `chartutil.ProcessDependencies`, and Helm's
+    `util.ValidateAgainstSchema` looks values up by `sub.Name()`. On an unprocessed chart that name is the chart name
+    (`decentralized-iam`, `scorpio-broker-aaio`, ...), so aliased overrides would never be checked and disabled
+    subcharts would be. The pass therefore loads the chart a second time, runs `ProcessDependencies` on that copy with
+    the user values, coalesces, and calls `util.ValidateAgainstSchema(sub, coalesced[sub.Name()])` for each remaining
+    dependency. The render keeps its own unprocessed load, because `Install.RunWithContext` processes dependencies
+    again and a second pass on renamed charts no longer finds the aliased ones. A failure becomes one
+    `subchart-schema` error per subchart with `layer: schema`, field `overrides.<alias or name>` and stage `review`.
+    The pass runs whether or not the render succeeds, and the render runs whether or not the pass finds anything.
   - **Chart resolution.** The ticket's acceptance and FEATURE_MODEL.md#validation-rules say L3 renders against the
     pinned chart version, the bundle's. Two sources:
     - *CI (the acceptance check):* the `trial-render` job runs `helm pull` on the published charts at the bundle
@@ -130,13 +135,15 @@ neither Epic 8 (secrets) nor L4 (in-cluster DNS) owns. Hostname uniqueness (`hos
   ADR 0049 before writing the package. Record the binary-size growth in the PR.
 - `Locate(start, chart string) (string, error)` walks up from `start` to `charts/<chart>/Chart.yaml`.
 - `Render(ctx, Options{ChartDir, Release, Namespace, BundleVersion}, values []byte) ([]check.Finding, error)`:
-  - Load with `chart/loader`.
+  - Load with `chart/v2/loader` (`ProcessDependencies` takes a v2 `*chart.Chart`).
   - Call `action.CheckDependencies`. Missing subcharts produce one warning, `render-dependencies-missing`, that names
     them and says to run `helm dependency build`, and the render is skipped. Never use `downloader.Manager`.
   - A `Chart.yaml` version that differs from `BundleVersion` produces a warning, `render-chart-version`.
-  - Subchart schema pass (ADR 0049): coalesce the values with Helm's `util.CoalesceValues`, then call
-    `util.ValidateAgainstSchema` per dependency on its own key. Each failure becomes one `subchart-schema` finding
-    (`layer: schema`). The umbrella's own schema is never checked here; that is L1.
+  - Subchart schema pass (ADR 0049), on a second load of the chart, never the object handed to `Install`:
+    `chartutil.ProcessDependencies(copy, userValues)` (aliases, conditions, `import-values`), then
+    `util.CoalesceValues(copy, userValues)`, then `util.ValidateAgainstSchema(sub, coalesced[sub.Name()])` for each
+    `copy.Dependencies()` entry. Each failure becomes one `subchart-schema` finding (`layer: schema`, field
+    `overrides.<sub.Name()>`). The umbrella's own schema is never checked here; that is L1.
   - Render through `action.NewInstall(&action.Configuration{})` with `DryRunStrategy = action.DryRunClient`,
     `SkipSchemaValidation = true`, `Replace` and `IncludeCRDs` (`RunWithContext`, so the caller's timeout applies). Use a named constant for the Kubernetes version, and take release and namespace from the Target.
   - Turn a render error into an error finding `render-failed` with `Template` and `Line`. Parse Helm's
@@ -151,6 +158,9 @@ neither Epic 8 (secrets) nor L4 (in-cluster DNS) owns. Hostname uniqueness (`hos
   `values.schema.json` gets a value that breaks it plus a template `fail`, and L3 returns only the `render-failed`
   finding, with no schema finding (L1 owns that). A vendored, unpacked subchart under the fixture's `charts/` with
   its own schema gets a wrong value, and L3 returns one `subchart-schema` finding while the templates still render.
+  An aliased vendored subchart with its own schema gets a wrong value under its alias, and L3 returns one
+  `subchart-schema` finding with field `overrides.<alias>` and still renders (proves the render's own load is
+  unprocessed). A vendored subchart whose `condition` is false gets a wrong value, and L3 returns no finding.
 
 ### Step 5: Core gate and `POST /api/validate/layers`
 - New core package `internal/gate`: `Validate(ctx, Input) Result`.
