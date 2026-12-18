@@ -6,6 +6,7 @@ import type { FeatureState } from '../api/profile'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { initialState, type AppState } from '../state/reducer'
+import { MSG_DID } from '../state/foundations'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
 import { catalogueFeature, FOUNDATIONS, mockApi, pagesOf, refusedFoundations, type FoundationAnswer, type PagesBody } from '../test/api'
@@ -36,6 +37,9 @@ import {
   pagesErrorText,
   removeEntryLabel,
   SECRET_HINT,
+  SELECTOR_LABELS,
+  SELECTOR_NAMESPACE,
+  selectorText,
   UNDERIVED_NOTE,
   answeredText,
   configureLabel,
@@ -118,14 +122,31 @@ const operatorFeature = (id: string, title: string, questions: Question[]): Feat
 const REGISTRY = operatorFeature('ta.registry', 'Trusted issuers registry', [question('ta.registry', 'fullnameOverride', 'Service name', { default: 'tir' })])
 const ONBOARDING = operatorFeature('ta.onboarding', 'Participant onboarding', [])
 const HOLDER_DID = 'Holder DID'
-const AUTHORITY = operatorFeature('consent.authority', 'Consent authority', [question('consent.authority', 'holderDid', HOLDER_DID, { required: true })])
-const TA_METRICS = operatorFeature('obs.metrics', 'Metrics', [question('obs.metrics', 'scrapers', 'Metrics scrapers', { type: 'stringList' })])
+const HOLDER_DID_VALUE = 'did:web:dataspace-authority.org'
+const HOLDER = question('consent.authority', 'holderDid', HOLDER_DID, { type: 'did', required: true })
+const AUTHORITY = operatorFeature('consent.authority', 'Consent authority', [HOLDER])
+const SCRAPERS = question('obs.metrics', 'scrapers', 'Metrics scrapers', { type: 'podSelectors' })
+const TA_METRICS = operatorFeature('obs.metrics', 'Metrics', [SCRAPERS])
 const OPERATOR_QUESTIONS = [REGISTRY, ONBOARDING, AUTHORITY, TA_METRICS]
 
 /** An Operator profile on the trust-anchor chart with all four of its features on. */
 function onOperator(): AppState {
   const state = onConfiguration(Object.fromEntries(OPERATOR_QUESTIONS.map((f) => [f.feature, ON])))
   return { ...state, answers: { ...state.answers, role: 'operator', target: { ...state.answers.target, chart: TRUST_ANCHOR, chartVersion: '1.3.6' } } }
+}
+
+/** Renders Stage 6 for the Operator; returns the fetch mock. */
+function renderOperator(): ReturnType<typeof mockApi> {
+  const fetchMock = mockApi(undefined, undefined, undefined, {}, {}, {}, {
+    questions: () => ({ features: OPERATOR_QUESTIONS }),
+    pages: (body) => pagesOf(body.profile, OPERATOR_QUESTIONS),
+  })
+  render(
+    <StoreProvider initial={onOperator()}>
+      <Chrome stages={STAGES} />
+    </StoreProvider>,
+  )
+  return fetchMock
 }
 
 describe('Configuration', () => {
@@ -295,6 +316,42 @@ describe('Configuration', () => {
     await showPage(AUTHORITY.title)
     expect(pageTitle()).toHaveTextContent(AUTHORITY.title)
     expect(screen.getByLabelText(HOLDER_DID)).toBeInTheDocument()
+  })
+
+  it('sends a DID typed into the Holder DID without a field error', async () => {
+    const user = userEvent.setup()
+    const fetchMock = renderOperator()
+    await showPage(AUTHORITY.title)
+    await user.type(screen.getByLabelText(HOLDER_DID), HOLDER_DID_VALUE)
+    await waitFor(() => expect(lastAnswers(fetchMock)[HOLDER.answerId]).toBe(HOLDER_DID_VALUE))
+    expect(screen.queryByText(MSG_DID)).not.toBeInTheDocument()
+  })
+
+  it('shows the DID error for a host typed into the Holder DID and does not send it', async () => {
+    const user = userEvent.setup()
+    const fetchMock = renderOperator()
+    await showPage(AUTHORITY.title)
+    await user.type(screen.getByLabelText(HOLDER_DID), 'dataspace-authority.org')
+    expect(await screen.findByText(MSG_DID)).toBeInTheDocument()
+    expect(lastAnswers(fetchMock)).not.toHaveProperty([HOLDER.answerId])
+  })
+
+  it('adds pod selector rows and refuses an invalid one', async () => {
+    const user = userEvent.setup()
+    const fetchMock = renderOperator()
+    await showPage(TA_METRICS.title)
+    const namespace = () => screen.getByLabelText(`${newEntryLabel(SCRAPERS.label)}: ${SELECTOR_NAMESPACE}`)
+    const labels = () => screen.getByLabelText(`${newEntryLabel(SCRAPERS.label)}: ${SELECTOR_LABELS}`)
+    await user.type(namespace(), 'Monitoring')
+    await user.type(labels(), 'app=prometheus')
+    expect(screen.getByRole('button', { name: ADD_ENTRY })).toBeDisabled()
+    await user.clear(namespace())
+    await user.type(namespace(), 'monitoring')
+    await user.type(labels(), ', tier=scrape{Enter}')
+    const podLabels = { app: 'prometheus', tier: 'scrape' }
+    await waitFor(() => expect(lastAnswers(fetchMock)[SCRAPERS.answerId]).toEqual([{ namespace: 'monitoring', podLabels }]))
+    expect(screen.getByText(selectorText('monitoring', podLabels))).toBeInTheDocument()
+    expect(labels()).toHaveValue('')
   })
 
   it('says so without an enabled feature and links Stage 5', async () => {

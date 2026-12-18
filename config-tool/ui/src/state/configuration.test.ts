@@ -7,19 +7,24 @@ import {
   MAX_STRING_LIST_ITEMS,
   MSG_INTEGER,
   MSG_NUMBER,
+  MSG_POD_SELECTORS,
   MSG_STRING_LIST,
   MSG_STRING_LIST_LENGTH,
   msgEntry,
   msgMinimum,
+  msgSelectorLabels,
+  msgSelectorNamespace,
+  msgSelectorShape,
   needsConfiguration,
   neighbourPage,
   shownPage,
   withoutInvalidQuestions,
 } from './configuration'
-import { MSG_URL } from './foundations'
+import { MSG_DID, MSG_URL } from './foundations'
 import { StageId } from './stageIds'
 
 const MINIMUM = 1
+const SELECTOR = { namespace: 'consent-authority', podLabels: { 'app.kubernetes.io/name': 'contract-management' } }
 
 function question(type: QuestionType, extra: Partial<Question> = {}): Question {
   return {
@@ -75,6 +80,15 @@ describe('state/configuration', () => {
     ['a Secret name', question('secretRef'), 'otlp-headers', undefined],
     ['a URL', question('url'), 'http://data-service-scorpio:9090', undefined],
     ['a URL with user info', question('url'), 'http://user:password@broker:9090', MSG_URL],
+    ['a DID', question('did'), 'did:web:dataspace-authority.org', undefined],
+    ['a host as a DID', question('did'), 'dataspace-authority.org', MSG_DID],
+    ['pod selectors', question('podSelectors'), [SELECTOR, { namespace: 'monitoring', podLabels: { app: 'prometheus', tier: '' } }], undefined],
+    ['a string as pod selectors', question('podSelectors'), 'consent-authority', MSG_POD_SELECTORS],
+    ['a selector with an extra key', question('podSelectors'), [{ ...SELECTOR, extra: 'x' } as unknown as typeof SELECTOR], msgSelectorShape(0)],
+    ['an upper-case namespace', question('podSelectors'), [SELECTOR, { ...SELECTOR, namespace: 'Consent' }], msgSelectorNamespace(1)],
+    ['a selector without labels', question('podSelectors'), [{ ...SELECTOR, podLabels: {} }], msgSelectorLabels(0)],
+    ['an invalid label value', question('podSelectors'), [{ ...SELECTOR, podLabels: { app: 'a b' } }], msgSelectorLabels(0)],
+    ['too many selectors', question('podSelectors'), Array.from({ length: MAX_STRING_LIST_ITEMS + 1 }, () => SELECTOR), MSG_STRING_LIST_LENGTH],
   ])('checks %s', (_, q, value, want) => {
     expect(checkQuestion(q, value)).toBe(want)
   })

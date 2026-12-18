@@ -1,5 +1,5 @@
 /** Stage 6: the feature questions, their format checks and each page's status over the current answers (ADR 0044). */
-import { PageStatus, type FeatureQuestions, type Page, type Question, type QuestionType } from '../api/configuration'
+import { PageStatus, type FeatureQuestions, type Page, type PodSelector, type Question, type QuestionType } from '../api/configuration'
 import type { AnswerValue } from './answers'
 import type { FoundationType } from '../api/foundations'
 import { checkAnswer, MSG_PLAIN_LINE, MSG_STRING, PLAIN_LINE } from './foundations'
@@ -14,6 +14,29 @@ export const MSG_NUMBER = 'must be a finite number'
 export const MSG_INTEGER = `must be a whole number between -${MAX_EXACT_INTEGER} and ${MAX_EXACT_INTEGER}`
 export const MSG_STRING_LIST = 'must be a list of strings'
 export const MSG_STRING_LIST_LENGTH = `must list at most ${MAX_STRING_LIST_ITEMS} entries`
+export const MSG_POD_SELECTORS = 'must be a list of {namespace, podLabels} mappings'
+
+/** Longest Kubernetes label value, `maxLabelValueLength` in Go. */
+export const MAX_LABEL_VALUE_LENGTH = 63
+// Kubernetes name rules, as `namespaceName`, `labelKey` and `labelValue` in Go spell them.
+const NAMESPACE_NAME = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/
+const LABEL_KEY = /^([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?\/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$/
+const LABEL_VALUE = /^([A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?)?$/
+
+/** `msgSelectorShape(i)` names the podSelectors row that is not exactly a namespace and its labels. */
+export function msgSelectorShape(index: number): string {
+  return `[${index}] must be a mapping with exactly namespace and podLabels`
+}
+
+/** `msgSelectorNamespace(i)` names the podSelectors row whose namespace is not a namespace name. */
+export function msgSelectorNamespace(index: number): string {
+  return `[${index}].namespace must be a namespace name: lower-case letters, digits and '-'`
+}
+
+/** `msgSelectorLabels(i)` names the podSelectors row whose labels are empty or not valid Kubernetes labels. */
+export function msgSelectorLabels(index: number): string {
+  return `[${index}].podLabels must hold at least one valid Kubernetes label key and value`
+}
 
 /** `msgEntry(i)` names the stringList entry that is not a plain line, as a string answer must be. */
 export function msgEntry(index: number): string {
@@ -26,7 +49,7 @@ export function msgMinimum(minimum: number): string {
 }
 
 // The pattern types the question types share with the foundations, as `model.QuestionType.FoundationType` maps them.
-const PATTERN_TYPES: Partial<Record<QuestionType, FoundationType>> = { string: 'string', url: 'url', bool: 'bool', enum: 'choice', secretRef: 'secretName' }
+const PATTERN_TYPES: Partial<Record<QuestionType, FoundationType>> = { string: 'string', url: 'url', bool: 'bool', enum: 'choice', secretRef: 'secretName', did: 'did' }
 
 /** Why `value` is not a valid answer of `q`; undefined when it is. */
 export function checkQuestion(q: Question, value: AnswerValue): string | undefined {
@@ -34,9 +57,30 @@ export function checkQuestion(q: Question, value: AnswerValue): string | undefin
   if (pattern) return checkAnswer(pattern, value, q.options)
   if (q.type === 'stringList') return checkStringList(value)
   if (q.type === 'serviceTable') return checkServiceTable(q.services, value)
+  if (q.type === 'podSelectors') return checkPodSelectors(value)
   if (typeof value !== 'number' || !Number.isFinite(value)) return MSG_NUMBER
   if (q.type === 'integer' && (!Number.isInteger(value) || Math.abs(value) > MAX_EXACT_INTEGER)) return MSG_INTEGER
   return q.minimum !== null && value < q.minimum ? msgMinimum(q.minimum) : undefined
+}
+
+/** Why `value` is not a podSelectors answer, mirroring `checkPodSelectors` in Go; undefined when it is. */
+export function checkPodSelectors(value: AnswerValue): string | undefined {
+  if (!Array.isArray(value)) return MSG_POD_SELECTORS
+  if (value.length > MAX_STRING_LIST_ITEMS) return MSG_STRING_LIST_LENGTH
+  for (const [i, row] of (value as unknown[]).entries()) {
+    if (!isSelectorShape(row)) return msgSelectorShape(i)
+    if (!NAMESPACE_NAME.test(row.namespace)) return msgSelectorNamespace(i)
+    const labels = Object.entries(row.podLabels)
+    const bad = (k: string, v: unknown) => !LABEL_KEY.test(k) || typeof v !== 'string' || v.length > MAX_LABEL_VALUE_LENGTH || !LABEL_VALUE.test(v)
+    if (labels.length === 0 || labels.some(([k, v]) => bad(k, v))) return msgSelectorLabels(i)
+  }
+  return undefined
+}
+
+function isSelectorShape(row: unknown): row is PodSelector {
+  if (typeof row !== 'object' || row === null || Array.isArray(row) || Object.keys(row).length !== 2) return false
+  const { namespace, podLabels } = row as Record<string, unknown>
+  return typeof namespace === 'string' && typeof podLabels === 'object' && podLabels !== null && !Array.isArray(podLabels)
 }
 
 function checkStringList(value: AnswerValue): string | undefined {

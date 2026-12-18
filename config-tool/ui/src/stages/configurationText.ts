@@ -10,6 +10,9 @@ export const LOADING_TEXT = 'Loading the features to configure…'
 export const GUIDE_LINK = 'Guide ↗'
 export const CLEAR_LABEL = 'Use the chart default'
 export const ADD_ENTRY = 'Add'
+export const SELECTOR_NAMESPACE = 'Namespace'
+export const SELECTOR_LABELS = 'Pod labels'
+export const SELECTOR_LABELS_HINT = 'key=value, separated by commas'
 export const ON_LABEL = 'On'
 export const OFF_LABEL = 'Off'
 export const SECRET_HINT = 'The name of an existing Secret only, never its value.'
@@ -114,6 +117,12 @@ export function removeEntryLabel(label: string, index: number): string {
 /** The label of the input of entry `index` of a list question. */
 export function entryLabel(label: string, index: number): string {
   return `${label} entry ${index + 1}`
+}
+
+/** One podSelectors row as the list shows it: `namespace: key=value, key=value`. */
+export function selectorText(namespace: string, labels: Record<string, string>): string {
+  const pairs = Object.entries(labels).map(([k, v]) => `${k}=${v}`)
+  return `${namespace}: ${pairs.join(', ')}`
 }
 
 /** The label of the input that takes a new entry of a list question. */
