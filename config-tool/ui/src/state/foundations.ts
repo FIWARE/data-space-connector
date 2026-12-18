@@ -35,6 +35,8 @@ export const MSG_DB_NAME = "must be a database identifier: a letter or '_', then
 export const MSG_MONGO_DATABASE = `must be a MongoDB database name of at most ${MAX_MONGO_DATABASE_LENGTH} bytes, without spaces, control characters or any of / \\ . " $ * < > : | ? # %`
 export const MSG_MONGO_USER = 'must be a MongoDB user name without whitespace, control characters or any of @ : / ? # [ ] %'
 export const MSG_SECRET_KEY = `must be a Secret key of letters, digits, '-', '_' and '.', at most ${MAX_SECRET_KEY_LENGTH} characters`
+export const MSG_QUANTITY =
+  'must be a whole storage size such as 10Gi: a number without leading zeros and an optional suffix Ki, Mi, Gi, Ti, Pi, Ei, k, M, G, T, P or E'
 export const MSG_REALM = `must be a realm name of letters, digits, '-', '_' and '.', at most ${MAX_REALM_LENGTH} characters`
 export const MSG_URL =
   `must be an absolute http or https URL with a host, without user info, fragment, spaces, control characters, '"', '\\', '<' or '>'`
@@ -67,6 +69,8 @@ const MONGO_DATABASE = /^[^/\\. "$*<>:|?#%\x00-\x1f\x7f]+$/
 const MONGO_USER = /^[^ \x00-\x1f\x7f@:/?#[\]%]+$/
 // Kubernetes' Secret data key character set; realm names share it (`secretKeyPattern` in Go).
 const SECRET_KEY = /^[-._a-zA-Z0-9]+$/
+// A positive whole number without leading zeros, then an optional Kubernetes suffix (`quantityPattern` in Go).
+const QUANTITY = /^[1-9][0-9]*(Ki|Mi|Gi|Ti|Pi|Ei|k|M|G|T|P|E)?$/
 const HOSTNAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/
 // DID Core's idchar, ALPHA / DIGIT / "." / "-" / "_" / pct-encoded, as `didIDChar` in Go.
 const DID_ID_CHAR = '(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})'
@@ -153,6 +157,7 @@ export function checkAnswer(type: FoundationType, value: AnswerValue, options: r
   if (type === 'mongoUser') return MONGO_USER.test(value) ? undefined : MSG_MONGO_USER
   if (type === 'secretKey') return value.length <= MAX_SECRET_KEY_LENGTH && SECRET_KEY.test(value) ? undefined : MSG_SECRET_KEY
   if (type === 'realm') return value.length <= MAX_REALM_LENGTH && SECRET_KEY.test(value) ? undefined : MSG_REALM
+  if (type === 'quantity') return QUANTITY.test(value) ? undefined : MSG_QUANTITY
   if (value.length > MAX_HOSTNAME_LENGTH || !HOSTNAME.test(value)) return NAME_ERRORS[type] ?? MSG_HOSTNAME
   if (type === 'domain' && !value.includes('.')) return MSG_DOMAIN
   return undefined

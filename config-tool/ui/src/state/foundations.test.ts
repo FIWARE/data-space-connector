@@ -23,6 +23,7 @@ import {
   MSG_HOSTNAME,
   MSG_SECRET_NAME,
   MSG_PLAIN_LINE,
+  MSG_QUANTITY,
   MSG_STRING,
   MSG_URL,
   MSG_URL_LENGTH,
@@ -92,6 +93,17 @@ describe('checkAnswer', () => {
     ['did', 'did:web::', MSG_DID],
     ['did', 'did:web:a%', MSG_DID],
     ['did', 'did:web:a%zz', MSG_DID],
+    // Mirrors the quantity rows of TestFoundationTypeCheck in Go.
+    ['quantity', '1Gi', undefined],
+    ['quantity', '500Mi', undefined],
+    ['quantity', '10G', undefined],
+    ['quantity', '2048', undefined],
+    ['quantity', '0', MSG_QUANTITY],
+    ['quantity', '01Gi', MSG_QUANTITY],
+    ['quantity', '1.5Gi', MSG_QUANTITY],
+    ['quantity', '1gi', MSG_QUANTITY],
+    ['quantity', '1 Gi', MSG_QUANTITY],
+    ['quantity', '', MSG_QUANTITY],
   ])('%s %j → %s', (type, value, message) => {
     expect(checkAnswer(type, value)).toBe(message)
   })

@@ -83,3 +83,50 @@ func TestConsentAuthorityExternalPostgres(t *testing.T) {
 		}
 	}
 }
+
+// TestTrustAnchorPostgresHostUnresolved pins that an external PostgreSQL without the TIL's host is an error, and that
+// the row is gated on ta.registry.
+func TestTrustAnchorPostgresHostUnresolved(t *testing.T) {
+	const (
+		rule       = "postgres-host-unresolved"
+		taRegistry = "ta.registry"
+		tilHost    = "pg.example.org"
+	)
+	b := shippedOf(t, trustAnchorChart, trustAnchorVersion)
+	tilHostField := model.InfrastructureFieldPrefix + postgresDep + ".host.til"
+	tests := []struct {
+		name     string
+		mode     string
+		answers  map[string]any
+		registry bool
+		want     bool
+	}{
+		{name: "external without host", mode: model.ModeExternal, registry: true, want: true},
+		{name: "external with host", mode: model.ModeExternal, registry: true, answers: map[string]any{"host.til": tilHost}},
+		{name: "external, registry off", mode: model.ModeExternal},
+		{name: "cluster without host", mode: model.ModeCluster, registry: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := profile.Profile{
+				Target:         profile.Target{Chart: trustAnchorChart},
+				Role:           model.RoleOperator,
+				Features:       map[string]profile.FeatureState{taRegistry: {Enabled: tc.registry, Source: profile.SourceUser}},
+				Infrastructure: map[string]profile.InfraChoice{postgresDep: {Mode: tc.mode, Answers: tc.answers}},
+			}
+			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := only(findings, rule)
+			if (len(got) > 0) != tc.want {
+				t.Fatalf("findings %+v, want error %v", got, tc.want)
+			}
+			for _, f := range got {
+				if f.Field != tilHostField || f.Severity != model.SeverityError {
+					t.Errorf("finding %+v, want an error at %s", f, tilHostField)
+				}
+			}
+		})
+	}
+}

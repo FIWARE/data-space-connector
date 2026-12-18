@@ -295,6 +295,17 @@ rules:
       The consent-manager needs the PostgreSQL operator: its database and password come from the cluster the operator
       creates. Run the operator with the trust anchor or use the one in the cluster.
     doc: doc/deployment-integration/roles/operator/README.md#database-sql
+  # As in the DSC bundle: a TIL without a host keeps the chart's in-cluster postgres, which external switches off.
+  - id: postgres-host-unresolved
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres
+    when: [{field: infrastructure.postgres, equals: external}]
+    componentUnset: {dependency: postgres, question: host}
+    message: >-
+      {{ .component }} has no database host, so it would connect to the chart's in-cluster server, which this mode
+      does not deploy. Answer the component's {{ .field }}.
+    doc: doc/deployment-integration/roles/operator/README.md#database-sql
   # As in the DSC bundle (ADR 0041): only a refusal the scan verifies blocks.
   - id: cluster-wide-owner
     severity: error
