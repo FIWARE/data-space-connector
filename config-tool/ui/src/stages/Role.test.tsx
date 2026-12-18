@@ -273,6 +273,18 @@ describe('Role', () => {
     expect(operator).toHaveAttribute('aria-checked', 'false')
   })
 
+  it('offers only the Operator while a trust-anchor values file is loaded', async () => {
+    const report = { ...REPORT, chart: TRUST_ANCHOR }
+    renderRole({ ...ON_ROLE, loaded: report, answers: { ...ON_ROLE.answers, target: { ...PINNED, chart: TRUST_ANCHOR } } })
+    await findCards()
+    expect(card('Operator')).toHaveAttribute('aria-disabled', 'false')
+    for (const title of ['Provider', 'Consumer', 'Custom']) {
+      expect(card(title)).toHaveAccessibleDescription(
+        `${title} deploys the data-space-connector chart; the opened values.yaml is a trust-anchor file. Start a new configuration to set it up.`,
+      )
+    }
+  })
+
   it('lists a toggle of the loaded file as from your values.yaml, and keeps the pick a 422 refuses', async () => {
     const { bodies, preset } = serverPreset({ 'data.scorpio': false })
     renderRole({ ...ON_ROLE, loaded: REPORT }, { preset: (body) => (body.role === 'consumer' ? HTTP_UNPROCESSABLE : preset(body)) })

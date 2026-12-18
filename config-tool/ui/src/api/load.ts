@@ -62,6 +62,8 @@ export interface OwnedMarker {
 export interface LoadReport {
   source: string
   chart: string
+  /** Why the file was read as data-space-connector; absent when its header or its keys named the chart. */
+  chartNote?: string
   chartVersion: string
   chartVersionFrom: VersionSource
   chartVersionNote?: string

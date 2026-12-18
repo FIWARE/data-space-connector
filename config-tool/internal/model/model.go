@@ -221,7 +221,7 @@ type versioned struct {
 // Versions loads every bundle in fsys, highest semver first. Per chart, Latest marks the highest
 // release, or the highest pre-release when there is no release, so an rc never becomes the default.
 // A bundle whose version is not strict MAJOR.MINOR.PATCH semver (Helm's library, so both agree on
-// validity and order) or differs from its directory name is an error.
+// validity and order), differs from its directory name or equals another bundle's version is an error.
 func Versions(fsys fs.FS) ([]Bundle, error) {
 	files, err := fs.Glob(fsys, bundlePattern)
 	if err != nil {
@@ -236,6 +236,13 @@ func Versions(fsys fs.FS) ([]Bundle, error) {
 		found = append(found, v)
 	}
 	slices.SortFunc(found, func(a, b versioned) int { return b.version.Compare(a.version) })
+	// A loaded file's header names only a version, so a version must name one bundle, and with it one chart.
+	for i := 1; i < len(found); i++ {
+		if a, b := found[i-1], found[i]; a.version.Equal(b.version) {
+			return nil, fmt.Errorf("%s %s and %s %s share a bundle version", a.bundle.Chart, a.bundle.Version,
+				b.bundle.Chart, b.bundle.Version)
+		}
+	}
 	bundles := make([]Bundle, len(found))
 	for i, v := range found {
 		bundles[i] = v.bundle

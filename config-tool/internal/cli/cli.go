@@ -71,8 +71,9 @@ func NewRootCommand(runGUI GUIRunner) *cobra.Command {
 	var noBrowser bool
 	root := &cobra.Command{
 		Use:   binaryName,
-		Short: "Guided configuration of the FIWARE Data Space Connector chart",
-		Long: binaryName + " produces a values.yaml for the data-space-connector chart.\n" +
+		Short: "Guided configuration of the FIWARE Data Space Connector charts",
+		Long: binaryName + " produces a values.yaml for a chart of the FIWARE Data Space Connector\n" +
+			"(data-space-connector or trust-anchor); a profile names its chart.\n" +
 			"Without a subcommand it starts the GUI; the subcommands run headless.",
 		Version:       fmt.Sprintf("%s (%s)", version.Version, version.Commit),
 		Args:          cobra.NoArgs,

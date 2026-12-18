@@ -95,6 +95,14 @@ func TestVersions(t *testing.T) {
 		{name: "major only", fs: fstest.MapFS{"10/bundle.yaml": bundleFile(chart, "10")}, wantErr: "not semver"},
 		{name: "v prefix", fs: fstest.MapFS{"v10.16.0/bundle.yaml": bundleFile(chart, "v10.16.0")}, wantErr: "not semver"},
 		{name: "version differs from directory", fs: fstest.MapFS{"10.16.0/bundle.yaml": bundleFile(chart, "10.15.0")}, wantErr: "does not match"},
+		{
+			name: "two charts share a version",
+			fs: fstest.MapFS{
+				"1.3.6/bundle.yaml":    bundleFile(chart, "1.3.6"),
+				"1.3.6+ta/bundle.yaml": bundleFile(trustAnchor, "1.3.6+ta"),
+			},
+			wantErr: "share a bundle version",
+		},
 		{name: "chart missing", fs: fstest.MapFS{"10.16.0/bundle.yaml": bundleFile("", "10.16.0")}, wantErr: "chart is missing"},
 		{name: "revision missing", fs: fstest.MapFS{"10.16.0/bundle.yaml": {Data: []byte("chart: " + chart + "\nversion: 10.16.0\n")}}, wantErr: "revision is missing"},
 		{name: "revision zero", fs: fstest.MapFS{"10.16.0/bundle.yaml": {Data: []byte("chart: " + chart + "\nversion: 10.16.0\nrevision: 0\n")}}, wantErr: "revision is missing"},

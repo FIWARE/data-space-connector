@@ -389,6 +389,8 @@ function declaresField(dependencies: readonly Dependency[], field: FieldId): boo
 
 function loadedAnswers(report: LoadReport): Answers {
   const answers = emptyAnswers()
+  // The server read the file against its own chart (ADR 0048), so that chart is the target and fixes the role choice.
+  answers.target.chart = report.chart
   if (report.chartVersionFrom === VersionSource.Header) {
     answers.target.chartVersion = report.chartVersion
   }

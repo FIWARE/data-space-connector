@@ -167,11 +167,7 @@ func TestRender(t *testing.T) {
 			if o.Release != r || o.File != r.Target.ReleaseName+".yaml" {
 				t.Errorf("output %d is %s / %s, want release %s in descriptor order", i, o.Release.Role, o.File, r.Role)
 			}
-			wantChartVersion := ""
-			if r.Target.Chart == load.DefaultChart {
-				wantChartVersion = r.Target.ChartVersion
-			}
-			header := roundtrip.Header{ToolVersion: testToolVersion, ChartVersion: wantChartVersion, Profile: TrialProfileName}
+			header := roundtrip.Header{ToolVersion: testToolVersion, ChartVersion: r.Target.ChartVersion, Profile: TrialProfileName}
 			banner := fmt.Sprintf(bannerFormat, r.Target.Chart, r.Target.ChartVersion, r.Source)
 			prefix := append(header.Render(), banner...)
 			if !bytes.HasPrefix(o.Values, prefix) {
@@ -195,32 +191,30 @@ func TestRender(t *testing.T) {
 	}
 }
 
-func TestRenderReopensConnectors(t *testing.T) {
+func TestRenderReopensEveryOutput(t *testing.T) {
 	versions, err := model.Versions(bundles.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reopened := 0
 	for _, o := range render(t) {
-		// No trust-anchor model bundle exists, so that output is not meant to be reopened (ADR 0026 §6).
-		if o.Release.Target.Chart != load.DefaultChart {
-			continue
-		}
 		t.Run(o.Release.Role, func(t *testing.T) {
 			res, err := load.Load(o.Values, o.File, versions, load.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			r := res.Report
-			if r.ChartVersion != o.Release.Target.ChartVersion || r.ChartVersionFrom != load.FromHeader || r.ChartVersionNote != "" {
-				t.Errorf("bundle %s from %s (note %q), want %s from the header", r.ChartVersion, r.ChartVersionFrom,
-					r.ChartVersionNote, o.Release.Target.ChartVersion)
+			want := o.Release.Target
+			if r.Chart != want.Chart || r.ChartVersion != want.ChartVersion || r.ChartVersionFrom != load.FromHeader ||
+				r.ChartVersionNote != "" {
+				t.Errorf("bundle %s %s from %s (note %q), want %s %s from the header", r.Chart, r.ChartVersion,
+					r.ChartVersionFrom, r.ChartVersionNote, want.Chart, want.ChartVersion)
 			}
 		})
 		reopened++
 	}
-	if reopened != len(connectors) {
-		t.Errorf("reopened %d outputs, want %d", reopened, len(connectors))
+	if want := len(embedded(t).Releases); reopened != want {
+		t.Errorf("reopened %d outputs, want %d", reopened, want)
 	}
 }
 
