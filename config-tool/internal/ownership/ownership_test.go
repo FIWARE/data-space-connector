@@ -18,16 +18,18 @@ import (
 
 const (
 	shippedVersion = "10.16.0"
-	certManager    = "certManager"
-	postgres       = "postgres"
-	mongo          = "mongo"
-	otelOperator   = "otelOperator"
-	connector      = cluster.ChartConnector
-	trustAnchor    = cluster.ChartTrustAnchor
-	provider       = "provider"
-	consumer       = "consumer"
-	operators      = "operators"
-	deployed       = "deployed"
+	// shippedTAVersion is the trust-anchor bundle.
+	shippedTAVersion = "1.3.6"
+	certManager      = "certManager"
+	postgres         = "postgres"
+	mongo            = "mongo"
+	otelOperator     = "otelOperator"
+	connector        = cluster.ChartConnector
+	trustAnchor      = cluster.ChartTrustAnchor
+	provider         = "provider"
+	consumer         = "consumer"
+	operators        = "operators"
+	deployed         = "deployed"
 	// deploymentsResource is how a probe names the Deployments it could not list.
 	deploymentsResource = "deployments.apps"
 )
@@ -42,13 +44,18 @@ var operatorProbes = map[string]string{
 
 func shipped(t *testing.T) model.Bundle {
 	t.Helper()
+	return shippedOf(t, connector, shippedVersion)
+}
+
+func shippedOf(t *testing.T, chart, version string) model.Bundle {
+	t.Helper()
 	all, err := model.Versions(bundles.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(all, func(b model.Bundle) bool { return b.Chart == connector && b.Version == shippedVersion })
+	i := slices.IndexFunc(all, func(b model.Bundle) bool { return b.Chart == chart && b.Version == version })
 	if i < 0 {
-		t.Fatalf("no bundle %s %s", connector, shippedVersion)
+		t.Fatalf("no bundle %s %s", chart, version)
 	}
 	return all[i]
 }
@@ -202,6 +209,38 @@ func TestRefusals(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Refusals = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// TestTrustAnchorRefusals pins that another connector or Trust Anchor in the cluster refuses the trust anchor's bundled
+// PostgreSQL operator; cert-manager has no bundled mode to refuse.
+func TestTrustAnchorRefusals(t *testing.T) {
+	b := shippedOf(t, trustAnchor, shippedTAVersion)
+	taTarget := target(trustAnchor, trustAnchor, trustAnchor)
+	own := rel(trustAnchor, trustAnchor, trustAnchor)
+	own.OwnRelease = true
+	tests := []struct {
+		name string
+		scan *cluster.Result
+		want map[string]judged
+	}{
+		{"no scan", nil, map[string]judged{}},
+		{"own release only", scanOf(releaseProbe(own)), map[string]judged{}},
+		{"another connector", scanOf(append(eachOperator(cluster.StatusNotFound), releaseProbe(own, rel(provider, provider, connector)))...),
+			map[string]judged{postgres: {reasons: []Reason{ReasonOtherRelease}, verified: true}}},
+		{"another Trust Anchor", scanOf(append(eachOperator(cluster.StatusNotFound), releaseProbe(own, rel("ta-2", trustAnchor, trustAnchor)))...),
+			map[string]judged{postgres: {reasons: []Reason{ReasonOtherRelease}, verified: true}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := map[string]judged{}
+			for dep, r := range Refusals(b, profile.Profile{Target: taTarget}, tc.scan) {
+				got[dep] = judged{reasons: r.Reasons, verified: r.Verified}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Refusals = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
