@@ -15,6 +15,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 )
@@ -26,12 +27,15 @@ const (
 	fullPathOutput    = "values.yaml"
 	fullPathProfile   = "values" + profile.FileSuffix
 	fullPathNamespace = "fullpath"
+	consentAuthority  = "consent.authority"
 )
 
 // fullPathCase is one reference values file, the chart load must detect in it, an answer it must back-derive and
 // the role it is generated with. answers and infrastructure are what the file implies but load does not back-derive:
-// Stage 4 modes are never taken from a loaded file, and credential types are data space facts.
+// Stage 4 modes are never taken from a loaded file, and credential types are data space facts. toggles are features
+// switched after the preset; rendered are leaves the render must write, proving those features reached it.
 type fullPathCase struct {
+	name           string
 	values         string
 	chart          string
 	role           string
@@ -39,7 +43,12 @@ type fullPathCase struct {
 	answerValue    string
 	answers        map[string]any
 	infrastructure map[string]profile.InfraChoice
+	toggles        map[string]bool
+	rendered       []string
 }
+
+// clusterTrustAnchor is the Stage 4 of k3s/trust-anchor.yaml: the operators release's cert-manager and PostgreSQL.
+var clusterTrustAnchor = map[string]profile.InfraChoice{"certManager": clusterCertManager, "postgres": {Mode: model.ModeCluster}}
 
 // clusterCertManager is the k3s files' cert-manager: the operators release's, with its selfsigned-issuer.
 var clusterCertManager = profile.InfraChoice{Mode: model.ModeCluster, Answers: map[string]any{"issuer": "selfsigned-issuer"}}
@@ -116,7 +125,7 @@ func TestFullPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []fullPathCase{
-		{values: repoRoot + "k3s/provider.yaml", chart: "data-space-connector", role: model.RoleProvider,
+		{name: "provider", values: repoRoot + "k3s/provider.yaml", chart: "data-space-connector", role: model.RoleProvider,
 			answer: "did.value", answerValue: "did:web:mp-operations.org",
 			// k3s/provider.yaml's data-service row asks for a UserCredential.
 			answers: map[string]any{"dataspace.credentialTypes": []any{
@@ -128,12 +137,30 @@ func TestFullPath(t *testing.T) {
 				"postgres":    {Mode: model.ModeCluster, Answers: map[string]any{"clusterPostgis": "yes"}},
 				"mongo":       {Mode: model.ModeCluster},
 			}},
-		{values: repoRoot + "k3s/trust-anchor.yaml", chart: "trust-anchor", role: model.RoleOperator,
-			answer: "domain.base", answerValue: fullPathDomain,
-			infrastructure: map[string]profile.InfraChoice{"certManager": clusterCertManager, "postgres": {Mode: model.ModeCluster}}},
+		{name: "trust-anchor", values: repoRoot + "k3s/trust-anchor.yaml", chart: "trust-anchor", role: model.RoleOperator,
+			answer: "domain.base", answerValue: fullPathDomain, infrastructure: clusterTrustAnchor},
+		// The consent authority with only its required answers and the CA, so its rules, the class-A secrets and the
+		// consent-manager/consent-facade keys go through L2 and the trust-anchor schema.
+		{name: "trust-anchor-consent", values: repoRoot + "k3s/trust-anchor.yaml", chart: "trust-anchor",
+			role: model.RoleOperator, answer: "domain.base", answerValue: fullPathDomain, infrastructure: clusterTrustAnchor,
+			toggles: map[string]bool{consentAuthority: true},
+			answers: map[string]any{
+				consentAuthority + ".issuer":                   "https://verifier." + fullPathDomain,
+				consentAuthority + ".discoveryUrl":             "https://verifier." + fullPathDomain + "/services/consent-manager/.well-known/openid-configuration",
+				consentAuthority + ".holderDid":                "did:web:authority." + fullPathDomain,
+				consentAuthority + ".signingKeySecret":         "authority-tls",
+				consentAuthority + ".operatorCredentialSecret": "vc-operator-credential",
+				"ca.privateSecret":                             "authority-ca",
+			},
+			rendered: []string{
+				"consent-manager.identityProviders.primary.issuer",
+				"consent-facade.oid4vp.enabled",
+				"consent-facade.oid4vp.credentials[0].secretName",
+				"consent-facade.truststore.caSecret.name",
+			}},
 	}
 	for _, c := range cases {
-		t.Run(c.chart, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			src, err := os.ReadFile(c.values)
 			if err != nil {
 				t.Fatal(err)
@@ -181,6 +208,11 @@ func TestFullPath(t *testing.T) {
 			if p.Model.Chart != c.chart {
 				t.Fatalf("the %s preset moved the profile to %s", c.role, p.Model.Chart)
 			}
+			for id, on := range c.toggles {
+				if p, _, err = p.ToggleFeature(shipped, id, on, true, nil); err != nil {
+					t.Fatalf("ToggleFeature(%s, %t): %v", id, on, err)
+				}
+			}
 			maps.Copy(p.Answers, c.answers)
 			p.Infrastructure = c.infrastructure
 
@@ -189,6 +221,11 @@ func TestFullPath(t *testing.T) {
 			first := renderCLI(t, shipped, b, p, dir)
 			if check.Blocking(first.findings) {
 				t.Errorf("generate refuses the profile: %+v", first.findings)
+			}
+			for _, want := range c.rendered {
+				if !slices.ContainsFunc(first.tree.Leaves, func(l render.Leaf) bool { return l.Path.String() == want }) {
+					t.Errorf("the render writes no %s", want)
+				}
 			}
 			if doc, err := roundtrip.Parse(first.values); err != nil {
 				t.Fatal(err)

@@ -196,7 +196,7 @@ func renderProfile(stderr io.Writer, path string, models fs.FS) error {
 
 // rendering is what the CLI computes for a profile; POST /api/render computes the same for the same profile and file.
 // It keeps the settled profile, bundle and catalogue so a caller that reports pins can compute them; generate does not.
-// values is the tree composed over the source file's overrides layer, the bytes generate writes.
+// values is the tree composed over the source file's overrides layer, the bytes generate will write (US-7.1).
 type rendering struct {
 	tree      render.Tree
 	values    []byte
