@@ -239,7 +239,7 @@ Make L1 validation behave for trust-anchor as it does for DSC.
 - `global`: helm-schema injects a `global` object on its own (the DSC schema has it without a `values.yaml`
   entry), so Helm's injected key is accepted. Assert that it is present in the generated trust-anchor schema too.
 - Do not hand-bump `charts/trust-anchor/Chart.yaml`: its `version:` is owned by the release bot (`Update helm chart
-  versions`, e.g. 12de9dda 1.5.5 -> 1.5.6). Step 9 settles how the note names the version.
+  versions`, e.g. 12de9dda 1.5.5 -> 1.5.6). Step 9's release note names no version.
 - Every values file the repo installs the chart with must pass `helm lint` and `helm template` against the new
   schema, not only the k3s pair. Before writing the schema, grep `pom.xml`, `k3s/deploy.sh`, `it/` and
   `.github/workflows/` for every `-f`/values list given to `charts/trust-anchor`. Known today:
@@ -315,12 +315,13 @@ The acceptance gate the story asks for.
 
   Add it to `doc/adr/README.md` and change "ADRs 0019 to 0047" to "0019 to 0048".
 - Trust-anchor chart change note: trust-anchor changes are recorded in the DSC release-notes file of the release that
-  ships them (`doc/release-notes/11-x.md`), so the note goes there. It does not invent a version: the release bot owns
-  `charts/trust-anchor/Chart.yaml` `version:`, so the note names the version `Chart.yaml` carries when the PR merges.
-  `11-x.md` currently says "trust-anchor chart 2.0.0" while `Chart.yaml` reads 1.5.6. Align that line with
-  `Chart.yaml` in the same commit, and raise it on the PR for wistefan in case 2.0.0 is the intended next number (then
-  the bot or a maintainer sets it, not this ticket). The note says that the new schema refuses unknown own keys,
-  which Helm used to ignore. Add a `doc/README.md` doctoc entry when a heading is added.
+  ships them (`doc/release-notes/11-x.md`), so the note goes there, as a bullet in the existing `## 11.0.0` section
+  next to the "trust-anchor chart 2.0.0" bullet. The note names no version. It says that the trust-anchor chart now
+  ships a values schema, which refuses unknown own keys that Helm used to ignore. Leave the existing "trust-anchor
+  chart 2.0.0" line untouched: `11-x.md` describes the unreleased 11.0.0 breaking change (it says 11.0.0 while the
+  DSC `Chart.yaml` still reads 10.24.6), and 2.0.0 is the matching major bump for the consent-manager migration, not a stale number.
+  Which version the release ships is the maintainer's call and out of scope here; the question stays on the PR for
+  wistefan. Add a `doc/README.md` doctoc entry only if a heading is added.
 - `AGENTS.md`: mark US-5.8 shipped and fix the trust-anchor chart version.
 - Run `make ui`, `make build`, `make test`, `make lint`, `helm lint`/`helm unittest` for both charts,
   `.github/scripts/values-schema.sh --check` for both charts, and `.github/scripts/check-links.sh`.
