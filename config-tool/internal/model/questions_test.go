@@ -140,7 +140,7 @@ func TestQuestionsInvalid(t *testing.T) {
 		{"docs not repo-relative", []string{"docs: doc/deployment-integration/observability/README.md", "docs: /abs.md"},
 			`questions[3] (sampler): docs: doc "/abs.md" is not a repo-relative path`},
 		{"feature of another chart", []string{scorpioFeature, strings.Replace(scorpioWith("data.scorpio", "x", "scorpio.x"), "    keys:", "    chart: trust-anchor\n    keys:", 1)},
-			`features[1] (data.scorpio): questions are only allowed on a feature of chart data-space-connector, not trust-anchor`},
+			`features[1] (data.scorpio): keys belongs in the feature's body in the bundle of chart trust-anchor`},
 		{"answer is a foundation", []string{scorpioFeature, scorpioWith("host", "scorpio", "scorpio.x")},
 			`features[1] (host): questions[0] (scorpio): answer "host.scorpio" is already a foundation`},
 		{"answer nests under a foundation", []string{scorpioFeature, scorpioWith("host.scorpio", "port", "scorpio.port")},
