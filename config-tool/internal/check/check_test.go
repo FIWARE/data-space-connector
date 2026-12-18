@@ -35,13 +35,19 @@ const (
 
 func shipped(t *testing.T) model.Bundle {
 	t.Helper()
+	return shippedOf(t, shippedChart, shippedVersion)
+}
+
+// shippedOf is the shipped bundle of chart at version.
+func shippedOf(t *testing.T, chart, version string) model.Bundle {
+	t.Helper()
 	all, err := model.Versions(bundles.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(all, func(b model.Bundle) bool { return b.Chart == shippedChart && b.Version == shippedVersion })
+	i := slices.IndexFunc(all, func(b model.Bundle) bool { return b.Chart == chart && b.Version == version })
 	if i < 0 {
-		t.Fatalf("no bundle %s %s", shippedChart, shippedVersion)
+		t.Fatalf("no bundle %s %s", chart, version)
 	}
 	return all[i]
 }

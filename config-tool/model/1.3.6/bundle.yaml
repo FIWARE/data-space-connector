@@ -126,7 +126,8 @@ resources:
   # development equals the k3s files: the TIL as in k3s/trust-anchor.yaml, both consent components as in
   # k3s/consent-trust-anchor-components.yaml. production: the TIL as in the DSC bundle (floor 0.2 GiB, measured on
   # trust-anchor 1.3.0); the consent components were not measured, so the consent-manager keeps the chart's own 1Gi
-  # limit (dsc-consent-manager 0.1.1) and the facade takes the figures of the JVM services of its size, request = limit.
+  # limit and 250m CPU request (dsc-consent-manager 0.1.1) and the facade takes the figures of the JVM services of its
+  # size, request = limit.
   profiles:
     development:
       til: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 300m, memory: 512Mi}}
@@ -134,9 +135,20 @@ resources:
       consentFacade: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
     production:
       til: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
-      consentManager: {requests: {cpu: 100m, memory: 1Gi}, limits: {cpu: "1", memory: 1Gi}}
+      consentManager: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "1", memory: 1Gi}}
       consentFacade: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
 rules:
+  # As in the DSC bundle: the TIL and the facade charts set no memory limit.
+  - id: java-memory-limit
+    severity: warning
+    stage: foundations
+    field: answers.resources.profile
+    when:
+      - {field: target.environment, equals: production}
+    memoryLimit: {components: [til, consentManager, consentFacade]}
+    message: >-
+      Without a memory limit, the JVM sizes its heap from the node: {{ .components }}.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
   - id: host-collision
     severity: error
     stage: foundations

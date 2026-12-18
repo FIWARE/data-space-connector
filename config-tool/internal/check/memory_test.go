@@ -20,11 +20,23 @@ const (
 	scorpioFeature = "data.scorpio"
 	loadedName     = "values.yaml"
 	// defaultUnlimited are the components a production custom profile leaves unlimited by default, in table order.
-	defaultUnlimited = "Scorpio, TMForum API, Trusted Issuers List, contract-management"
+	defaultUnlimited   = "Scorpio, TMForum API, Trusted Issuers List, contract-management"
+	trustAnchorChart   = "trust-anchor"
+	trustAnchorVersion = "1.3.6"
+	facadeOn           = "consent-facade:\n  enabled: true\n"
+	managerOn          = "consent-manager:\n  enabled: true\n"
+	// consentOn deploys both consent components of the trust-anchor chart.
+	consentOn = facadeOn + managerOn
 )
 
-// loadedOptions loads src against the shipped bundles as the overrides of a render.
+// loadedOptions loads src against the shipped DSC bundle as the overrides of a render.
 func loadedOptions(t *testing.T, src string) render.Options {
+	t.Helper()
+	return loadedOptionsFor(t, shipped(t), src)
+}
+
+// loadedOptionsFor loads src against b as the overrides of a render.
+func loadedOptionsFor(t *testing.T, b model.Bundle, src string) render.Options {
 	t.Helper()
 	if src == "" {
 		return render.Options{}
@@ -33,7 +45,6 @@ func loadedOptions(t *testing.T, src string) render.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := shipped(t)
 	res, err := load.Load([]byte(src), loadedName, all, load.Options{Bundle: &b})
 	if err != nil {
 		t.Fatal(err)
@@ -112,23 +123,65 @@ func TestJavaMemoryLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := only(findings, memoryRule)
-			if tc.want == "" {
-				if len(got) != 0 {
-					t.Errorf("findings = %+v, want none", got)
-				}
-				return
-			}
-			if len(got) != 1 {
-				t.Fatalf("findings = %+v, want exactly one", got)
-			}
-			f := got[0]
-			if want := memoryPrefix + tc.want + "."; f.Message != want {
-				t.Errorf("message = %q, want %q", f.Message, want)
-			}
-			if f.Field != resourcesField || f.Severity != model.SeverityWarning || Blocking(got) {
-				t.Errorf("finding = %+v, want a non-blocking warning on %s", f, resourcesField)
-			}
+			assertMemoryFinding(t, findings, tc.want)
 		})
+	}
+}
+
+// TestJavaMemoryLimitTrustAnchor pins java-memory-limit for the Operator: the TIL and the facade set no limit, the
+// consent-manager keeps its chart's 1Gi.
+func TestJavaMemoryLimitTrustAnchor(t *testing.T) {
+	b := shippedOf(t, trustAnchorChart, trustAnchorVersion)
+	tests := []struct {
+		name     string
+		env      profile.Environment
+		resource string
+		loaded   string
+		// want are the named components; "" wants no finding.
+		want string
+	}{
+		{name: "production custom", env: profile.EnvProduction, resource: profileCustom, want: "Trusted Issuers List"},
+		{name: "production custom, consent authority", env: profile.EnvProduction, resource: profileCustom,
+			loaded: consentOn, want: "Trusted Issuers List, consent-facade"},
+		{name: "consent-manager without resources", env: profile.EnvProduction, resource: profileCustom,
+			loaded: consentOn + "  deployment:\n    resources: null\n",
+			want:   "Trusted Issuers List, consent-manager, consent-facade"},
+		{name: "production profile", env: profile.EnvProduction, loaded: consentOn},
+		{name: "development custom", env: profile.EnvDevelopment, resource: profileCustom, loaded: consentOn},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			answers := map[string]any{}
+			if tc.resource != "" {
+				answers[profileAnswer] = tc.resource
+			}
+			findings, err := Evaluate(b, profileOf(tc.env, answers), loadedOptionsFor(t, b, tc.loaded), ownership.Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertMemoryFinding(t, findings, tc.want)
+		})
+	}
+}
+
+// assertMemoryFinding wants exactly one non-blocking java-memory-limit warning naming want, or none for "".
+func assertMemoryFinding(t *testing.T, findings []Finding, want string) {
+	t.Helper()
+	got := only(findings, memoryRule)
+	if want == "" {
+		if len(got) != 0 {
+			t.Errorf("findings = %+v, want none", got)
+		}
+		return
+	}
+	if len(got) != 1 {
+		t.Fatalf("findings = %+v, want exactly one", got)
+	}
+	f := got[0]
+	if msg := memoryPrefix + want + "."; f.Message != msg {
+		t.Errorf("message = %q, want %q", f.Message, msg)
+	}
+	if f.Field != resourcesField || f.Severity != model.SeverityWarning || Blocking(got) {
+		t.Errorf("finding = %+v, want a non-blocking warning on %s", f, resourcesField)
 	}
 }

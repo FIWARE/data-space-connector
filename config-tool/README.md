@@ -579,7 +579,8 @@ are listed under [Infrastructure](#infrastructure-stage-4) and [Cluster-wide own
 - `did-web-host` (`didWebHost: {did: did.value, host: host.did}`) is an error on `answers.did.value` when a `did:web`
   DID does not resolve on the DID document host;
 - `java-memory-limit` (`memoryLimit`) warns on `answers.resources.profile` while the environment is `production` and a
-  deployed Java component, sized by the table or not, has no memory limit;
+  deployed Java component, sized by the table or not, has no memory limit. The trust-anchor bundle has the same rule
+  over the TIL and both consent components;
 - `ca-coverage` (`caCoverage`) is an error while `ca.privateSecret` is set and a deployed component's CA mechanism is
   not in effect in the final values, or an APISIX route keeps `ssl_verify: false`. A withheld mechanism is a
   warning;
