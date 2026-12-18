@@ -1,5 +1,8 @@
-# Fixture bundle of a second chart, so features and roles of another chart are checked against it.
+# Fixture bundle of a second chart, so features and roles of another chart are checked against it. Without roles of its
+# own, its features are the bodies of catalogue features (ADR 0048).
 chart: trust-anchor
 version: 0.1.0
 revision: 1
 topLevelKeys: [trusted-issuers-list, consentManagement]
+features:
+  - {id: ta.registry, keys: [trusted-issuers-list], renders: [{path: trusted-issuers-list.enabled, value: true}]}

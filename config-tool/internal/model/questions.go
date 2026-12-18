@@ -95,7 +95,8 @@ func (b Bundle) Questions(feature string) []CompiledFoundation {
 	return qs
 }
 
-// compileQuestions compiles the questions of the bundle's own features into synthetic foundations and re-checks
+// compileQuestions compiles the questions of the bundle's features, catalogue entries or bodies (checkCatalogue
+// keeps another chart's out), into synthetic foundations and re-checks
 // them together with the declared and infra ones.
 func compileQuestions(b *Bundle) error {
 	var compiled []CompiledFoundation
@@ -104,9 +105,6 @@ func compileQuestions(b *Bundle) error {
 	for i, f := range b.Features {
 		if len(f.Questions) == 0 {
 			continue
-		}
-		if f.Chart != b.Chart {
-			return fmt.Errorf("features[%d] (%s): questions are only allowed on a feature of chart %s, not %s", i, f.ID, b.Chart, f.Chart)
 		}
 		// checkFeatures has parsed every key already.
 		keys := make([]roundtrip.Path, len(f.Keys))

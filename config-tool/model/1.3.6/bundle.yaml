@@ -1,9 +1,10 @@
-# Question-model bundle of the trust-anchor chart 1.3.6. Its roles and features come from the
-# data-space-connector bundle (model.RoleCatalogue, ADR 0027). Its foundations carry the answers of a chart
-# switch (ADR 0030) and write no keys yet.
+# Question-model bundle of the trust-anchor chart 1.3.6. Its roles and the ids, titles and offers of its features come
+# from the data-space-connector bundle (model.RoleCatalogue, ADR 0027); features: holds only the bodies of the catalogue
+# features this chart configures, merged in for a trust-anchor target (ADR 0048). Its foundations carry the answers of
+# a chart switch (ADR 0030) and write no keys yet.
 chart: trust-anchor
 version: 1.3.6
-revision: 4
+revision: 5
 topLevelKeys: [postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
@@ -19,6 +20,22 @@ overrideGuard:
     tokenPeriod, tokenPolicyName, provisionToken, propagateToken, "enable_*", "**.secretKeyRef.**", "**.paths.secret"]
   secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*_PASS", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
   secretEnvMaps: ["**.env", "**.extraEnv"]
+features:
+  - id: consent.authority
+    keys: [consentManagement, consent-manager, consent-facade]
+    suggests: [ta.registry]
+    renders:
+      - {path: consentManagement.enabled, value: true}
+      - {path: consent-manager.enabled, value: true}
+      - {path: consent-facade.enabled, value: true}
+  - id: ta.registry
+    keys: [trusted-issuers-list]
+    renders:
+      - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
+  # Configured by questions once they are declared, so it renders no switch.
+  - id: ta.onboarding
+    keys: [trusted-issuers-list.ingress.til]
+    suggests: [ta.registry]
 foundations:
   - id: org.displayName
     stage: foundations

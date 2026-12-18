@@ -318,3 +318,25 @@ func TestConfigurationAnswersSurviveSaveAndOpen(t *testing.T) {
 		}
 	}
 }
+
+// TestConfigurationTrustAnchorBodies pins that a trust-anchor target reads its feature bodies from its own bundle
+// (ADR 0048): the Operator's toggles render their switches and every on feature gets a Stage 6 page.
+func TestConfigurationTrustAnchorBodies(t *testing.T) {
+	ps := newProfileSession(t)
+	p := presetRenderProfile(t, model.RoleOperator, map[string]bool{"ta.onboarding": true, "consent.authority": true})
+	if p.Target.Chart != trustAnchorChart {
+		t.Fatalf("target chart = %s, want %s", p.Target.Chart, trustAnchorChart)
+	}
+	tree := ps.mustRender(p, "")
+	for _, path := range []string{"trusted-issuers-list.enabled", "consentManagement.enabled", "consent-manager.enabled", "consent-facade.enabled"} {
+		if v, ok := leafAt(tree, path); !ok || v != true {
+			t.Errorf("%s = %v (present %t), want true", path, v, ok)
+		}
+	}
+	got := ps.pages(p, "")
+	for _, id := range []string{"ta.registry", "ta.onboarding", "consent.authority"} {
+		if pageOf(got, id) == nil {
+			t.Errorf("no page for the enabled %s in %+v", id, got.Pages)
+		}
+	}
+}

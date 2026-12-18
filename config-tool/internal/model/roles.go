@@ -168,10 +168,57 @@ var (
 // ErrNoRoles is returned by RoleCatalogue when no bundle declares roles.
 var ErrNoRoles = errors.New("model: no bundle declares roles")
 
-// RoleCatalogue returns the bundle the roles of chart@version come from: its own bundle when that
-// declares roles, else a Latest bundle with roles (highest first), else the highest bundle with roles.
-// An empty version means the chart's Latest bundle.
+// RoleCatalogue returns the catalogue the roles of chart@version come from, as MergeBodies merges it for that target:
+// its own bundle when that declares roles, else a Latest bundle with roles (highest first), else the highest bundle
+// with roles. An empty version means the chart's Latest bundle.
 func RoleCatalogue(bundles []Bundle, chart, version string) (Bundle, error) {
+	cat, err := catalogueOf(bundles, chart, version)
+	if err != nil {
+		return cat, err
+	}
+	return MergeBodies(cat, bundles, chart, version), nil
+}
+
+// MergeBodies is catalogue cat as target chart@version sees it (ADR 0048): every feature whose body the target's
+// bundle (its Latest for an empty or unshipped version) declares carries that body. cat is not modified.
+func MergeBodies(cat Bundle, bundles []Bundle, chart, version string) Bundle {
+	i := slices.IndexFunc(bundles, func(b Bundle) bool { return b.Chart == chart && b.Version == version })
+	if i < 0 {
+		i = slices.IndexFunc(bundles, func(b Bundle) bool { return b.Chart == chart && b.Latest })
+	}
+	if i < 0 {
+		return cat
+	}
+	return withBodies(cat, bundles[i])
+}
+
+// withBodies replaces the body of every feature of cat that target declares one for; ids, titles, groups and offers
+// stay the catalogue's. The feature's chart becomes target's, and since/removedIn, which are versions of the
+// catalogue's chart, are cleared when that changes it. A target with roles is a catalogue itself and declares no bodies.
+func withBodies(cat, target Bundle) Bundle {
+	if len(target.Roles) > 0 || len(target.Features) == 0 {
+		return cat
+	}
+	features := slices.Clone(cat.Features)
+	for i, f := range features {
+		j := slices.IndexFunc(target.Features, func(body Feature) bool { return body.ID == f.ID })
+		if j < 0 {
+			continue
+		}
+		body := target.Features[j]
+		f.Keys, f.Renders, f.Questions, f.Secrets = body.Keys, body.Renders, body.Questions, body.Secrets
+		f.Requires, f.Conflicts, f.Needs, f.Suggests = body.Requires, body.Conflicts, body.Needs, body.Suggests
+		if f.Chart != body.Chart {
+			f.Chart, f.Since, f.RemovedIn = body.Chart, "", ""
+		}
+		features[i] = f
+	}
+	cat.Features = features
+	return cat
+}
+
+// catalogueOf is RoleCatalogue without the merge.
+func catalogueOf(bundles []Bundle, chart, version string) (Bundle, error) {
 	for _, b := range bundles {
 		if b.Chart == chart && (b.Version == version || version == "" && b.Latest) && len(b.Roles) > 0 {
 			return b, nil
@@ -203,8 +250,16 @@ func newer(a, b Bundle) bool {
 	return va.GreaterThan(vb)
 }
 
-// checkCatalogue validates features, roles and roleMatrix of b and fills each feature's default chart.
-func checkCatalogue(b *Bundle) error {
+// checkCatalogue validates features, roles and roleMatrix of b and fills each feature's default chart. With bodies,
+// b has no roles while another bundle has (ADR 0048): its features are bodies, which checkCharts matches against the
+// catalogue.
+func checkCatalogue(b *Bundle, bodies bool) error {
+	if bodies {
+		if err := checkBodies(b.Features, b.Chart); err != nil {
+			return err
+		}
+		return checkFeatureRules(b.rules, b.Features)
+	}
 	if err := checkFeatures(b.Features, b.Chart, b.Version); err != nil {
 		return err
 	}
@@ -237,31 +292,101 @@ func checkFeatures(features []Feature, chart, version string) error {
 		if err := checkSince(*f, chart, version); err != nil {
 			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
 		}
-	}
-	for i, f := range features {
-		for _, rel := range []struct {
-			name string
-			ids  []string
-		}{{"requires", f.Requires}, {"suggests", f.Suggests}, {"conflicts", f.Conflicts}} {
-			for _, id := range rel.ids {
-				if _, ok := seen[id]; !ok {
-					return fmt.Errorf("features[%d] (%s): %s %q, which is not in the catalogue", i, f.ID, rel.name, id)
-				}
-				if id == f.ID {
-					return fmt.Errorf("features[%d] (%s): %s itself", i, f.ID, rel.name)
-				}
-			}
+		if name := bodyField(*f); f.Chart != chart && name != "" {
+			return fmt.Errorf("features[%d] (%s): %s belongs in the feature's body in the bundle of chart %s", i, f.ID, name, f.Chart)
 		}
-		for _, id := range f.Conflicts {
-			if slices.Contains(f.Requires, id) {
-				return fmt.Errorf("features[%d] (%s): both requires and conflicts %q", i, f.ID, id)
-			}
+	}
+	known := func(id string) bool { _, ok := seen[id]; return ok }
+	for i, f := range features {
+		if err := checkRelations(f, known); err != nil {
+			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
 		}
 	}
 	if err := checkSatisfiable(features); err != nil {
 		return err
 	}
 	return checkSharedRenders(features)
+}
+
+// checkRelations refuses a requires, suggests or conflicts id that known rejects or that is f itself, and an id f
+// both requires and conflicts.
+func checkRelations(f Feature, known func(id string) bool) error {
+	for _, rel := range []struct {
+		name string
+		ids  []string
+	}{{"requires", f.Requires}, {"suggests", f.Suggests}, {"conflicts", f.Conflicts}} {
+		for _, id := range rel.ids {
+			if !known(id) {
+				return fmt.Errorf("%s %q, which is not in the catalogue", rel.name, id)
+			}
+			if id == f.ID {
+				return fmt.Errorf("%s itself", rel.name)
+			}
+		}
+	}
+	for _, id := range f.Conflicts {
+		if slices.Contains(f.Requires, id) {
+			return fmt.Errorf("both requires and conflicts %q", id)
+		}
+	}
+	return nil
+}
+
+// checkBodies validates the feature bodies of a bundle without roles and sets their chart; checkCharts matches ids
+// and relations against the catalogue.
+func checkBodies(features []Feature, chart string) error {
+	seen := map[string]int{}
+	for i := range features {
+		f := &features[i]
+		if f.ID == "" {
+			return fmt.Errorf("features[%d]: id is missing", i)
+		}
+		if j, dup := seen[f.ID]; dup {
+			return fmt.Errorf("features[%d]: id %q is already used by features[%d]", i, f.ID, j)
+		}
+		seen[f.ID] = i
+		if name := catalogueField(*f); name != "" {
+			return fmt.Errorf("features[%d] (%s): %s belongs in the catalogue; a bundle without roles declares feature bodies only", i, f.ID, name)
+		}
+		f.Chart = chart
+		if err := checkKeys(f.Keys); err != nil {
+			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
+		}
+		if err := checkRenders(*f); err != nil {
+			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
+		}
+	}
+	return checkSharedRenders(features)
+}
+
+// catalogueField names the first field f sets that only the catalogue declares; "" when none.
+func catalogueField(f Feature) string {
+	return firstSet([]setField{
+		{"title", f.Title != ""}, {"summary", f.Summary != ""}, {"group", f.Group != ""}, {"chart", f.Chart != ""},
+		{"consequence", f.Consequence != ""}, {"docs", f.Docs != ""}, {"since", f.Since != ""}, {"removedIn", f.RemovedIn != ""},
+	})
+}
+
+// bodyField names the first field f sets that belongs to a feature's body; "" when none.
+func bodyField(f Feature) string {
+	return firstSet([]setField{
+		{"keys", len(f.Keys) > 0}, {"renders", len(f.Renders) > 0}, {"questions", len(f.Questions) > 0},
+		{"secrets", len(f.Secrets) > 0}, {"requires", len(f.Requires) > 0}, {"conflicts", len(f.Conflicts) > 0},
+		{"needs", len(f.Needs) > 0}, {"suggests", len(f.Suggests) > 0},
+	})
+}
+
+// setField is a feature field's name and whether it is set.
+type setField struct {
+	name string
+	set  bool
+}
+
+func firstSet(fields []setField) string {
+	if i := slices.IndexFunc(fields, func(f setField) bool { return f.set }); i >= 0 {
+		return fields[i].name
+	}
+	return ""
 }
 
 // checkSatisfiable refuses a feature that could never be enabled: its transitive requirements conflict with it or
@@ -560,12 +685,20 @@ func checkRole(r Role, features []Feature) error {
 			return fmt.Errorf("feature %s: offer %q is unknown", id, o)
 		}
 	}
-	conflict := conflicting(features)
-	for i, f := range features {
-		o, ok := r.Features[f.ID]
-		if !ok {
+	for _, f := range features {
+		if _, ok := r.Features[f.ID]; !ok {
 			return fmt.Errorf("feature %s is missing", f.ID)
 		}
+	}
+	return nil
+}
+
+// checkRoleOffers checks r's offers against the catalogue merged for a bundle of r's chart: only features of that
+// chart are offered, custom recommends none, and the recommended set is closed under requires and free of conflicts.
+func checkRoleOffers(r Role, features []Feature) error {
+	conflict := conflicting(features)
+	for i, f := range features {
+		o := r.Features[f.ID]
 		// The requirement check below makes the recommended set closed under requires; it must be free of conflicts too.
 		for _, g := range features[i+1:] {
 			if o.Recommends() && r.Features[g.ID].Recommends() && conflict(f.ID, g.ID) {
@@ -693,6 +826,66 @@ func checkCharts(bundles []Bundle) error {
 			}
 			if err := checkRenderCollisions(f, owners, ref); err != nil {
 				return fmt.Errorf("%s: features[%d] (%s): %w", file, i, f.ID, err)
+			}
+		}
+	}
+	if err := checkBodyIDs(bundles); err != nil {
+		return err
+	}
+	return checkMergedRoles(bundles)
+}
+
+// hasBodies reports whether b's features are bodies: b has none of its own roles while another bundle declares some.
+func hasBodies(b Bundle, bundles []Bundle) bool {
+	return len(b.Roles) == 0 && len(b.Features) > 0 && slices.ContainsFunc(bundles, func(o Bundle) bool { return len(o.Roles) > 0 })
+}
+
+// checkBodyIDs refuses a body that names no feature of its chart's catalogue, or relates to an id outside it.
+func checkBodyIDs(bundles []Bundle) error {
+	for _, b := range bundles {
+		if !hasBodies(b, bundles) {
+			continue
+		}
+		file := path.Join(b.Version, bundleName)
+		// hasBodies has found a bundle with roles, so there is a catalogue.
+		cat, _ := catalogueOf(bundles, b.Chart, b.Version)
+		known := func(id string) bool {
+			return slices.ContainsFunc(cat.Features, func(f Feature) bool { return f.ID == id })
+		}
+		for i, f := range b.Features {
+			if !known(f.ID) {
+				return fmt.Errorf("%s: features[%d] (%s): names no feature of the catalogue %s %s", file, i, f.ID, cat.Chart, cat.Version)
+			}
+			if err := checkRelations(f, known); err != nil {
+				return fmt.Errorf("%s: features[%d] (%s): %w", file, i, f.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+// checkMergedRoles checks every role's offers against its catalogue as each bundle of the role's chart merges it,
+// and that every merged catalogue stays satisfiable (ADR 0048).
+func checkMergedRoles(bundles []Bundle) error {
+	for _, c := range bundles {
+		if len(c.Roles) == 0 {
+			continue
+		}
+		for _, b := range bundles {
+			merged, note := c, ""
+			if hasBodies(b, bundles) {
+				merged, note = withBodies(c, b), fmt.Sprintf(" (with the bodies of %s %s)", b.Chart, b.Version)
+				if err := checkSatisfiable(merged.Features); err != nil {
+					return fmt.Errorf("%s: %w%s", path.Join(b.Version, bundleName), err, note)
+				}
+			}
+			for i, r := range c.Roles {
+				if r.Chart != b.Chart {
+					continue
+				}
+				if err := checkRoleOffers(r, merged.Features); err != nil {
+					return fmt.Errorf("%s: roles[%d] (%s): %w%s", path.Join(c.Version, bundleName), i, r.ID, err, note)
+				}
 			}
 		}
 	}

@@ -27,15 +27,20 @@ func catalogueFS(t *testing.T, old, new string) fstest.MapFS {
 		}
 		fsys[file] = &fstest.MapFile{Data: data}
 	}
-	if old == "" {
-		return fsys
+	if old != "" {
+		replaceIn(t, fsys, fixtureFile, old, new)
 	}
-	src := string(fsys[fixtureFile].Data)
-	if !strings.Contains(src, old) {
-		t.Fatalf("fixture does not contain %q", old)
-	}
-	fsys[fixtureFile] = &fstest.MapFile{Data: []byte(strings.Replace(src, old, new, 1))}
 	return fsys
+}
+
+// replaceIn replaces the first old in fsys' file with new.
+func replaceIn(t *testing.T, fsys fstest.MapFS, file, old, new string) {
+	t.Helper()
+	src := string(fsys[file].Data)
+	if !strings.Contains(src, old) {
+		t.Fatalf("%s does not contain %q", file, old)
+	}
+	fsys[file] = &fstest.MapFile{Data: []byte(strings.Replace(src, old, new, 1))}
 }
 
 func TestCatalogue(t *testing.T) {
@@ -72,8 +77,7 @@ func TestCatalogue(t *testing.T) {
 
 // TestSinceOfAnotherChartNotCompared pins that a feature's since is compared only with its own chart's version.
 func TestSinceOfAnotherChartNotCompared(t *testing.T) {
-	const taFeature = "group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}"
-	fsys := catalogueFS(t, taFeature, "group: operator, chart: trust-anchor, keys: [trusted-issuers-list], since: 2.0.0}")
+	fsys := catalogueFS(t, "group: operator, chart: trust-anchor}", "group: operator, chart: trust-anchor, since: 2.0.0}")
 	if _, err := Versions(fsys); err != nil {
 		t.Fatalf("Versions: %v", err)
 	}
@@ -86,7 +90,6 @@ func TestCatalogueValidation(t *testing.T) {
 		didFeature   = "{id: identity.did, title: DID, summary: Publish a DID, group: identity, " + didKeys + "}"
 		consumerOffs = "{identity.issuer: recommended, identity.did: recommended, data.scorpio: not-offered,"
 		customOffs   = "{identity.issuer: available, identity.did: available,"
-		taFeature    = "group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}"
 		head         = "chart: " + chart + "\nversion: 1.0.0\nrevision: 1\n"
 		oneFeature   = "features:\n  - {id: a, title: A, summary: A, group: data}\n"
 		// sharedRenders is obs.tracing's keys up to obs.metrics' entry, both owning grafana.
@@ -112,7 +115,7 @@ func TestCatalogueValidation(t *testing.T) {
 		{"key under an earlier key", "keys: [did]", "keys: [did, did.port]", `features[1] (identity.did): keys[1]: "did.port" is under keys[0] "did"`},
 		{"key above a later key", "keys: [did]", "keys: [did.port, did]", `features[1] (identity.did): keys[1]: keys[0] "did.port" is under "did"`},
 		{"key outside topLevelKeys", "keys: [did]", "keys: [did, vault]", `1.0.0/bundle.yaml: features[1] (identity.did): keys[1]: "vault" is not in topLevelKeys of data-space-connector 1.0.0`},
-		{"key outside the other chart's topLevelKeys", "keys: [trusted-issuers-list]", "keys: [did]", `features[6] (ta.registry): keys[0]: "did" is not in topLevelKeys of trust-anchor 0.1.0`},
+		{"another chart's feature carries a body", "group: operator, chart: trust-anchor}", "group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}", "features[6] (ta.registry): keys belongs in the feature's body in the bundle of chart trust-anchor"},
 		{"feature chart not shipped", "", head + "features:\n  - {id: a, title: A, summary: A, group: data, chart: nowhere}\n", `features[0] (a): chart "nowhere" has no shipped bundle`},
 		{"unknown feature field", "group: identity, keys: [did]", "group: identity, key: [did]", "field key not found"},
 		{"suggests unknown", "requires: [identity.did]", "requires: [identity.did], suggests: [identity.nope]", `features[2] (data.scorpio): suggests "identity.nope", which is not in the catalogue`},
@@ -186,7 +189,8 @@ func TestCatalogueValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fsys := catalogueFS(t, tc.old, tc.new)
 			if tc.old == "" {
-				fsys[fixtureFile] = &fstest.MapFile{Data: []byte(tc.new)}
+				// A whole catalogue fixture of its own leaves the bodies of the second chart without a catalogue.
+				fsys = fstest.MapFS{fixtureFile: {Data: []byte(tc.new)}}
 			}
 			_, err := Versions(fsys)
 			if err == nil || !strings.Contains(err.Error(), fixtureFile) || !strings.Contains(err.Error(), tc.wantErr) {
@@ -280,6 +284,64 @@ func TestCatalogueRoleChartNotShipped(t *testing.T) {
 func TestCatalogueSharedKeys(t *testing.T) {
 	if _, err := Versions(catalogueFS(t, "keys: [did]", "keys: [did, keycloak.realm]")); err != nil {
 		t.Errorf("a key shared with another feature must be valid: %v", err)
+	}
+}
+
+// TestFeatureBodies refuses a malformed body in a bundle without roles (ADR 0048).
+func TestFeatureBodies(t *testing.T) {
+	const body = "{id: ta.registry, keys: [trusted-issuers-list]"
+	tests := []struct {
+		name, old, new string
+		wantFile       string
+		wantErr        string
+	}{
+		{"unknown id", "{id: ta.registry,", "{id: ta.nope,", trustAnchorFixture, "features[0] (ta.nope): names no feature of the catalogue data-space-connector 1.0.0"},
+		{"catalogue field", body, "{id: ta.registry, title: Registry, keys: [trusted-issuers-list]", trustAnchorFixture, "features[0] (ta.registry): title belongs in the catalogue"},
+		{"chart field", body, "{id: ta.registry, chart: trust-anchor, keys: [trusted-issuers-list]", trustAnchorFixture, "features[0] (ta.registry): chart belongs in the catalogue"},
+		{"duplicate", "features:\n", "features:\n  - {id: ta.registry}\n", trustAnchorFixture, `features[1]: id "ta.registry" is already used by features[0]`},
+		{"key outside its chart's topLevelKeys", "keys: [trusted-issuers-list]", "keys: [trusted-issuers-list, did]", trustAnchorFixture, `features[0] (ta.registry): keys[1]: "did" is not in topLevelKeys of trust-anchor 0.1.0`},
+		{"requires unknown", body, body + ", requires: [ta.nope]", trustAnchorFixture, `features[0] (ta.registry): requires "ta.nope", which is not in the catalogue`},
+		{"merged requirement not offered", body, body + ", requires: [identity.did]", fixtureFile, "roles[3] (operator): recommends ta.registry but not its requirement identity.did (with the bodies of trust-anchor 0.1.0)"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fsys := catalogueFS(t, "", "")
+			replaceIn(t, fsys, trustAnchorFixture, tc.old, tc.new)
+			_, err := Versions(fsys)
+			if err == nil || !strings.Contains(err.Error(), tc.wantFile) || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want it to name %s and mention %q", err, tc.wantFile, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestMergedCatalogue pins the catalogue each target sees: the trust-anchor target gets the bodies of its own bundle.
+func TestMergedCatalogue(t *testing.T) {
+	bundles, err := Versions(catalogueFS(t, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, chart, version string
+		wantKeys             []string
+		wantRenders          int
+	}{
+		{"own chart keeps the bare entry", chart, "1.0.0", nil, 0},
+		{"target with bodies", trustAnchor, "0.1.0", []string{"trusted-issuers-list"}, 1},
+		{"empty version is the latest", trustAnchor, "", []string{"trusted-issuers-list"}, 1},
+		{"unshipped version takes the latest's bodies", trustAnchor, "9.9.9", []string{"trusted-issuers-list"}, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cat, err := RoleCatalogue(bundles, tc.chart, tc.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := cat.Features[slices.IndexFunc(cat.Features, func(f Feature) bool { return f.ID == "ta.registry" })]
+			if !slices.Equal(f.Keys, tc.wantKeys) || len(f.Renders) != tc.wantRenders || f.Title != "Registry" || f.Chart != trustAnchor {
+				t.Errorf("ta.registry = %+v, want keys %v, %d renders, the catalogue's title and chart", f, tc.wantKeys, tc.wantRenders)
+			}
+		})
 	}
 }
 
