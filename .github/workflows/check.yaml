@@ -55,7 +55,9 @@ jobs:
         run: ./.github/scripts/check-links.sh
 
   # values.schema.json is generated from values.yaml, see AGENTS.md. A change to values.yaml that
-  # is not followed by regenerating the schema fails here.
+  # is not followed by regenerating the schema fails here. Every values file the repo installs the
+  # trust-anchor chart with (pom.xml, k3s/deploy.sh) is checked against its schema, so a new one
+  # fails here rather than at install.
   values-schema:
     needs: changes
     if: needs.changes.outputs.chart == 'true'
@@ -64,8 +66,26 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Check the values schema is up to date
-        run: ./.github/scripts/values-schema.sh --check
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.2.2
+
+      - name: Check the values schemas are up to date and the trust-anchor values files pass them
+        run: |
+          ./.github/scripts/values-schema.sh --check
+          ./.github/scripts/values-schema.sh --check charts/trust-anchor
+          helm dependency update charts/trust-anchor >/dev/null
+          for files in \
+              "k3s/trust-anchor.yaml" \
+              "k3s/trust-anchor.yaml k3s/consent-trust-anchor-components.yaml" \
+              "charts/trust-anchor/examples/trust-anchor.yaml"; do
+            args=()
+            for f in $files; do args+=(-f "$f"); done
+            echo "checking ${files}"
+            helm lint charts/trust-anchor "${args[@]}"
+            helm template trust-anchor charts/trust-anchor --namespace trust-anchor "${args[@]}" >/dev/null
+          done
 
   # The reference profiles (charts/*/examples) still render with the charts: a key a profile sets
   # that the chart no longer accepts fails here. The integration tests deploy them as well.

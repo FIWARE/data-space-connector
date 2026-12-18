@@ -1,16 +1,12 @@
 {{- /*
-Values 2.0.0 no longer reads. Without these checks they would be ignored without a word, leaving a
-Mongo-era configuration silently half-applied. Renders nothing.
+Values 2.0.0 no longer reads, under a subchart's key. values.schema.json leaves the subcharts' keys
+open, so these would otherwise be ignored without a word, leaving a Mongo-era configuration silently
+half-applied; managedMongo and consentManagement.mongo, being this chart's own, are rejected by the
+schema. Renders nothing.
 */ -}}
 {{- $migration := "see doc/CONSENT_MANAGEMENT.md for the migration to dsc-consent-manager" }}
 {{- $manager := (index .Values "consent-manager") | default dict }}
 {{- $managerSecrets := $manager.secrets | default dict }}
-{{- if hasKey .Values "managedMongo" }}
-{{- fail (printf "managedMongo was removed in 2.0.0: the consent-manager stores its data in managedPostgres, %s" $migration) }}
-{{- end }}
-{{- if hasKey .Values.consentManagement "mongo" }}
-{{- fail (printf "consentManagement.mongo was removed in 2.0.0: the consent-manager stores its data in managedPostgres, %s" $migration) }}
-{{- end }}
 {{- if hasKey $manager "mongo" }}
 {{- fail (printf "consent-manager.mongo was removed in 2.0.0: the consent-manager stores its data in managedPostgres, %s" $migration) }}
 {{- end }}
