@@ -29,7 +29,8 @@ These are recorded in a new ADR 0048 in Step 9.
 - **Validation.** The trust-anchor chart gains a generated `values.schema.json` (Step 7). Without it, L1 validation is
   a silent no-op for the Operator, which is exactly the "only works for data-space-connector" bug the ticket names.
 - **Class-A secrets.** These extend the existing `Feature.Secrets` placeholder (`[]string`) into typed entries
-  that say which chart switch makes the chart create the Secret, and what happens otherwise. The output reuses
+  that say which chart switches make the chart create the Secret (all must be true), which leaf names it, and what
+  happens otherwise. The output reuses
   `requirements.Secrets`, so there is no parallel mechanism.
 
 ## Steps
@@ -272,29 +273,42 @@ Fill the bodies moved in Step 2 with questions, and add `obs.metrics`. Bump `rev
 Model `consent-manager-env` and `consent-manager-signing-keys` as bootstrap credentials the chart creates, following
 `doc/config-tool/SECRETS.md#a--bootstrap-credentials-the-chart-can-generate-itself`.
 - `internal/model/roles.go:72`: `Feature.Secrets` becomes `[]FeatureSecret`:
-  - `name` (fixed or template), `keys`, `purpose`, `class` (`bootstrap` only for now, a named constant).
-  - `createdBy: {kind: job, switch: <path>}`, where the chart creates the Secret while the switch reads true
-    (chart default included).
+  - `name`, the chart's default name, and `nameFrom`, the values leaf the chart reads the name from. The name
+    shown is that leaf's composed value, falling back to `name`, so a loaded file that renames the Secret is listed
+    under the name the chart actually uses.
+  - `keys`, `purpose`, `class` (`bootstrap` only for now, a named constant).
+  - `neededWhen: <path>`: the Secret exists only while this leaf reads true (the workload that consumes it).
+    False means nothing is listed.
+  - `createdBy: {kind: job, switches: [<path>, ...]}`: the chart creates the Secret while *every* switch reads
+    true. A single switch cannot express the signing-keys Secret, whose Job step runs only under two.
   - `rotation: never`.
-  - Optional `otherwise: user`: when the switch is false, the user creates the Secret.
+  - Optional `otherwise: user`: when `neededWhen` holds but a switch is false, the user creates the Secret.
 
-  Validate every switch path against `ChartKeys` and reject unknown fields (`KnownFields`). No shipped bundle uses the
-  old `[]string`, so check that before changing the type.
-- `consent.authority` in `model/1.3.6/bundle.yaml`:
-  - `consent-manager-env` is created by the job while `consentManagement.enabled` is true and is never rotated.
-  - `consent-manager-signing-keys` is created while `consentManagement.signingKey.generate` is true, and uses
-    `otherwise: user`.
+  Every leaf is read from the composed values (render tree over the overrides layer, chart default as fallback),
+  so a hand override wins over a feature render: `consent-manager.enabled: false` set by hand turns
+  `neededWhen` false and lists nothing, even with `consent.authority` on. Validate every `nameFrom`, `neededWhen`
+  and switch path against `ChartKeys`, and reject unknown fields (`KnownFields`). No shipped bundle uses the old
+  `[]string`, so check that before changing the type.
+- `consent.authority` in `model/1.3.6/bundle.yaml`, matching `charts/trust-anchor/templates/consent-manager-setup-job.yaml`
+  (the whole Job is gated on `consent-manager.enabled`, line 2) and the name helpers in `_helpers.tpl:81-93`:
+  - `consent-manager-env`: `nameFrom: consent-manager.secrets.existingSecret`, `neededWhen: consent-manager.enabled`,
+    `switches: [consent-manager.enabled]`, never rotated.
+  - `consent-manager-signing-keys`: `nameFrom: consent-manager.signingKeys.secretName`,
+    `neededWhen: consent-manager.enabled`, `switches: [consent-manager.enabled,
+    consentManagement.signingKey.generate]`, `otherwise: user`.
 - `internal/requirements/requirements.go`:
-  - `Secrets` also lists the feature secrets of on-features (gated like requirements).
+  - `Secrets` also lists the feature secrets of on-features (gated like requirements, then by `neededWhen`).
   - Add a field, for example `CreatedBy`, so Review and the server (`server/render.go:241`) show "created once by
     the chart's setup Job, never rotated".
-  - When the switch is off, the Secret becomes a normal user-created requirement.
+  - When a switch is off and `otherwise: user` is set, the Secret becomes a normal user-created requirement.
   - No secret value is ever read or written.
 - The `overrideGuard`: confirm that `consent-manager.secrets.existingSecret` and `signingKeys.secretName` are
   reference keys, not secret leaves (`internal/model/guard_test.go`).
 - `profile/format.go:196-198` keeps refusing profile `secrets:` entries. This step is bundle data only.
-- Tests, table-driven: the switch on and off, the switch absent (chart default), and the feature off (nothing
-  listed). The UI test checks the "created by the chart" badge on Review.
+- Tests, table-driven: `consent-manager.enabled` true and false (false, also as a hand override with the feature
+  on, lists nothing), `signingKey.generate` true, false and absent (chart default), a Secret renamed through
+  `consent-manager.secrets.existingSecret` / `signingKeys.secretName` (listed under the new name), and the feature
+  off (nothing listed). The UI test checks the "created by the chart" badge on Review.
 - Acceptance: Review for an Operator profile with the consent authority on lists both Secrets as chart-created. With
   `signingKey.generate: false`, the signing-keys Secret appears as a requirement the user creates.
 
@@ -405,7 +419,7 @@ The acceptance gate the story asks for.
   - feature-question `targets:` (gated `const`/`copy`/`tpl` targets, owned-list indices, elements), and why they
     were chosen over gated foundations;
   - URL keys derive from `host.*` foundations by `tpl` targets, never by `inheritsFrom`, which copies a bare host;
-  - the class-A secret model;
+  - the class-A secret model (`nameFrom`, `neededWhen`, all-of `switches`, read from the composed values);
   - the trust-anchor schema.
 
   Add it to `doc/adr/README.md` and change "ADRs 0019 to 0047" to "0019 to 0048".
