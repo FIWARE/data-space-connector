@@ -19,13 +19,17 @@ import (
 const (
 	hostPrefix = "host."
 	// domainRef is how a host's default names domain.base.
-	domainRef       = "{{ .domain.base }}"
-	pinnedHost      = "pinned.acme.com"
-	hostKeycloakID  = "host.keycloak"
-	trustAnchor     = "trust-anchor"
-	trustAnchorVer  = "1.3.6"
-	verifierIngress = "decentralizedIam.vcAuthentication.vcverifier.ingress"
-	didIngress      = "did.ingress"
+	domainRef      = "{{ .domain.base }}"
+	pinnedHost     = "pinned.acme.com"
+	hostKeycloakID = "host.keycloak"
+	trustAnchor    = "trust-anchor"
+	trustAnchorVer = "1.3.6"
+	hostTIR        = "host.tir"
+	hostTIL        = "host.til"
+	// onboardingFeature gates hostTIL: the TIL management ingress serves only onboarding.
+	onboardingFeature = "ta.onboarding"
+	verifierIngress   = "decentralizedIam.vcAuthentication.vcverifier.ingress"
+	didIngress        = "did.ingress"
 	// The leaves of the certificates US-8.11 owns; a host change must not write them.
 	tlsSegment         = ".tls"
 	annotationsSegment = ".annotations"
@@ -182,6 +186,11 @@ func TestDerivedDiff(t *testing.T) {
 		{name: "a prev on another chart is no baseline", bundle: trust,
 			prev: onProvider(map[string]any{domainBase: referenceDomain, hostKeycloakID: handSSO, hostDIDID: pinnedHost}),
 			next: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: otherDomain}), want: empty},
+		{name: "the trust anchor re-derives its hosts", bundle: trust,
+			prev: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: referenceDomain, hostTIL: pinnedHost}),
+			next: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: otherDomain, hostTIL: pinnedHost}),
+			want: AnswerDiff{Rederived: []DerivedChange{{ID: hostTIR, Before: "tir." + referenceDomain, After: "tir." + otherDomain}},
+				Pinned: []PinnedAnswer{{ID: hostTIL, Kept: pinnedHost, Before: "til." + referenceDomain, After: "til." + otherDomain}}}},
 		{name: "a prev on another version is no baseline", bundle: b,
 			prev: onModel(providerChart, trustAnchorVer, map[string]any{domainBase: referenceDomain}),
 			next: onProvider(map[string]any{domainBase: otherDomain}), want: empty},
@@ -361,6 +370,35 @@ func TestDerivedDiffResourceProfile(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("DerivedDiff = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTrustAnchorHosts renders the Operator preset with onboarding on the k3s domain: each host writes its ingress
+// leaves, the hosts and certificate names equal to k3s/trust-anchor.yaml. Without onboarding the TIL host writes nothing.
+func TestTrustAnchorHosts(t *testing.T) {
+	bs := shippedBundles(t)
+	p := presetProfile(t, bs, roleOperator)
+	p.Answers = map[string]any{domainBase: referenceDomain}
+	if got := foundationLeaves(renderRole(t, bs, p, ""), hostTIL); len(got) != 0 {
+		t.Errorf("%s without %s wrote %v", hostTIL, onboardingFeature, got)
+	}
+	tree := renderRole(t, bs, toggled(t, bs, p, map[string]bool{onboardingFeature: true}), "")
+	for _, tt := range []struct{ id, ingress, host string }{
+		{hostTIR, "trusted-issuers-list.ingress.tir", "tir." + referenceDomain},
+		{hostTIL, "trusted-issuers-list.ingress.til", "til." + referenceDomain},
+	} {
+		t.Run(tt.id, func(t *testing.T) {
+			want := map[string]any{
+				tt.ingress + `.annotations."cert-manager.io/common-name"`: tt.host,
+				tt.ingress + `.annotations."cert-manager.io/alt-names"`:   tt.host,
+				tt.ingress + ".hosts[0].host":                             tt.host,
+				tt.ingress + ".tls[0].secretName":                         tt.host + tlsSecretSuffix,
+				tt.ingress + ".tls[0].hosts[0]":                           tt.host,
+			}
+			if got := foundationLeaves(tree, tt.id); !reflect.DeepEqual(got, want) {
+				t.Errorf("leaves of %s = %v, want %v", tt.id, got, want)
 			}
 		})
 	}

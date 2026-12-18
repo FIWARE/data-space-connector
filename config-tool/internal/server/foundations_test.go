@@ -11,6 +11,8 @@ import (
 const (
 	foundationDomain = "domain.base"
 	foundationHost   = "host.keycloak"
+	foundationTIR    = "host.tir"
+	foundationTIL    = "host.til"
 	// hostFeature is the only feature that gates foundationHost's display.
 	hostFeature   = "identity.issuer"
 	foundationOrg = "org.displayName"
@@ -86,7 +88,7 @@ func TestFoundationsEndpoint(t *testing.T) {
 	}{
 		{name: "latest DSC", chart: dscChart, want: http.StatusOK, wantIDs: []string{foundationOrg, foundationDomain, foundationHost}},
 		{name: "DSC version", chart: dscChart, version: latestChart, want: http.StatusOK, wantIDs: []string{foundationOrg, foundationDomain}},
-		{name: "trust anchor declares without targets", chart: trustAnchorChart, version: taVersion, want: http.StatusOK, wantIDs: []string{foundationOrg, foundationDomain}},
+		{name: "trust anchor declares its hosts", chart: trustAnchorChart, version: taVersion, want: http.StatusOK, wantIDs: []string{foundationOrg, foundationDomain, foundationTIR, foundationTIL}},
 		{name: "unknown version", chart: dscChart, version: "0.0.1", want: http.StatusNotFound},
 		{name: "no chart", want: http.StatusNotFound},
 		{name: "missing token", chart: dscChart, unauth: true, want: http.StatusUnauthorized},
@@ -247,9 +249,21 @@ func TestFoundationsResources(t *testing.T) {
 				t.Errorf("profiles = %+v, want development and production, production keycloak %+v", got.Profiles, want)
 			}
 		}},
-		{name: "trust anchor sizes nothing", path: foundationsPath(trustAnchorChart, taVersion), check: func(t *testing.T, got *table) {
-			if got != nil {
-				t.Errorf("resources = %+v, want null", got)
+		{name: "trust anchor sizes the TIL and the consent components", path: foundationsPath(trustAnchorChart, taVersion), check: func(t *testing.T, got *table) {
+			if got == nil {
+				t.Fatal("resources = null, want the table")
+			}
+			var ids []string
+			for _, c := range got.Components {
+				ids = append(ids, c.ID)
+			}
+			wantIDs := []string{"til", "consentManager", "consentFacade"}
+			if got.Answer != "resources.profile" || !slices.Equal(ids, wantIDs) {
+				t.Errorf("resources = %+v, want answer resources.profile and components %v", got, wantIDs)
+			}
+			want := spec{Requests: quantities{CPU: "100m", Memory: "128Mi"}, Limits: quantities{CPU: "300m", Memory: "512Mi"}}
+			if k := got.Profiles["development"]["til"]; k != want {
+				t.Errorf("development til = %+v, want %+v (k3s/trust-anchor.yaml)", k, want)
 			}
 		}},
 	}

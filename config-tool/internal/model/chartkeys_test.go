@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -208,5 +209,44 @@ func TestRegistrationSwitchChartKey(t *testing.T) {
 		}) {
 			t.Errorf("%s %s: registration.enabled %s is not a key of the chart", b.Chart, b.Version, p)
 		}
+	}
+}
+
+// TestTrustAnchorPathsDeclared checks every path the trust-anchor bundle writes or reads outside its features against
+// the chart; a path below a SubchartOnlyKeys row, which names a subtree, counts as declared.
+func TestTrustAnchorPathsDeclared(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := got[slices.IndexFunc(got, func(b Bundle) bool { return b.Chart == trustAnchor && b.Latest })]
+	keys := chartKeys(t, trustAnchor)
+	var paths []string
+	for _, f := range b.CompiledFoundations() {
+		for _, tg := range f.Targets {
+			paths = append(paths, tg.Path.String())
+		}
+	}
+	for _, r := range b.Recognize {
+		paths = append(paths, r.Path)
+	}
+	for _, in := range b.Ingresses {
+		paths = append(paths, in.Path)
+	}
+	if b.Resources != nil {
+		for _, c := range b.Resources.Components {
+			paths = append(paths, c.Path)
+		}
+	}
+	if len(paths) == 0 {
+		t.Fatal("no paths, want the hosts, ingresses and resources")
+	}
+	for _, p := range paths {
+		if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool {
+			return s.Chart == trustAnchor && (p == s.Path || strings.HasPrefix(p, s.Path+"."))
+		}) {
+			continue
+		}
+		t.Errorf("chart key %s not in charts/%s; fix the path in the bundle or add a SubchartOnlyKeys row", p, trustAnchor)
 	}
 }
