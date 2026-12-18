@@ -115,6 +115,7 @@ nav:
       - Marketplace Integration: MARKETPLACE_INTEGRATION.md
       - Central Marketplace: CENTRAL_MARKETPLACE.md
       - Rainbow Integration: RAINBOW_INTEGRATION.md
+      - Access Policies (TMForum): ACCESS_POLICIES.md
       - Data Space Eventing:
           - Overview and Demo: EVENTING.md
           - How it Works: eventing/architecture.md
@@ -159,4 +160,5 @@ nav:
           - "ADR-0016: Publisher in the Authority Release": adr/0016-publisher-in-the-authority-release.md
           - "ADR-0017: Best-effort Stateless Event Delivery": adr/0017-best-effort-stateless-event-delivery.md
           - "ADR-0018: No Event Payload Signature": adr/0018-no-event-payload-signature.md
+          - "ADR-0019: TMForum Access Policies as a Scenario Profile": adr/0019-tmforum-access-policies-in-a-scenario-profile.md
       - Ongoing Work: ONGOING_WORK.md

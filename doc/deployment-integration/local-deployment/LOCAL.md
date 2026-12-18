@@ -1460,6 +1460,13 @@ scenario profile, `eventing` only selects values files and is combined with `loc
 supported: `eventing` overrides the values files that `consent` sets, so the consent scenario would not be deployed as
 tested.
 
+**Access policies on the TMForum APIs (`access-policy` profile).** `mvn clean deploy -Plocal,access-policy` deploys the
+standard local data space with the provider's TM Forum API switched to the build that decides every read of a product
+offering, specification, catalog or category against the ODRL policy the entity carries, with the connector's ODRL-PAP
+as decision point ([k3s/access-policy-provider.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/access-policy-provider.yaml)). See
+[ACCESS_POLICIES.md](../../ACCESS_POLICIES.md) for the demo flows. Like every other scenario profile it only selects
+values files and is combined with `local`.
+
 # Trust local certificate
 kubectl get secret ca-secret -n operators -o jsonpath='{.data.tls\.crt}' | base64 -d > local-ca.crt 
   open chrome://settings/certificates → "Authorities" → Import local-ca.crt and tick "Trust this certificate for identifying websites". Same effect, just the UI path.

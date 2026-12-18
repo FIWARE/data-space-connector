@@ -1,0 +1,143 @@
+# Access policies on the provider's TMForum APIs.
+#
+# Layered on top of k3s/provider.yaml by the `access-policy` maven profile:
+#   mvn clean deploy -Plocal,access-policy
+#
+# It switches the provider's TM Forum API to the tmforum-api build that carries the
+# per-entity access-policy filter and points that filter at the two components the
+# connector already runs: the ODRL-PAP as policy decision point, and the VCVerifier as
+# the issuer of the bearer tokens it validates. Nothing else of the local scenario
+# changes; see doc/ACCESS_POLICIES.md for the demo flows.
+
+tm-forum-api:
+  allInOne:
+    image:
+      # -- pre-release of the access-policy feature (FIWARE/tmforum-api branch `access-policy`).
+      # The chart's appVersion is 2.2.1, which has no access-policy module at all, so the tag
+      # has to be pinned here until the feature is released. 3.x is a major step for the api
+      # itself (storage backends, pagination), which is why it is pinned in this scenario only
+      # and not in charts/data-space-connector/values.yaml.
+      tag: "3.1.0-PRE-217"
+  defaultConfig:
+    # -- the name of the header Scorpio reports the total match count in. The filter refills a
+    # filtered page and derives X-Total-Count and the Link relations from that count, so without
+    # it every offering and category of a catalog is denied (see access-policy/README.md). The
+    # image defaults to this value; it is set here because the chart leaves the key empty.
+    countHeader: NGSILD-Results-Count
+    # The whole list replaces the umbrella's, so the four api settings and the eleven OTEL
+    # variables of charts/data-space-connector/values.yaml are repeated verbatim before the
+    # access-policy ones. Keep them in sync when the umbrella's list changes.
+    additionalEnvVars:
+      - name: API_EXTENSION_ENABLED
+        value: "true"
+      - name: GENERAL_NGSILDORQUERYVALUE
+        value: ","
+      - name: GENERAL_NGSILDORQUERYKEY
+        value: ","
+      - name: GENERAL_ENCLOSEQUERY
+        value: "false"
+      - name: OTEL_SDK_DISABLED
+        value: "true"
+      - name: OTEL_SERVICE_NAME
+        value: "tm-forum-api"
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: ""
+      - name: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: "grpc"
+      - name: OTEL_TRACES_SAMPLER
+        value: "parentbased_traceidratio"
+      - name: OTEL_TRACES_SAMPLER_ARG
+        value: "1.0"
+      - name: OTEL_PROPAGATORS
+        value: "tracecontext,baggage"
+      - name: OTEL_METRICS_EXPORTER
+        value: "none"
+      - name: OTEL_LOGS_EXPORTER
+        value: "none"
+
+      # tmforum-api 3.x picks its storage backend from the micronaut environments and refuses to
+      # start when a broker is configured but none of `scorpio`/`orion-ld`/`postgresql` is named
+      # ("No storage backend is named in MICRONAUT_ENVIRONMENTS"). The chart hardcodes
+      # MICRONAUT_ENVIRONMENTS to `in-memory` (or `redis`), so the value is set through the
+      # system property instead, which micronaut prefers over the environment variable.
+      # `in-memory` has to stay in the list: it declares the caches the filter needs
+      # (`decisions`, `cursor-memo`, `policy-compositions`), which are eager beans.
+      - name: JAVA_TOOL_OPTIONS
+        value: "-Dmicronaut.environments=in-memory,scorpio"
+      # Naming the broker also loads the module's `application-scorpio.yaml`, which turns
+      # `replaceOnUpdate` on. Scorpio < 6.0.0 - the connector runs 4.1.10 - does not create
+      # attributes that way, so it is turned back off here. The three `GENERAL_*` query settings
+      # above are the umbrella's and override the scorpio profile's defaults for the same reason:
+      # they are what this deployment has been running with.
+      - name: GENERAL_REPLACE_ON_UPDATE
+        value: "false"
+
+      # -- the feature itself. Off, none of the beans below exist and the apis behave as before.
+      - name: ACCESS_POLICY_ENABLED
+        value: "true"
+      # -- `enforce` filters and refuses, `observe` only decides and logs. See the migration
+      # note in doc/ACCESS_POLICIES.md: a real deployment starts in `observe`.
+      - name: ACCESS_POLICY_MODE
+        value: "enforce"
+      # -- decision for an entity that carries no policy. `allow` keeps every offering, catalog
+      # and specification of the other local scenarios visible, so only the entities the demo
+      # flows give a policy to are restricted.
+      - name: ACCESS_POLICY_DEFAULT_DECISION
+        value: "allow"
+      # -- off, so only the top-level `accessPolicy` decides. The offerings of the other
+      # scenarios carry the connector's EDC policies in `productOfferingTerm[].accessPolicy`;
+      # read as visibility policies (the deprecated default) those `use`-only bodies would hide
+      # every offering of the dsp and marketplace flows from everyone.
+      - name: ACCESS_POLICY_LEGACY_BINDINGS
+        value: "false"
+      # -- the ODRL-PAP of the same release. `/validate` is asked once per distinct policy
+      # body, action and subject; the verdicts are cached for `decision-ttl` (60s).
+      - name: ACCESS_POLICY_PDP_URL
+        value: "http://odrl-pap:8080"
+      - name: ACCESS_POLICY_PDP_PATH
+        value: "/validate"
+      # -- more than the 2s default: the PAP compiles every policy body to rego and pushes it to
+      # its OPA before it answers, and a cold cluster is slower than a warm one.
+      - name: ACCESS_POLICY_PDP_TIMEOUT
+        value: "5s"
+      # -- the in-cluster address of the VCVerifier's key set. The public host would resolve to
+      # the ingress and leave the cluster through the squid proxy for every refresh.
+      - name: ACCESS_POLICY_JWT_JWKS_URI
+        value: "http://verifier:3000/.well-known/jwks"
+      # -- the `iss` the verifier puts into its tokens, which is its public host
+      # (`vcverifier.deployment.server.host`), not the in-cluster one above.
+      - name: ACCESS_POLICY_JWT_ISSUER
+        value: "https://verifier.mp-operations.org"
+      # -- the claim identifying the caller. The verifier includes the presented credential
+      # whole (`jwtInclusion.fullInclusion`), so this is the credential's issuer: the DID of the
+      # participant whose keycloak issued it. `aud` is deliberately not checked: it carries the
+      # verifier service the token was requested for (`tmf-api`, `data-service`, ...), and the
+      # demo flows take a token from whichever service the caller is registered at.
+      - name: ACCESS_POLICY_JWT_IDENTITY_CLAIM
+        value: "verifiableCredential.issuer"
+      # -- one log line per decision, for the flows that show what was denied and why.
+      # `denied` adds a record per dropped entity to the one summary record of a list.
+      - name: ACCESS_POLICY_AUDIT_ENABLED
+        value: "true"
+      - name: ACCESS_POLICY_AUDIT_LIST_DETAIL
+        value: "denied"
+
+decentralizedIam:
+  odrlAuthorization:
+    odrl-pap:
+      deployment:
+        image:
+          # -- the PAP's JSON evaluation mode, which the access-policy filter uses, only
+          # understands the TMForum requests from 2.0.0 on (SEAMWARE/odrl-pap#75): before it,
+          # `odrl:read`/`odrl:use` and `odrl:assignee` are only mapped for gateway requests, so
+          # every rule of a forwarded policy stays unmatched and the PAP denies everything.
+          # The published chart is still on appVersion 1.9.3, hence the pin here; drop it once
+          # FIWARE/helm-charts ships an odrl-pap chart with appVersion >= 2.0.1.
+          tag: "2.0.1"
+
+# The marketplace (BAE) is not part of this scenario. It holds the user's session and sends no
+# bearer token onward, so every call it makes is anonymous to the filter - the deployment
+# obligation doc/ACCESS_POLICIES.md describes - and it is the component of the local stack least
+# prepared for the api's 3.x line.
+marketplace:
+  enabled: false

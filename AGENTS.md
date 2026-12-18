@@ -274,6 +274,34 @@ ports 8080 API / 9090 management).
 - IT: `StandardStepDefinitions`' `@Before("not @consent and not @eidas")` wipes the provider TIL;
   every new tag must be excluded there. In-cluster, `*.127.0.0.1.nip.io` resolves to Traefik (coredns).
 
+## TMForum access policies (`access-policy` profile)
+Scenario profile only: no chart template or default value changes.
+- `mvn clean deploy -Plocal,access-policy`; values in `k3s/access-policy-provider.yaml`, profile in
+  `pom.xml`, guide `doc/ACCESS_POLICIES.md`, ADR `doc/adr/0019`.
+- The feature lives in FIWARE/tmforum-api branch `access-policy` (design under its
+  `doc/access-policies/`). It decides reads of `ProductOffering`, `ProductSpecification`,
+  `ServiceSpecification`, `Catalog`, `Category` against the entity's top-level `accessPolicy`,
+  asking the ODRL-PAP at `POST /validate` with action `read` or `use`.
+- Both images are pinned in the scenario values: `tm-forum-api.allInOne.image.tag: 3.1.0-PRE-217`
+  (the chart's appVersion 2.2.1 has no such module) and odrl-pap `2.0.1` (before 2.0.0 the PAP maps
+  `odrl:read`/`odrl:use`/`odrl:assignee` for gateway requests only, so JSON-mode evaluation of a
+  forwarded policy denies everything).
+- **Open upstream gap:** tmforum-api reads `permitted` from the PDP answer, odrl-pap writes `allow`.
+  Until that is fixed in tmforum-api every decision is `PDP_UNAVAILABLE` (404 on get, 503 on list).
+- tmforum-api 3.x needs a storage backend named. The chart hardcodes `MICRONAUT_ENVIRONMENTS`, so
+  the scenario sets `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=in-memory,scorpio` (system property
+  wins) plus `GENERAL_REPLACE_ON_UPDATE=false` for Scorpio < 6.0.0. `in-memory` must stay: it
+  declares the three caches the filter needs as eager beans.
+- `defaultConfig.additionalEnvVars` replaces the umbrella's list; the four api settings and nine
+  OTEL vars are repeated in the overlay and must be kept in sync.
+- Run with `legacy-bindings: false` (otherwise the EDC `productOfferingTerm[].accessPolicy` bodies
+  hide every DSP offering) and `default-decision: allow`. Marketplace is off: it forwards no token.
+- The caller's identity is `verifiableCredential.issuer`, so the DID of the keycloak that issued the
+  credential in the VCVerifier token. Demo identities, no TIL change needed: the consumer's
+  `user-credential` is a `UserCredential` (scope `default` at mp-data-service) ->
+  `did:web:fancy-marketplace.biz`; the provider's own `user-credential` is a `LegalPersonCredential`
+  (scope `legal`) -> `did:web:mp-operations.org`.
+
 ## fdsc-edc 2.x multi-dataspace (ticket-202)
 - fdsc-edc 2.x runs `controlplane-dcp` as EDC virtual participant contexts,
   with no legacy mode (no `fdsc.participants.*` means DSP returns 404).
