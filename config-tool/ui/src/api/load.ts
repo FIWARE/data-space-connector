@@ -46,7 +46,7 @@ export interface DerivedAnswer {
   value: boolean | string | number
   paths: string[]
   from: Origin
-  /** The value equals the one its question inherits (ADR 0045); a fresh load does not seed it, so it stays unpinned. */
+  /** The value equals its derived default (ADR 0033, 0045); a fresh load does not seed it, so it stays unpinned. */
   inherited?: boolean
 }
 

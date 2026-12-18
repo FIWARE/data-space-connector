@@ -130,7 +130,8 @@ type Answer struct {
 	Value any      `json:"value"`
 	Paths []string `json:"paths"`
 	From  Origin   `json:"from"`
-	// Inherited marks a value equal to the one its question inherits; the server sets it so it is not seeded as a pin.
+	// Inherited marks a value equal to its derived default (an inherited value, a host); the server sets it so it is
+	// not seeded as a pin.
 	Inherited bool `json:"inherited,omitempty"`
 }
 

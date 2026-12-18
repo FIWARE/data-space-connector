@@ -401,7 +401,7 @@ function loadedAnswers(report: LoadReport): Answers {
  * Adds the foundation and question answers a report derives to values, as the server seeds an opened profile (ADR 0032,
  * 0044).
  * A given answer wins; values is returned unchanged when nothing is added, so the saved profile does not go stale.
- * `skipInherited` leaves out the answers the server flagged as equal to their inherited value, which it judged
+ * `skipInherited` leaves out the answers the server flagged as equal to their derived default, which it judged
  * against the file's own answers only.
  */
 function seedAnswers(values: Answers['values'], report: LoadReport, { skipInherited = false } = {}): Answers['values'] {

@@ -185,7 +185,7 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	default:
-		markInherited(bundles, &res.Report)
+		markDerived(bundles, &res.Report)
 		written, note := attachWritten(bundles, session, res)
 		layer, err := loadedLayer(bundles, res)
 		if err != nil {
@@ -247,17 +247,17 @@ func readLoadBody(w http.ResponseWriter, r *http.Request) ([]byte, *profile.Prof
 	return src, session, nil
 }
 
-// markInherited flags the answers of r that equal their inherited value over r's own answers alone, as a fresh load
+// markDerived flags the answers of r that equal their derived default over r's own answers alone, as a fresh load
 // seeds them into empty answers. An answer is left unflagged, so it is seeded as a pin, when the render cannot
 // resolve the file's answers; the render then reports why.
-func markInherited(bundles []model.Bundle, r *load.Report) {
+func markDerived(bundles []model.Bundle, r *load.Report) {
 	b := findBundle(bundles, r.Chart, r.ChartVersion)
 	if b == nil {
 		return
 	}
 	p := profile.Profile{Model: profile.ModelRef{Chart: r.Chart, Version: r.ChartVersion}}
 	p.Target.Chart = r.Chart
-	ids, err := render.InheritedAnswers(*b, p, *r)
+	ids, err := render.DerivedAnswers(*b, p, *r)
 	if err != nil {
 		return
 	}
