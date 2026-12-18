@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 
@@ -85,14 +86,28 @@ type pagesResponse struct {
 	ServiceHosts      map[string]string    `json:"serviceHosts"`
 }
 
-// handleQuestions lists the question definitions of chart@version; an empty version means the latest.
+// handleQuestions lists the question definitions of chart@version; an empty version means the latest. Titles,
+// summaries and docs come from the role catalogue, since a bundle without roles declares feature bodies only.
 func (s *Server) handleQuestions(w http.ResponseWriter, r *http.Request) {
-	b, ok := s.queriedBundle(w, r)
+	bundles, err := model.Versions(s.models)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error(), "")
+		return
+	}
+	b, ok := queriedBundleIn(w, r, bundles)
 	if !ok {
 		return
 	}
+	cat, err := model.RoleCatalogue(bundles, b.Chart, b.Version)
+	switch {
+	case errors.Is(err, model.ErrNoRoles):
+		cat = b
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error(), "")
+		return
+	}
 	body := questionsResponse{Features: []featureQuestionsBody{}}
-	for _, f := range b.Features {
+	for _, f := range cat.Features {
 		if f.Chart != b.Chart {
 			continue
 		}

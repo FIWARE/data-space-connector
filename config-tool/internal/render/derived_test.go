@@ -20,13 +20,15 @@ import (
 const (
 	hostPrefix = "host."
 	// domainRef is how a host's default names domain.base.
-	domainRef      = "{{ .domain.base }}"
-	pinnedHost     = "pinned.acme.com"
-	hostKeycloakID = "host.keycloak"
-	trustAnchor    = "trust-anchor"
-	trustAnchorVer = "1.3.6"
-	hostTIR        = "host.tir"
-	hostTIL        = "host.til"
+	domainRef          = "{{ .domain.base }}"
+	pinnedHost         = "pinned.acme.com"
+	hostKeycloakID     = "host.keycloak"
+	trustAnchor        = "trust-anchor"
+	trustAnchorVer     = "1.3.6"
+	hostTIR            = "host.tir"
+	hostTIL            = "host.til"
+	hostConsentManager = "host.consentManager"
+	hostConsentFacade  = "host.consentFacade"
 	// onboardingFeature gates hostTIL: the TIL management ingress serves only onboarding.
 	onboardingFeature = "ta.onboarding"
 	verifierIngress   = "decentralizedIam.vcAuthentication.vcverifier.ingress"
@@ -190,7 +192,9 @@ func TestDerivedDiff(t *testing.T) {
 		{name: "the trust anchor re-derives its hosts", bundle: trust,
 			prev: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: referenceDomain, hostTIL: pinnedHost}),
 			next: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: otherDomain, hostTIL: pinnedHost}),
-			want: AnswerDiff{Rederived: []DerivedChange{{ID: hostTIR, Before: "tir." + referenceDomain, After: "tir." + otherDomain}},
+			want: AnswerDiff{Rederived: []DerivedChange{{ID: hostTIR, Before: "tir." + referenceDomain, After: "tir." + otherDomain},
+				{ID: hostConsentManager, Before: "consent-manager." + referenceDomain, After: "consent-manager." + otherDomain},
+				{ID: hostConsentFacade, Before: "consent-facade." + referenceDomain, After: "consent-facade." + otherDomain}},
 				Pinned: []PinnedAnswer{{ID: hostTIL, Kept: pinnedHost, Before: "til." + referenceDomain, After: "til." + otherDomain}}}},
 		{name: "a prev on another version is no baseline", bundle: b,
 			prev: onModel(providerChart, trustAnchorVer, map[string]any{domainBase: referenceDomain}),
@@ -427,8 +431,8 @@ func TestTrustAnchorLoadFollowsDomain(t *testing.T) {
 		wantPinned []PinnedAnswer
 		rederived  []string
 	}{
-		{name: "as generated", tilHost: loadedTIL, wantPinned: []PinnedAnswer{}, rederived: []string{hostTIR, hostTIL}},
-		{name: "a hand-edited TIL host", tilHost: handTIL, rederived: []string{hostTIR},
+		{name: "as generated", tilHost: loadedTIL, wantPinned: []PinnedAnswer{}, rederived: []string{hostTIR, hostTIL, hostConsentManager, hostConsentFacade}},
+		{name: "a hand-edited TIL host", tilHost: handTIL, rederived: []string{hostTIR, hostConsentManager, hostConsentFacade},
 			wantPinned: []PinnedAnswer{{ID: hostTIL, Kept: handTIL, Before: loadedTIL, After: "til." + otherDomain}}},
 	}
 	for _, tc := range tests {
@@ -499,6 +503,42 @@ func TestTrustAnchorResources(t *testing.T) {
 			}
 			if til != tc.til || consents != tc.consents {
 				t.Errorf("TIL sized %t, consent components sized %t; want %t, %t", til, consents, tc.til, tc.consents)
+			}
+		})
+	}
+}
+
+// TestTrustAnchorOID4VPSwitch: the facade's OID4VP turns on only once the holder DID and both Secrets it mounts by
+// name are given, since an empty secretName renders a volume the API server rejects.
+func TestTrustAnchorOID4VPSwitch(t *testing.T) {
+	const (
+		authority  = "consent.authority."
+		oid4vpOn   = "consent-facade.oid4vp.enabled"
+		holderDid  = authority + "holderDid"
+		keySecret  = authority + "signingKeySecret"
+		credSecret = authority + "operatorCredentialSecret"
+	)
+	given := map[string]any{holderDid: "did:web:dataspace-authority.org", keySecret: "dataspace-authority.org-tls",
+		credSecret: "vc-operator-credential"}
+	bs := shippedBundles(t)
+	tests := []struct {
+		name    string
+		omitted string
+		want    bool
+	}{
+		{name: "all three", want: true},
+		{name: "no holder DID", omitted: holderDid},
+		{name: "no holder key Secret", omitted: keySecret},
+		{name: "no OperatorCredential Secret", omitted: credSecret},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := toggled(t, bs, presetProfile(t, bs, roleOperator), map[string]bool{"consent.authority": true})
+			p.Answers = maps.Clone(given)
+			delete(p.Answers, tc.omitted)
+			got := slices.ContainsFunc(renderRole(t, bs, p, "").Leaves, func(l Leaf) bool { return l.Path.String() == oid4vpOn })
+			if got != tc.want {
+				t.Errorf("%s written = %t, want %t", oid4vpOn, got, tc.want)
 			}
 		})
 	}

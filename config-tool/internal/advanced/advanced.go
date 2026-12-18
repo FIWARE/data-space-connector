@@ -197,7 +197,7 @@ func writtenPaths(b, cat model.Bundle, answers map[string]any) []roundtrip.Path 
 			paths = append(paths, r.Path)
 		}
 		for _, q := range f.Questions {
-			paths = append(paths, q.Renders...)
+			paths = append(paths, q.Paths()...)
 		}
 		for _, s := range paths {
 			// The bundle check has parsed every render path.

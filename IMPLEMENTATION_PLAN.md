@@ -186,10 +186,9 @@ Fill the bodies moved in Step 2 with questions, and add `obs.metrics`. Bump `rev
       `features: [consent.authority]`). It is not an `inheritsFrom` question: a `host.*` answer is a bare hostname,
       and the key wants a URL. `host.consentManager` has no ingress in this chart (the authority's APISIX in the
       `consent-authority` release publishes it), so it is not in `ingresses:`.
-    - `consent-manager.config.contractServiceUrl`, a derived `tpl` render
-      `http://consent-facade.{{ .target.namespace }}.svc.cluster.local:8080` with `requires: [target.namespace]`
-      (the facade name is pinned by the chart's `fullnameOverride`). Without a namespace it writes nothing and the
-      chart default `http://consent-facade:8080` applies.
+    - `consent-manager.config.contractServiceUrl`, a `copy` question (display default `http://consent-facade:8080`,
+      the chart's). A derived render from `target.namespace` is not possible: only a default may read a reserved
+      ref, and a feature question's default is display-only. The help text names the namespace-qualified form.
     - `consent-manager.identityProviders.primary.{issuer,discoveryUrl,audience}`.
     - `consent-manager.identityProviders.primary.claims.{userIdentifier,participantIdentifier,roles}` (lists) and
       `.roleMapping.{user,participant,catalog}`: the verifier's claim contract. Their `default` is display-only and

@@ -305,7 +305,8 @@ func TestFeatureChoicesScope(t *testing.T) {
 		{model.RoleConsumer, dscFeatures},
 		{model.RoleProvider, dscFeatures},
 		{model.RoleCustom, dscFeatures},
-		{model.RoleOperator, taFeatures},
+		// obs.metrics is a catalogue feature with a trust-anchor body (ADR 0048).
+		{model.RoleOperator, []string{"consent.authority", "obs.metrics", "ta.onboarding", featRegistry}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {

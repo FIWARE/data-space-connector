@@ -75,6 +75,9 @@ const (
 	// TypeServiceTable is the protected-services table, a list of row mappings (ADR 0046); only a question with no
 	// renders uses it, and the protectedServices section renders it.
 	TypeServiceTable FoundationType = "serviceTable"
+	// TypePodSelectors is a list of NetworkPolicy peers {namespace, podLabels}; only feature questions use it, and
+	// only a copy target writes it.
+	TypePodSelectors FoundationType = "podSelectors"
 )
 
 // FoundationGroup is the Stage 3 panel a foundation is asked in.
@@ -147,6 +150,8 @@ const (
 	maxServiceRows = 64
 	// maxStringListItems caps a stringList answer; a chart list a user types by hand stays short.
 	maxStringListItems = 256
+	// maxLabelValueLength is the Kubernetes limit on a label value.
+	maxLabelValueLength = 63
 	// maxExactInteger is the largest whole number a float64, which encoding/json decodes every number to, holds exactly.
 	maxExactInteger = 1 << 53
 	// CredentialTypeKey is the required key of one credentialTypes element.
@@ -178,6 +183,12 @@ var (
 	hostname  = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 	// did follows DID Core's ABNF: method-specific-id = *( *idchar ":" ) 1*idchar.
 	did = regexp.MustCompile(`^did:[a-z0-9]+:(?:` + didIDChar + `*:)*` + didIDChar + `+$`)
+	// namespaceName is a Kubernetes namespace: an RFC 1123 label.
+	namespaceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	// labelKey is a Kubernetes label key: an optional DNS subdomain prefix and a name of at most 63 characters.
+	labelKey = regexp.MustCompile(`^([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$`)
+	// labelValue is a Kubernetes label value; the empty value is allowed.
+	labelValue = regexp.MustCompile(`^([A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?)?$`)
 	// credentialType is the name of a verifiable credential type, such as UserCredential.
 	credentialType = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
 	// emailLocal is a dot-atom local part without the characters a chart template would have to escape.
@@ -545,6 +556,8 @@ func (t FoundationType) Check(v any) error {
 		return checkStringList(v)
 	case TypeServiceTable:
 		return checkServiceTable(v)
+	case TypePodSelectors:
+		return checkPodSelectors(v)
 	}
 	s, ok := v.(string)
 	if !ok {
@@ -616,7 +629,7 @@ func (t FoundationType) Check(v any) error {
 
 // IsString reports whether answers of t are strings, which a template may interpolate.
 func (t FoundationType) IsString() bool {
-	return t != TypeBool && t != TypeCredentialTypes && !t.IsNumeric() && t != TypeStringList && t != TypeServiceTable
+	return t != TypeBool && t != TypeCredentialTypes && !t.IsNumeric() && t != TypeStringList && t != TypeServiceTable && t != TypePodSelectors
 }
 
 // IsNumeric reports whether answers of t are numbers, which a value rule reads and a minimum bounds.
@@ -659,6 +672,43 @@ func numberValue(v any) (float64, bool) {
 		return n, true
 	}
 	return 0, false
+}
+
+// Keys of a podSelectors entry.
+const (
+	PodSelectorNamespace = "namespace"
+	PodSelectorLabels    = "podLabels"
+)
+
+// checkPodSelectors accepts a list of {namespace, podLabels} peers, each naming a namespace and at least one label.
+func checkPodSelectors(v any) error {
+	list, ok := v.([]any)
+	if !ok {
+		return fmt.Errorf("must be a list of {%s, %s} mappings", PodSelectorNamespace, PodSelectorLabels)
+	}
+	if len(list) > maxStringListItems {
+		return fmt.Errorf("must list at most %d entries", maxStringListItems)
+	}
+	for i, e := range list {
+		m, ok := e.(map[string]any)
+		if !ok || len(m) != 2 {
+			return fmt.Errorf("[%d] must be a mapping with exactly %s and %s", i, PodSelectorNamespace, PodSelectorLabels)
+		}
+		if ns, ok := m[PodSelectorNamespace].(string); !ok || !namespaceName.MatchString(ns) {
+			return fmt.Errorf("[%d].%s must be a namespace name: lower-case letters, digits and '-'", i, PodSelectorNamespace)
+		}
+		labels, ok := m[PodSelectorLabels].(map[string]any)
+		if !ok || len(labels) == 0 {
+			return fmt.Errorf("[%d].%s must map at least one label to its value", i, PodSelectorLabels)
+		}
+		for k, lv := range labels {
+			s, ok := lv.(string)
+			if !labelKey.MatchString(k) || !ok || len(s) > maxLabelValueLength || !labelValue.MatchString(s) {
+				return fmt.Errorf("[%d].%s holds a label that is not a valid Kubernetes label key and value", i, PodSelectorLabels)
+			}
+		}
+	}
+	return nil
 }
 
 // checkStringList accepts what yaml.v3 and encoding/json decode a list of strings to: []any of non-empty strings.

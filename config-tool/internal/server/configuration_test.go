@@ -319,6 +319,49 @@ func TestConfigurationAnswersSurviveSaveAndOpen(t *testing.T) {
 	}
 }
 
+// TestConfigurationQuestionsTrustAnchor pins that trust-anchor pages carry the catalogue's title, summary and docs,
+// which its bundle does not declare, and the bodies' questions.
+func TestConfigurationQuestionsTrustAnchor(t *testing.T) {
+	ps := newProfileSession(t)
+	resp, raw := do(t, ps.srv, request{path: configurationPath(trustAnchorChart, ""), cookie: ps.cookie})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d: %s", resp.StatusCode, raw)
+	}
+	type question struct {
+		AnswerID string `json:"answerId"`
+	}
+	var got struct {
+		Features []struct {
+			Feature, Title, Summary, Docs string
+			Questions                     []question
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"ta.registry": "ta.registry.fullnameOverride", "ta.onboarding": "",
+		"consent.authority": "consent.authority.holderDid", "obs.metrics": "obs.metrics.scrapers",
+	}
+	ids := []string{}
+	for _, f := range got.Features {
+		ids = append(ids, f.Feature)
+		if f.Title == "" || f.Summary == "" || f.Docs == "" {
+			t.Errorf("%s = %q / %q / %q, want the catalogue's title, summary and docs", f.Feature, f.Title, f.Summary, f.Docs)
+		}
+		answer, ok := want[f.Feature]
+		if !ok {
+			t.Errorf("unexpected feature %s", f.Feature)
+		}
+		if answer != "" && !slices.ContainsFunc(f.Questions, func(q question) bool { return q.AnswerID == answer }) {
+			t.Errorf("%s has no question %s", f.Feature, answer)
+		}
+	}
+	if len(ids) != len(want) {
+		t.Errorf("features = %v, want %d", ids, len(want))
+	}
+}
+
 // TestConfigurationTrustAnchorBodies pins that a trust-anchor target reads its feature bodies from its own bundle
 // (ADR 0048): the Operator's toggles render their switches and every on feature gets a Stage 6 page.
 func TestConfigurationTrustAnchorBodies(t *testing.T) {

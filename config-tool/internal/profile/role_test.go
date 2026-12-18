@@ -19,8 +19,8 @@ const (
 	roleGoldenFile = "testdata/role.dscprofile.yaml"
 	// shippedTAVersion, shippedTARevision and shippedDSCRevision identify the shipped bundles.
 	shippedTAVersion   = "1.3.6"
-	shippedTARevision  = 7
-	shippedDSCRevision = 43
+	shippedTARevision  = 8
+	shippedDSCRevision = 44
 )
 
 // Feature ids of the shipped catalogue, grouped as the role guide's component matrix (doc/deployment-integration/roles/README.md).
@@ -83,7 +83,7 @@ func TestApplyPresetRoles(t *testing.T) {
 		{model.RoleConsumer, features(identityCore, concat(identityExtra, dspFeatures, obsFeatures))},
 		{model.RoleProvider, providerFeatures},
 		{model.RoleConsumerProvider, providerFeatures},
-		{model.RoleOperator, features([]string{"ta.registry"}, []string{"consent.authority", "ta.onboarding"})},
+		{model.RoleOperator, features([]string{"ta.registry"}, []string{"consent.authority", "obs.metrics", "ta.onboarding"})},
 		{model.RoleCustom, features(nil, concat(identityCore, identityExtra, accessFeatures, []string{"data.scorpio"}, providerOptions, dspFeatures, obsFeatures))},
 	}
 	shipped := shippedBundles(t)
