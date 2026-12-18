@@ -33,6 +33,16 @@ Write down the decisions, then give every finding a layer. Ship no new behaviour
     paths in TECH_STACK.md and ADR 0019. v4 has no `ClientOnly` field; client-only means
     `DryRunStrategy = action.DryRunClient`.
   - **No network for L3.** L3 is client-only. It never downloads subcharts, and missing ones produce a warning finding.
+  - **Schema checks stay out of L3's render.** `action.Install` validates the coalesced values against every chart's
+    `values.schema.json` before rendering and aborts on the first failure ("values don't meet the specifications of
+    the schema(s)"). If that stayed on, any L1 error would hide every template error, and the umbrella schema error
+    would come back twice, once from L1 with attribution and once from L3 without template or line. So the render
+    sets `SkipSchemaValidation = true`. The umbrella's schema is L1's job. Subchart schemas, which L1 cannot see
+    because its embedded copy is the umbrella schema only, are checked in a separate pass in `helmrender`. For each
+    `chart.Dependencies()` entry, Helm's `util.ValidateAgainstSchema(sub, coalesced[<key>])` runs on the subchart's
+    coalesced values. A failure becomes one `subchart-schema` error per subchart with `layer: schema`, field
+    `overrides.<key>` and stage `review`. The pass runs whether or not the render succeeds, and the render runs
+    whether or not the pass finds anything.
   - **Chart resolution.** The ticket's acceptance and FEATURE_MODEL.md#validation-rules say L3 renders against the
     pinned chart version, the bundle's. Two sources:
     - *CI (the acceptance check):* the `trial-render` job runs `helm pull` on the published charts at the bundle
@@ -124,8 +134,11 @@ neither Epic 8 (secrets) nor L4 (in-cluster DNS) owns. Hostname uniqueness (`hos
   - Call `action.CheckDependencies`. Missing subcharts produce one warning, `render-dependencies-missing`, that names
     them and says to run `helm dependency build`, and the render is skipped. Never use `downloader.Manager`.
   - A `Chart.yaml` version that differs from `BundleVersion` produces a warning, `render-chart-version`.
+  - Subchart schema pass (ADR 0049): coalesce the values with Helm's `util.CoalesceValues`, then call
+    `util.ValidateAgainstSchema` per dependency on its own key. Each failure becomes one `subchart-schema` finding
+    (`layer: schema`). The umbrella's own schema is never checked here; that is L1.
   - Render through `action.NewInstall(&action.Configuration{})` with `DryRunStrategy = action.DryRunClient`,
-    `Replace` and `IncludeCRDs` (`RunWithContext`, so the caller's timeout applies). Use a named constant for the Kubernetes version, and take release and namespace from the Target.
+    `SkipSchemaValidation = true`, `Replace` and `IncludeCRDs` (`RunWithContext`, so the caller's timeout applies). Use a named constant for the Kubernetes version, and take release and namespace from the Target.
   - Turn a render error into an error finding `render-failed` with `Template` and `Line`. Parse Helm's
     text/template forms with one documented regexp table: `template: <chart>/templates/<f>:<line>:<col>`,
     `execution error at (<chart>/templates/<f>:<line>:<col>)`, `parse error at (<f>:<line>)` and
@@ -134,9 +147,12 @@ neither Epic 8 (secrets) nor L4 (in-cluster DNS) owns. Hostname uniqueness (`hos
 - **Tests** (`internal/helmrender`, network-free): fixture charts without dependencies under `testdata/`. Cover a chart
   that renders cleanly; a `fail` on a value, which reports template and line; a template parse error; a malformed
   manifest; a `Chart.yaml` declaring a dependency that is not vendored, which gives the warning and no error; a version
-  mismatch; and `Locate` from a nested directory and from a directory with no chart.
+  mismatch; and `Locate` from a nested directory and from a directory with no chart. Schema cases: an umbrella with a
+  `values.schema.json` gets a value that breaks it plus a template `fail`, and L3 returns only the `render-failed`
+  finding, with no schema finding (L1 owns that). A vendored, unpacked subchart under the fixture's `charts/` with
+  its own schema gets a wrong value, and L3 returns one `subchart-schema` finding while the templates still render.
 
-### Step 5: Core gate and the layered `POST /api/validate`
+### Step 5: Core gate and `POST /api/validate/layers`
 - New core package `internal/gate`: `Validate(ctx, Input) Result`.
   - `Input` holds the bundle, catalogue, profile, `render.Tree`, `overrides.Layer`, `ownership.Env`, and the chart
     directory (may be empty).
@@ -157,7 +173,10 @@ neither Epic 8 (secrets) nor L4 (in-cluster DNS) owns. Hostname uniqueness (`hos
   `errBlockingFindings` and a warning does not. The printed line gains the layer and, for L3, `template:line`.
 - **Tests:**
   - `internal/gate` (table-driven): an L1 error does not hide L2 findings; an error blocks; a warning only does not
-    block; with no chart directory L3 is skipped with an info finding; a compose failure still runs L2.
+    block; with no chart directory L3 is skipped with an info finding; a compose failure still runs L2. With an
+    L1 type error and a template `fail` at the same time (fixture chart from step 4), the schema finding
+    (`layer: schema`) and the `render-failed` finding (`layer: render`, with template and line) both come back, each
+    exactly once.
   - `internal/server`: `/api/validate/layers` returns the layered result and a bad body gives 4xx;
     `/api/validate` is unchanged, including a JSON body without a `Content-Type` header, which it still treats
     as raw YAML.
@@ -222,6 +241,7 @@ neither Epic 8 (secrets) nor L4 (in-cluster DNS) owns. Hostname uniqueness (`hos
     authoritative local run.
   - `doc/config-tool/TECH_STACK.md`: v4 import paths in the libraries table (per ADR 0049) and
     `POST /api/validate/layers` in the architecture diagram.
-  - `AGENTS.md`: flip US-6.1 to shipped, and name Helm v4, `POST /api/validate/layers` and the pinned chart in CI.
+  - `AGENTS.md`: flip US-6.1 to shipped, and name Helm v4 (`DryRunClient`, `SkipSchemaValidation` plus the
+    `subchart-schema` pass), `POST /api/validate/layers` (with `/api/validate` unchanged) and the pinned chart in CI.
   - Update the `doc/README.md` doctoc if headings change, and run `.github/scripts/check-links.sh`.
 - **Acceptance:** `make test`, `make lint`, `make ui` and the link check pass.
