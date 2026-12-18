@@ -88,9 +88,15 @@ Trace a schema error back to the answer that produced it.
     second lookup.
   - **Hand-set, loaded, pinned or `const` leaf.** Keep `overrides.<path>` with stage `review`.
 - Update the callers: `internal/server/render.go`, `internal/server/overrides.go` and `renderOutput` in `internal/cli/cli.go`.
-- **Tests** (table-driven, `internal/overrides`): a wrong-typed owned leaf names `answers.<id>` and its stage. Use an
-  integer key fed by a `copy` target whose answer is a string, for example `dsp.edc.replicas`. A wrong-typed
-  infrastructure answer names the `infrastructure` stage. A wrong-typed hand key keeps `overrides.<path>`/`review`.
+- **Tests** (table-driven, `internal/overrides`): the key must lie under a typed part of the umbrella schema, not
+  under an open subchart key (`fdsc-edc`, `keycloak`, ... are `additionalProperties: true` with no `properties`, so
+  L1 never type-checks below them). The answers are typed questions, so build the `render.Tree` directly with a
+  wrongly typed leaf and its provenance instead of going through profile validation, which would reject the answer.
+  - A wrong-typed owned leaf names `answers.<id>` and its stage: a string at `identityhub.replicaCount`
+    (schema `integer`), owned by `dsp.edc.identityhubReplicas` → `configuration`.
+  - A wrong-typed infrastructure leaf names the `infrastructure` stage: an integer at
+    `certManagerResources.ingressClass` (schema `string`), owned by `infra.certManager.ingressClass`.
+  - A wrong-typed hand key keeps `overrides.<path>`/`review`.
   `Tree.Owner` gets its own table: one leaf, a mapping whose leaves share one answer (attributed), a mapping with two
   answers, a mapping mixing an owned and a hand-set leaf, a pinned leaf, and an empty mapping (all fall back).
   The bundle-mismatch warning (ADR 0047 §7) still applies.
