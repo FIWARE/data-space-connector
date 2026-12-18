@@ -1572,7 +1572,7 @@ embedded into the binary. Its directory name and `version` must be strict `MAJOR
 semver, checked and ordered with Helm's own library (`Masterminds/semver`). `GET /api/model`
 groups the versions by the bundle's `chart`, and the Target stage offers only the selected chart's.
 Per chart, the highest release is the default; a pre-release becomes the default only when that
-chart has no release bundled. The layout holds one bundle per version, and `model.Load` refuses two
+chart has no release bundled. The layout holds one bundle per version, and `model.Versions` refuses two
 charts sharing a version: [chart detection](#loading-a-valuesyaml) resolves a header's version across
 all charts, so a shared version would pick one silently.
 

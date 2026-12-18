@@ -41,7 +41,7 @@ A role of chart C may offer a catalogue feature of another chart only when C's L
 
 Bundle versions are the chart versions a bundle serves, not the chart at HEAD (`10.16.0` serves chart 10.24.6, `1.3.6`
 serves 1.5.6), so a change bumps `revision`. The two numbers differ, so the one-directory-per-version layout stays.
-`model.Load` refuses two charts sharing a bundle version, because load relies on it:
+`model.Versions` refuses two charts sharing a bundle version, because load relies on it:
 
 1. the header's chart version, resolved across the bundles of all charts;
 2. otherwise `load.DetectChart`: the chart whose `topLevelKeys`, counting only keys no other chart declares, the file
@@ -101,7 +101,7 @@ lints every values file the repo installs the chart with. `make chart-sync` copi
 - `internal/render/trustanchor_test.go` reproduces `k3s/trust-anchor.yaml` and
   `k3s/consent-trust-anchor-components.yaml`, with an exclusion table for the k3s-only leaves; a broken target path
   fails it.
-- A third chart needs a bundle version no other chart uses; `model.Load` fails otherwise.
+- A third chart needs a bundle version no other chart uses; `model.Versions` fails otherwise.
 - The trust-anchor chart now refuses unknown own keys that Helm used to ignore.
 - Proxy, replica and security-context leaves of the consent components stay outside the model.
 
