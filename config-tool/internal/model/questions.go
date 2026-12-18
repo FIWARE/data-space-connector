@@ -73,6 +73,18 @@ type FeatureQuestion struct {
 	// Renders are the chart keys the answer is copied to, each under one of the feature's keys; a recognize rule
 	// reads the first back, except for a stringList.
 	Renders []string `yaml:"renders"`
+	// Targets are further leaves the answer writes, compiled like a foundation's targets (fn, requires, list indices,
+	// elements), each under one of the feature's keys. Load never reads them back; a recognize rule does.
+	Targets []Target `yaml:"targets"`
+}
+
+// Paths are the paths q writes: its renders, then its targets' paths (a list itself for an element target).
+func (q FeatureQuestion) Paths() []string {
+	out := slices.Clone(q.Renders)
+	for _, t := range q.Targets {
+		out = append(out, t.Path)
+	}
+	return out
 }
 
 // QuestionID is the answer id of question of feature.
@@ -161,7 +173,7 @@ func compileQuestions(b *Bundle) error {
 }
 
 // compileFeatureQuestion compiles q of feature, whose parsed keys are keys, into a foundation of stage configuration
-// with one copy target per render path; its only default is the one inheritsFrom derives.
+// with one copy target per render path, then its targets; its only default is the one inheritsFrom derives.
 func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQuestion, topLevelKeys []string) (CompiledFoundation, error) {
 	if q.Label == "" {
 		return CompiledFoundation{}, fmt.Errorf("label is missing")
@@ -177,11 +189,11 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 		return CompiledFoundation{}, err
 	}
 	if t == TypeServiceTable {
-		if len(q.Renders) > 0 || q.Default != nil || q.InheritsFrom != "" {
-			return CompiledFoundation{}, fmt.Errorf("a %s takes no renders, default or inheritsFrom; protectedServices renders it", q.Type)
+		if len(q.Renders) > 0 || len(q.Targets) > 0 || q.Default != nil || q.InheritsFrom != "" {
+			return CompiledFoundation{}, fmt.Errorf("a %s takes no renders, targets, default or inheritsFrom; protectedServices renders it", q.Type)
 		}
-	} else if len(q.Renders) == 0 {
-		return CompiledFoundation{}, fmt.Errorf("renders is missing")
+	} else if len(q.Renders) == 0 && len(q.Targets) == 0 {
+		return CompiledFoundation{}, fmt.Errorf("renders and targets are missing")
 	}
 	id := QuestionID(feature, q.ID)
 	if err := checkID(id); err != nil {
@@ -206,6 +218,17 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 		ct, err := compileTarget(id, Target{Path: r, Fn: FnCopy, Args: []any{"{{ ." + id + " }}"}}, nil, topLevelKeys)
 		if err != nil {
 			return CompiledFoundation{}, fmt.Errorf("renders[%d]: %w", i, err)
+		}
+		ct.Features = c.Features
+		c.Targets = append(c.Targets, ct)
+	}
+	for i, t := range q.Targets {
+		ct, err := compileTarget(id, t, nil, topLevelKeys)
+		switch {
+		case err != nil:
+			return CompiledFoundation{}, fmt.Errorf("targets[%d]: %w", i, err)
+		case !slices.ContainsFunc(keys, func(k roundtrip.Path) bool { return slices.Equal(ct.Path, k) || isUnder(ct.Path, k) }):
+			return CompiledFoundation{}, fmt.Errorf("targets[%d]: %q is under none of the feature's keys", i, t.Path)
 		}
 		ct.Features = c.Features
 		c.Targets = append(c.Targets, ct)
