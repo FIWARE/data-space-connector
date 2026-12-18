@@ -120,6 +120,16 @@ var SubchartOnlyKeys = []SubchartOnlyKey{
 	{Chart: "trust-anchor", Path: "trusted-issuers-list.deployment.resources", Subchart: "trusted-issuers-list", Version: "0.20.1"},
 	{Chart: "trust-anchor", Path: "consent-manager.deployment.resources", Subchart: "dsc-consent-manager", Version: "0.1.1"},
 	{Chart: "trust-anchor", Path: "consent-facade.deployment.resources", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.deployment.additionalVolumes", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.deployment.additionalVolumeMounts", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.ingress", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.oid4vp", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.tmForum", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.truststore", Subchart: "consent-facade", Version: "0.2.4"},
+	{Chart: "trust-anchor", Path: "consent-facade.selfUrl", Subchart: "consent-facade", Version: "0.2.4", Default: ""},
+	{Chart: "trust-anchor", Path: "consent-manager.config.consentManagerUrl", Subchart: "dsc-consent-manager", Version: "0.1.1", Default: ""},
+	{Chart: "trust-anchor", Path: "consent-manager.identityProviders", Subchart: "dsc-consent-manager", Version: "0.1.1"},
+	{Chart: "trust-anchor", Path: "consent-manager.serviceMonitor", Subchart: "dsc-consent-manager", Version: "0.1.1"},
 }
 
 // IsCondition reports whether path is one of the chart's dependency conditions, which Helm reads as on while unset.

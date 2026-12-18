@@ -21,6 +21,7 @@ const (
 	taIssuer     = "letsencrypt"
 	taTIRIngress = "trusted-issuers-list.ingress.tir."
 	taTILIngress = "trusted-issuers-list.ingress.til."
+	taFacadeIngr = "consent-facade.ingress."
 )
 
 // taManaged is the switch the release probe reads, so a mode that writes it keeps the scan in step with the bundle.
@@ -95,7 +96,7 @@ func TestTrustAnchorPostgresModeKeySets(t *testing.T) {
 	}
 }
 
-// TestTrustAnchorCertManagerModes pins that cluster annotates both public hosts with the issuer and external names
+// TestTrustAnchorCertManagerModes pins that cluster annotates the three public hosts with the issuer and external names
 // their TLS Secrets, both only once the hosts render; the chart has no cert-manager subchart, so there is no bundled
 // mode.
 func TestTrustAnchorCertManagerModes(t *testing.T) {
@@ -116,9 +117,11 @@ func TestTrustAnchorCertManagerModes(t *testing.T) {
 	}{
 		{"cluster, no domain", nil, model.ModeCluster, map[string]any{"issuer": taIssuer}, map[string]any{}},
 		{"cluster", withDomain, model.ModeCluster, map[string]any{"issuer": taIssuer},
-			map[string]any{taTIRIngress + issuerKey: taIssuer, taTILIngress + issuerKey: taIssuer}},
-		{"external", withDomain, model.ModeExternal, map[string]any{"secret.tir": "tir" + externalSecretSuffix, "secret.til": "til" + externalSecretSuffix},
-			map[string]any{taTIRIngress + secretNameKey: "tir" + externalSecretSuffix, taTILIngress + secretNameKey: "til" + externalSecretSuffix}},
+			map[string]any{taTIRIngress + issuerKey: taIssuer, taTILIngress + issuerKey: taIssuer, taFacadeIngr + issuerKey: taIssuer}},
+		{"external", withDomain, model.ModeExternal, map[string]any{"secret.tir": "tir" + externalSecretSuffix,
+			"secret.til": "til" + externalSecretSuffix, "secret.consentFacade": "facade" + externalSecretSuffix},
+			map[string]any{taTIRIngress + secretNameKey: "tir" + externalSecretSuffix, taTILIngress + secretNameKey: "til" + externalSecretSuffix,
+				taFacadeIngr + secretNameKey: "facade" + externalSecretSuffix}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

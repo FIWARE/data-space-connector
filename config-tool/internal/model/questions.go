@@ -24,6 +24,10 @@ const (
 	QuestionSecretRef QuestionType = "secretRef"
 	// QuestionServiceTable is the protected-services table (ADR 0046); the protectedServices section renders it.
 	QuestionServiceTable QuestionType = "serviceTable"
+	// QuestionDID is a DID, checked like the did foundation type.
+	QuestionDID QuestionType = "did"
+	// QuestionPodSelectors lists NetworkPolicy peers, each a namespace and pod labels.
+	QuestionPodSelectors QuestionType = "podSelectors"
 )
 
 // questionTypes maps each question type onto the foundation type its answer is checked and rendered as.
@@ -37,6 +41,8 @@ var questionTypes = map[QuestionType]FoundationType{
 	QuestionStringList:   TypeStringList,
 	QuestionSecretRef:    TypeSecretName,
 	QuestionServiceTable: TypeServiceTable,
+	QuestionDID:          TypeDID,
+	QuestionPodSelectors: TypePodSelectors,
 }
 
 // inheritingQuestionTypes are the question types inheritsFrom is allowed on: a derived default is a string template.
@@ -345,7 +351,7 @@ func checkQuestionAnswerID(id string, fs []CompiledFoundation, rules []CompiledR
 }
 
 // checkQuestionRules requires exactly one recognize rule at a scalar question's first render path and none for a
-// stringList or serviceTable, which a single leaf cannot answer; checkRecognizedFoundations then checks its stage and kind.
+// stringList, serviceTable or podSelectors, which a single leaf cannot answer; checkRecognizedFoundations then checks its stage and kind.
 func checkQuestionRules(f CompiledFoundation, rules []CompiledRule) error {
 	var hits []int
 	for i, r := range rules {
@@ -353,7 +359,7 @@ func checkQuestionRules(f CompiledFoundation, rules []CompiledRule) error {
 			hits = append(hits, i)
 		}
 	}
-	if f.Type == TypeStringList || f.Type == TypeServiceTable {
+	if f.Type == TypeStringList || f.Type == TypeServiceTable || f.Type == TypePodSelectors {
 		if len(hits) > 0 {
 			return fmt.Errorf("recognize[%d] answers it, but a %s is not back-derived", hits[0], f.Type)
 		}

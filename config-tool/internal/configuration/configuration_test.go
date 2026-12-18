@@ -345,29 +345,65 @@ func TestPagesWithoutRole(t *testing.T) {
 	}
 }
 
-// TestPagesTrustAnchor: a trust-anchor profile gets pages for trust-anchor features only, without questions.
+// TestPagesTrustAnchor: an Operator gets pages for trust-anchor features only, in graph order, and the consent
+// authority's required questions decide its status.
 func TestPagesTrustAnchor(t *testing.T) {
+	const (
+		registry  = "ta.registry"
+		onboard   = "ta.onboarding"
+		authority = "consent.authority"
+		metrics   = "obs.metrics"
+		holder    = "did:web:dataspace-authority.org"
+	)
 	bs := shipped(t)
-	p := preset(t, bs, roleOperator, nil)
-	if p.Target.Chart != taChart {
-		t.Fatalf("role %s targets %s, want %s", roleOperator, p.Target.Chart, taChart)
+	required := map[string]any{
+		authority + ".issuer":       "https://verifier.example.org",
+		authority + ".discoveryUrl": "https://verifier.example.org/.well-known/openid-configuration",
+		authority + ".holderDid":    holder,
 	}
-	cat, err := p.FeatureCatalogue(bs)
-	if err != nil {
-		t.Fatal(err)
+	all := map[string]bool{onboard: true, authority: true, metrics: true}
+	tests := []struct {
+		name    string
+		set     map[string]bool
+		answers map[string]any
+		want    map[string]Status
+		order   []string
+	}{
+		{name: "the preset", want: map[string]Status{registry: StatusDefaults}, order: []string{registry}},
+		{name: "every feature, nothing answered", set: all,
+			want: map[string]Status{registry: StatusDefaults, onboard: StatusDefaults, authority: StatusIncomplete,
+				metrics: StatusDefaults},
+			order: []string{authority, registry, onboard, metrics}},
+		{name: "every feature, required answered", set: all, answers: required,
+			want: map[string]Status{registry: StatusDefaults, onboard: StatusDefaults, authority: StatusConfigured,
+				metrics: StatusDefaults},
+			order: []string{authority, registry, onboard, metrics}},
 	}
-	pages := pagesOf(t, bs, p, Loaded{}, nil)
-	if len(pages) == 0 {
-		t.Fatal("no pages")
-	}
-	for _, pg := range pages {
-		i := slices.IndexFunc(cat.Features, func(f model.Feature) bool { return f.ID == pg.Feature })
-		if i < 0 || cat.Features[i].Chart != taChart {
-			t.Errorf("page %s is not a %s feature", pg.Feature, taChart)
-		}
-		if len(pg.Questions) > 0 || pg.Status != StatusDefaults {
-			t.Errorf("page %s = %+v, want no questions and %s", pg.Feature, pg, StatusDefaults)
-		}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := preset(t, bs, roleOperator, tc.set)
+			if p.Target.Chart != taChart {
+				t.Fatalf("role %s targets %s, want %s", roleOperator, p.Target.Chart, taChart)
+			}
+			p.Answers = tc.answers
+			cat, err := p.FeatureCatalogue(bs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pages := pagesOf(t, bs, p, Loaded{}, nil)
+			for _, pg := range pages {
+				i := slices.IndexFunc(cat.Features, func(f model.Feature) bool { return f.ID == pg.Feature })
+				if i < 0 || cat.Features[i].Chart != taChart {
+					t.Errorf("page %s is not a %s feature", pg.Feature, taChart)
+				}
+				if pg.Status != tc.want[pg.Feature] {
+					t.Errorf("page %s status = %s, want %s (missing %v)", pg.Feature, pg.Status, tc.want[pg.Feature], pg.Missing)
+				}
+			}
+			if got := features(pages); !slices.Equal(got, tc.order) {
+				t.Errorf("pages = %v, want %v", got, tc.order)
+			}
+		})
 	}
 }
 

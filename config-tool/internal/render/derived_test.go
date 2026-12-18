@@ -20,13 +20,15 @@ import (
 const (
 	hostPrefix = "host."
 	// domainRef is how a host's default names domain.base.
-	domainRef      = "{{ .domain.base }}"
-	pinnedHost     = "pinned.acme.com"
-	hostKeycloakID = "host.keycloak"
-	trustAnchor    = "trust-anchor"
-	trustAnchorVer = "1.3.6"
-	hostTIR        = "host.tir"
-	hostTIL        = "host.til"
+	domainRef          = "{{ .domain.base }}"
+	pinnedHost         = "pinned.acme.com"
+	hostKeycloakID     = "host.keycloak"
+	trustAnchor        = "trust-anchor"
+	trustAnchorVer     = "1.3.6"
+	hostTIR            = "host.tir"
+	hostTIL            = "host.til"
+	hostConsentManager = "host.consentManager"
+	hostConsentFacade  = "host.consentFacade"
 	// onboardingFeature gates hostTIL: the TIL management ingress serves only onboarding.
 	onboardingFeature = "ta.onboarding"
 	verifierIngress   = "decentralizedIam.vcAuthentication.vcverifier.ingress"
@@ -190,7 +192,9 @@ func TestDerivedDiff(t *testing.T) {
 		{name: "the trust anchor re-derives its hosts", bundle: trust,
 			prev: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: referenceDomain, hostTIL: pinnedHost}),
 			next: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: otherDomain, hostTIL: pinnedHost}),
-			want: AnswerDiff{Rederived: []DerivedChange{{ID: hostTIR, Before: "tir." + referenceDomain, After: "tir." + otherDomain}},
+			want: AnswerDiff{Rederived: []DerivedChange{{ID: hostTIR, Before: "tir." + referenceDomain, After: "tir." + otherDomain},
+				{ID: hostConsentManager, Before: "consent-manager." + referenceDomain, After: "consent-manager." + otherDomain},
+				{ID: hostConsentFacade, Before: "consent-facade." + referenceDomain, After: "consent-facade." + otherDomain}},
 				Pinned: []PinnedAnswer{{ID: hostTIL, Kept: pinnedHost, Before: "til." + referenceDomain, After: "til." + otherDomain}}}},
 		{name: "a prev on another version is no baseline", bundle: b,
 			prev: onModel(providerChart, trustAnchorVer, map[string]any{domainBase: referenceDomain}),
@@ -427,8 +431,8 @@ func TestTrustAnchorLoadFollowsDomain(t *testing.T) {
 		wantPinned []PinnedAnswer
 		rederived  []string
 	}{
-		{name: "as generated", tilHost: loadedTIL, wantPinned: []PinnedAnswer{}, rederived: []string{hostTIR, hostTIL}},
-		{name: "a hand-edited TIL host", tilHost: handTIL, rederived: []string{hostTIR},
+		{name: "as generated", tilHost: loadedTIL, wantPinned: []PinnedAnswer{}, rederived: []string{hostTIR, hostTIL, hostConsentManager, hostConsentFacade}},
+		{name: "a hand-edited TIL host", tilHost: handTIL, rederived: []string{hostTIR, hostConsentManager, hostConsentFacade},
 			wantPinned: []PinnedAnswer{{ID: hostTIL, Kept: handTIL, Before: loadedTIL, After: "til." + otherDomain}}},
 	}
 	for _, tc := range tests {

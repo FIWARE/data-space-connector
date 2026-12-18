@@ -130,11 +130,11 @@ func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*Cha
 			paths = append(paths, r.Path)
 		}
 		for _, q := range f.Questions {
-			paths = append(paths, q.Renders...)
+			paths = append(paths, q.Paths()...)
 		}
 		for _, p := range paths {
 			if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool {
-				return s.Chart == f.Chart && s.Path == p
+				return s.Chart == f.Chart && (p == s.Path || strings.HasPrefix(p, s.Path+"."))
 			}) {
 				continue
 			}
