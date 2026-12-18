@@ -19,7 +19,7 @@ const (
 	roleGoldenFile = "testdata/role.dscprofile.yaml"
 	// shippedTAVersion, shippedTARevision and shippedDSCRevision identify the shipped bundles.
 	shippedTAVersion   = "1.3.6"
-	shippedTARevision  = 5
+	shippedTARevision  = 6
 	shippedDSCRevision = 43
 )
 
@@ -445,7 +445,7 @@ const (
 	answerUnknown     = "no.rule"
 )
 
-// Recognize rules answerBundles adds, because the shipped bundles have none of stage target or foundations.
+// Recognize rules answerBundles adds, so that a chart switch meets answers of the target, foundations and configuration stages.
 const (
 	dscAnswerRules = `  - {path: fullnameOverride, answer: target.releaseLabel, stage: target, kind: value}
   - {path: nameOverride, answer: foundations.organization, stage: foundations, kind: value}
@@ -470,14 +470,15 @@ func answerBundles(t *testing.T) []model.Bundle {
 		return string(b)
 	}
 	dsc, ta := read(latest+"/bundle.yaml"), read(shippedTAVersion+"/bundle.yaml")
-	if !strings.Contains(dsc, recognizeKey) || strings.Contains(ta, recognizeKey) ||
+	if !strings.Contains(dsc, recognizeKey) || !strings.Contains(ta, recognizeKey) ||
 		strings.Count(dsc, foundationsKey) != 1 || strings.Count(ta, foundationsKey) != 1 {
-		t.Fatal("shipped bundles changed shape: want recognize rules in the DSC bundle only and foundations in both")
+		t.Fatal("shipped bundles changed shape: want recognize rules and foundations in both")
 	}
 	dsc = strings.Replace(dsc, recognizeKey, recognizeKey+dscAnswerRules, 1)
+	ta = strings.Replace(ta, recognizeKey, recognizeKey+taAnswerRules, 1)
 	fsys := fstest.MapFS{
 		latest + "/bundle.yaml":           {Data: []byte(strings.Replace(dsc, foundationsKey, foundationsKey+answerFoundation, 1))},
-		shippedTAVersion + "/bundle.yaml": {Data: []byte(strings.Replace(ta, foundationsKey, foundationsKey+answerFoundation, 1) + recognizeKey + taAnswerRules)},
+		shippedTAVersion + "/bundle.yaml": {Data: []byte(strings.Replace(ta, foundationsKey, foundationsKey+answerFoundation, 1))},
 	}
 	b, err := model.Versions(fsys)
 	if err != nil {

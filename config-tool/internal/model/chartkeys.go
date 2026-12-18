@@ -115,7 +115,11 @@ var SubchartOnlyKeys = []SubchartOnlyKey{
 		Subchart: "odrl-authorization (in decentralized-iam 2.1.30)", Version: "2.4.4", Default: true},
 	{Chart: "data-space-connector", Path: "decentralizedIam.vcAuthentication.vcverifier.registration.enabled",
 		Subchart: "vcverifier (in decentralized-iam 3.0.0)", Version: "4.17.2", Default: false},
-	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.til", Subchart: "trusted-issuers-list", Version: "0.19.2"},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.til", Subchart: "trusted-issuers-list", Version: "0.20.1"},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.ingress.tir", Subchart: "trusted-issuers-list", Version: "0.20.1"},
+	{Chart: "trust-anchor", Path: "trusted-issuers-list.deployment.resources", Subchart: "trusted-issuers-list", Version: "0.20.1"},
+	{Chart: "trust-anchor", Path: "consent-manager.deployment.resources", Subchart: "dsc-consent-manager", Version: "0.1.1"},
+	{Chart: "trust-anchor", Path: "consent-facade.deployment.resources", Subchart: "consent-facade", Version: "0.2.4"},
 }
 
 // IsCondition reports whether path is one of the chart's dependency conditions, which Helm reads as on while unset.

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -19,13 +20,17 @@ import (
 const (
 	hostPrefix = "host."
 	// domainRef is how a host's default names domain.base.
-	domainRef       = "{{ .domain.base }}"
-	pinnedHost      = "pinned.acme.com"
-	hostKeycloakID  = "host.keycloak"
-	trustAnchor     = "trust-anchor"
-	trustAnchorVer  = "1.3.6"
-	verifierIngress = "decentralizedIam.vcAuthentication.vcverifier.ingress"
-	didIngress      = "did.ingress"
+	domainRef      = "{{ .domain.base }}"
+	pinnedHost     = "pinned.acme.com"
+	hostKeycloakID = "host.keycloak"
+	trustAnchor    = "trust-anchor"
+	trustAnchorVer = "1.3.6"
+	hostTIR        = "host.tir"
+	hostTIL        = "host.til"
+	// onboardingFeature gates hostTIL: the TIL management ingress serves only onboarding.
+	onboardingFeature = "ta.onboarding"
+	verifierIngress   = "decentralizedIam.vcAuthentication.vcverifier.ingress"
+	didIngress        = "did.ingress"
 	// The leaves of the certificates US-8.11 owns; a host change must not write them.
 	tlsSegment         = ".tls"
 	annotationsSegment = ".annotations"
@@ -182,6 +187,11 @@ func TestDerivedDiff(t *testing.T) {
 		{name: "a prev on another chart is no baseline", bundle: trust,
 			prev: onProvider(map[string]any{domainBase: referenceDomain, hostKeycloakID: handSSO, hostDIDID: pinnedHost}),
 			next: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: otherDomain}), want: empty},
+		{name: "the trust anchor re-derives its hosts", bundle: trust,
+			prev: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: referenceDomain, hostTIL: pinnedHost}),
+			next: onModel(trustAnchor, trustAnchorVer, map[string]any{domainBase: otherDomain, hostTIL: pinnedHost}),
+			want: AnswerDiff{Rederived: []DerivedChange{{ID: hostTIR, Before: "tir." + referenceDomain, After: "tir." + otherDomain}},
+				Pinned: []PinnedAnswer{{ID: hostTIL, Kept: pinnedHost, Before: "til." + referenceDomain, After: "til." + otherDomain}}}},
 		{name: "a prev on another version is no baseline", bundle: b,
 			prev: onModel(providerChart, trustAnchorVer, map[string]any{domainBase: referenceDomain}),
 			next: onProvider(map[string]any{domainBase: otherDomain}), want: empty},
@@ -361,6 +371,134 @@ func TestDerivedDiffResourceProfile(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("DerivedDiff = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTrustAnchorHosts renders the Operator preset with onboarding on the k3s domain: each host writes its ingress
+// leaves, the hosts and certificate names equal to k3s/trust-anchor.yaml. Without onboarding the TIL host writes nothing.
+func TestTrustAnchorHosts(t *testing.T) {
+	bs := shippedBundles(t)
+	p := presetProfile(t, bs, roleOperator)
+	p.Answers = map[string]any{domainBase: referenceDomain}
+	if got := foundationLeaves(renderRole(t, bs, p, ""), hostTIL); len(got) != 0 {
+		t.Errorf("%s without %s wrote %v", hostTIL, onboardingFeature, got)
+	}
+	tree := renderRole(t, bs, toggled(t, bs, p, map[string]bool{onboardingFeature: true}), "")
+	for _, tt := range []struct{ id, ingress, host string }{
+		{hostTIR, "trusted-issuers-list.ingress.tir", "tir." + referenceDomain},
+		{hostTIL, "trusted-issuers-list.ingress.til", "til." + referenceDomain},
+	} {
+		t.Run(tt.id, func(t *testing.T) {
+			want := map[string]any{
+				tt.ingress + `.annotations."cert-manager.io/common-name"`: tt.host,
+				tt.ingress + `.annotations."cert-manager.io/alt-names"`:   tt.host,
+				tt.ingress + ".hosts[0].host":                             tt.host,
+				tt.ingress + ".tls[0].secretName":                         tt.host + tlsSecretSuffix,
+				tt.ingress + ".tls[0].hosts[0]":                           tt.host,
+			}
+			if got := foundationLeaves(tree, tt.id); !reflect.DeepEqual(got, want) {
+				t.Errorf("leaves of %s = %v, want %v", tt.id, got, want)
+			}
+		})
+	}
+}
+
+// TestTrustAnchorLoadFollowsDomain loads k3s/trust-anchor.yaml as a fresh load seeds it and moves the base domain: a
+// loaded host equal to its derived default is not seeded, so it re-derives; a hand-edited one is seeded and pinned.
+func TestTrustAnchorLoadFollowsDomain(t *testing.T) {
+	const (
+		loadedTIL = "til." + referenceDomain
+		handTIL   = "onboarding.acme.com"
+	)
+	bs, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := bs[slices.IndexFunc(bs, func(b model.Bundle) bool { return b.Chart == trustAnchor && b.Version == trustAnchorVer })]
+	src, err := os.ReadFile(trustAnchorValues)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name       string
+		tilHost    string
+		wantPinned []PinnedAnswer
+		rederived  []string
+	}{
+		{name: "as generated", tilHost: loadedTIL, wantPinned: []PinnedAnswer{}, rederived: []string{hostTIR, hostTIL}},
+		{name: "a hand-edited TIL host", tilHost: handTIL, rederived: []string{hostTIR},
+			wantPinned: []PinnedAnswer{{ID: hostTIL, Kept: handTIL, Before: loadedTIL, After: "til." + otherDomain}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			file := strings.Replace(string(src), "- host: "+loadedTIL, "- host: "+tc.tilHost, 1)
+			root := roundtrip.Path{}
+			loaded, err := load.Load([]byte(file), trustAnchorValues, bs, load.Options{Root: &root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			prev := onModel(trustAnchor, trustAnchorVer, nil)
+			unseeded, err := DerivedAnswers(trust, prev, loaded.Report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prev.Answers = load.SeedAnswers(loaded.Report, nil)
+			for _, id := range unseeded {
+				delete(prev.Answers, id)
+			}
+			if prev.Answers[domainBase] != referenceDomain {
+				t.Fatalf("loaded %s = %v, want %s", domainBase, prev.Answers[domainBase], referenceDomain)
+			}
+			next := onModel(trustAnchor, trustAnchorVer, maps.Clone(prev.Answers))
+			next.Answers[domainBase] = otherDomain
+			diff, err := DerivedDiff(trust, prev, next, model.Bundle{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rederived := []string{}
+			for _, c := range diff.Rederived {
+				rederived = append(rederived, c.ID)
+			}
+			if !slices.Equal(rederived, tc.rederived) || !reflect.DeepEqual(diff.Pinned, tc.wantPinned) {
+				t.Errorf("DerivedDiff = %+v, want re-derived %v and pinned %+v", diff, tc.rederived, tc.wantPinned)
+			}
+		})
+	}
+}
+
+// TestTrustAnchorResources sizes the Operator's components: each is sized only while the feature that deploys it is
+// on, so turning ta.registry off writes no TIL resources next to its disabled switch.
+func TestTrustAnchorResources(t *testing.T) {
+	const (
+		resourcesID   = "resources.profile"
+		tilResources  = "trusted-issuers-list.deployment.resources."
+		consentPrefix = "consent-"
+	)
+	bs := shippedBundles(t)
+	tests := []struct {
+		name          string
+		set           map[string]bool
+		til, consents bool
+	}{
+		{name: "the preset", set: map[string]bool{}, til: true},
+		{name: "registry off", set: map[string]bool{"ta.registry": false}},
+		{name: "consent authority on", set: map[string]bool{"consent.authority": true}, til: true, consents: true},
+		{name: "registry off, consent authority on", set: map[string]bool{"ta.registry": false, "consent.authority": true},
+			consents: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := presetProfile(t, bs, roleOperator)
+			p.Answers = map[string]any{domainBase: referenceDomain, resourcesID: "development"}
+			til, consents := false, false
+			for path := range foundationLeaves(renderRole(t, bs, toggled(t, bs, p, tc.set), ""), resourcesID) {
+				til = til || strings.HasPrefix(path, tilResources)
+				consents = consents || strings.HasPrefix(path, consentPrefix)
+			}
+			if til != tc.til || consents != tc.consents {
+				t.Errorf("TIL sized %t, consent components sized %t; want %t, %t", til, consents, tc.til, tc.consents)
 			}
 		})
 	}

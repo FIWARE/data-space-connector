@@ -169,10 +169,10 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 	var written []profile.WrittenElement
 	if res != nil {
 		report = &res.Report
-		// A file value equal to its inherited value would pin nothing; an unresolvable profile seeds it, and the render reports why.
-		inherited, _ := render.InheritedAnswers(*bundle, p, res.Report)
+		// A file value equal to its derived default would pin nothing; an unresolvable profile seeds it, and the render reports why.
+		derived, _ := render.DerivedAnswers(*bundle, p, res.Report)
 		p.Answers = load.SeedAnswers(res.Report, p.Answers)
-		for _, id := range inherited {
+		for _, id := range derived {
 			delete(p.Answers, id)
 		}
 		var note string

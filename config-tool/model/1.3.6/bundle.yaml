@@ -1,10 +1,10 @@
 # Question-model bundle of the trust-anchor chart 1.3.6. Its roles and the ids, titles and offers of its features come
 # from the data-space-connector bundle (model.RoleCatalogue, ADR 0027); features: holds only the bodies of the catalogue
 # features this chart configures, merged in for a trust-anchor target (ADR 0048). Its foundations carry the answers of
-# a chart switch (ADR 0030) and write no keys yet.
+# a chart switch (ADR 0030) and the public hosts of the trust anchor.
 chart: trust-anchor
 version: 1.3.6
-revision: 5
+revision: 6
 topLevelKeys: [postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
@@ -20,6 +20,14 @@ overrideGuard:
     tokenPeriod, tokenPolicyName, provisionToken, propagateToken, "enable_*", "**.secretKeyRef.**", "**.paths.secret"]
   secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*_PASS", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
   secretEnvMaps: ["**.env", "**.extraEnv"]
+# A loaded ingress host answers its foundation; one equal to its derived default is not seeded, so it re-renders
+# instead of being pinned (ADR 0033). The base domain is read from the TIR's certificate name, the one leaf that
+# holds the derived host and is not already a rule's path.
+recognize:
+  - {path: 'trusted-issuers-list.ingress.tir.annotations."cert-manager.io/common-name"', answer: domain.base,
+     stage: foundations, kind: value, pattern: '^tir\.(.+)$'}
+  - {path: 'trusted-issuers-list.ingress.tir.hosts[0].host', answer: host.tir, stage: foundations, kind: value}
+  - {path: 'trusted-issuers-list.ingress.til.hosts[0].host', answer: host.til, stage: foundations, kind: value}
 features:
   - id: consent.authority
     keys: [consentManagement, consent-manager, consent-facade]
@@ -42,10 +50,110 @@ foundations:
     group: organization
     type: string
     label: Display name
-    help: The organization's name as other participants see it.
+    help: >-
+      The organization's name as other participants see it. The trust-anchor chart has no key for it, so it is
+      kept in the profile only.
   - id: domain.base
     stage: foundations
     type: domain
     label: Base domain
-    help: The public host names of the trust anchor are derived from it.
+    help: Every public host name is derived from it as <component>.<base domain>, unless that host is overridden.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
+  # The TIL chart fixes each ingress's path (/v4/issuers, /issuer), so no target writes one.
+  - id: host.tir
+    stage: foundations
+    type: hostname
+    features: [ta.registry]
+    default: "tir.{{ .domain.base }}"
+    label: Trusted Issuers Registry host
+    help: The read-only registry API that verifiers of the data space query for trusted issuers.
+    doc: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
+    targets:
+      - {path: 'trusted-issuers-list.ingress.tir.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.tir }}"]}
+      - {path: 'trusted-issuers-list.ingress.tir.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.tir }}"]}
+      - {path: 'trusted-issuers-list.ingress.tir.hosts[0].host', fn: copy, args: ["{{ .host.tir }}"]}
+      - {path: 'trusted-issuers-list.ingress.tir.tls[0].secretName', fn: tpl, args: ["{{ .host.tir }}-tls"]}
+      - {path: 'trusted-issuers-list.ingress.tir.tls[0].hosts[0]', fn: copy, args: ["{{ .host.tir }}"]}
+  - id: host.til
+    stage: foundations
+    type: hostname
+    features: [ta.registry, ta.onboarding]
+    default: "til.{{ .domain.base }}"
+    label: Trusted Issuers List host
+    help: The management API of the Trusted Issuers List, through which participants are onboarded.
+    doc: doc/deployment-integration/roles/operator/README.md#trusted-issuers-list-til-management-api
+    targets:
+      - {path: 'trusted-issuers-list.ingress.til.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'trusted-issuers-list.ingress.til.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'trusted-issuers-list.ingress.til.hosts[0].host', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'trusted-issuers-list.ingress.til.tls[0].secretName', fn: tpl, args: ["{{ .host.til }}-tls"]}
+      - {path: 'trusted-issuers-list.ingress.til.tls[0].hosts[0]', fn: copy, args: ["{{ .host.til }}"]}
+  - id: resources.profile
+    stage: foundations
+    group: platform
+    type: choice
+    default: "{{ .target.environment }}"
+    label: Resource profile
+    help: >-
+      The CPU and memory requests and limits of the Java components. It follows the environment chosen on Target
+      unless you pick another.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
+    options:
+      - value: development
+        label: Development
+        note: Small requests that fit a single node, with limits that leave room for the JVM's start-up.
+      - value: production
+        label: Production
+        note: Memory request equal to the limit, so the scheduler reserves what the JVM may take.
+      - value: custom
+        label: Custom
+        note: Leaves the chart's defaults; you size the components yourself.
+# Every ingress whose TLS the tool owns (ADR 0036). The consent-facade's joins with its host in a later step.
+ingresses:
+  - {id: tir, label: Trusted Issuers Registry, path: trusted-issuers-list.ingress.tir, owner: host.tir}
+  - {id: til, label: Trusted Issuers List, path: trusted-issuers-list.ingress.til, owner: host.til}
+resources:
+  answer: resources.profile
+  measuredOn: 1.3.0
+  doc: doc/deployment-integration/roles/PREREQUISITES.md#sizing
+  components:
+    - {id: til, label: Trusted Issuers List, path: trusted-issuers-list.deployment.resources,
+       enabledKeys: {trusted-issuers-list.enabled: true}, features: [ta.registry]}
+    - {id: consentManager, label: consent-manager, path: consent-manager.deployment.resources,
+       enabledKeys: {consent-manager.enabled: false}, chartMemoryLimit: 1Gi, features: [consent.authority]}
+    - {id: consentFacade, label: consent-facade, path: consent-facade.deployment.resources,
+       enabledKeys: {consent-facade.enabled: false}, features: [consent.authority]}
+  # development equals the k3s files: the TIL as in k3s/trust-anchor.yaml, both consent components as in
+  # k3s/consent-trust-anchor-components.yaml. production: the TIL as in the DSC bundle (floor 0.2 GiB, measured on
+  # trust-anchor 1.3.0); the consent components were not measured, so the consent-manager keeps the chart's own 1Gi
+  # limit and 250m CPU request (dsc-consent-manager 0.1.1) and the facade takes the figures of the JVM services of its
+  # size, request = limit.
+  profiles:
+    development:
+      til: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 300m, memory: 512Mi}}
+      consentManager: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+      consentFacade: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+    production:
+      til: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
+      consentManager: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "1", memory: 1Gi}}
+      consentFacade: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
+rules:
+  # As in the DSC bundle: the TIL and the facade charts set no memory limit.
+  - id: java-memory-limit
+    severity: warning
+    stage: foundations
+    field: answers.resources.profile
+    when:
+      - {field: target.environment, equals: production}
+    memoryLimit: {components: [til, consentManager, consentFacade]}
+    message: >-
+      Without a memory limit, the JVM sizes its heap from the node: {{ .components }}.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
+  - id: host-collision
+    severity: error
+    stage: foundations
+    distinct: {prefix: host.}
+    message: >-
+      {{ .first }} and {{ .second }} both resolve to {{ .host }}. The chart routes by host, so one of them stops
+      being reachable. Give one of them another host.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster

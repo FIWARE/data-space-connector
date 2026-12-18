@@ -72,6 +72,10 @@ An unresolved source never counts as equal, so its value is seeded and shows as 
 - `POST /api/profile/open` seeds the restored report and then drops the ids `InheritedAnswers` returns for the opened
   profile.
 
+*Amended by US-5.8 (#144):* the function is now `render.DerivedAnswers` and covers every foundation whose default has
+refs, so a loaded host equal to `<component>.<domain>` is not seeded as a pin either
+([ADR 0033](0033-config-tool-pinned-hosts.md)). ADR 0048 records the change.
+
 ### 7. One pin report replaces `HandSet`
 
 `render.Pins(b, p, tree, cat)` lists every pin in one shape, `{kind, id|path, value, inherited, sources, foundation,
