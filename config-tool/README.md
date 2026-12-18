@@ -189,9 +189,12 @@ The value then lives in the saved `.dscprofile.yaml`, so the CLI sees it too. A 
 it, and a CLI `generate` on it stops at the TIR rule (see [Rules and findings](#rules-and-findings)) until the profile
 is opened and saved once in the GUI.
 
-A seeded value of an [inherited question](#inherited-fields) that equals the value it inherits would pin nothing, so it
-is not seeded ([ADR 0045](../doc/adr/0045-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
-`render.InheritedAnswers` alone decides this. It judges only the answers the seed adds, against the merged answers, so
+A seeded value that equals its derived default pins nothing, so it is not seeded. That covers every foundation whose
+default has refs: a [pinned host](#foundations-stage-3) such as `host.til` = `til.<domain>`, and an
+[inherited question](#inherited-fields) ([ADR 0033](../doc/adr/0033-config-tool-pinned-hosts.md),
+[ADR 0045](../doc/adr/0045-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
+So a loaded file follows a later change of `domain.base`, and only a host that differs from its default stays pinned.
+`render.DerivedAnswers` alone decides this. It judges only the answers the seed adds, against the merged answers, so
 a saved override always survives open. `POST /api/load` marks those report answers `inherited: true`, judged against
 the file's own answers, and the UI skips them on a fresh load only. A root-change re-read seeds every answer not given
 yet. `POST /api/profile/open` drops them after seeding, judged against the opened profile, so `target.*` and `infra.*`
