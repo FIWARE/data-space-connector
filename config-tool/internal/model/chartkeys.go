@@ -157,6 +157,8 @@ var SubchartOnlyKeys = []SubchartOnlyKey{
 		Leaves: []string{"enabled", "caSecret.name"}},
 	{Chart: "trust-anchor", Path: "consent-facade.selfUrl", Subchart: "consent-facade", Version: "0.2.4", Default: ""},
 	{Chart: "trust-anchor", Path: "consent-manager.config.consentManagerUrl", Subchart: "dsc-consent-manager", Version: "0.1.1", Default: ""},
+	{Chart: "trust-anchor", Path: "consent-manager.signingKeys.signingKeyFile", Subchart: "dsc-consent-manager", Version: "0.1.1",
+		Default: "signing-key.jwk"},
 	{Chart: "trust-anchor", Path: "consent-manager.identityProviders", Subchart: "dsc-consent-manager", Version: "0.1.1",
 		Leaves: []string{"primary.issuer", "primary.discoveryUrl", "primary.audience", "primary.claims.userIdentifier",
 			"primary.claims.participantIdentifier", "primary.claims.roles", "primary.roleMapping.user",

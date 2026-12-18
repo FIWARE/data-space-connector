@@ -72,7 +72,7 @@ func featureSecrets(b, cat model.Bundle, p profile.Profile, values any) []Secret
 			if !isTrue(values, fs.NeededWhen) {
 				continue
 			}
-			s := Secret{Namespace: p.Target.Namespace, Name: fs.Name, Keys: fs.Keys, Purpose: fs.Purpose}
+			s := Secret{Namespace: p.Target.Namespace, Name: fs.Name, Keys: secretKeys(fs, values), Purpose: fs.Purpose}
 			if name, ok := leaf(values, fs.NameFrom).(string); ok && name != "" {
 				s.Name = name
 			}
@@ -86,6 +86,26 @@ func featureSecrets(b, cat model.Bundle, p profile.Profile, values any) []Secret
 		}
 	}
 	return out
+}
+
+// secretKeys are the keys the chart writes into fs under values: a key whose rule's when leaf is unset is left out,
+// and one whose rule's nameFrom leaf names another key is listed under that name.
+func secretKeys(fs model.FeatureSecret, values any) []string {
+	keys := make([]string, 0, len(fs.Keys))
+	for _, k := range fs.Keys {
+		i := slices.IndexFunc(fs.KeyRules, func(r model.SecretKeyRule) bool { return r.Key == k })
+		if i >= 0 {
+			r := fs.KeyRules[i]
+			if r.When != "" && !isSet(values, r.When) {
+				continue
+			}
+			if name, ok := leaf(values, r.NameFrom).(string); ok && name != "" {
+				k = name
+			}
+		}
+		keys = append(keys, k)
+	}
+	return keys
 }
 
 // merge adds s to secrets, or its keys to the entry of the same name, which keeps its purpose and creator.
@@ -109,6 +129,24 @@ func merge(secrets []Secret, s Secret) []Secret {
 func isTrue(values any, path string) bool {
 	v, _ := leaf(values, path).(bool)
 	return v
+}
+
+// isSet reports whether the leaf at path is set as a chart's `if` reads it: true, or a non-empty string, list or map.
+func isSet(values any, path string) bool {
+	switch v := leaf(values, path).(type) {
+	case bool:
+		return v
+	case string:
+		return v != ""
+	case []any:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	case nil:
+		return false
+	default:
+		return true
+	}
 }
 
 // leaf is the value at the dotted path in values, nil for an empty or unparsable path; bundle paths are checked at load.

@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
@@ -34,6 +35,16 @@ type FeatureSecret struct {
 	Rotation   string        `yaml:"rotation"`
 	// Otherwise is SecretOtherwiseUser when the user creates the Secret while a switch is off; empty lists nothing then.
 	Otherwise string `yaml:"otherwise"`
+	// KeyRules rename or gate single entries of Keys, as the chart's templates do.
+	KeyRules []SecretKeyRule `yaml:"keyRules"`
+}
+
+// SecretKeyRule is how the chart names or writes one of a FeatureSecret's Keys: NameFrom is the leaf that renames the
+// key, When the leaf that must be set (true, or not empty) for the chart to write it at all.
+type SecretKeyRule struct {
+	Key      string `yaml:"key"`
+	NameFrom string `yaml:"nameFrom"`
+	When     string `yaml:"when"`
 }
 
 // SecretCreator says what in the chart creates a FeatureSecret: Kind, while every one of Switches reads true.
@@ -42,13 +53,21 @@ type SecretCreator struct {
 	Switches []string `yaml:"switches"`
 }
 
-// Paths are the values leaves s reads: NameFrom when set, NeededWhen and the switches.
+// Paths are the values leaves s reads: NameFrom when set, NeededWhen, the switches and the key rules' leaves.
 func (s FeatureSecret) Paths() []string {
 	var out []string
 	if s.NameFrom != "" {
 		out = append(out, s.NameFrom)
 	}
-	return append(append(out, s.NeededWhen), s.CreatedBy.Switches...)
+	out = append(append(out, s.NeededWhen), s.CreatedBy.Switches...)
+	for _, r := range s.KeyRules {
+		for _, path := range []string{r.NameFrom, r.When} {
+			if path != "" {
+				out = append(out, path)
+			}
+		}
+	}
+	return out
 }
 
 // checkFeatureSecrets refuses an incomplete entry, an unknown class, creator, rotation or otherwise, and a bad path.
@@ -86,6 +105,18 @@ func checkFeatureSecret(s FeatureSecret) error {
 		return fmt.Errorf("rotation %q is not %q", s.Rotation, SecretRotationNever)
 	case s.Otherwise != "" && s.Otherwise != SecretOtherwiseUser:
 		return fmt.Errorf("otherwise %q is neither empty nor %q", s.Otherwise, SecretOtherwiseUser)
+	}
+	ruled := map[string]bool{}
+	for i, r := range s.KeyRules {
+		switch {
+		case !slices.Contains(s.Keys, r.Key):
+			return fmt.Errorf("keyRules[%d]: key %q is not in keys", i, r.Key)
+		case ruled[r.Key]:
+			return fmt.Errorf("keyRules[%d]: key %q already has a rule", i, r.Key)
+		case r.NameFrom == "" && r.When == "":
+			return fmt.Errorf("keyRules[%d]: neither nameFrom nor when is set", i)
+		}
+		ruled[r.Key] = true
 	}
 	for _, path := range s.Paths() {
 		p, err := roundtrip.ParsePath(path)

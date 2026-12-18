@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -219,6 +220,29 @@ func TestField(t *testing.T) {
 				t.Errorf("err = %v, want a validate.Error", err)
 			case !tt.ok && ve.Path != tt.path:
 				t.Errorf("error path %q, want %q", ve.Path, tt.path)
+			}
+		})
+	}
+}
+
+// TestCoalescedKeepsDefaults merges over the cached chart defaults without changing them for the next caller.
+func TestCoalescedKeepsDefaults(t *testing.T) {
+	tests := []struct {
+		name, composed string
+		want           map[string]any
+	}{
+		{"override", "b:\n  x: w\n  z: w2\n", map[string]any{"mode": "a", "b": map[string]any{"x": "w", "z": "w2"}}},
+		{"deletion", "b: null\n", map[string]any{"mode": "a"}},
+		{"defaults", "", map[string]any{"mode": "a", "b": map[string]any{"x": "v"}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := validate.Coalesced(fixtureChart, []byte(tc.composed), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Coalesced = %v, want %v", got, tc.want)
 			}
 		})
 	}

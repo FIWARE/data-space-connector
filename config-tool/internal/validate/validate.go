@@ -118,11 +118,29 @@ func Coalesced(chartFS fs.FS, composed []byte, root roundtrip.Path) (any, error)
 	} else if err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
-	defaults, err := Decode(values)
+	defaults, err := decodeDefaults(values)
+	if err != nil {
+		return nil, err
+	}
+	return coalesce(at(all, root), defaults), nil
+}
+
+// defaultsCache holds decoded values.yaml defaults by content digest, so a render decodes a chart's defaults once.
+var defaultsCache sync.Map
+
+// decodeDefaults decodes a chart's values.yaml, or returns the cached tree for the same bytes. The tree is shared:
+// coalesce never mutates it, and neither may any caller of Values or Coalesced.
+func decodeDefaults(values []byte) (any, error) {
+	key := sha256.Sum256(values)
+	if d, ok := defaultsCache.Load(key); ok {
+		return d, nil
+	}
+	d, err := Decode(values)
 	if err != nil {
 		return nil, fmt.Errorf("validate: %s: %w", model.ChartValuesFile, err)
 	}
-	return coalesce(at(all, root), defaults), nil
+	actual, _ := defaultsCache.LoadOrStore(key, d)
+	return actual, nil
 }
 
 // At is the value at p in a decoded tree such as Coalesced returns, or nil when the tree has none there.
@@ -262,8 +280,8 @@ func compile(schema, values []byte) (*chart, error) {
 	if c.root, err = c.compiler.Compile(schemaURL); err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
-	if c.defaults, err = Decode(values); err != nil {
-		return nil, fmt.Errorf("validate: %s: %w", model.ChartValuesFile, err)
+	if c.defaults, err = decodeDefaults(values); err != nil {
+		return nil, err
 	}
 	return c, nil
 }

@@ -30,6 +30,15 @@ func TestFeatureSecretsValidation(t *testing.T) {
 		{"path with wildcard", "switches: [a.enabled]", "switches: [a.*]", `secrets[0]: path "a.*" is not one leaf`},
 		{"nameFrom malformed", "name: s, ", "name: s, nameFrom: 'a..b', ", "secrets[0]: roundtrip: invalid path"},
 		{"unknown field", "rotation: never", "rotation: never, rotate: never", "field rotate not found"},
+		{"key rule", "rotation: never", "rotation: never, keyRules: [{key: k, nameFrom: a.file, when: a.smtp}]", ""},
+		{"key rule unknown key", "rotation: never", "rotation: never, keyRules: [{key: x, when: a.smtp}]",
+			`secrets[0]: keyRules[0]: key "x" is not in keys`},
+		{"key rule twice", "rotation: never", "rotation: never, keyRules: [{key: k, when: a.smtp}, {key: k, when: a.b}]",
+			`secrets[0]: keyRules[1]: key "k" already has a rule`},
+		{"key rule empty", "rotation: never", "rotation: never, keyRules: [{key: k}]",
+			"secrets[0]: keyRules[0]: neither nameFrom nor when is set"},
+		{"key rule path with wildcard", "rotation: never", "rotation: never, keyRules: [{key: k, when: a.*}]",
+			`secrets[0]: path "a.*" is not one leaf`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
