@@ -142,7 +142,8 @@ function Preview({ rendered, findings }: { rendered: EgressRender; findings: rea
 }
 
 /** The Secrets the values reference, which the user creates in the release namespace before installing. */
-function Secrets({ secrets }: { secrets: readonly RequiredSecret[] }) {
+function Secrets({ secrets: all }: { secrets: readonly RequiredSecret[] }) {
+  const secrets = all.filter((s) => s.createdBy === undefined)
   if (secrets.length === 0) return null
   return (
     <div role="group" aria-labelledby="egress-secrets">

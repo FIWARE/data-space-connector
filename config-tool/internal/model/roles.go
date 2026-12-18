@@ -69,8 +69,8 @@ type Feature struct {
 	Renders []Render `yaml:"renders"`
 	// Questions are the feature's Stage 6 page, in order, each compiled into the answer <id>.<question id> (ADR 0044).
 	Questions []FeatureQuestion `yaml:"questions"`
-	// Secrets is reserved for US-5.5/5.6 and Epic 8: decoded, not yet used.
-	Secrets []string `yaml:"secrets"`
+	// Secrets are the class-A Secrets the feature's chart creates for it (ADR 0048).
+	Secrets []FeatureSecret `yaml:"secrets"`
 }
 
 // Render is one leaf a feature writes: Value while it is on, Off while it is off and WhenDisabled is render.
@@ -352,6 +352,9 @@ func checkBodies(features []Feature, chart string) error {
 		if err := checkKeys(f.Keys); err != nil {
 			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
 		}
+		if err := checkFeatureSecrets(f.Secrets); err != nil {
+			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
+		}
 		if err := checkRenders(*f); err != nil {
 			return fmt.Errorf("features[%d] (%s): %w", i, f.ID, err)
 		}
@@ -465,6 +468,9 @@ func checkFeature(f Feature) error {
 		return err
 	}
 	if err := checkLifetime(f.Since, f.RemovedIn); err != nil {
+		return err
+	}
+	if err := checkFeatureSecrets(f.Secrets); err != nil {
 		return err
 	}
 	return checkRenders(f)

@@ -19,7 +19,7 @@ const (
 	roleGoldenFile = "testdata/role.dscprofile.yaml"
 	// shippedTAVersion, shippedTARevision and shippedDSCRevision identify the shipped bundles.
 	shippedTAVersion   = "1.3.6"
-	shippedTARevision  = 8
+	shippedTARevision  = 9
 	shippedDSCRevision = 44
 )
 

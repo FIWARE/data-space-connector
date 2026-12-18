@@ -6,7 +6,7 @@ import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { Environment, TargetType, type Target } from '../state/answers'
 import type { FeatureState } from '../api/profile'
-import { NO_STAGE, PinKind, type Pin, type RenderResult } from '../api/render'
+import { NO_STAGE, PinKind, SECRET_CREATOR_JOB, type Pin, type RenderResult, type RequiredSecret } from '../api/render'
 import type { FieldId } from '../state/openQuestions'
 import { initialState, type AppliedRoleChange, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
@@ -19,6 +19,7 @@ import { FEATURES_HEADING } from './Features'
 import { FOUNDATIONS_HEADING } from './Foundations'
 import { LEAF_PIN_HINT, PINNED_LABEL, PINS_HEADING, PINS_HINT, RESET_PIN_LABEL, SOURCES_LABEL, stageLabelText, wouldDerive } from './pinsText'
 import { ROOT_LABEL, WHOLE_FILE } from './Review'
+import { CHART_CREATES, CHART_CREATES_HINT, SECRETS_SECTION, USER_CREATES } from './secretsText'
 import { ROLE_CHANGES_HEADING, roleChanged, summaryToggleLabel, TURNS_OFF } from './roleChangeText'
 
 const HTTP_UNPROCESSABLE = 422
@@ -489,6 +490,36 @@ describe('Review', () => {
       await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/api/render'))).toBe(true))
       await act(async () => {})
       expect(screen.queryByRole('heading', { name: FINDINGS_HEADING })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('secrets', () => {
+    const secretsPanel = () => within(screen.getByRole('heading', { level: 3, name: SECRETS_SECTION }).closest('.panel') as HTMLElement)
+    const env: RequiredSecret = { namespace: 'trust-anchor', name: 'consent-manager-env', keys: ['DB_USER'], purpose: 'Database credentials', createdBy: SECRET_CREATOR_JOB, rotation: 'never' }
+    const signing: RequiredSecret = { namespace: 'trust-anchor', name: 'consent-manager-signing-keys', keys: ['signing-key.jwk'], purpose: 'Signing key' }
+    const withDomain: Partial<AppState> = {
+      answers: { infrastructure: {}, values: { 'domain.base': 'acme.org' }, role: PICKED, features: {}, target: ANSWERED },
+      foundations: FOUNDATIONS.foundations,
+    }
+    const withSecrets = (secrets: RequiredSecret[]) => (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets })
+
+    it('badges a chart-created Secret apart from one the user creates', async () => {
+      mockApi(undefined, undefined, undefined, {}, {}, {}, { render: withSecrets([env, signing]) })
+      renderReview(undefined, undefined, withDomain)
+      await screen.findByRole('heading', { level: 3, name: SECRETS_SECTION })
+      const [chart, user] = secretsPanel().getAllByRole('listitem') as [HTMLElement, HTMLElement]
+      expect(chart).toHaveTextContent('Secret trust-anchor/consent-manager-env, key DB_USER: Database credentials ' + CHART_CREATES)
+      expect(within(chart).getByText(CHART_CREATES)).toHaveAttribute('title', CHART_CREATES_HINT)
+      expect(user).toHaveTextContent(USER_CREATES)
+      expect(within(user).queryByText(CHART_CREATES)).not.toBeInTheDocument()
+    })
+
+    it('leaves the section out without a Secret', async () => {
+      const fetchMock = mockApi()
+      renderReview(undefined, undefined, withDomain)
+      await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/api/render'))).toBe(true))
+      await act(async () => {})
+      expect(screen.queryByRole('heading', { name: SECRETS_SECTION })).not.toBeInTheDocument()
     })
   })
 })

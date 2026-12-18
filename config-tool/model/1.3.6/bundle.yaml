@@ -4,7 +4,7 @@
 # a chart switch (ADR 0030) and the public hosts of the trust anchor.
 chart: trust-anchor
 version: 1.3.6
-revision: 8
+revision: 9
 topLevelKeys: [postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
@@ -75,6 +75,35 @@ features:
       - {path: consent-facade.enabled, value: true}
       # Only the self-description reads are public; host.consentFacade writes their host and paths.
       - {path: consent-facade.ingress.enabled, value: true}
+    # Class A (doc/config-tool/SECRETS.md): templates/consent-manager-setup-job.yaml writes both once, gated on
+    # consent-manager.enabled; the names are the _helpers.tpl defaults unless the nameFrom leaf renames them.
+    # "Never rotated" holds for the generated keys: every Job run re-copies DB_USER/DB_PASSWORD from the Zalando
+    # Secret and the SMTP keys from smtp.existingSecret.
+    secrets:
+      - name: consent-manager-env
+        nameFrom: consent-manager.secrets.existingSecret
+        keys: [DB_USER, DB_PASSWORD, LOG_PSEUDONYM_KEY, ERASURE_VERIFICATION_SECRET, SMTP_USER, SMTP_PASSWORD]
+        purpose: Database credentials, log pseudonym and erasure keys of the consent-manager, and its SMTP credentials
+          when consentManagement.smtp.existingSecret is set
+        keyRules:
+          - {key: SMTP_USER, when: consentManagement.smtp.existingSecret}
+          - {key: SMTP_PASSWORD, when: consentManagement.smtp.existingSecret}
+        class: bootstrap
+        neededWhen: consent-manager.enabled
+        createdBy: {kind: job, switches: [consent-manager.enabled]}
+        rotation: never
+      - name: consent-manager-signing-keys
+        nameFrom: consent-manager.signingKeys.secretName
+        keys: [signing-key.jwk]
+        purpose: Key the consent-manager signs consent receipts with (an EC P-256 JWK)
+        # The Job writes, and the consent-manager reads, the key file the subchart names.
+        keyRules:
+          - {key: signing-key.jwk, nameFrom: consent-manager.signingKeys.signingKeyFile}
+        class: bootstrap
+        neededWhen: consent-manager.enabled
+        createdBy: {kind: job, switches: [consent-manager.enabled, consentManagement.signingKey.generate]}
+        rotation: never
+        otherwise: user
     # The defaults are the charts' own (dsc-consent-manager 0.1.1, consent-facade 0.2.4). doc/CONSENT_MANAGEMENT.md
     # names what the authority's verifier sends instead; an unanswered question writes no key.
     questions:
