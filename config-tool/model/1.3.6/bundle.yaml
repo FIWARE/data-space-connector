@@ -4,8 +4,8 @@
 # a chart switch (ADR 0030) and the public hosts of the trust anchor.
 chart: trust-anchor
 version: 1.3.6
-revision: 9
-topLevelKeys: [postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
+revision: 10
+topLevelKeys: [nameOverride, postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
 # one segment, `**` any number, `[*]` any list element); referenceKeys (key names, or globs when they hold `.` or `[`)

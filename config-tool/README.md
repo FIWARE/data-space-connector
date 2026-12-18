@@ -1198,7 +1198,7 @@ each preset and compares every feature leaf with `k3s/provider.yaml`, `k3s/consu
 The profile never stores a rendered key, only `features: {<id>: {enabled, source}}`.
 
 **Chart keys exist.** `model.ChartKeys` resolves a path through the chart's `values.schema.json` and, below an open
-subchart object or for `charts/trust-anchor` (no schema), through its `values.yaml` and `Chart.yaml` conditions.
+subchart object, through its `values.yaml` and `Chart.yaml` conditions.
 `internal/model/chartkeys_test.go` checks every `keys` entry and render path of each chart's latest bundle and fails
 with `feature <id>: chart key <path> not in charts/<chart>; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go`. A key set only in a
 subchart's own values goes in `model.SubchartOnlyKeys`, one row with the subchart, the version the key was checked
@@ -1534,7 +1534,7 @@ A profile records `chart`, `version` and `revision` of the bundle it was built w
 Two charts are shipped: `data-space-connector` (`model/10.16.0/`) and `trust-anchor` (`model/1.3.6/`, only
 `topLevelKeys` and two foundations without targets, no rules and no roles). Their version numbers differ, so they fit the one-bundle-per-version layout.
 
-Next to each bundle, `model/<version>/chart/` holds the `values.yaml`, `values.schema.json` (trust-anchor has none) and
+Next to each bundle, `model/<version>/chart/` holds the `values.yaml`, `values.schema.json` and
 `Chart.yaml` of the chart **at HEAD**, not of that chart version, plus `VERSION`, the `version:` of that `Chart.yaml`, so
 `model.ReadChartKeys` works on the copy at runtime. `make chart-sync` refreshes them and a test fails when they drift ([ADR 0047](../doc/adr/0047-config-tool-overrides.md)).
 `internal/validate` checks the composed values, coalesced over that `values.yaml` as Helm does (`null` deletes), against

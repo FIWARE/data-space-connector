@@ -3,7 +3,7 @@ format: 1
 model:
   chart: trust-anchor
   version: 1.3.6
-  revision: 9
+  revision: 10
 catalogue:
   chart: data-space-connector
   version: 10.16.0

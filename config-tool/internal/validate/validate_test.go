@@ -43,6 +43,12 @@ var fixtureChart = fstest.MapFS{
 	model.ChartVersionFile: {Data: []byte(fixtureVersion + "\n")},
 }
 
+// schemalessChart is a chart copy without a values.schema.json.
+var schemalessChart = fstest.MapFS{
+	model.ChartValuesFile:  {Data: []byte(fixtureValues)},
+	model.ChartVersionFile: {Data: []byte(fixtureVersion + "\n")},
+}
+
 // chartCopy is the embedded chart copy of the shipped bundle for chart.
 func chartCopy(t *testing.T, chart string) fs.FS {
 	t.Helper()
@@ -81,7 +87,7 @@ func mustPath(t *testing.T, s string) roundtrip.Path {
 	return p
 }
 
-// TestCorpusValidates checks every k3s file against the schema of its chart; trust-anchor ships none.
+// TestCorpusValidates checks every k3s file against the schema of its chart.
 func TestCorpusValidates(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(k3sDir, "*.yaml"))
 	if err != nil || len(files) == 0 {
@@ -117,11 +123,12 @@ func TestCorpusValidates(t *testing.T) {
 func TestValuesErrors(t *testing.T) {
 	header := string(roundtrip.Header{ToolVersion: "v0.2.0", ChartVersion: fixtureVersion}.Render())
 	tests := []struct {
-		name  string
-		fixed bool
-		src   string
-		root  string
-		want  []validate.Error
+		name        string
+		fixed       bool
+		trustAnchor bool
+		src         string
+		root        string
+		want        []validate.Error
 	}{
 		{name: "string for an integer", src: "identityhub:\n  replicaCount: three\n",
 			want: []validate.Error{{Path: "identityhub.replicaCount", Line: 2}}},
@@ -145,13 +152,23 @@ func TestValuesErrors(t *testing.T) {
 		{name: "null deletes a required key", fixed: true, src: "b:\n  x: null\n",
 			want: []validate.Error{{Path: "b", Line: 1}}},
 		{name: "empty file", fixed: true, src: ""},
+		{name: "trust-anchor valid", trustAnchor: true, src: "consentManagement:\n  setup:\n    backoffLimit: 5\n"},
+		{name: "trust-anchor mistyped own key", trustAnchor: true, src: "consentManagement:\n  smtp:\n    existingSecert: x\n",
+			want: []validate.Error{{Path: "consentManagement.smtp.existingSecert", Line: 3}}},
+		{name: "trust-anchor null deletes a limit", trustAnchor: true,
+			src: "consentManagement:\n  setup:\n    activeDeadlineSeconds: null\n    ttlSecondsAfterFinished: null\n"},
+		{name: "trust-anchor open subchart key", trustAnchor: true, src: "trusted-issuers-list:\n  anything: [1, 2]\n"},
+		{name: "trust-anchor Helm's global", trustAnchor: true, src: "global:\n  anything: 1\n"},
 	}
-	dsc := chartCopy(t, dscChart)
+	dsc, trustAnchor := chartCopy(t, dscChart), chartCopy(t, trustAnchorChart)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			chart, version := dsc, ""
-			if tt.fixed {
+			switch {
+			case tt.fixed:
 				chart, version = fixtureChart, fixtureVersion
+			case tt.trustAnchor:
+				chart = trustAnchor
 			}
 			var root roundtrip.Path
 			if tt.root != "" {
@@ -178,7 +195,7 @@ func TestValuesErrors(t *testing.T) {
 
 // TestValuesWithoutSchema checks that a chart without a schema validates anything.
 func TestValuesWithoutSchema(t *testing.T) {
-	res, err := validate.Values(chartCopy(t, trustAnchorChart), []byte("nosuchkey: 1\n"), nil)
+	res, err := validate.Values(schemalessChart, []byte("nosuchkey: 1\n"), nil)
 	if err != nil || len(res.Errors) > 0 || res.SchemaVersion == "" {
 		t.Errorf("result %+v, %v; want no errors and a schema version", res, err)
 	}
@@ -186,7 +203,7 @@ func TestValuesWithoutSchema(t *testing.T) {
 
 // TestField checks one value against the sub-schema at its path.
 func TestField(t *testing.T) {
-	dsc := chartCopy(t, dscChart)
+	dsc, trustAnchor := chartCopy(t, dscChart), chartCopy(t, trustAnchorChart)
 	tests := []struct {
 		name  string
 		chart fs.FS
@@ -207,7 +224,10 @@ func TestField(t *testing.T) {
 		{name: "defaults fill a required key", chart: fixtureChart, path: "b", value: map[string]any{"y": 1}, ok: true},
 		{name: "null deletes a required key", chart: fixtureChart, path: "b", value: map[string]any{"x": nil}},
 		{name: "mapping of the wrong type", chart: fixtureChart, path: "b", value: map[string]any{"y": "one"}},
-		{name: "no schema", chart: chartCopy(t, trustAnchorChart), path: "any.thing", value: 1, ok: true},
+		{name: "no schema", chart: schemalessChart, path: "any.thing", value: 1, ok: true},
+		{name: "trust-anchor own key", chart: trustAnchor, path: "consentManagement.setup.backoffLimit", value: 5, ok: true},
+		{name: "trust-anchor unknown own key", chart: trustAnchor, path: "consentManagement.smtp.existingSecert", value: "x"},
+		{name: "trust-anchor null deletes", chart: trustAnchor, path: "consentManagement.setup.activeDeadlineSeconds", value: nil, ok: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
