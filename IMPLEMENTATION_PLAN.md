@@ -180,8 +180,10 @@ Fill the bodies moved in Step 2 with questions, and add `obs.metrics`. Bump `rev
 - `consent.authority`: keeps its three `renders`. The list below covers every leaf of
   `k3s/consent-trust-anchor-components.yaml`; what it leaves out is named as an exclusion row in Step 8.
   - Consent-manager:
-    - `consent-manager.config.consentManagerUrl`, `inheritsFrom` a new foundation `host.consentManager`, gated on
-      the feature. `host.consentManager` has no ingress in this chart (the authority's APISIX in the
+    - `consent-manager.config.consentManagerUrl`, a `tpl` target `https://{{ .host.consentManager }}` on a new
+      foundation `host.consentManager` (type `hostname`, default `consent-manager.{{ .domain.base }}`, gated
+      `features: [consent.authority]`). It is not an `inheritsFrom` question: a `host.*` answer is a bare hostname,
+      and the key wants a URL. `host.consentManager` has no ingress in this chart (the authority's APISIX in the
       `consent-authority` release publishes it), so it is not in `ingresses:`.
     - `consent-manager.config.contractServiceUrl`, a derived `tpl` render
       `http://consent-facade.{{ .target.namespace }}.svc.cluster.local:8080` with `requires: [target.namespace]`
@@ -192,26 +194,30 @@ Fill the bodies moved in Step 2 with questions, and add `obs.metrics`. Bump `rev
       `.roleMapping.{user,participant,catalog}`: the verifier's claim contract. Their `default` is display-only and
       shows the contract of `doc/CONSENT_MANAGEMENT.md`, so an unanswered one writes no key.
   - Facade:
-    - `consent-facade.selfUrl` and the facade ingress via a new `host.consentFacade` (gated on the feature, shaped
-      like `host.tir`: `ingress.hosts[0].host`, the common-name/alt-names annotations, `tls[0].secretName`,
-      `tls[0].hosts[0]`). The feature renders `consent-facade.ingress.enabled: true` and the fixed
-      `ingress.hosts[0].paths: [/participants, /catalog]` (a `const`; the other facade endpoints expose contract
-      relations and must stay internal, as the k3s comment says).
+    - The facade ingress and `consent-facade.selfUrl` come from a new foundation `host.consentFacade` (type
+      `hostname`, default `consent-facade.{{ .domain.base }}`, gated `features: [consent.authority]`), shaped like
+      `host.tir`: `ingress.hosts[0].host`, the common-name/alt-names annotations, `tls[0].secretName`,
+      `tls[0].hosts[0]`, plus `selfUrl` as a `tpl` target `https://{{ .host.consentFacade }}`. The same foundation
+      is the only writer of `hosts[0]`: the fixed paths are its `const` targets `ingress.hosts[0].paths[0]:
+      /participants` and `paths[1]: /catalog`, as DSC's `statusListServer.ingress.hosts[0].paths[0]` already does
+      (`10.16.0/bundle.yaml:2317`). The other facade endpoints expose contract relations and must stay internal, as
+      the k3s comment says. The feature renders only `consent-facade.ingress.enabled: true`.
     - `consent-facade.tmForum.url`.
     - OID4VP, which the facade needs to call a provider's OID4VP-protected TM Forum API:
-      - `holderDid` (type `did`, no default) writes `oid4vp.holder.id`, plus `oid4vp.enabled: true` as a `const`
-        target with `requires: [consent.authority.holderDid]`. It is a feature question, not a `did.*` foundation:
+      - `holderDid` (type `did`, no default, `required`) renders `oid4vp.holder.id`, and has two `targets:`
+        (mechanism below): `oid4vp.enabled: true` and `oid4vp.credentialsFolder: /credential-repo`, both `const`
+        with `requires: [consent.authority.holderDid]`. It is a feature question, not a `did.*` foundation:
         the trust-anchor chart has no identity of its own. The DID belongs to the separate `consent-authority` DSC
         release (`did:web:dataspace-authority.org` in k3s), and a `did.value` foundation would assert an identity
         this chart does not have. The help text points at that release. An unanswered `holderDid` leaves the page
         `incomplete`.
       - `clientId` (display default `tmf-api`, the verifier service id of the DSC TM Forum API), `scopes` (list,
         display default `[default]`) and `signatureAlgorithm` (enum, display default `ECDH-ES`).
-      - `signingKeySecret` writes `oid4vp.signingKey.secretName`. `operatorCredentialSecret` writes
-        `oid4vp.credentials[0].secretName`, and the fixed `secretKey: credential` and
-        `fileName: operator-credential.jwt` (`const`, `requires` the question) go alongside it. The fixed
-        `oid4vp.credentialsFolder: /credential-repo` is a `const` with `requires: [consent.authority.holderDid]`.
-        Both Secrets are created by the `consent-authority` release, so they are class-B `requirements` entries
+      - `signingKeySecret` renders `oid4vp.signingKey.secretName`. `operatorCredentialSecret` has no `renders`
+        and three `targets:` that write the whole owned list `oid4vp.credentials`: `[0].secretName` (`copy`),
+        and `[0].secretKey: credential` and `[0].fileName: operator-credential.jwt` (`const`, `requires` the
+        question). Because back-derivation reads only `renders`, a `recognize:` rule reads
+        `[0].secretName` back on load; the Step 8 full-path test covers it. Both Secrets are created by the `consent-authority` release, so they are class-B `requirements` entries
         (key `tls.key` for the holder key, `credential` for the OperatorCredential), like `smtp.existingSecret`.
     - Trust, through the US-3.6 foundation `ca.privateSecret`, added to the trust-anchor bundle with the same id and
       meaning (one PEM Secret, key `ca.crt`), gated `features: [consent.authority]`. It writes
@@ -229,6 +235,23 @@ Fill the bodies moved in Step 2 with questions, and add `obs.metrics`. Bump `rev
 
   Each question uses the `copy` target type, and an unanswered one writes no key. Question ids are
   `consent.authority.<question>` (US-5.3).
+
+  **Mechanism for gated extra targets.** `compileFeatureQuestion` (`internal/model/questions.go`) gives a question
+  only copy targets from `renders`, with no `const`, no `requires` and no list index, so the OID4VP leaves above do
+  not compile today. Extend `FeatureQuestion` with `targets: []Target`, the foundation target type:
+  - each entry compiles through the same `compileTarget` as a foundation target, so `fn` (`copy`/`const`/`tpl`),
+    `requires`, list indices into a list written whole from index 0, and `element` (with a `lists:` row) follow
+    the foundation rules unchanged;
+  - each path must sit under one of the feature's `keys`, and gets the question's `Features` gate, as `renders` do;
+  - `renders` or `targets` must be non-empty (the "renders is missing" check changes accordingly); `renders` keep
+    their copy-only, index-free rule, because they are also what load reads back;
+  - compiled questions are already in the `all` list that `checkTargetPaths` checks, so a leaf written twice by a
+    question target and a foundation target fails the bundle.
+
+  Table-driven tests in `internal/model/questions_test.go`: a const with and without `requires`, an index into an
+  owned list (complete and with a gap), a path outside the feature's keys, `targets` only, and a collision with a
+  foundation target. Option (b), gated `consent.*` foundations, was rejected: these answers belong on the
+  feature's Stage 6 page, and foundations would put them on Stage 3 for every Operator.
 - `obs.metrics` (trust-anchor body): renders `consent-manager.serviceMonitor.enabled: true` and asks for
   `consentManagement.networkPolicy.metricsScrapers`. `requires: [consent.authority]`.
 - `model/10.16.0/bundle.yaml` `roles:`:
@@ -328,7 +351,10 @@ The acceptance gate the story asks for.
     Do not change `k3s/*.yaml` to make the test pass.
   - A second row renders `k3s/trust-anchor.yaml` layered with `k3s/consent-trust-anchor-components.yaml`, with
     `consent.authority` on and its Step 5 questions answered (`holderDid` = `did:web:dataspace-authority.org`,
-    `ca.privateSecret` = `dataspace-authority.org-tls`, `target.namespace` = `trust-anchor`, ...). It applies the
+    `ca.privateSecret` = `dataspace-authority.org-tls`, `target.namespace` = `trust-anchor`, ...). It pins
+    `host.consentManager` = `consent-manager.dataspace-authority.org` and `host.consentFacade` =
+    `consent-facade.dataspace-authority.org` as given answers (US-3.4), because k3s puts them under
+    `dataspace-authority.org` while `domain.base` is `127.0.0.1.nip.io`. It applies the
     same rule as the first row: every leaf of the layered file is rendered with the same value, or excluded by a
     row that names a story and a reason, and a stale row fails. Its expected exclusions, kept minimal:
     - `consent-manager.config.extraEnv.*` and `consent-facade.oid4vp.proxy.*`: the k3s squid egress. US-3.6 models
@@ -376,6 +402,9 @@ The acceptance gate the story asks for.
   - no layout change, and chart detection by resolving the header's version across all charts (amends ADR 0026 §6);
   - which features are not offered and why;
   - why the facade's holder DID is a `consent.authority` question and not a `did.*` foundation;
+  - feature-question `targets:` (gated `const`/`copy`/`tpl` targets, owned-list indices, elements), and why they
+    were chosen over gated foundations;
+  - URL keys derive from `host.*` foundations by `tpl` targets, never by `inheritsFrom`, which copies a bare host;
   - the class-A secret model;
   - the trust-anchor schema.
 
