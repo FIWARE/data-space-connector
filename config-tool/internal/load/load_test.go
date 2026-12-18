@@ -353,21 +353,23 @@ func TestChooseBundle(t *testing.T) {
 		wantFrom    VersionSource
 		wantNote    string
 		wantClass   string
+		// wantHeader is Report.HeaderChartVersion: the header's chartVersion whatever the source.
+		wantHeader string
 		// requested is the version passed as Options.Bundle; empty passes none.
 		requested string
 	}{
 		{name: "header version with a bundle", src: headerFor(" for chart "+olderVersion) + body,
-			wantVersion: olderVersion, wantFrom: FromHeader, wantClass: "recognized"},
+			wantVersion: olderVersion, wantFrom: FromHeader, wantClass: "recognized", wantHeader: olderVersion},
 		{name: "no header", src: body,
 			wantVersion: latestVersion, wantFrom: FromLatest, wantNote: noteNoHeader, wantClass: "unknown"},
 		{name: "header without a chart version", src: headerFor("") + body,
 			wantVersion: latestVersion, wantFrom: FromLatest, wantNote: noteHeaderNoChart, wantClass: "unknown"},
-		{name: "header version without a bundle", src: headerFor(" for chart "+missing) + body,
+		{name: "header version without a bundle", src: headerFor(" for chart "+missing) + body, wantHeader: missing,
 			wantVersion: latestVersion, wantFrom: FromLatest, wantNote: fmt.Sprintf(noteNoBundle, missing), wantClass: "unknown"},
 		{name: "requested bundle without a header", src: body, requested: olderVersion,
 			wantVersion: olderVersion, wantFrom: FromRequested, wantClass: "recognized"},
 		{name: "requested bundle beats the header", src: headerFor(" for chart "+olderVersion) + body, requested: latestVersion,
-			wantVersion: latestVersion, wantFrom: FromRequested, wantClass: "unknown"},
+			wantVersion: latestVersion, wantFrom: FromRequested, wantClass: "unknown", wantHeader: olderVersion},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -384,6 +386,9 @@ func TestChooseBundle(t *testing.T) {
 			if r.ChartVersion != tt.wantVersion || r.ChartVersionFrom != tt.wantFrom || r.ChartVersionNote != tt.wantNote {
 				t.Errorf("chart %s from %s note %q, want %s from %s note %q",
 					r.ChartVersion, r.ChartVersionFrom, r.ChartVersionNote, tt.wantVersion, tt.wantFrom, tt.wantNote)
+			}
+			if r.HeaderChartVersion != tt.wantHeader {
+				t.Errorf("headerChartVersion = %q, want %q", r.HeaderChartVersion, tt.wantHeader)
 			}
 			if got := byPath(r)["old.enabled"].class; got != tt.wantClass {
 				t.Errorf("old.enabled is %s, want %s", got, tt.wantClass)

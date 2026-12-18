@@ -12,6 +12,8 @@ export function useReviewRender(delayMs = 0): { result?: RenderResult; error?: s
   const { state } = useStore()
   const values = state.answers.values
   const sha = state.loaded?.sha256
+  // An override edit changes the render server-side, so it refetches too.
+  const revision = state.overridesRevision
   const { scan, reconfigure } = renderCluster(state.answers, state.session, state.reconfigure)
   const latest = useRef(state)
   const [result, setResult] = useState<{ result?: RenderResult; error?: string }>({})
@@ -36,6 +38,6 @@ export function useReviewRender(delayMs = 0): { result?: RenderResult; error?: s
       clearTimeout(timer)
       controller.abort()
     }
-  }, [values, sha, scan, reconfigure, skip, delayMs])
+  }, [values, sha, revision, scan, reconfigure, skip, delayMs])
   return skip ? {} : result
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/recent"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -35,6 +36,7 @@ const (
 	noteRecentRead     = "the recent list cannot be read: %v"
 	noteWrittenKept    = "table elements of %s: only the stored evidence was kept, because the profile cannot be rendered: %v"
 	noteWrittenNoModel = "table elements of %s: no evidence was recorded, because no model %s %s is shipped"
+	noteHandOverrides  = "%d hand-made overrides live only in this session until the values file is written"
 	noteNoRecent       = "the recent list is not available: no user config directory (set " + recent.ConfigHomeEnv + ")"
 )
 
@@ -88,7 +90,8 @@ func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := req.Profile
-	if _, ok := s.prepareProfile(w, bundles, &p, req.SourceSHA256); !ok {
+	res, ok := s.prepareProfile(w, bundles, &p, req.SourceSHA256)
+	if !ok {
 		return
 	}
 	err = profile.WriteFile(path, p, req.Overwrite)
@@ -107,6 +110,9 @@ func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notes := []string{}
+	if res != nil && len(res.Hand) > 0 {
+		notes = append(notes, fmt.Sprintf(noteHandOverrides, len(res.Hand)))
+	}
 	if p.Source != nil {
 		if note := neighbourNote(filepath.Dir(path), p.Source); note != "" {
 			notes = append(notes, note)
@@ -176,8 +182,13 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 			notes = append(notes, note)
 		}
 	}
+	layer, err := loadedLayer(bundles, res)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error(), "")
+		return
+	}
 	s.loadMu.Lock()
-	s.loaded, s.written = res, written
+	s.layer, s.written = layer, written
 	s.resetRender()
 	s.loadMu.Unlock()
 	resp := profileResponse{Path: path, Profile: p, Report: report}
@@ -271,7 +282,7 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 		return nil, false
 	}
 	p.Source = nil
-	if res != nil {
+	if res != nil && sha != "" {
 		p.Source = &profile.Source{File: res.Report.Source, Root: res.Root.String(), SHA256: sha, Written: written}
 	}
 	normalize(p)
@@ -282,17 +293,51 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 	return res, true
 }
 
-// slot returns the loaded slot and its evidence when sha names it; empty sha means none (ADR 0025 §2).
+// slot returns the overrides a render reads and the loaded file's evidence when sha names the loaded file. An empty
+// sha names no file (ADR 0025 §2), so it returns the session's hand edits of a layer without one, or nothing.
 func (s *Server) slot(sha string) (*load.Result, []profile.WrittenElement, error) {
-	if sha == "" {
-		return nil, nil, nil
-	}
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
-	if s.loaded == nil || s.loaded.Report.SHA256 != sha {
+	return s.slotLocked(sha)
+}
+
+// slotLocked is slot for a caller that holds loadMu.
+func (s *Server) slotLocked(sha string) (*load.Result, []profile.WrittenElement, error) {
+	switch {
+	case sha != "" && s.loadedSHA() != sha:
 		return nil, nil, errSourceMismatch
+	case sha != "":
+		return s.layer.Result(), slices.Clone(s.written), nil
+	case s.layer == nil || s.layer.Report() != nil || len(s.layer.Hand()) == 0:
+		return nil, nil, nil
 	}
-	return s.loaded, slices.Clone(s.written), nil
+	res := s.layer.Result()
+	res.Report.Chart = s.handChart
+	return res, nil, nil
+}
+
+// loadedSHA is the SHA-256 of the file the layer holds; "" without one. The caller holds loadMu.
+func (s *Server) loadedSHA() string {
+	if s.layer == nil || s.layer.Report() == nil {
+		return ""
+	}
+	return s.layer.Report().SHA256
+}
+
+// loadedLayer is the overrides layer of res, guarded by its bundle's override guard; nil for a nil res.
+func loadedLayer(bundles []model.Bundle, res *load.Result) (*overrides.Layer, error) {
+	if res == nil {
+		return nil, nil
+	}
+	var guard model.Guard
+	if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
+		guard = b.Guard()
+	}
+	l, err := overrides.FromLoad(res, guard)
+	if err != nil {
+		return nil, err
+	}
+	return &l, nil
 }
 
 // attachWritten is the evidence of attaching res to p (ADR 0046, Decision 3): p's stored entries still in the file plus

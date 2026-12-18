@@ -11,8 +11,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
@@ -74,17 +72,20 @@ func TestBundledValuesMatchSource(t *testing.T) {
 	}
 }
 
-func TestChartVersionMatchesChart(t *testing.T) {
+// TestChartVersionNamesBundle pins that chartVersion names a shipped bundle, not the chart's own
+// version, so a rendered trial file reopens with its bundle (ADR 0047, Decision 7).
+func TestChartVersionNamesBundle(t *testing.T) {
+	versions, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range embedded(t).Releases {
 		t.Run(r.Role, func(t *testing.T) {
-			var chart struct {
-				Version string `yaml:"version"`
+			named := func(b model.Bundle) bool {
+				return b.Chart == r.Target.Chart && b.Version == r.Target.ChartVersion
 			}
-			if err := yaml.Unmarshal(readRepoFile(t, "charts/"+r.Target.Chart+"/Chart.yaml"), &chart); err != nil {
-				t.Fatal(err)
-			}
-			if r.Target.ChartVersion != chart.Version {
-				t.Errorf("chartVersion = %q, Chart.yaml has %q", r.Target.ChartVersion, chart.Version)
+			if !slices.ContainsFunc(versions, named) {
+				t.Errorf("chartVersion %q names no %s bundle", r.Target.ChartVersion, r.Target.Chart)
 			}
 		})
 	}

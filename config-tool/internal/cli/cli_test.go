@@ -810,3 +810,20 @@ func TestGenerateWarnsOnSource(t *testing.T) {
 		})
 	}
 }
+
+// TestGenerateBlocksOnSchemaError: an invalid loaded override fails the chart schema and blocks generate (ADR 0047).
+func TestGenerateBlocksOnSchemaError(t *testing.T) {
+	values := []byte("identityhub:\n  autoscaling:\n    maxReplicas: many\n")
+	sum := sha256.Sum256(values)
+	path := writeProfile(t, validProfile+"source: {file: values.yaml, root: \"\", sha256: "+hex.EncodeToString(sum[:])+"}\n")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "values.yaml"), values, roundtrip.ValuesFileMode); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := executeSplit(t, "generate", "-p", path)
+	if !errors.Is(err, errBlockingFindings) {
+		t.Fatalf("error = %v, want %v; stderr %q", err, errBlockingFindings, stderr)
+	}
+	if want := "overrides.identityhub.autoscaling.maxReplicas"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr = %q, want an error at %s", stderr, want)
+	}
+}

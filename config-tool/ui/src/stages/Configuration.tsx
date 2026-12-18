@@ -15,6 +15,7 @@ import {
   NO_QUESTIONS_TEXT,
   pagesErrorText,
 } from './configurationText'
+import { Advanced } from './Advanced'
 import { QuestionField } from './QuestionField'
 import { OWN_POINTER } from './servicesText'
 
@@ -93,6 +94,7 @@ export function Configuration() {
       ) : (
         <p>{NO_QUESTIONS_TEXT}</p>
       )}
+      <Advanced key={page.feature} feature={page.feature} />
     </section>
   )
 }

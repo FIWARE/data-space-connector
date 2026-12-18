@@ -85,6 +85,32 @@ func mustWrite(t *testing.T, d *Document) []byte {
 	return out
 }
 
+// assertUnchangedAfterRefusal checks that a refused edit left d holding src, in its bytes and in its
+// tree, and that d still takes a later edit.
+func assertUnchangedAfterRefusal(t *testing.T, d *Document, src string) {
+	t.Helper()
+	if got := string(mustWrite(t, d)); got != src {
+		t.Errorf("a refused edit changed the bytes: %q", got)
+	}
+	got, err := decodeValue(d.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := decodeValue(mustParse(t, []byte(src)).root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalValue(got, want) {
+		t.Errorf("a refused edit changed the tree: %v, want %v", got, want)
+	}
+	if err := d.Set(mustPath(t, "zzLater"), 1); err != nil {
+		t.Fatalf("Set after the refusal: %v", err)
+	}
+	if _, err := d.Write(); err != nil {
+		t.Errorf("Write after the refusal: %v", err)
+	}
+}
+
 // assertRoundTrip checks Parse→Write identity, SetHeader output and idempotence for src,
 // which carries no BOM and no generated header.
 func assertRoundTrip(t *testing.T, src []byte) {

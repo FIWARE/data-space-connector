@@ -34,6 +34,12 @@ var (
 	ErrPatchVerification = errors.New("roundtrip: patched output does not match the edits")
 	// ErrPatchConflict refuses pending patches whose byte spans overlap.
 	ErrPatchConflict = errors.New("roundtrip: overlapping patches")
+	// ErrMergeKey refuses an edit of a `<<` key or of a key the mapping only inherits through one.
+	ErrMergeKey = errors.New("roundtrip: path names a merge key or a key inherited through one")
+	// ErrFlowContext refuses multi-line text where a flow collection needs one line.
+	ErrFlowContext = errors.New("roundtrip: multi-line text inside a flow collection")
+	// ErrInvalidValue refuses value text that is not exactly one YAML node.
+	ErrInvalidValue = errors.New("roundtrip: value text is not one YAML node")
 )
 
 const (

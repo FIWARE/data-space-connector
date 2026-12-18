@@ -3,8 +3,22 @@
 # switch (ADR 0030) and write no keys yet.
 chart: trust-anchor
 version: 1.3.6
-revision: 2
+revision: 4
 topLevelKeys: [postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
+# The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
+# reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
+# one segment, `**` any number, `[*]` any list element); referenceKeys (key names, or globs when they hold `.` or `[`)
+# name a Secret, a key in one, or a look-alike, and win over both. A mapping is never a leaf, so a `secret:` volume
+# source is not matched. internal/model/guard_test.go pins the verdicts over the corpus.
+overrideGuard:
+  secretKeyPatterns: [password, "*Password", secret, clientSecret, "*ClientSecret", client_secret, "*-client-secret",
+    "*_secret", token, "*Token", adminKey, apiKey, privateKey]
+  secretPaths: [identityhub.superuser.key, "extraManifests[*].stringData.**", "extraManifests[*].data.**"]
+  referenceKeys: [existingSecret, secretName, targetSecretName, secretKey, passwordKey, usernameKey, existingSecretKey,
+    existingSecretPasswordKey, existingSecretTokenKey, targetSecretKey, secretKeys, tokenUrl, tokenURL, tokenPath,
+    tokenPeriod, tokenPolicyName, provisionToken, propagateToken, "enable_*", "**.secretKeyRef.**", "**.paths.secret"]
+  secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*_PASS", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
+  secretEnvMaps: ["**.env", "**.extraEnv"]
 foundations:
   - id: org.displayName
     stage: foundations

@@ -23,6 +23,8 @@ type Finding struct {
 	Doc      string         `json:"doc"`
 	// Related is the other field a distinct, didWebHost, needs or featureConsistency finding concerns; empty for a when rule.
 	Related string `json:"related,omitempty"`
+	// Line is the composed file's line of a schema finding (overrides.Findings); 0 when it has none.
+	Line int `json:"line,omitempty"`
 }
 
 const (

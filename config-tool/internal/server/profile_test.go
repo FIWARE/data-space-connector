@@ -372,7 +372,7 @@ func TestOpenRestoresSource(t *testing.T) {
 				}
 				return
 			}
-			if got.Report == nil || slot == nil || slot.Report.SHA256 != got.Report.SHA256 {
+			if got.Report == nil || slot == nil || slot.Report().SHA256 != got.Report.SHA256 {
 				t.Fatalf("report = %v, slot = %v; want the restored load in both", got.Report, slot)
 			}
 			r := got.Report
@@ -670,7 +670,7 @@ func TestSaveRole(t *testing.T) {
 	operatorTarget := completeTarget()
 	operatorTarget.Chart, operatorTarget.ChartVersion = trustAnchorChart, ""
 	enabled := map[string]profile.FeatureState{"ta.registry": {Enabled: true, Source: profile.SourcePreset}}
-	dscCatalogue := &profile.ModelRef{Chart: dscChart, Version: latestChart, Revision: 40}
+	dscCatalogue := &profile.ModelRef{Chart: dscChart, Version: latestChart, Revision: 42}
 	tests := []struct {
 		name          string
 		profile       profile.Profile

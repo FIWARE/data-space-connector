@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/cluster"
-	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/recent"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -62,9 +62,12 @@ type Server struct {
 	cancel   context.CancelFunc
 	now      func() time.Time
 
-	// loaded is the overrides layer: the latest POST /api/load or the source an opened profile restored.
-	loaded *load.Result
-	// written is the evidence of loaded (ADR 0046, Decision 3): its table elements the tool regards as its own.
+	// layer is the overrides layer (ADR 0047): the latest POST /api/load, the source an opened profile restored, or an
+	// empty layer the session's hand edits fill. Nil while there is none of them. A change replaces the pointer.
+	layer *overrides.Layer
+	// handChart is the chart an empty layer's hand edits belong to; unused for a loaded one, whose report names it.
+	handChart string
+	// written is the evidence of the loaded file (ADR 0046, Decision 3): its table elements the tool regards as its own.
 	written []profile.WrittenElement
 	// lastRender is the previous POST /api/render tree; a load or profile open empties it.
 	lastRender render.Tree
@@ -72,7 +75,7 @@ type Server struct {
 	lastRenderSHA string
 	// lastProfile is the profile lastRender came from, the baseline of the derived-answer diff.
 	lastProfile profile.Profile
-	// loadMu guards loaded, written, lastRender, lastRenderSHA and lastProfile.
+	// loadMu guards layer, handChart, written, lastRender, lastRenderSHA and lastProfile.
 	loadMu sync.Mutex
 
 	// trial holds the local trial descriptor and values; tests swap it before the first trial request.

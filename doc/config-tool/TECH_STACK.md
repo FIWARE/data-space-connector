@@ -67,7 +67,8 @@ Why this and not something else:
   GitOps team will want after the first demo.
 - **The front end is ordinary web.** React + TypeScript, no framework exotica, so the complex
   parts — the schema-driven Advanced forms, the YAML diff, the credential-type table — use
-  components that already exist (CodeMirror, a JSON-Schema form renderer).
+  components that already exist (CodeMirror); the Advanced rows come typed from the core
+  ([ADR 0047](../adr/0047-config-tool-overrides.md)).
 - **Wails is a wrapper, not a dependency.** It uses the OS webview (WebView2, WebKit, GTK) to
   give a real application window with native file dialogs. If it ever becomes a liability,
   dropping it leaves a working tool that opens a browser tab — the architecture does not
@@ -146,8 +147,8 @@ keeps `dsc-config generate` honest and makes the core testable without a browser
 | Desktop window | `github.com/wailsapp/wails/v2` | OS webview; opt-in `wails` build tag, release binaries open the browser ([ADR 0021](../adr/0021-config-tool-window-build-tag.md)) |
 | CLI | `spf13/cobra` | `generate`, `validate`, `install` |
 | Front end | React 18, TypeScript, Vite | Built into `embed.FS` at compile time |
-| Editor / diff | CodeMirror 6 with the YAML mode | Expert mode and the diff pane |
-| Advanced forms | A JSON-Schema form renderer over `values.schema.json` | The escape hatch of every feature page |
+| Editor / diff | CodeMirror 6 with the YAML mode: `codemirror`, `@codemirror/lang-yaml`, `@codemirror/lint`, `@codemirror/state`, `@codemirror/view` | Expert mode and the diff pane |
+| Advanced forms | Typed rows flattened by the core from `values.schema.json`, falling back to `values.yaml` ([ADR 0047](../adr/0047-config-tool-overrides.md)) | The escape hatch of every feature page |
 | Tests | `go test`, Playwright for the UI | See [Testing](#testing) |
 
 No telemetry library, by design.

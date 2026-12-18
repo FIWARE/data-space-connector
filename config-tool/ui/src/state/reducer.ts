@@ -74,6 +74,8 @@ export interface AppState {
   /** The user confirmed that the scanned release of this namespace and name is the one being reconfigured; session
    *  state, dropped with the scan whenever the target changes (ADR 0041). */
   reconfigure?: ReleaseRef
+  /** Bumped by every edit of the session's overrides layer, so the render and the pages are fetched again (ADR 0047). */
+  overridesRevision: number
 }
 
 /** A release by namespace and name. */
@@ -111,6 +113,7 @@ export type Action =
   | { type: 'toggleOpen'; field: FieldId }
   | { type: 'focusField'; field: QuestionId }
   | { type: 'focusDone' }
+  | { type: 'overridesChanged' }
   | { type: 'profileOpened'; path: string; profile: Profile; report?: LoadReport; notes: readonly string[] }
   | { type: 'profileSaved'; path: string; profile: Profile; notes: readonly string[] }
   | { type: 'trialStarted'; trial: Trial }
@@ -149,6 +152,7 @@ export const initialState: AppState = {
   open: [],
   versionOpen: false,
   roleChanges: [],
+  overridesRevision: 0,
 }
 
 function visit(visited: readonly StageId[], stage: StageId): readonly StageId[] {
@@ -526,6 +530,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return focusField(state, action.field)
     case 'focusDone':
       return { ...state, focus: undefined }
+    case 'overridesChanged':
+      return { ...state, overridesRevision: state.overridesRevision + 1 }
     case 'toggleOpen':
       // The value stays either way: marking makes it provisional, unmarking keeps it.
       return { ...state, open: toggle(state.open, action.field) }

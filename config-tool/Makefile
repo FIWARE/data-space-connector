@@ -29,8 +29,12 @@ endif
 EXE          := $(if $(filter windows,$(HOST_GOOS)),.exe,)
 # go:embed cannot reach above the module, so the trial carries copies of these (ADR 0026).
 TRIAL_RELEASES := trust-anchor provider consumer
+# <bundle version>:<chart> pairs; each bundle validates against a copy of its chart at HEAD, not of that chart version (ADR 0047).
+CHART_COPIES := 10.16.0:data-space-connector 1.3.6:trust-anchor
+# The files chart-sync copies when the chart has them; trust-anchor ships no schema. Chart.yaml lets ReadChartKeys read a copy.
+CHART_FILES  := values.schema.json values.yaml Chart.yaml
 
-.PHONY: ui build build-window cross test lint trial-sync
+.PHONY: ui build build-window cross test lint trial-sync chart-sync
 
 $(UI_DEPS): $(UI_DIR)/package-lock.json
 	cd $(UI_DIR) && npm ci
@@ -64,3 +68,12 @@ lint:
 
 trial-sync:
 	@for release in $(TRIAL_RELEASES); do cp ../k3s/$$release.yaml trial/values/$$release.yaml || exit 1; done
+
+# VERSION names the chart the copies came from; the directory name stays the bundle version.
+chart-sync:
+	@set -e; for pair in $(CHART_COPIES); do \
+		bundle=$${pair%%:*}; chart=../charts/$${pair#*:}; dir=model/$$bundle/chart; \
+		mkdir -p $$dir; \
+		for f in $(CHART_FILES); do if [ -f $$chart/$$f ]; then cp $$chart/$$f $$dir/$$f; else rm -f $$dir/$$f; fi; done; \
+		sed -n 's/^version:[[:space:]]*//p' $$chart/Chart.yaml > $$dir/VERSION; \
+	done
