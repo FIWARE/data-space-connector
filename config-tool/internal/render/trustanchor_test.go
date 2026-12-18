@@ -1,7 +1,6 @@
 package render
 
 import (
-	"fmt"
 	"maps"
 	"reflect"
 	"regexp"
@@ -117,6 +116,7 @@ func layeredLeaves(t *testing.T, files ...string) map[string]any {
 	return leaves
 }
 
+// mergeValues layers over onto base as Helm does with -f: maps merge key by key, anything else is replaced.
 func mergeValues(base, over map[string]any) map[string]any {
 	out := maps.Clone(base)
 	for k, v := range over {
@@ -129,12 +129,6 @@ func mergeValues(base, over map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
-}
-
-// sameScalar compares a rendered value with a file value; a string renders as written, so "300m" equals "300m"
-// but never 300.
-func sameScalar(got, want any) bool {
-	return reflect.DeepEqual(got, want) || fmt.Sprint(got) == fmt.Sprint(want) && reflect.TypeOf(got) == reflect.TypeOf(want)
 }
 
 // taReproduction is one trust-anchor reference: its layered files and the toggles and answers that reproduce them.
@@ -200,7 +194,7 @@ func TestTrustAnchorReproduction(t *testing.T) {
 			for _, path := range slices.Sorted(maps.Keys(file)) {
 				got, ok := rendered[path]
 				switch {
-				case ok && sameScalar(got, file[path]):
+				case ok && reflect.DeepEqual(got, file[path]):
 				case excluded(path):
 				case !ok:
 					t.Errorf("%s = %#v in the reference is not rendered", path, file[path])
@@ -212,7 +206,7 @@ func TestTrustAnchorReproduction(t *testing.T) {
 				if _, ok := file[path]; ok {
 					continue
 				}
-				if def, ok := defaults[path]; ok && sameScalar(rendered[path], def) {
+				if def, ok := defaults[path]; ok && reflect.DeepEqual(rendered[path], def) {
 					continue
 				}
 				if !excluded(path) {

@@ -196,8 +196,10 @@ func renderProfile(stderr io.Writer, path string, models fs.FS) error {
 
 // rendering is what the CLI computes for a profile; POST /api/render computes the same for the same profile and file.
 // It keeps the settled profile, bundle and catalogue so a caller that reports pins can compute them; generate does not.
+// values is the tree composed over the source file's overrides layer, the bytes generate writes.
 type rendering struct {
 	tree      render.Tree
+	values    []byte
 	findings  []check.Finding
 	profile   profile.Profile
 	bundle    model.Bundle
@@ -226,30 +228,33 @@ func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	schema, err := schemaFindings(models, b, res, tree)
+	values, schema, err := compose(models, b, res, tree)
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
 	findings = append(findings, schema...)
-	return rendering{tree: tree, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
+	return rendering{tree: tree, values: values, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
 }
 
-// schemaFindings composes tree over the overrides layer of res (empty without one) and validates the result against
+// compose composes tree over the overrides layer of res (empty without one) and validates the result against
 // b's embedded chart copy, as POST /api/render does (ADR 0047, Decision 7).
-func schemaFindings(models fs.FS, b model.Bundle, res *load.Result, tree render.Tree) ([]check.Finding, error) {
+func compose(models fs.FS, b model.Bundle, res *load.Result, tree render.Tree) ([]byte, []check.Finding, error) {
 	layer := overrides.Empty(b.Guard())
 	if res != nil {
 		var err error
 		if layer, err = overrides.FromLoad(res, b.Guard()); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	chart, err := model.ChartCopy(models, b.Version)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	_, findings, err := overrides.Check(layer, tree, chart)
-	return findings, err
+	composed, findings, err := overrides.Check(layer, tree, chart)
+	if err != nil {
+		return nil, nil, err
+	}
+	return composed.Bytes, findings, nil
 }
 
 // loadSource loads the values file the profile at path references, resolved against its directory; nil without

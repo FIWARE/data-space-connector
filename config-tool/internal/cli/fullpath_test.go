@@ -2,9 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
-	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,9 +14,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
-	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
-	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 )
@@ -33,45 +29,54 @@ const (
 )
 
 // fullPathCase is one reference values file, the chart load must detect in it, an answer it must back-derive and
-// the role it is generated with.
+// the role it is generated with. answers and infrastructure are what the file implies but load does not back-derive:
+// Stage 4 modes are never taken from a loaded file, and credential types are data space facts.
 type fullPathCase struct {
-	values      string
-	chart       string
-	role        string
-	answer      string
-	answerValue string
+	values         string
+	chart          string
+	role           string
+	answer         string
+	answerValue    string
+	answers        map[string]any
+	infrastructure map[string]profile.InfraChoice
 }
 
-// generated is what one pass of the full path writes: the composed file and the findings validating it.
-type generated struct {
-	out      []byte
-	findings []check.Finding
-}
+// clusterCertManager is the k3s files' cert-manager: the operators release's, with its selfsigned-issuer.
+var clusterCertManager = profile.InfraChoice{Mode: model.ModeCluster, Answers: map[string]any{"issuer": "selfsigned-issuer"}}
 
-// generateOver renders p over res, composes the tree over res's overrides layer and validates the result.
-func generateOver(t *testing.T, shipped []model.Bundle, b model.Bundle, p profile.Profile, res *load.Result) generated {
+// renderCLI saves p to dir and renders it through renderOutput, the path generate takes, so ownership settling, the
+// L2 rules and the schema check all run. Reopening must load the profile's source without a warning.
+func renderCLI(t *testing.T, shipped []model.Bundle, b model.Bundle, p profile.Profile, dir string) rendering {
 	t.Helper()
-	cat, err := p.FeatureCatalogue(shipped)
+	cat, err := profile.CatalogueBundle(shipped, p.Model, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := render.Render(b, p, render.Options{Overrides: res, Catalogue: cat})
+	if cat.Chart != b.Chart || cat.Version != b.Version {
+		p.Catalogue = &profile.ModelRef{Chart: cat.Chart, Version: cat.Version, Revision: cat.Revision}
+	}
+	path := filepath.Join(dir, fullPathProfile)
+	if err := profile.WriteFile(path, p, true); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	ro, err := renderOutput(&stderr, path, bundles.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	layer, err := overrides.FromLoad(res, b.Guard())
-	if err != nil {
+	if stderr.Len() > 0 {
+		t.Fatalf("reopening the profile warns: %s", stderr.String())
+	}
+	return ro
+}
+
+// writeSource writes src to dir as name and points p's source at it, as saving after a load does.
+func writeSource(t *testing.T, p *profile.Profile, dir, name string, src []byte, res *load.Result) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), src, roundtrip.ValuesFileMode); err != nil {
 		t.Fatal(err)
 	}
-	chart, err := model.ChartCopy(bundles.FS, b.Version)
-	if err != nil {
-		t.Fatal(err)
-	}
-	composed, findings, err := overrides.Check(layer, tree, chart)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return generated{out: composed.Bytes, findings: findings}
+	p.Source = &profile.Source{File: name, Root: res.Root.String(), SHA256: res.Report.SHA256}
 }
 
 // loadValues loads src as the GUI's load does: no chart, version or root given, so all three are detected.
@@ -102,8 +107,9 @@ func topLevelKeys(t *testing.T, chart string) map[string]bool {
 	return keys
 }
 
-// TestFullPath takes each reference file through load, back-derivation, render, compose, validation and generate,
-// then saves the profile, reopens it as the CLI does and requires the same bytes again.
+// TestFullPath takes each reference file through load and back-derivation, then saves the profile and renders it
+// through generate's own path (settle, render, L2 rules, compose, schema check), which must not block. Generating
+// again over the generated file must reproduce it byte for byte.
 func TestFullPath(t *testing.T) {
 	shipped, err := model.Versions(bundles.FS)
 	if err != nil {
@@ -111,9 +117,20 @@ func TestFullPath(t *testing.T) {
 	}
 	cases := []fullPathCase{
 		{values: repoRoot + "k3s/provider.yaml", chart: "data-space-connector", role: model.RoleProvider,
-			answer: "did.value", answerValue: "did:web:mp-operations.org"},
+			answer: "did.value", answerValue: "did:web:mp-operations.org",
+			// k3s/provider.yaml's data-service row asks for a UserCredential.
+			answers: map[string]any{"dataspace.credentialTypes": []any{
+				map[string]any{model.CredentialTypeKey: "UserCredential"},
+			}},
+			// The operators release's PostgreSQL (with PostGIS for Scorpio) and MongoDB operators, as in provider.dscprofile.yaml.
+			infrastructure: map[string]profile.InfraChoice{
+				"certManager": clusterCertManager,
+				"postgres":    {Mode: model.ModeCluster, Answers: map[string]any{"clusterPostgis": "yes"}},
+				"mongo":       {Mode: model.ModeCluster},
+			}},
 		{values: repoRoot + "k3s/trust-anchor.yaml", chart: "trust-anchor", role: model.RoleOperator,
-			answer: "domain.base", answerValue: fullPathDomain},
+			answer: "domain.base", answerValue: fullPathDomain,
+			infrastructure: map[string]profile.InfraChoice{"certManager": clusterCertManager, "postgres": {Mode: model.ModeCluster}}},
 	}
 	for _, c := range cases {
 		t.Run(c.chart, func(t *testing.T) {
@@ -164,52 +181,28 @@ func TestFullPath(t *testing.T) {
 			if p.Model.Chart != c.chart {
 				t.Fatalf("the %s preset moved the profile to %s", c.role, p.Model.Chart)
 			}
+			maps.Copy(p.Answers, c.answers)
+			p.Infrastructure = c.infrastructure
 
-			first := generateOver(t, shipped, b, p, res)
+			dir := t.TempDir()
+			writeSource(t, &p, dir, filepath.Base(c.values), src, res)
+			first := renderCLI(t, shipped, b, p, dir)
 			if check.Blocking(first.findings) {
-				t.Errorf("validation blocks: %+v", first.findings)
+				t.Errorf("generate refuses the profile: %+v", first.findings)
 			}
-			if doc, err := roundtrip.Parse(first.out); err != nil {
+			if doc, err := roundtrip.Parse(first.values); err != nil {
 				t.Fatal(err)
-			} else if again, err := doc.Write(); err != nil || !bytes.Equal(again, first.out) {
+			} else if again, err := doc.Write(); err != nil || !bytes.Equal(again, first.values) {
 				t.Errorf("the generated file does not round-trip byte-faithfully: %v", err)
 			}
 
-			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, fullPathOutput), first.out, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			reloaded := loadValues(t, shipped, fullPathOutput, first.out)
+			reloaded := loadValues(t, shipped, fullPathOutput, first.values)
 			if reloaded.Report.Chart != c.chart {
 				t.Fatalf("the generated file reloads as %q", reloaded.Report.Chart)
 			}
-			if second := generateOver(t, shipped, b, p, reloaded); !bytes.Equal(second.out, first.out) {
-				t.Errorf("generating over the generated file changes it:\n%s", lineDiff(first.out, second.out))
-			}
-
-			sum := sha256.Sum256(first.out)
-			p.Source = &profile.Source{File: fullPathOutput, Root: reloaded.Root.String(), SHA256: hex.EncodeToString(sum[:])}
-			if c, err := profile.CatalogueBundle(shipped, p.Model, nil); err == nil && (c.Chart != b.Chart || c.Version != b.Version) {
-				p.Catalogue = &profile.ModelRef{Chart: c.Chart, Version: c.Version, Revision: c.Revision}
-			}
-			path := filepath.Join(dir, fullPathProfile)
-			if err := profile.WriteFile(path, p, false); err != nil {
-				t.Fatal(err)
-			}
-			reopened, rb, _, err := loadProfile(path, bundles.FS)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var stderr bytes.Buffer
-			source := loadSource(&stderr, path, reopened, rb)
-			if source == nil || stderr.Len() > 0 {
-				t.Fatalf("reopening does not load the generated file: %s", stderr.String())
-			}
-			if third := generateOver(t, shipped, rb, reopened, source); !bytes.Equal(third.out, first.out) {
-				t.Errorf("the reopened profile generates another file:\n%s", lineDiff(first.out, third.out))
-			}
-			if _, err := renderOutput(io.Discard, path, bundles.FS); err != nil {
-				t.Errorf("the CLI cannot render the reopened profile: %v", err)
+			writeSource(t, &p, dir, fullPathOutput, first.values, reloaded)
+			if second := renderCLI(t, shipped, b, p, dir); !bytes.Equal(second.values, first.values) {
+				t.Errorf("generating over the generated file changes it:\n%s", lineDiff(first.values, second.values))
 			}
 		})
 	}
