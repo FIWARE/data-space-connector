@@ -52,6 +52,11 @@ describe('reducer', () => {
     expect(reducer(initialState, { type: 'fileLoaded', report, file: FILE }).answers.target.chartVersion).toBe(expected)
   })
 
+  it.each(['data-space-connector', 'trust-anchor'])('targets the chart the file was read against (%s)', (chart) => {
+    const report = { ...REPORT, chart }
+    expect(reducer(initialState, { type: 'fileLoaded', report, file: FILE }).answers.target.chart).toBe(chart)
+  })
+
   it('forgets the loaded file on a new configuration', () => {
     const loaded = reducer(BUSY, { type: 'fileLoaded', report: REPORT, file: FILE })
     expect(reducer(loaded, { type: 'newConfiguration' })).toMatchObject({ loaded: undefined, loadedFile: undefined })

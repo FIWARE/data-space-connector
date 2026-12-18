@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -15,9 +16,12 @@ import (
 
 const (
 	providerFile = "../../../k3s/provider.yaml"
-	latestChart  = "10.16.0"
-	utf8BOM      = "\uFEFF"
-	smallValues  = "a: 1\n"
+	// trustAnchorFile is a trust-anchor chart file, which loads against that chart's bundle.
+	trustAnchorFile    = "../../../k3s/trust-anchor.yaml"
+	trustAnchorVersion = "1.3.6"
+	latestChart        = "10.16.0"
+	utf8BOM            = "\uFEFF"
+	smallValues        = "a: 1\n"
 )
 
 // loadPath is the load endpoint with name as its query, unless name is empty.
@@ -53,16 +57,25 @@ func TestLoadEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	trustAnchor, err := os.ReadFile(trustAnchorFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
-		name       string
-		file       string
-		body       string
-		unauth     bool
-		models     fstest.MapFS
-		want       int
-		wantSource string
+		name string
+		file string
+		// wantChart and wantVersion default to DefaultChart's latest bundle.
+		wantChart   string
+		wantVersion string
+		body        string
+		unauth      bool
+		models      fstest.MapFS
+		want        int
+		wantSource  string
 	}{
 		{name: "k3s provider", file: "provider.yaml", body: string(provider), want: http.StatusOK, wantSource: "provider.yaml"},
+		{name: "k3s trust-anchor", file: "trust-anchor.yaml", body: string(trustAnchor), want: http.StatusOK,
+			wantSource: "trust-anchor.yaml", wantChart: trustAnchorChart, wantVersion: trustAnchorVersion},
 		{name: "posix path reduced", file: "/home/me/k3s/provider.yaml", body: smallValues, want: http.StatusOK, wantSource: "provider.yaml"},
 		{name: "windows path reduced", file: `C:\Users\me\my values.yaml`, body: smallValues, want: http.StatusOK, wantSource: "my values.yaml"},
 		{name: "no name", body: smallValues, want: http.StatusOK, wantSource: defaultLoadName},
@@ -95,9 +108,10 @@ func TestLoadEndpoint(t *testing.T) {
 				}
 				return
 			}
-			if report.Source != tc.wantSource || report.Chart != load.DefaultChart || report.ChartVersion != latestChart {
+			wantChart, wantVersion := cmp.Or(tc.wantChart, load.DefaultChart), cmp.Or(tc.wantVersion, latestChart)
+			if report.Source != tc.wantSource || report.Chart != wantChart || report.ChartVersion != wantVersion {
 				t.Errorf("report = %s %s %s, want %s %s %s", report.Source, report.Chart, report.ChartVersion,
-					tc.wantSource, load.DefaultChart, latestChart)
+					tc.wantSource, wantChart, wantVersion)
 			}
 			if report.Counts.Total == 0 {
 				t.Error("report counts no leaves")

@@ -94,6 +94,16 @@ func TestCommands(t *testing.T) {
 			wantErr: errGeneratePending,
 		},
 		{
+			name:    "generate takes a trust-anchor profile's chart and version from the profile",
+			args:    []string{"generate", "-p", "testdata/trust-anchor.dscprofile.yaml"},
+			wantErr: errGeneratePending,
+		},
+		{
+			name:       "help names no single chart",
+			args:       []string{"--help"},
+			wantOutput: []string{"values.yaml for a chart of the FIWARE Data Space Connector"},
+		},
+		{
 			name:    "no subcommand starts the GUI",
 			wantErr: errFakeGUI,
 		},
