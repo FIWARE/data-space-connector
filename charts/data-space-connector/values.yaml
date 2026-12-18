@@ -1430,6 +1430,11 @@ tm-forum-api:
   # -- All TM Forum APIs in a single deployment, using the all-in-one image. This is recommended for testing and development, but not for production use. When set to false, every API will be deployed separately, allowing for more flexibility and scalability.
   allInOne:
     enabled: false
+    image:
+      # -- pinned to keep the broker-backed tmforum-api 2.x the default. 3.x needs its backend
+      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see
+      # https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md
+      tag: "2.2.1"
 
   # -- distributed-tracing configuration for the tm-forum-api subchart.
   # tm-forum-api is a Java application that supports the standard
@@ -1453,6 +1458,11 @@ tm-forum-api:
 
   ## configuration to be used by every api-deployment if nothing specific is provided.
   defaultConfig:
+    image:
+      # -- pinned to keep the broker-backed tmforum-api 2.x the default. 3.x needs its backend
+      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see
+      # https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md
+      tag: "2.2.1"
     # --  ngsi-ld broker connection information
     ngsiLd:
       # -- address of the broker
@@ -1498,6 +1508,54 @@ tm-forum-api:
       # -- disable logs exporter (traces-only configuration).
       - name: OTEL_LOGS_EXPORTER
         value: "none"
+      ## -------------------------------------------------------------------
+      ## Example: tmforum-api 3.x on PostgreSQL (doc/TMFORUM_STORAGE.md)
+      ## Set both image tags (`defaultConfig.image.tag`, `allInOne.image.tag`) to "3.0.1" and
+      ## replace the list above with this one. An overlay replaces the list whole, so restate
+      ## every entry and keep OTEL_SDK_DISABLED at [4]: slots 1-3 drop the broker-only GENERAL_*
+      ## entries. Name the backend in JAVA_TOOL_OPTIONS (put any other JVM flags in the same
+      ## value), never in a second MICRONAUT_ENVIRONMENTS: the subchart renders its own, a
+      ## duplicate breaks server-side apply and `helm upgrade`, and it would override the cache
+      ## the chart selects, so `tm-forum-api.redis.enabled: true` keeps working unchanged.
+      ## -------------------------------------------------------------------
+      # - name: API_EXTENSION_ENABLED
+      #   value: "true"
+      # - name: JAVA_TOOL_OPTIONS
+      #   value: "-Dmicronaut.environments=postgresql"
+      # - name: POSTGRES_HOST
+      #   value: "<POSTGRES_HOST>"
+      # - name: POSTGRES_PORT
+      #   value: "5432"
+      # - name: OTEL_SDK_DISABLED
+      #   value: "true"
+      # - name: OTEL_SERVICE_NAME
+      #   value: "tm-forum-api"
+      # - name: OTEL_EXPORTER_OTLP_ENDPOINT
+      #   value: ""
+      # - name: OTEL_EXPORTER_OTLP_PROTOCOL
+      #   value: "grpc"
+      # - name: OTEL_TRACES_SAMPLER
+      #   value: "parentbased_traceidratio"
+      # - name: OTEL_TRACES_SAMPLER_ARG
+      #   value: "1.0"
+      # - name: OTEL_PROPAGATORS
+      #   value: "tracecontext,baggage"
+      # - name: OTEL_METRICS_EXPORTER
+      #   value: "none"
+      # - name: OTEL_LOGS_EXPORTER
+      #   value: "none"
+      # - name: POSTGRES_DB
+      #   value: "tmforum"
+      # - name: POSTGRES_USER
+      #   valueFrom:
+      #     secretKeyRef:
+      #       name: "<POSTGRES_CREDENTIALS_SECRET>"
+      #       key: username
+      # - name: POSTGRES_PASSWORD
+      #   valueFrom:
+      #     secretKeyRef:
+      #       name: "<POSTGRES_CREDENTIALS_SECRET>"
+      #       key: password
   # enable the api proxy
   apiProxy:
     enabled: true
