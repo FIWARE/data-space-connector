@@ -239,6 +239,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	findings = append(findings, schema...)
+	check.Sort(findings)
 	values, err := validate.Coalesced(chart, composed.Bytes, layer.Root())
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")

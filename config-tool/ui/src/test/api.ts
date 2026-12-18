@@ -670,6 +670,7 @@ export function derivedOf(prev: Profile | undefined, next: Profile): AnswerDiff 
 export const DOMAIN_WARNING: Finding = {
   rule: 'domain-warning',
   severity: 'warning',
+  layer: 'rules',
   stage: 'foundations',
   field: 'answers.domain.base',
   message: 'A domain other participants may not resolve.',

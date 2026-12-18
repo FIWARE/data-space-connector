@@ -263,7 +263,7 @@ describe('Infrastructure', () => {
 
   it('shows a refused value and a finding on the field its Ask later marks', async () => {
     const message = 'Let’s Encrypt needs a contact address.'
-    const finding: Finding = { rule: 'acme-email-for-prod-issuer', severity: 'error', stage: 'infrastructure', field: ACME_FIELD, message, doc: '' }
+    const finding: Finding = { rule: 'acme-email-for-prod-issuer', severity: 'error', layer: 'rules', stage: 'infrastructure', field: ACME_FIELD, message, doc: '' }
     renderStage({ findings: [finding] })
     await choose(BUNDLED)
     await userEvent.click(within(await card()).getByRole('radio', { name: "Let's Encrypt" }))

@@ -247,10 +247,48 @@ func TestEvaluateCopiesTheRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Finding{Rule: "d-error", Severity: model.SeverityError, Stage: model.StageTarget,
+	want := Finding{Rule: "d-error", Severity: model.SeverityError, Layer: model.LayerRules, Stage: model.StageTarget,
 		Field: model.FieldTargetEnvironment, Message: "D", Doc: "doc/d.md#x"}
 	if len(got) == 0 || got[0] != want {
 		t.Errorf("first finding = %+v, want %+v", got, want)
+	}
+}
+
+// TestSort checks the order severity, layer, stage, rule id that merged findings are reported in (ADR 0049).
+func TestSort(t *testing.T) {
+	f := func(rule string, s model.Severity, l model.Layer, st model.Stage) Finding {
+		return Finding{Rule: rule, Severity: s, Layer: l, Stage: st}
+	}
+	tests := []struct {
+		name string
+		in   []Finding
+		want []string
+	}{
+		{"severity before layer", []Finding{
+			f("w", model.SeverityWarning, model.LayerSchema, model.StageTarget),
+			f("e", model.SeverityError, model.LayerRender, model.StageTarget),
+		}, []string{"e", "w"}},
+		{"layer before stage", []Finding{
+			f("render", model.SeverityError, model.LayerRender, model.StageTarget),
+			f("rules", model.SeverityError, model.LayerRules, model.StageReview),
+			f("schema", model.SeverityError, model.LayerSchema, model.StageReview),
+		}, []string{"schema", "rules", "render"}},
+		{"stage before rule", []Finding{
+			f("a", model.SeverityError, model.LayerRules, model.StageReview),
+			f("b", model.SeverityError, model.LayerRules, model.StageTarget),
+		}, []string{"b", "a"}},
+		{"rule id last", []Finding{
+			f("b", model.SeverityError, model.LayerRules, model.StageTarget),
+			f("a", model.SeverityError, model.LayerRules, model.StageTarget),
+		}, []string{"a", "b"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			Sort(tc.in)
+			if got := ids(tc.in); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("order = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -20,6 +20,21 @@ const (
 	SeverityWarning Severity = "warning"
 )
 
+// Layer is the validation layer a finding comes from (ADR 0049); Rank orders them schema, rules, render, cluster.
+type Layer string
+
+// Layers, in the order they are reported.
+const (
+	// LayerSchema is L1: the composed values against the chart's values.schema.json.
+	LayerSchema Layer = "schema"
+	// LayerRules is L2: the bundle's check rules.
+	LayerRules Layer = "rules"
+	// LayerRender is L3: an offline helm template of the composed values.
+	LayerRender Layer = "render"
+	// LayerCluster is L4, reserved for US-6.4.
+	LayerCluster Layer = "cluster"
+)
+
 // Field ids a check rule may address; they are the open-field ids the UI links to.
 const (
 	// FieldTargetEnvironment is the Target stage's environment.
@@ -152,6 +167,7 @@ var (
 
 var (
 	knownSeverities = []Severity{SeverityError, SeverityWarning}
+	knownLayers     = []Layer{LayerSchema, LayerRules, LayerRender, LayerCluster}
 	// targetFields are the Target fields a check rule may address, with the values each takes. They mirror
 	// profile.Target and profile.Environments, which import this package; internal/check's test keeps them equal.
 	targetFields = map[string]struct {
@@ -167,6 +183,11 @@ var (
 // Rank orders severities most severe first.
 func (s Severity) Rank() int {
 	return slices.Index(knownSeverities, s)
+}
+
+// Rank orders layers schema, rules, render, cluster.
+func (l Layer) Rank() int {
+	return slices.Index(knownLayers, l)
 }
 
 // Rank orders stages in wizard order.
