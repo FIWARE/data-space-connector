@@ -309,6 +309,11 @@ pom.xml                       # drives local-deploy + integration tests
   `topLevelKeys`). The trust-anchor chart has no OTEL/`dataSpaceConfig` keys, so only `obs.metrics` (consent-manager
   `serviceMonitor`) is offered. `Feature.Secrets` models class-A Secrets (`createdBy` switch, `rotation: never`).
   The acceptance test is `internal/render/trustanchor_test.go` against `k3s/trust-anchor.yaml`.
+- US-6.1 (#145, planned, ADR 0049): L1 schema (`internal/validate`, `overrides.Findings`), L2 rules (`internal/check`)
+  and L3 render (core `internal/helmrender`, Helm SDK, client-only, never fetches subcharts) all yield `check.Finding`
+  with a `layer`; core `internal/gate` runs the three independently and decides `Blocking`. The chart comes from
+  `--chart-dir` or the checkout (`charts/<bundle chart>`); a version other than the bundle's is a warning. Helm tests
+  that need built subcharts skip unless `DSC_CONFIG_REQUIRE_HELM=1` (CI job `trial-render` fetches them).
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
