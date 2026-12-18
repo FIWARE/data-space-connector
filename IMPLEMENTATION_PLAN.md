@@ -1,0 +1,297 @@
+# Implementation Plan: [E5 Features] US-5.8 — The Operator role on the trust-anchor chart
+
+## Overview
+The goal is that the Operator role produces a complete trust-anchor `values.yaml` through the same load, render, validation,
+round-trip and export paths as data-space-connector. Today only the trust-anchor bundle's version and two foundations exist, and four
+code paths quietly assume data-space-connector: load picks the bundle, feature bodies come from the DSC catalogue, the schema
+is missing, and the trial header is written for DSC only. The plan fixes those generically and then fills
+`config-tool/model/1.3.6/bundle.yaml`: foundations, infrastructure, features with Stage 6 questions, and class-A
+secrets. The acceptance gate is a test that reproduces `k3s/trust-anchor.yaml`.
+
+## Decisions taken while planning
+These are recorded in a new ADR 0048 in Step 9.
+- **No bundle layout change.** Bundle versions are chart versions the bundle serves, not the chart at HEAD (DSC `10.16.0`
+  serves chart 10.24.6). The trust-anchor bundle stays `model/1.3.6/` (its chart is now 1.5.6) and gets its `revision`
+  bumped. `1.3.6` and `10.16.0` do not collide, so the ticket's directory-per-chart fallback is not needed. The
+  README says so.
+- **One catalogue, per-chart feature bodies.** Roles must equal `KnownRoles`, so the trust-anchor bundle cannot carry
+  its own `roles:`. The catalogue therefore stays in the DSC bundle (`model.RoleCatalogue`) and keeps each feature's
+  id, title, summary, group, chart, docs and consequence. The *body* of a feature (`keys`, `renders`, `questions`,
+  `secrets`, `requires`/`conflicts`/`needs`) lives in the bundle of the chart it configures, and the catalogue merges it
+  in for that target. This one generic rule replaces the many places that read the catalogue today (see Step 2).
+- **What the Operator gets of `dsp.config` and `obs.*`.** The trust-anchor chart has no `dataSpaceConfig`, `tracing` or
+  OTEL keys. Those are served by the separate `consent-authority` DSC release. So `dsp.config`, `obs.tracing` and
+  `obs.traceStore` stay `not-offered` for the Operator, and no OTLP dependency is declared. `obs.metrics` gets a
+  trust-anchor body: `consent-manager.serviceMonitor` (present in dsc-consent-manager 0.1.1) and
+  `consentManagement.networkPolicy.metricsScrapers`, requiring `consent.authority`. The Operator rates it
+  `available`.
+- **Validation.** The trust-anchor chart gains a generated `values.schema.json` (Step 7). Without it, L1 validation is
+  a silent no-op for the Operator, which is exactly the "only works for data-space-connector" bug the ticket names.
+- **Class-A secrets.** These extend the existing `Feature.Secrets` placeholder (`[]string`) into typed entries
+  that say which chart switch makes the chart create the Secret, and what happens otherwise. The output reuses
+  `requirements.Secrets`, so there is no parallel mechanism.
+
+## Steps
+
+### Step 1: Chart detection on load, and chart-neutral plumbing
+Make every entry point resolve the bundle of the file's own chart. This step changes no bundle content.
+- `config-tool/internal/load/load.go`: `chooseBundle` (around `:218-243`) only considers `DefaultChart`. Make it pick the
+  chart in this order:
+  1. The `# dsc-config` header's chart, when the file has one.
+  2. Otherwise the chart whose Latest bundle's `topLevelKeys` match the most top-level keys that belong to that chart
+     alone. `consent-facade` is in both lists, so it does not count.
+  3. Otherwise `DefaultChart`.
+
+  Put the scoring in a small exported helper, `load.DetectChart`, with a named constant for the tie rule. A tie or no
+  match falls back to `DefaultChart` with a report note.
+- `POST /api/load` (`internal/server/api.go:181`) returns the detected chart and version. In the UI
+  (`ui/src/state/answers.ts`, `ui/src/stages/Role.tsx:150`), the loaded file's chart becomes the target, so loading
+  a trust-anchor file locks the role to Operator instead of refusing it with `ErrChartSwitchLoaded`.
+- `internal/trial/trial.go:138` writes the header chart version for every chart, not only DSC.
+- `internal/cli/cli.go:75` help text is chart-neutral. `generate` must take chart and version from the profile. Check
+  this with a trust-anchor profile fixture.
+- `internal/load/corpus_test.go` and `internal/overrides/corpus_test.go` classify each corpus file against the
+  bundle of its own detected chart. Add a table-driven `DetectChart` test that covers every `k3s/*.yaml`, both charts'
+  `values.yaml`, wrapped values, header-wins and an ambiguous file.
+- Acceptance: `go test ./...`, `npm test` and `make lint` are green. Loading `k3s/trust-anchor.yaml` in the UI shows
+  target `trust-anchor` and offers only Operator.
+
+### Step 2: Per-chart feature bodies merged into the catalogue
+Make the target chart's bundle the source of a feature's body. This is the generic fix for the paths that read the DSC
+catalogue only.
+- `internal/model/roles.go`:
+  - Add the merged view, for example `RoleCatalogue(bundles, chart, version)` returning the catalogue with each feature
+    whose body the target bundle declares replaced by that body. Ids, titles and ratings still come from the
+    catalogue.
+  - Validation:
+    - A body in a bundle without `roles:` must name a catalogue id, and may carry only body fields (`keys`, `renders`,
+      `questions`, `secrets`, `requires`, `conflicts`, `needs`, `suggests`).
+    - A role of chart C may offer a feature whose catalogue `chart` differs from C only when C's Latest bundle
+      declares a body for it. Relax `:578` accordingly.
+    - `checkCharts` (`:662-697`) checks bodies against their own bundle.
+- `internal/model/questions.go:108`: questions are allowed on a body in the chart's own bundle.
+- Consumers that must see the merged view:
+  - `profile/role.go` (`CatalogueBundle`), `profile/choices.go:38-47` (`ToggleFeature`), `profile/exclusion.go:59-93`
+    (gating). An id the target bundle declares is a real feature, never "off by unknown offer".
+  - `render/features.go`, `check/check.go`, `check/needs.go`, `advanced/advanced.go`,
+    `requirements/requirements.go`, `configuration/configuration.go`, and in `server/` `role.go`, `render.go`,
+    `configuration.go`, `ownership.go`, `prerequisites.go`, `overrides.go`, plus `cli/cli.go:212`.
+- Bundles:
+  - Move the bodies of `ta.registry`, `ta.onboarding` and `consent.authority` from `model/10.16.0/bundle.yaml` into
+    `model/1.3.6/bundle.yaml` under `features:`. They keep their current `renders` and the `ta.onboarding` keys, and
+    drop the comment at `10.16.0/bundle.yaml:540`.
+  - Bump both `revision`s. Profiles recorded with the old revision must still open (ADR 0025 §6).
+- Tests, table-driven:
+  - The merged catalogue for each `(chart, version)`.
+  - A body naming an unknown id, a body field in the catalogue-only position, and a duplicate body all fail to load.
+  - `render/presets_test.go` stays green for the Operator row.
+  - Update `server/role_test.go:50` and the `profile/*_test.go` fixtures that pin the old shape.
+- Acceptance: toggling `ta.onboarding` on a trust-anchor target writes the same renders as before, and Stage 6 lists
+  its page from `GET /api/configuration`.
+
+### Step 3: Trust-anchor foundations, ingresses and resources
+Give the Operator the same cross-cutting answers as DSC, using the same ids where they mean the same thing. All of it
+is data in `model/1.3.6/bundle.yaml`; bump `revision`.
+- `foundations:`
+  - `org.displayName` stays and still writes no key, because the chart has none. Say so in its `help`.
+  - `domain.base` keeps its id.
+  - New `host.tir` (default `tir.{{ .domain.base }}`, gated `features: [ta.registry]`) targets the ingress at
+    `trusted-issuers-list.ingress.tir`: `hosts[0].host`, the `cert-manager.io/common-name` and
+    `cert-manager.io/alt-names` annotations, `tls[0].secretName` and `tls[0].hosts[0]`. Copy the shape of DSC's
+    `host.til` (`10.16.0/bundle.yaml:2337`).
+  - `host.til` (default `til.{{ .domain.base }}`, gated `[ta.onboarding]`) does the same under
+    `trusted-issuers-list.ingress.til`.
+  - `resources.profile` reads the reserved `target.environment` ref.
+- `ingresses:` gets `tir` and `til` with owners `host.tir` and `host.til`.
+- `resources:` sizes the TIL at `trusted-issuers-list.deployment.resources`, and the consent-manager when
+  `consent.authority` is on. The development row equals `k3s/trust-anchor.yaml` (100m/128Mi requests, 300m/512Mi
+  limits). Production follows `doc/deployment-integration/roles/PREREQUISITES.md#sizing`, with the source recorded
+  in a comment.
+- `recognize:` rules back-derive `domain.base`, `host.tir` and `host.til` from the ingress hosts. Every rule path is
+  checked against the chart by the existing test.
+- `internal/model/chartkeys.go` `SubchartOnlyKeys`: add a row for every new path below the TIL subchart that
+  trust-anchor's `values.yaml` does not declare, with the subchart default (`ingress.*.enabled: false`).
+- Rule: the existing `distinct` kind gives `host-collision` over `host.tir` and `host.til`.
+- Update the tests that pin the old trust-anchor emptiness:
+  - `server/foundations_test.go:89` and `:250`
+  - `dataspace/dataspace_test.go:260` and `:289`
+  - `render/derived_test.go:184`
+- Acceptance: a trust-anchor target shows the hosts on Stage 3, and render writes the TIR and TIL hosts with
+  provenance.
+
+### Step 4: Trust-anchor infrastructure (PostgreSQL, cert-manager)
+Stage 4 for the Operator, as data in `infrastructure:`. Bump `revision`.
+- `postgres` (`clusterWide`, `detect: postgresOperator`, the same `install:` as DSC,
+  `chartDefault: {mode: bundled, switch: postgres-operator.enabled}`):
+  - `bundled` writes `postgres-operator.enabled: true` and `managedPostgres.enabled: true`.
+  - `cluster` writes `postgres-operator.enabled: false` and keeps `managedPostgres.enabled: true`. This is
+    `k3s/trust-anchor.yaml`.
+  - `external` writes both false and asks, per component, for host, port, database, user and an existing Secret,
+    never a password.
+  - `components:`: `til` (`trusted-issuers-list.database.{host,port,name,username,existingSecret.name,existingSecret.key}`)
+    and `consentManager` (`consent-manager.config.database.url`, gated `features: [consent.authority]`).
+  - An optional `bundled`/`cluster` question `volumeSize` writes `managedPostgres.config.volume.size`.
+- `certManager`: the chart has no cert-manager subchart, so there are only two modes. `cluster` asks for the
+  ClusterIssuer, which goes into `perIngress` annotations; `external` asks for a TLS Secret per host (`replaces`).
+  If `internal/model/infrastructure.go` refuses a `clusterWide` dependency without `bundled`, or `checkOwnership`
+  (`:252`) needs an owner switch, relax it for dependencies with no `bundled` mode and add a table row to
+  `infrastructure_test.go`.
+- `rules:`: a `consent-authority-external-postgres` error when `consent.authority` is on and `infra.postgres.mode` is
+  `external`. The setup Job reads the Zalando Secret, and the chart says the consent-manager *requires
+  `managedPostgres.enabled`*. Use the existing `notEquals` kind with a feature `when`.
+- `internal/cluster/probe_releases.go:49-58` and `internal/trial/warnings.go`: keep the hard-coded trust-anchor
+  PostgreSQL key consistent with the bundle, or read it from the bundle.
+- Update `server/infrastructure_test.go:109` and add trust-anchor rows to the render infrastructure, postgres and
+  certmanager tests.
+- Acceptance: Stage 4 for an Operator target lists PostgreSQL and cert-manager. A scan of a cluster with another
+  connector or Trust Anchor refuses `bundled` (`internal/ownership`).
+
+### Step 5: Operator features and their Stage 6 pages
+Fill the bodies moved in Step 2 with questions, and add `obs.metrics`. Bump `revision` in both bundles.
+- `ta.registry` (required): renders `trusted-issuers-list.enabled` (`whenDisabled: render`) and
+  `trusted-issuers-list.ingress.tir.enabled: true`. Questions: `fullnameOverride`, read-only display of the TIR URL
+  derived from `host.tir`.
+- `ta.onboarding`: renders `trusted-issuers-list.ingress.til.enabled: true`. Its page explains that the TIL
+  management API is how participants are registered, with a link to
+  `doc/deployment-integration/roles/operator/README.md#participant-onboarding`. Drop the "no switch" comment.
+- `consent.authority`: keeps its three `renders`. Questions:
+  - `consent-manager.config.consentManagerUrl`, `inheritsFrom` a new foundation `host.consentManager`, gated on the
+    feature.
+  - `consent-manager.identityProviders.primary.{issuer,discoveryUrl,audience}`.
+  - `consent-facade.selfUrl` and the facade ingress via a new `host.consentFacade`.
+  - `consent-facade.tmForum.url`.
+  - `consentManagement.networkPolicy.consentManagerClients` (list of rows).
+  - `consentManagement.signingKey.generate`.
+  - `consentManagement.smtp.existingSecret`, a class-B requirement.
+  - `consentManagement.setup.serviceAccount.create` and `.rbac.create`.
+
+  Each question uses the `copy` target type, and an unanswered one writes no key.
+- `obs.metrics` (trust-anchor body): renders `consent-manager.serviceMonitor.enabled: true` and asks for
+  `consentManagement.networkPolicy.metricsScrapers`. `requires: [consent.authority]`.
+- `model/10.16.0/bundle.yaml` `roles:`:
+  - The Operator rates `obs.metrics` `available`. `dsp.config`, `obs.tracing` and `obs.traceStore` stay
+    `not-offered`.
+  - Check `internal/model/rolematrix_test.go` against `doc/deployment-integration/roles/README.md`, and update the
+    matrix only if the test demands it.
+- UI:
+  - `ui/src/stages/Configuration.tsx:67` shows the catalogue title, summary and docs for every chart's pages, not the
+    bare id.
+  - `ui/src/stages/infrastructureText.ts:54` and `Role.tsx:87` copy works for trust-anchor.
+  - Vitest cases for an Operator target.
+- Update `configuration/configuration_test.go:349-371` (Operator pages now have questions and statuses).
+- Acceptance: Stage 6 for the Operator shows the TIR/TIL, onboarding, consent authority and metrics pages, in
+  `resolve.Graph.Order`, with status `defaults`/`incomplete`/`configured`.
+
+### Step 6: Class-A secrets for the consent authority
+Model `consent-manager-env` and `consent-manager-signing-keys` as bootstrap credentials the chart creates, following
+`doc/config-tool/SECRETS.md#a--bootstrap-credentials-the-chart-can-generate-itself`.
+- `internal/model/roles.go:72`: `Feature.Secrets` becomes `[]FeatureSecret`:
+  - `name` (fixed or template), `keys`, `purpose`, `class` (`bootstrap` only for now, a named constant).
+  - `createdBy: {kind: job, switch: <path>}`, where the chart creates the Secret while the switch reads true
+    (chart default included).
+  - `rotation: never`.
+  - Optional `otherwise: user`: when the switch is false, the user creates the Secret.
+
+  Validate every switch path against `ChartKeys` and reject unknown fields (`KnownFields`). No shipped bundle uses the
+  old `[]string`, so check that before changing the type.
+- `consent.authority` in `model/1.3.6/bundle.yaml`:
+  - `consent-manager-env` is created by the job while `consentManagement.enabled` is true and is never rotated.
+  - `consent-manager-signing-keys` is created while `consentManagement.signingKey.generate` is true, and uses
+    `otherwise: user`.
+- `internal/requirements/requirements.go`:
+  - `Secrets` also lists the feature secrets of on-features (gated like requirements).
+  - Add a field, for example `CreatedBy`, so Review and the server (`server/render.go:241`) show "created once by
+    the chart's setup Job, never rotated".
+  - When the switch is off, the Secret becomes a normal user-created requirement.
+  - No secret value is ever read or written.
+- The `overrideGuard`: confirm that `consent-manager.secrets.existingSecret` and `signingKeys.secretName` are
+  reference keys, not secret leaves (`internal/model/guard_test.go`).
+- `profile/format.go:196-198` keeps refusing profile `secrets:` entries. This step is bundle data only.
+- Tests, table-driven: the switch on and off, the switch absent (chart default), and the feature off (nothing
+  listed). The UI test checks the "created by the chart" badge on Review.
+- Acceptance: Review for an Operator profile with the consent authority on lists both Secrets as chart-created. With
+  `signingKey.generate: false`, the signing-keys Secret appears as a requirement the user creates.
+
+### Step 7: A values schema for the trust-anchor chart
+Make L1 validation behave for trust-anchor as it does for DSC.
+- `.github/scripts/values-schema.sh`: take the chart directory as an argument (default stays data-space-connector).
+  Then generate and `--check` `charts/trust-anchor/values.schema.json` as well, and wire that into the same workflow
+  step as the DSC check.
+- `charts/trust-anchor/values.yaml`: add `# @schema` blocks:
+  - Every subchart key (`postgres-operator`, `trusted-issuers-list`, `consent-facade`, `consent-manager`) and the
+    open maps (`managedPostgres.config`, `podLabels`, `annotations`, `resources`, list-of-object entries) get
+    `type: object`, `additionalProperties: true`, `properties: {}`.
+  - Nullable defaults (`activeDeadlineSeconds`, `ttlSecondsAfterFinished`) get `type: [integer, "null"]`.
+- Bump `charts/trust-anchor/Chart.yaml` to `1.6.0` (additive). `helm lint charts/trust-anchor`, `helm unittest
+  charts/trust-anchor`, and `helm template` with `k3s/trust-anchor.yaml` and
+  `k3s/consent-trust-anchor-components.yaml` must stay green. Add a helm-unittest case where a mistyped own key is
+  refused.
+- `config-tool`:
+  - `make chart-sync` copies the schema into `model/1.3.6/chart/`, and the `Makefile:34` comment changes.
+  - `internal/validate/validate_test.go` gets trust-anchor rows (valid file, mistyped `consentManagement` key, `null`
+    deletion).
+  - `internal/model/chartcopy_test.go` stays green.
+  - Advanced (`internal/advanced`) now reads trust-anchor types from the schema.
+- Acceptance: a trust-anchor values file with an unknown own key gives an `overrides.<path>` finding that blocks
+  generate, as it does for DSC.
+
+### Step 8: Reproduction and full-path acceptance tests
+The acceptance gate the story asks for.
+- New `internal/render/trustanchor_test.go`, modelled on `provider_test.go`:
+  - Constants: values file, profile fixture, chart, version.
+  - `referenceValues`: `domain.base` = `127.0.0.1.nip.io`, `infra.postgres.mode` = `cluster`,
+    `infra.certManager.mode` = `cluster` with issuer `selfsigned-issuer`, `resources.profile` = `development`,
+    and `ta.onboarding` on.
+  - An `exclusion` table whose rows name a story and a reason, where a stale row fails.
+  - It renders the Operator profile fixture `testdata/trust-anchor.dscprofile.yaml`, then demands, leaf by leaf, that:
+    - every leaf of `k3s/trust-anchor.yaml` is rendered with the same value or excluded;
+    - every rendered leaf is in the file or equals the chart default.
+  - Expected exclusions, kept minimal:
+    - `traefik.ingress.kubernetes.io/router.tls` and `cert-manager.io/private-key-algorithm`, which are k3s-only
+      annotations no story owns, as in the provider.
+    - The rendered `tls[]` blocks, which k3s leaves out and the tool always writes for cert-manager.
+
+    Do not change `k3s/*.yaml` to make the test pass.
+  - A second row reproduces the answer-valued leaves of `k3s/consent-trust-anchor-components.yaml` (layered on
+    `trust-anchor.yaml`) with `consent.authority` on. The k3s-only proxy `extraEnv` and security-context leaves are
+    excluded.
+- `render/presets_test.go`: the Operator row gets `demoOn("ta.onboarding", roleOperator)` for the TIL ingress.
+- Full path, table-driven over both charts, for example `internal/server/fullpath_test.go` or a CLI test: load the
+  reference file (`k3s/provider.yaml`, `k3s/trust-anchor.yaml`), then:
+  1. Check that the detected chart is the right one.
+  2. Check the classification: owned/recognized/unknown counts are non-zero and nothing is mis-chart.
+  3. Back-derive the answers.
+  4. Render and compose over the overrides layer.
+  5. Validate.
+  6. `generate`, and require the written file to reload byte-stable (`roundtrip`).
+  7. Save the profile, reopen it and generate again, and require the same output.
+- Extend `internal/load/corpus_test.go`, `internal/overrides/corpus_test.go` and `internal/roundtrip/roundtrip_test.go`
+  so that `charts/trust-anchor/values.yaml` and the trust-anchor k3s files go through the trust-anchor bundle.
+- Acceptance: `go test ./...` passes with the new tests, and the reproduction test fails if a target path in
+  `model/1.3.6/bundle.yaml` is broken.
+
+### Step 9: Documentation, ADR and final lint pass
+- `config-tool/README.md`:
+  - *Chart versions*: two charts, why the layout stays, and the trust-anchor bundle's contents. Replace the
+    "only `topLevelKeys` and two foundations" sentence.
+  - *Roles*: per-chart feature bodies.
+  - *Loading*: chart detection.
+  - A short *Operator role (trust-anchor)* section listing its foundations, infrastructure, features, class-A
+    secrets and schema.
+- `doc/config-tool/FEATURE_MODEL.md` (`#operator-role-trust-anchor-chart`, the role table), `SECRETS.md` (class-A
+  entries are now modelled), `USER_JOURNEY.md` (Operator row and Stage 6), and
+  `doc/deployment-integration/roles/operator/README.md` (link to the tool).
+- New `doc/adr/0048-config-tool-operator-role.md`. It records:
+  - per-chart feature bodies;
+  - no layout change;
+  - which features are not offered and why;
+  - the class-A secret model;
+  - the trust-anchor schema.
+
+  Add it to `doc/adr/README.md` and change "ADRs 0019 to 0047" to "0019 to 0048".
+- Trust-anchor chart change note: put it where trust-anchor changes are recorded (check `doc/release-notes/` and
+  `charts/trust-anchor`), and add a `doc/README.md` doctoc entry when a heading is added.
+- `AGENTS.md`: mark US-5.8 shipped and fix the trust-anchor chart version.
+- Run `make ui`, `make build`, `make test`, `make lint`, `helm lint`/`helm unittest` for both charts,
+  `.github/scripts/values-schema.sh --check` for both charts, and `.github/scripts/check-links.sh`.
+- Acceptance: everything is green, and the README documents the second chart.
