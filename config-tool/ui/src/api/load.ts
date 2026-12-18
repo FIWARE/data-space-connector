@@ -47,7 +47,7 @@ export interface DerivedAnswer {
   paths: string[]
   from: Origin
   /** The value equals its derived default (ADR 0033, 0045); a fresh load does not seed it, so it stays unpinned. */
-  inherited?: boolean
+  derived?: boolean
 }
 
 /** An owned marker; `underived` lists the answer ids no owned leaf derived. */

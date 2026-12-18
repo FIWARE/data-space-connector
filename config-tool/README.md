@@ -1,6 +1,7 @@
 # dsc-config
 
-Guided configuration of the FIWARE Data Space Connector chart. Design:
+Guided configuration of the FIWARE Data Space Connector charts: `data-space-connector` for participants and
+`trust-anchor` for the data space operator ([Operator role](#operator-role-trust-anchor)). Design:
 [`doc/config-tool/`](../doc/config-tool/).
 
 ## Building
@@ -207,7 +208,7 @@ default has refs: a [pinned host](#foundations-stage-3) such as `host.til` = `ti
 [ADR 0045](../doc/adr/0045-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
 So a loaded file follows a later change of `domain.base`, and only a host that differs from its default stays pinned.
 `render.DerivedAnswers` alone decides this. It judges only the answers the seed adds, against the merged answers, so
-a saved override always survives open. `POST /api/load` marks those report answers `inherited: true`, judged against
+a saved override always survives open. `POST /api/load` marks those report answers `derived: true`, judged against
 the file's own answers, and the UI skips them on a fresh load only. A root-change re-read seeds every answer not given
 yet. `POST /api/profile/open` drops them after seeding, judged against the opened profile, so `target.*` and `infra.*`
 sources resolve.
@@ -1415,10 +1416,13 @@ leaves.
 | Stage | What the Operator gets |
 |---|---|
 | Foundations | `org.displayName` (no chart key), `domain.base`, `host.tir`, `host.til`, `host.consentManager`, `host.consentFacade` (each gated on its feature), `ca.privateSecret` (the facade's trust) and `resources.profile` (TIL, consent-manager, facade). `host-collision` covers all four hosts |
-| Infrastructure | `postgres` (`bundled`, `cluster` as in k3s, `external` for the TIL only) and `certManager` (`cluster`, `external`; the chart has no cert-manager to bundle). `consent-authority-external-postgres` is an error: the consent-manager needs `managedPostgres` |
+| Infrastructure | `postgres` (`bundled`, `cluster` as in k3s, `external` for the TIL only; `bundled` and `cluster` optionally ask for the volume size, `managedPostgres.config.volume.size`, chart default 1Gi) and `certManager` (`cluster`, `external`; the chart has no cert-manager to bundle). `consent-authority-external-postgres` is an error: the consent-manager needs `managedPostgres` |
 | Features | `ta.registry` (required, TIR ingress and service name), `ta.onboarding` (TIL ingress), `consent.authority` (consent-manager, facade, OID4VP, network policy, setup Job) and `obs.metrics` (`consent-manager.serviceMonitor` and its scrapers) |
 | Secrets | class A: `consent-manager-env` and `consent-manager-signing-keys`, created once by the setup Job. Every other Secret (holder key, OperatorCredential, SMTP, CA, external TLS) is an existing one named by a `secretRef` answer |
 | Validation | `charts/trust-anchor/values.schema.json`, copied to `model/1.3.6/chart/` by `make chart-sync` |
+
+The volume size has the new type `quantity`: a whole Kubernetes storage size without leading zeros and with an
+optional suffix `Ki`…`Ei` or `k`…`E`, such as `10Gi`.
 
 `dsp.config`, `obs.tracing` and `obs.traceStore` stay `not-offered`: the chart has no `dataSpaceConfig`, tracing or
 OTEL keys, which the separate `consent-authority` connector release serves. For the same reason the facade's holder
@@ -1429,12 +1433,13 @@ DID is the question `consent.authority.holderDid`, not a `did.*` foundation: the
 | Field | Meaning |
 |---|---|
 | `name`, `nameFrom` | The chart's default name and the leaf the chart reads it from; the composed value of `nameFrom` wins |
-| `keys`, `purpose` | The Secret's keys (each may take its name from a leaf, too) and why it exists |
+| `keys`, `purpose` | The Secret's keys and why it exists |
 | `class` | `bootstrap` (the only class so far) |
 | `neededWhen` | The leaf that must read true for the Secret to exist at all (its consumer) |
 | `createdBy` | `{kind: job, switches: [...]}`: the chart creates it while every switch reads true |
 | `rotation` | `never` |
 | `otherwise` | `user`: when `neededWhen` holds but a switch is off, the user creates it, as a normal requirement |
+| `keyRules` | Per key: `{key, nameFrom, when}`. `nameFrom` is the leaf that renames the key; `when` is the leaf that must be true or non-empty for the chart to write the key at all. Each rule needs one of the two, and a key has at most one rule |
 
 Every leaf is read from the composed values, so a hand override wins over a feature render. The entries join
 `requirements.Secrets` with `createdBy`, and Review shows them as *created once by the chart's setup Job, never

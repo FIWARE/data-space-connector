@@ -262,7 +262,7 @@ func markDerived(bundles []model.Bundle, r *load.Report) {
 		return
 	}
 	for i := range r.Answers {
-		r.Answers[i].Inherited = slices.Contains(ids, r.Answers[i].ID)
+		r.Answers[i].Derived = slices.Contains(ids, r.Answers[i].ID)
 	}
 }
 

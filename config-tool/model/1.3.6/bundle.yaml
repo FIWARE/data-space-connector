@@ -4,7 +4,7 @@
 # a chart switch (ADR 0030) and the public hosts of the trust anchor.
 chart: trust-anchor
 version: 1.3.6
-revision: 10
+revision: 11
 topLevelKeys: [nameOverride, postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
@@ -251,7 +251,10 @@ features:
         renders: [consentManagement.networkPolicy.consentManagerClients]
       - id: generateSigningKey
         label: Generate the receipt signing key
-        help: The setup Job generates the key the consent-manager signs consent receipts with.
+        help: >-
+          The setup Job generates the key the consent-manager signs consent receipts with, once. Turn it off to
+          provide the Secret consent-manager-signing-keys (key signing-key.jwk, an EC P-256 JWK) yourself; Review then
+          lists it as a Secret to create before installing.
         type: bool
         default: true
         renders: [consentManagement.signingKey.generate]
@@ -291,7 +294,8 @@ features:
         renders: [trusted-issuers-list.fullnameOverride]
   - id: ta.onboarding
     keys: [trusted-issuers-list.ingress.til]
-    suggests: [ta.registry]
+    # The TIL ingress sits under the registry's subchart, which ta.registry switches off.
+    requires: [ta.registry]
     renders:
       - {path: trusted-issuers-list.ingress.til.enabled, value: true}
   # The trust-anchor body of the catalogue's metrics: the consent-manager's ServiceMonitor and who may scrape it.
