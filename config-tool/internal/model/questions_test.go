@@ -131,7 +131,7 @@ func TestQuestionsInvalid(t *testing.T) {
 			`questions[0] (endpoint): default http://user:secret@otel:4317:`},
 		{"stringList default with an empty entry", []string{"default: [scorpio, tmforum]", `default: [scorpio, ""]`},
 			`questions[5] (services): default [scorpio ]: [1] must be a single non-empty line`},
-		{"renders missing", []string{"renders: [tracing.services]", "renders: []"}, `questions[5] (services): renders is missing`},
+		{"renders missing", []string{"renders: [tracing.services]", "renders: []"}, `questions[5] (services): renders and targets are missing`},
 		{"renders wildcard", []string{"renders: [tracing.services]", `renders: ["tracing.*"]`}, `questions[5] (services): renders[0]: "tracing.*" holds "*"`},
 		{"renders index", []string{"renders: [tracing.services]", `renders: ["tracing.services[0]"]`},
 			`questions[5] (services): renders[0]: "tracing.services[0]" holds a list index`},
@@ -140,7 +140,7 @@ func TestQuestionsInvalid(t *testing.T) {
 		{"docs not repo-relative", []string{"docs: doc/deployment-integration/observability/README.md", "docs: /abs.md"},
 			`questions[3] (sampler): docs: doc "/abs.md" is not a repo-relative path`},
 		{"feature of another chart", []string{scorpioFeature, strings.Replace(scorpioWith("data.scorpio", "x", "scorpio.x"), "    keys:", "    chart: trust-anchor\n    keys:", 1)},
-			`features[1] (data.scorpio): questions are only allowed on a feature of chart data-space-connector, not trust-anchor`},
+			`features[1] (data.scorpio): keys belongs in the feature's body in the bundle of chart trust-anchor`},
 		{"answer is a foundation", []string{scorpioFeature, scorpioWith("host", "scorpio", "scorpio.x")},
 			`features[1] (host): questions[0] (scorpio): answer "host.scorpio" is already a foundation`},
 		{"answer nests under a foundation", []string{scorpioFeature, scorpioWith("host.scorpio", "port", "scorpio.port")},
@@ -397,5 +397,90 @@ func TestQuestionTypeFoundationType(t *testing.T) {
 	}
 	if _, ok := QuestionType("strings").FoundationType(); ok {
 		t.Error("an unknown question type mapped onto a foundation type")
+	}
+}
+
+// headersQuestion is the line of validQuestions TestQuestionTargets replaces; secretTarget copies its answer.
+const (
+	headersQuestion = "{id: headersSecret, label: Headers Secret, type: secretRef, renders: [tracing.headersSecret]}"
+	secretTarget    = `{path: tracing.headersSecret, fn: copy, args: ["{{ .obs.tracing.headersSecret }}"]}`
+	requiresSecret  = "requires: [obs.tracing.headersSecret]"
+)
+
+// TestQuestionTargets: a question's targets compile like a foundation's, under the feature's keys.
+func TestQuestionTargets(t *testing.T) {
+	src, err := os.ReadFile(validQuestions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withTargets := func(targets string) string {
+		return strings.Replace(headersQuestion, "}", ", targets: ["+targets+"]}", 1)
+	}
+	tests := []struct {
+		name string
+		// replace holds old, new pairs applied to validQuestions in order.
+		replace []string
+		// paths are the compiled target paths on success.
+		paths []string
+		err   string
+	}{
+		{name: "const with requires",
+			replace: []string{headersQuestion, withTargets("{path: tracing.headersOn, fn: const, args: [true], " + requiresSecret + "}")},
+			paths:   []string{"tracing.headersSecret", "tracing.headersOn"}},
+		{name: "const without requires",
+			replace: []string{headersQuestion, withTargets("{path: tracing.headersOn, fn: const, args: [true]}")},
+			err:     "questions[4] (headersSecret): targets[0]: const is only allowed under a list index"},
+		{name: "index into an owned list",
+			replace: []string{headersQuestion, withTargets(`{path: 'tracing.headers[0].name', fn: copy, args: ["{{ .obs.tracing.headersSecret }}"]}, ` +
+				"{path: 'tracing.headers[0].key', fn: const, args: [token], " + requiresSecret + "}")},
+			paths: []string{"tracing.headersSecret", "tracing.headers[0].name", "tracing.headers[0].key"}},
+		{name: "index with a gap",
+			replace: []string{headersQuestion, withTargets(`{path: 'tracing.headers[1].name', fn: copy, args: ["{{ .obs.tracing.headersSecret }}"]}`)},
+			err:     "index 0 is missing"},
+		{name: "path outside the keys",
+			replace: []string{headersQuestion, withTargets(`{path: scorpio.headers, fn: copy, args: ["{{ .obs.tracing.headersSecret }}"]}`)},
+			err:     `questions[4] (headersSecret): targets[0]: "scorpio.headers" is under none of the feature's keys`},
+		{name: "targets only",
+			replace: []string{headersQuestion, "{id: headersSecret, label: Headers Secret, type: secretRef, targets: [" + secretTarget + "]}"},
+			paths:   []string{"tracing.headersSecret"}},
+		{name: "collision with a foundation target",
+			replace: []string{"path: scorpio.ingress.host", "path: tracing.host",
+				headersQuestion, withTargets(`{path: tracing.host, fn: copy, args: ["{{ .obs.tracing.headersSecret }}"]}`)},
+			err: `path "tracing.host" is already written by`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := string(src)
+			for i := 0; i < len(tc.replace); i += 2 {
+				if !strings.Contains(s, tc.replace[i]) {
+					t.Fatalf("fixture does not contain %q", tc.replace[i])
+				}
+				s = strings.Replace(s, tc.replace[i], tc.replace[i+1], 1)
+			}
+			bundles, err := Versions(fstest.MapFS{fixtureFile: {Data: []byte(s)}})
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Errorf("Versions error = %v, want it to contain %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			q, ok := bundles[0].Foundation("obs.tracing.headersSecret")
+			if !ok {
+				t.Fatal("question obs.tracing.headersSecret is not compiled")
+			}
+			var got []string
+			for _, ct := range q.Targets {
+				got = append(got, ct.Path.String())
+				if !slices.Equal(ct.Features, []string{"obs.tracing"}) {
+					t.Errorf("target %s is gated by %v, want [obs.tracing]", ct.Path, ct.Features)
+				}
+			}
+			if !slices.Equal(got, tc.paths) {
+				t.Errorf("target paths = %v, want %v", got, tc.paths)
+			}
+		})
 	}
 }

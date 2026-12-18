@@ -94,6 +94,16 @@ func TestCommands(t *testing.T) {
 			wantErr: errGeneratePending,
 		},
 		{
+			name:    "generate takes a trust-anchor profile's chart and version from the profile",
+			args:    []string{"generate", "-p", "testdata/trust-anchor.dscprofile.yaml"},
+			wantErr: errGeneratePending,
+		},
+		{
+			name:       "help names no single chart",
+			args:       []string{"--help"},
+			wantOutput: []string{"values.yaml for a chart of the FIWARE Data Space Connector"},
+		},
+		{
 			name:    "no subcommand starts the GUI",
 			wantErr: errFakeGUI,
 		},
@@ -813,17 +823,34 @@ func TestGenerateWarnsOnSource(t *testing.T) {
 
 // TestGenerateBlocksOnSchemaError: an invalid loaded override fails the chart schema and blocks generate (ADR 0047).
 func TestGenerateBlocksOnSchemaError(t *testing.T) {
-	values := []byte("identityhub:\n  autoscaling:\n    maxReplicas: many\n")
-	sum := sha256.Sum256(values)
-	path := writeProfile(t, validProfile+"source: {file: values.yaml, root: \"\", sha256: "+hex.EncodeToString(sum[:])+"}\n")
-	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "values.yaml"), values, roundtrip.ValuesFileMode); err != nil {
+	trustAnchorProfile, err := os.ReadFile("testdata/trust-anchor.dscprofile.yaml")
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, stderr, err := executeSplit(t, "generate", "-p", path)
-	if !errors.Is(err, errBlockingFindings) {
-		t.Fatalf("error = %v, want %v; stderr %q", err, errBlockingFindings, stderr)
+	tests := []struct {
+		name, profile, values, want string
+	}{
+		{"data-space-connector", validProfile, "identityhub:\n  autoscaling:\n    maxReplicas: many\n",
+			"overrides.identityhub.autoscaling.maxReplicas"},
+		{"trust-anchor unknown own key", string(trustAnchorProfile), "consentManagement:\n  smtp:\n    existingSecert: x\n",
+			"overrides.consentManagement.smtp.existingSecert"},
 	}
-	if want := "overrides.identityhub.autoscaling.maxReplicas"; !strings.Contains(stderr, want) {
-		t.Errorf("stderr = %q, want an error at %s", stderr, want)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			values := []byte(tc.values)
+			sum := sha256.Sum256(values)
+			profile := strings.TrimRight(tc.profile, "\n") + "\n"
+			path := writeProfile(t, profile+"source: {file: values.yaml, root: \"\", sha256: "+hex.EncodeToString(sum[:])+"}\n")
+			if err := os.WriteFile(filepath.Join(filepath.Dir(path), "values.yaml"), values, roundtrip.ValuesFileMode); err != nil {
+				t.Fatal(err)
+			}
+			_, stderr, err := executeSplit(t, "generate", "-p", path)
+			if !errors.Is(err, errBlockingFindings) {
+				t.Fatalf("error = %v, want %v; stderr %q", err, errBlockingFindings, stderr)
+			}
+			if !strings.Contains(stderr, tc.want) {
+				t.Errorf("stderr = %q, want an error at %s", stderr, tc.want)
+			}
+		})
 	}
 }

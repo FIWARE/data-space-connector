@@ -18,7 +18,7 @@ features:
   - {id: dsp.rainbow, title: Rainbow, summary: The Rust DSP, group: interop, keys: [rainbow, registration.rainbow], renders: [{path: rainbow.enabled, value: true}]}
   - {id: obs.tracing, title: Tracing, summary: Traces, group: observability, keys: [tracing, grafana]}
   - {id: obs.metrics, title: Metrics, summary: Dashboards, group: observability, keys: [grafana]}
-  - {id: ta.registry, title: Registry, summary: Trusted issuers, group: operator, chart: trust-anchor, keys: [trusted-issuers-list]}
+  - {id: ta.registry, title: Registry, summary: Trusted issuers, group: operator, chart: trust-anchor}
 roles:
   - id: consumer
     title: Consumer

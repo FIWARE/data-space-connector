@@ -52,6 +52,11 @@ describe('reducer', () => {
     expect(reducer(initialState, { type: 'fileLoaded', report, file: FILE }).answers.target.chartVersion).toBe(expected)
   })
 
+  it.each(['data-space-connector', 'trust-anchor'])('targets the chart the file was read against (%s)', (chart) => {
+    const report = { ...REPORT, chart }
+    expect(reducer(initialState, { type: 'fileLoaded', report, file: FILE }).answers.target.chart).toBe(chart)
+  })
+
   it('forgets the loaded file on a new configuration', () => {
     const loaded = reducer(BUSY, { type: 'fileLoaded', report: REPORT, file: FILE })
     expect(reducer(loaded, { type: 'newConfiguration' })).toMatchObject({ loaded: undefined, loadedFile: undefined })
@@ -80,16 +85,16 @@ describe('reducer', () => {
   })
 
   const SERVER_DOMAIN = 'identity.statuslist.serverDomain'
-  const inheritedReport = (inherited: boolean) => ({
+  const derivedReport = (derived: boolean) => ({
     ...REPORT,
-    answers: [{ id: SERVER_DOMAIN, stage: StageId.Configuration, value: 'status.example.org', paths: [], from: 'owned' as const, inherited }],
+    answers: [{ id: SERVER_DOMAIN, stage: StageId.Configuration, value: 'status.example.org', paths: [], from: 'owned' as const, derived }],
   })
 
   it.each([
-    ['skips an entry flagged inherited', true, {}],
+    ['skips an entry flagged derived', true, {}],
     ['seeds the same entry unflagged', false, { [SERVER_DOMAIN]: 'status.example.org' }],
-  ])('on a fresh load %s', (_, inherited, expected) => {
-    expect(reducer(BUSY, { type: 'fileLoaded', report: inheritedReport(inherited), file: FILE }).answers.values).toEqual(expected)
+  ])('on a fresh load %s', (_, derived, expected) => {
+    expect(reducer(BUSY, { type: 'fileLoaded', report: derivedReport(derived), file: FILE }).answers.values).toEqual(expected)
   })
 
   it.each([
@@ -97,7 +102,7 @@ describe('reducer', () => {
     ['never overwrites a given one', { [SERVER_DOMAIN]: 'pinned.example.org' }, { [SERVER_DOMAIN]: 'pinned.example.org' }],
   ])('on a re-read under another root %s', (_, values: Record<string, string>, expected) => {
     const loaded = { ...BUSY, stage: StageId.Review, loaded: { ...REPORT, answers: [] }, loadedFile: FILE, answers: { ...BUSY.answers, values } }
-    expect(reducer(loaded, { type: 'rootChanged', report: inheritedReport(true), file: FILE }).answers.values).toEqual(expected)
+    expect(reducer(loaded, { type: 'rootChanged', report: derivedReport(true), file: FILE }).answers.values).toEqual(expected)
   })
 
   it.each([

@@ -243,9 +243,9 @@ func TestSilencedNotListed(t *testing.T) {
 	}
 }
 
-// TestInheritedAnswers judges a loaded value against its inherited one, as a profile open (the profile's target,
+// TestDerivedAnswers judges a loaded value against its inherited one, as a profile open (the profile's target,
 // infrastructure and answers) and as POST /api/load (the report's chart alone) call it.
-func TestInheritedAnswers(t *testing.T) {
+func TestDerivedAnswers(t *testing.T) {
 	b := providerBundle(t)
 	src, _ := b.Foundation(hostStatusList)
 	generated := hostOn(t, b, src, referenceDomain)
@@ -297,12 +297,12 @@ func TestInheritedAnswers(t *testing.T) {
 				p    profile.Profile
 				want []string
 			}{"open": {tc.opened, tc.open}, "load": {fresh, tc.fresh}} {
-				got, err := InheritedAnswers(tc.bundle, c.p, r)
+				got, err := DerivedAnswers(tc.bundle, c.p, r)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if !slices.Equal(got, c.want) && len(got)+len(c.want) > 0 {
-					t.Errorf("%s: InheritedAnswers = %v, want %v", name, got, c.want)
+					t.Errorf("%s: DerivedAnswers = %v, want %v", name, got, c.want)
 				}
 			}
 		})

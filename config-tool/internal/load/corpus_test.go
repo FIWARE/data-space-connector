@@ -55,6 +55,9 @@ func TestCorpus(t *testing.T) {
 			// assertInvariants also checks that Write still returns exactly src.
 			assertInvariants(t, src, res)
 			r := res.Report
+			if want := corpusChart(path); r.Chart != want || r.ChartNote != "" {
+				t.Errorf("chart = %s (note %q), want %s", r.Chart, r.ChartNote, want)
+			}
 			if r.Counts.Total == 0 {
 				t.Errorf("no leaves reported")
 			}

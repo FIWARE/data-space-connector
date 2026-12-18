@@ -1,13 +1,13 @@
 /** One Stage 6 question's field: an input per question type, its notes and "ask later" (ADR 0044). */
 import { useState, type ReactNode } from 'react'
-import type { Page, Question } from '../api/configuration'
+import type { Page, PodSelector, Question } from '../api/configuration'
 import type { LoadReport } from '../api/load'
 import type { KnownAnswerLabel } from '../api/render'
 import { AskLater } from '../chrome/AskLater'
 import { PinnableField, type PinCopy } from '../chrome/PinnableField'
 import { repositoryDocUrl } from '../links'
 import type { AnswerValue } from '../state/answers'
-import { questionErrors } from '../state/configuration'
+import { checkPodSelectors, questionErrors } from '../state/configuration'
 import { useStore } from '../state/context'
 import { featureAnswers, reservedRefs, textAnswer } from '../state/foundations'
 import { infraContext, sourceValue } from '../state/infrastructure'
@@ -32,6 +32,10 @@ import {
   removeEntryLabel,
   RESET_INHERITED_LABEL,
   SECRET_HINT,
+  SELECTOR_LABELS,
+  SELECTOR_LABELS_HINT,
+  SELECTOR_NAMESPACE,
+  selectorText,
   UNDERIVED_NOTE,
   wouldInherit,
 } from './configurationText'
@@ -113,6 +117,65 @@ function ListInput({ id, q, value, set }: { id: string; q: Question; value: Answ
   )
 }
 
+// A label pair is key=value; pairs are separated by commas.
+const LABEL_PAIRS = ','
+const LABEL_ASSIGN = '='
+
+/** The labels a `key=value, key=value` draft names; undefined when a pair lacks its key or '='. */
+function parseLabels(text: string): Record<string, string> | undefined {
+  const labels: Record<string, string> = {}
+  for (const pair of text.split(LABEL_PAIRS).map((p) => p.trim()).filter((p) => p !== '')) {
+    const at = pair.indexOf(LABEL_ASSIGN)
+    if (at <= 0) return undefined
+    labels[pair.slice(0, at).trim()] = pair.slice(at + 1).trim()
+  }
+  return labels
+}
+
+function PodSelectorsInput({ id, q, value, set }: { id: string; q: Question; value: AnswerValue | undefined; set: Set }) {
+  const [namespace, setNamespace] = useState('')
+  const [labels, setLabels] = useState('')
+  const rows = Array.isArray(value) ? (value as PodSelector[]) : []
+  const podLabels = parseLabels(labels)
+  const draft = podLabels && { namespace: namespace.trim(), podLabels }
+  const valid = draft !== undefined && checkPodSelectors([draft]) === undefined
+  const add = () => {
+    if (!valid) return
+    set([...rows, draft])
+    setNamespace('')
+    setLabels('')
+  }
+  return (
+    <div id={id} tabIndex={-1}>
+      <ol className="entries">
+        {rows.map((row, i) => (
+          <li key={i}>
+            <span>{selectorText(row.namespace, row.podLabels)}</span>
+            <button type="button" className="link" aria-label={removeEntryLabel(q.label, i)} onClick={() => set(rows.filter((_, j) => j !== i))}>
+              ✕
+            </button>
+          </li>
+        ))}
+      </ol>
+      <input aria-label={`${newEntryLabel(q.label)}: ${SELECTOR_NAMESPACE}`} value={namespace} onChange={(e) => setNamespace(e.target.value)} />
+      <input
+        aria-label={`${newEntryLabel(q.label)}: ${SELECTOR_LABELS}`}
+        value={labels}
+        placeholder={SELECTOR_LABELS_HINT}
+        onChange={(e) => setLabels(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          add()
+        }}
+      />
+      <button type="button" className="sec" disabled={!valid} onClick={add}>
+        {ADD_ENTRY}
+      </button>
+    </div>
+  )
+}
+
 function EnumInput({ id, q, value, set }: { id: string; q: Question; value: AnswerValue | undefined; set: Set }) {
   return (
     // tabIndex lets a Review link focus the group.
@@ -153,6 +216,7 @@ function inputFor(q: Question, id: string, value: AnswerValue | undefined, set: 
   if (q.type === 'number' || q.type === 'integer') return <NumberInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
   if (q.type === 'enum') return <EnumInput id={id} q={q} value={value} set={set} />
   if (q.type === 'stringList') return <ListInput id={id} q={q} value={value} set={set} />
+  if (q.type === 'podSelectors') return <PodSelectorsInput id={id} q={q} value={value} set={set} />
   return <TextInput id={id} q={q} value={value} set={set} describedBy={describedBy} />
 }
 
@@ -213,7 +277,7 @@ export function QuestionField({ question: q, page }: { question: Question; page?
 
   if (q.type === 'serviceTable' && q.services) return <ServicesTable question={q} offer={q.services} page={page} error={error} />
 
-  const labelled = q.type === 'bool' || q.type === 'enum' || q.type === 'stringList'
+  const labelled = q.type === 'bool' || q.type === 'enum' || q.type === 'stringList' || q.type === 'podSelectors'
   const notes = (
     <>
       <AskLater field={field} />

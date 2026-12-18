@@ -14,6 +14,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/requirements"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 )
 
 // renderRequest is the body of POST /api/render; SourceSHA256 names the loaded slot as on save, and
@@ -232,13 +233,18 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return
 	}
-	_, schema, err := overrides.Check(layer, tree, chart)
+	composed, schema, err := overrides.Check(layer, tree, chart)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
 	findings = append(findings, schema...)
-	secrets, err := requirements.Secrets(*b, cat, p)
+	values, err := validate.Coalesced(chart, composed.Bytes, layer.Root())
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
+	secrets, err := requirements.Secrets(*b, cat, p, values)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return

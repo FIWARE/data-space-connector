@@ -47,7 +47,9 @@ func TestPresetsMatchReferences(t *testing.T) {
 			"statusListServer.enabled": demoOn("identity.statuslist", roleConsumer),
 			"fdsc-dashboard.enabled":   demoOn("obs.metrics", roleConsumer),
 		}},
-		{role: roleOperator, values: trustAnchorValues, chart: trustAnchor},
+		{role: roleOperator, values: trustAnchorValues, chart: trustAnchor, exclusions: map[string]string{
+			"trusted-issuers-list.ingress.til.enabled": demoOn("ta.onboarding", roleOperator),
+		}},
 	}
 	for _, row := range rows {
 		t.Run(row.role, func(t *testing.T) {

@@ -135,7 +135,7 @@ func page(b model.Bundle, feature string, given, answers map[string]any, pinned 
 	if i >= 0 {
 		for _, q := range b.Features[i].Questions {
 			id := model.QuestionID(feature, q.ID)
-			kept, err := keptBy(q.Renders, pinned)
+			kept, err := keptBy(q.Paths(), pinned)
 			if err != nil {
 				return Page{}, fmt.Errorf("configuration: %s: %w", id, err)
 			}

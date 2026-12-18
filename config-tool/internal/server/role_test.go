@@ -90,7 +90,12 @@ func TestRolesEndpoint(t *testing.T) {
 			if !slices.Equal(got.Groups, model.Groups()) {
 				t.Errorf("groups = %v, want %v", got.Groups, model.Groups())
 			}
-			for i, f := range latestBundle(t, bundles, dscChart).Features {
+			// A trust-anchor target sees the bodies of its own bundle (ADR 0048).
+			merged, err := model.RoleCatalogue(bundles, tc.chart, tc.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, f := range merged.Features {
 				if i >= len(got.Features) {
 					break
 				}

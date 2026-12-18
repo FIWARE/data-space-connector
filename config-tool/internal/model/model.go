@@ -65,7 +65,7 @@ type Bundle struct {
 	OverrideGuard *OverrideGuard `yaml:"overrideGuard"`
 	// Latest marks the default version; Versions sets it, bundle files never do.
 	Latest bool `yaml:"-"`
-	// rules is Recognize compiled; readBundle sets it after validating every rule.
+	// rules is Recognize compiled; compileBundle sets it after validating every rule.
 	rules []CompiledRule
 	// foundations is Foundations compiled, followed by the synthetic infra.* and feature question foundations, and
 	// order their topological order; both nil without any.
@@ -212,16 +212,17 @@ func compileRule(r Rule) (CompiledRule, error) {
 	return c, nil
 }
 
-// versioned pairs a bundle with its parsed version for ordering.
+// versioned pairs a bundle with its file and its parsed version for ordering.
 type versioned struct {
 	bundle  Bundle
+	file    string
 	version *semver.Version
 }
 
 // Versions loads every bundle in fsys, highest semver first. Per chart, Latest marks the highest
 // release, or the highest pre-release when there is no release, so an rc never becomes the default.
 // A bundle whose version is not strict MAJOR.MINOR.PATCH semver (Helm's library, so both agree on
-// validity and order) or differs from its directory name is an error.
+// validity and order), differs from its directory name or equals another bundle's version is an error.
 func Versions(fsys fs.FS) ([]Bundle, error) {
 	files, err := fs.Glob(fsys, bundlePattern)
 	if err != nil {
@@ -235,7 +236,22 @@ func Versions(fsys fs.FS) ([]Bundle, error) {
 		}
 		found = append(found, v)
 	}
+	// A bundle without roles declares only feature bodies once another one is the catalogue (ADR 0048).
+	catalogue := slices.ContainsFunc(found, func(v versioned) bool { return len(v.bundle.Roles) > 0 })
+	for i := range found {
+		b := &found[i].bundle
+		if err := compileBundle(b, catalogue && len(b.Roles) == 0); err != nil {
+			return nil, fmt.Errorf("%s: %w", found[i].file, err)
+		}
+	}
 	slices.SortFunc(found, func(a, b versioned) int { return b.version.Compare(a.version) })
+	// A loaded file's header names only a version, so a version must name one bundle, and with it one chart.
+	for i := 1; i < len(found); i++ {
+		if a, b := found[i-1], found[i]; a.version.Equal(b.version) {
+			return nil, fmt.Errorf("%s %s and %s %s share a bundle version", a.bundle.Chart, a.bundle.Version,
+				b.bundle.Chart, b.bundle.Version)
+		}
+	}
 	bundles := make([]Bundle, len(found))
 	for i, v := range found {
 		bundles[i] = v.bundle
@@ -305,68 +321,71 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 	if dir := path.Dir(file); b.Version != dir {
 		return versioned{}, fmt.Errorf("%s: version %q does not match its directory %q", file, b.Version, dir)
 	}
+	return versioned{bundle: b, file: file, version: v}, nil
+}
+
+// compileBundle validates and compiles b past its header; bodies says its features are feature bodies (checkCatalogue).
+func compileBundle(b *Bundle, bodies bool) error {
+	var err error
 	if err := checkTopLevelKeys(b.TopLevelKeys); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	if b.rules, err = compileRules(b.Recognize); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	if err := checkRuleRoots(b.rules, b.TopLevelKeys); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
-	if err := checkCatalogue(&b); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	if err := checkCatalogue(b, bodies); err != nil {
+		return err
 	}
 	if b.guard, err = compileGuard(b.OverrideGuard); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	if b.lists, err = compileLists(b.Lists, b.TopLevelKeys); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	// Before the foundations: their element checks must know which lists the table writes.
-	if err := compileServices(&b); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	if err := compileServices(b); err != nil {
+		return err
 	}
 	if b.noProxyServices, err = compileNoProxyServices(b.NoProxyServicesTable, b.TopLevelKeys); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	if b.foundations, b.order, err = compileFoundations(b.Foundations, b.Resources, b.TopLevelKeys); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
-	if err := compileInfrastructure(&b); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	if err := compileInfrastructure(b); err != nil {
+		return err
 	}
-	if err := compileQuestions(&b); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	if err := compileQuestions(b); err != nil {
+		return err
 	}
-	if err := checkServices(&b); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	if err := checkServices(b); err != nil {
+		return err
 	}
 	rs, err := compileRequirements(b.RequirementsTable, b.foundations)
 	if err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	// The infrastructure's requirements, compiled with its foundations, follow the table's.
 	b.requirements = append(rs, b.requirements...)
 	if b.mechanisms, err = compileMechanisms(b.MechanismsTable, b.foundations, b.TopLevelKeys); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	if err := checkFoundationFeatures(b.foundations, b.Features, b.Chart); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
-	setOwners(&b)
-	if err := checkRegistrationSwitch(&b); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+	setOwners(b)
+	if err := checkRegistrationSwitch(b); err != nil {
+		return err
 	}
 	if err := checkRecognizedFoundations(b.rules, b.foundations); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
+		return err
 	}
-	if err := checkCheckRules(b.Checks, ruleContext{
+	return checkCheckRules(b.Checks, ruleContext{
 		fs: b.foundations, deps: b.Infrastructure, features: b.Features, order: b.order, table: b.Resources, topLevelKeys: b.TopLevelKeys,
-	}); err != nil {
-		return versioned{}, fmt.Errorf("%s: %w", file, err)
-	}
-	return versioned{bundle: b, version: v}, nil
+	})
 }
 
 // checkTopLevelKeys refuses an empty or repeated key.

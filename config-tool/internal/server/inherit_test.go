@@ -27,8 +27,8 @@ func statusListValues(domain string) string {
 	return "statusListServer:\n  env:\n    serverDomain: " + domain + "\n"
 }
 
-// TestLoadFlagsInherited: POST /api/load judges over the file's own answers, with a zero target and no infrastructure.
-func TestLoadFlagsInherited(t *testing.T) {
+// TestLoadFlagsDerived: POST /api/load judges over the file's own answers, with a zero target and no infrastructure.
+func TestLoadFlagsDerived(t *testing.T) {
 	models := fstest.MapFS{inheritVersion + "/bundle.yaml": {Data: readBytes(t, inheritFixture)}}
 	tests := []struct {
 		name string
@@ -55,8 +55,8 @@ func TestLoadFlagsInherited(t *testing.T) {
 			}
 			for _, a := range report.Answers {
 				if a.ID == tc.id {
-					if a.Inherited != tc.want {
-						t.Errorf("%s inherited = %t, want %t", a.ID, a.Inherited, tc.want)
+					if a.Derived != tc.want {
+						t.Errorf("%s derived = %t, want %t", a.ID, a.Derived, tc.want)
 					}
 					return
 				}
@@ -66,8 +66,8 @@ func TestLoadFlagsInherited(t *testing.T) {
 	}
 }
 
-// TestOpenDropsInherited: a profile open judges the file's value against the profile's own source and keeps a given answer.
-func TestOpenDropsInherited(t *testing.T) {
+// TestOpenDropsDerived: a profile open judges the file's value against the profile's own source and keeps a given answer.
+func TestOpenDropsDerived(t *testing.T) {
 	tests := []struct {
 		name    string
 		loaded  string

@@ -1,4 +1,17 @@
+# values.schema.json is generated from this file, see AGENTS.md. The `# @schema` blocks adjust what
+# the generator infers from the defaults. Every subchart's key is left open there: Helm validates
+# this chart's schema against values that already contain the subchart's own defaults, and the
+# subchart's keys are the subchart's to validate.
+
+# -- overrides the chart name in the `app.kubernetes.io/name` label of the resources this chart creates itself
+nameOverride: ""
+
 ## Installation of the postgres-operator - see https://github.com/zalando/postgres-operator
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
 postgres-operator:
   # -- should the postgres-operator be installed
   enabled: true
@@ -10,6 +23,11 @@ managedPostgres:
   # -- should it be enabled? Requires the postgres-operator CRDs to be installed before applying the chart
   enabled: true
   # -- config as defined in https://github.com/zalando/postgres-operator/blob/master/charts/postgres-operator/crds/postgresqls.yaml
+  # @schema
+  # type: object
+  # additionalProperties: true
+  # properties: {}
+  # @schema
   config:
     teamId: "trust-anchor"
     numberOfInstances: 1
@@ -35,6 +53,11 @@ managedPostgres:
         - host    all all 0.0.0.0/0 md5
 
 # -- configuration for the trusted-issuers-list to be deployed as part of the trust-anchor, see https://github.com/FIWARE/helm-charts/tree/main/charts/trusted-issuers-list for all options
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
 trusted-issuers-list:
   # -- should it be enabled? set to false if one outside the chart is used.
   enabled: true
@@ -100,14 +123,31 @@ consentManagement:
       # -- namespace of the ingress controller
       namespace: infra
       # -- pod labels of the ingress controller
+      # @schema
+      # type: object
+      # additionalProperties: true
+      # properties: {}
+      # @schema
       podLabels:
         app.kubernetes.io/name: traefik
     # -- further callers of the consent-manager API from other namespaces, e.g. a provider's
     # APISIX running the consent-filter plugin. Each entry is `{namespace, podLabels}`.
+    # @schema
+    # type: array
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
     consentManagerClients: []
     # -- pods allowed to reach the consent-manager's management port, and nothing else: the
     # Prometheus that scrapes `consent-manager.serviceMonitor`. Each entry is
     # `{namespace, podLabels}`; empty leaves the management port closed to every pod.
+    # @schema
+    # type: array
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
     metricsScrapers: []
 
   ## the Job that provisions the consent-manager's Secrets (`consent-manager-env`,
@@ -123,15 +163,26 @@ consentManagement:
     backoffLimit: 30
     # -- seconds the Job may run, counted from its creation, so including the wait for the
     # Zalando secrets and image pulls on a cold cluster; null removes the limit
+    # @schema
+    # type: [integer, "null"]
+    # @schema
     activeDeadlineSeconds: 1800
     # -- seconds a finished Job is kept. Set to null with a self-healing GitOps tool (Argo CD),
     # which would otherwise recreate the Job after every cleanup.
+    # @schema
+    # type: [integer, "null"]
+    # @schema
     ttlSecondsAfterFinished: 300
     # -- priorityClassName of the Job's pod
     priorityClassName: ""
     # -- resources of the Job's containers (`setup` and the `generate-jwk` init container). Empty
     # renders nothing; set it where a ResourceQuota or a LimitRange demands requests and limits,
     # which would otherwise reject the pod and leave the consent-manager without its Secrets.
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
     resources: {}
     ## the ServiceAccount the Job runs under. Switch creation off where RBAC is managed outside
     ## the chart; the Job then uses `name`, which has to exist and carry the permissions below.
@@ -141,6 +192,11 @@ consentManagement:
       # -- name of the ServiceAccount; empty uses `consent-manager-setup`
       name: ""
       # -- annotations of the created ServiceAccount
+      # @schema
+      # type: object
+      # additionalProperties: true
+      # properties: {}
+      # @schema
       annotations: {}
     rbac:
       # -- create the Role and RoleBinding of the Job: `get` and `patch` on the two Secrets it
@@ -167,6 +223,11 @@ consentManagement:
 ## (oci://quay.io/fiware/helm-charts/consent-facade). Only the keys the trust-anchor
 ## deployment needs to differ on are set here; everything else is the chart's default.
 ## See https://github.com/FIWARE/helm-charts/tree/main/charts/consent-facade
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
 consent-facade:
   # -- deploy the consent-facade. The authority runs it; a deployment that only needs the
   # consent-manager leaves it off.
@@ -180,6 +241,11 @@ consent-facade:
 ## (oci://quay.io/fiware/helm-charts/dsc-consent-manager, aliased to `consent-manager`). Only
 ## the keys the trust-anchor deployment needs to differ on are set here; everything else is the
 ## chart's default. The authority deployment has to set `identityProviders.primary`.
+# @schema
+# type: object
+# additionalProperties: true
+# properties: {}
+# @schema
 consent-manager:
   # -- deploy the consent-manager. Requires `managedPostgres.enabled`.
   enabled: false

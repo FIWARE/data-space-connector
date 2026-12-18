@@ -232,14 +232,15 @@ func splitAnswers(bundles []model.Bundle, from, to ModelRef, answers map[string]
 
 // CatalogueBundle is the bundle a profile reads roles from (ADR 0025 §7): the model's bundle when it
 // declares roles, else a held catalogue that is shipped, declares roles and is of the fallback's chart,
-// else the model.RoleCatalogue fallback. ApplyPreset, Validate and the server's save path share it.
+// else the model.RoleCatalogue fallback, each merged with the target's feature bodies (ADR 0048). ApplyPreset, Validate
+// and the server's save path share it.
 func CatalogueBundle(bundles []model.Bundle, m ModelRef, held *ModelRef) (model.Bundle, error) {
 	c, err := model.RoleCatalogue(bundles, m.Chart, m.Version)
 	if err != nil || c.Chart == m.Chart && c.Version == m.Version || held == nil {
 		return c, err
 	}
 	if b := findBundle(bundles, held.Chart, held.Version); b != nil && b.Chart == c.Chart && len(b.Roles) > 0 {
-		return *b, nil
+		return model.MergeBodies(*b, bundles, m.Chart, m.Version), nil
 	}
 	return c, nil
 }

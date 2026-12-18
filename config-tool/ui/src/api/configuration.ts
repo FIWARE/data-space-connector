@@ -5,7 +5,24 @@ import type { Profile } from './profile'
 import type { AnswerLabel, KnownAnswerLabel } from './render'
 
 /** A question's declared type, mirroring `model.QuestionType`. */
-export type QuestionType = 'string' | 'url' | 'bool' | 'number' | 'integer' | 'enum' | 'stringList' | 'secretRef' | 'serviceTable'
+export type QuestionType =
+  | 'string'
+  | 'url'
+  | 'bool'
+  | 'number'
+  | 'integer'
+  | 'enum'
+  | 'stringList'
+  | 'secretRef'
+  | 'serviceTable'
+  | 'did'
+  | 'podSelectors'
+
+/** One `podSelectors` row: the pods with all `podLabels` in `namespace`, as `model.PodSelectorNamespace`/`Labels` name them. */
+export interface PodSelector {
+  namespace: string
+  podLabels: Record<string, string>
+}
 
 /** One credential a scope requires, in stored answer form; unset fields take their defaults (ADR 0046). */
 export interface ServiceCredential {

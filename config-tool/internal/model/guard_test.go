@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 )
 
 const (
@@ -250,4 +251,37 @@ func envName(doc *roundtrip.Document, p roundtrip.Path) string {
 		}
 	}
 	return ""
+}
+
+// TestGuardFeatureSecretNames checks that every nameFrom of a feature secret or of its key rules is a reference key its
+// bundle's guard lets a hand override set: it names a Secret or a key and holds no secret material.
+func TestGuardFeatureSecretNames(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range got {
+		for _, f := range b.Features {
+			for _, s := range f.Secrets {
+				names := []string{s.NameFrom}
+				for _, r := range s.KeyRules {
+					names = append(names, r.NameFrom)
+				}
+				for _, name := range names {
+					if name == "" {
+						continue
+					}
+					t.Run(b.Chart+"/"+name, func(t *testing.T) {
+						p, err := roundtrip.ParsePath(name)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if b.Guard().Refuses(p) {
+							t.Errorf("guard refuses %s, which names a Secret or a key", name)
+						}
+					})
+				}
+			}
+		}
+	}
 }

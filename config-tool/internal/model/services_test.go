@@ -188,7 +188,7 @@ func TestServicesValidation(t *testing.T) {
 		{"answer not a question", []string{"answer: " + servicesAnswer, "answer: access.policies.nowhere"}, "is not a question"},
 		{"answer of another type", []string{"answer: " + servicesAnswer, "answer: dataspace.tirAddress"}, "is a url, not a serviceTable"},
 		{"table question with a default", []string{tableQuestion, "{id: services, label: Protected services, type: serviceTable, default: []}"},
-			"takes no renders, default or inheritsFrom"},
+			"takes no renders, targets, default or inheritsFrom"},
 		{"element target into a table list", []string{otherTargets, "targets: [{path: decentralizedIam.vcAuthentication.vcverifier.registration.services, " +
 			"element: {key: x, value: {a: \"{{ .host.other }}\"}}}]"}, "is written by the protected services table"},
 	} {

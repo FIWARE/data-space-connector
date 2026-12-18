@@ -1280,10 +1280,12 @@ dsc-consent-manager. The data-space-connector chart (11.0.0) only dropped the un
 
 * **No data migration.** Nothing is carried over from MongoDB. Participants and data subjects
   register again, and consents must be re-granted under the new service.
-* **Removed values fail the render**, each with a pointer to this section: `managedMongo`,
-  `consentManagement.mongo`, `consent-manager.mongo`, `consent-manager.secret.consentKey`,
-  `consent-manager.externalIdp` (use `identityProviders.primary`), `consent-manager.appEndpoint` (use
-  `config.consentManagerUrl`), `consent-manager.contractService` (use `config.contractServiceUrl`),
+* **Removed values fail the render.** The chart's values schema refuses `managedMongo` and
+  `consentManagement.mongo`: Helm reports them as an additional property that is not allowed. Remove both
+  and move the consent-manager to `managedPostgres` as described below. These fail with a pointer to this
+  section: `consent-manager.mongo`,
+  `consent-manager.secret.consentKey`, `consent-manager.externalIdp` (use `identityProviders.primary`),
+  `consent-manager.appEndpoint` (use `config.consentManagerUrl`), `consent-manager.contractService` (use `config.contractServiceUrl`),
   and `consent-manager.secrets.smtpUser` / `smtpPassword` (use `consentManagement.smtp.existingSecret`).
 * **Postgres.** On an existing `managedPostgres` volume the operator adds the `consent_manager` user
   but not the database; the setup Job creates it. The database and user are fixed to

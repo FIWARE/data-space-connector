@@ -105,7 +105,7 @@ card enables.
 | **Consumer** | `data-space-connector` | Issuance + DID + PostgreSQL |
 | **Provider** | `data-space-connector` | Consumer + verification + policy enforcement + data service |
 | **Consumer + Provider** | `data-space-connector` | Provider preset (the realistic default) |
-| **Operator** | `trust-anchor` | TIR/TIL + PostgreSQL; optional consent authority, onboarding portal |
+| **Operator** | `trust-anchor` | TIR (required) + PostgreSQL; optional TIL onboarding, consent authority, consent-manager metrics |
 | **Custom** | choose chart | Nothing enabled; the full catalogue, nothing recommended |
 
 Choosing a role **sets the recommended toggles and nothing else**. Stage 5 shows them,
@@ -342,6 +342,13 @@ enabled seed whose credential type the data space does not define blocks generat
 `UserCredential` on Stage 3 (or picks another type, deletes the seed or turns Scorpio off) before it can generate.
 A row whose route or registration the loaded file holds in a hand-written form is shown *kept* and read-only; Review
 lists the tool-written elements the output drops under *Removed from the loaded file*.
+
+The **Operator** gets one page per trust-anchor feature ([ADR 0048](../adr/0048-config-tool-operator-role.md),
+[Operator role](FEATURE_MODEL.md#operator-role-trust-anchor-chart)): the registry's Service name; onboarding, which
+asks nothing and links to [participant onboarding](../deployment-integration/roles/operator/README.md#participant-onboarding);
+the **consent authority**, whose facade presents the DID and OperatorCredential of the separate `consent-authority`
+connector release, so its holder DID and both Secret names are required; and the metrics scrapers. Stage 7 lists the
+two Secrets the consent setup Job creates as *created once by the chart's setup Job*.
 
 The heaviest page is **credential issuance**: the Keycloak realm, its clients, the credential
 types the data space defined (from stage 3), the claims each one carries, and the users or
