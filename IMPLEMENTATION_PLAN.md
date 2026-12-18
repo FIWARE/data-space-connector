@@ -13,7 +13,8 @@ These are recorded in a new ADR 0048 in Step 9.
 - **No bundle layout change.** Bundle versions are chart versions the bundle serves, not the chart at HEAD (DSC `10.16.0`
   serves chart 10.24.6). The trust-anchor bundle stays `model/1.3.6/` (its chart is now 1.5.6) and gets its `revision`
   bumped. `1.3.6` and `10.16.0` do not collide, so the ticket's directory-per-chart fallback is not needed. The
-  README says so.
+  README says so. Chart detection relies on this (Step 1 resolves the header's version across all charts), so a
+  model test refuses two charts sharing a bundle version instead of letting a future collision pick one silently.
 - **One catalogue, per-chart feature bodies.** Roles must equal `KnownRoles`, so the trust-anchor bundle cannot carry
   its own `roles:`. The catalogue therefore stays in the DSC bundle (`model.RoleCatalogue`) and keeps each feature's
   id, title, summary, group, chart, docs and consequence. The *body* of a feature (`keys`, `renders`, `questions`,
@@ -37,7 +38,13 @@ These are recorded in a new ADR 0048 in Step 9.
 Make every entry point resolve the bundle of the file's own chart. This step changes no bundle content.
 - `config-tool/internal/load/load.go`: `chooseBundle` (around `:218-243`) only considers `DefaultChart`. Make it pick the
   chart in this order:
-  1. The `# dsc-config` header's chart, when the file has one.
+  1. The `# dsc-config` header's chart version, resolved across the bundles of *all* charts. The header names no
+     chart (`roundtrip.Header` holds only `ToolVersion`, `ChartVersion`, `Profile`, `ProfileHash`; line 1 reads
+     `for chart <version>`), and its format stays as it is: a version identifies exactly one bundle, so it
+     identifies the chart too. This makes the "no layout change" decision load-bearing, so
+     `internal/model` gains a test (and `model.Load` a check) that refuses two charts sharing a bundle version.
+     A header version that matches no bundle of any chart falls through to rule 2, with the existing
+     `noteNoBundle` note.
   2. Otherwise the chart whose Latest bundle's `topLevelKeys` match the most top-level keys that belong to that chart
      alone. `consent-facade` is in both lists, so it does not count.
   3. Otherwise `DefaultChart`.
@@ -47,7 +54,11 @@ Make every entry point resolve the bundle of the file's own chart. This step cha
 - `POST /api/load` (`internal/server/api.go:181`) returns the detected chart and version. In the UI
   (`ui/src/state/answers.ts`, `ui/src/stages/Role.tsx:150`), the loaded file's chart becomes the target, so loading
   a trust-anchor file locks the role to Operator instead of refusing it with `ErrChartSwitchLoaded`.
-- `internal/trial/trial.go:138` writes the header chart version for every chart, not only DSC.
+- `internal/trial/trial.go:138` writes the header chart version for every chart, not only DSC. That only helps
+  together with rule 1 above: the trust-anchor trial target carries `chartVersion: 1.3.6`, which today
+  `chooseBundle` ignores, and which rule 1 resolves to the trust-anchor bundle. The trial test asserts that a
+  rendered trust-anchor trial file loads against `trust-anchor`/`1.3.6` with `FromHeader`. The comment there
+  ("a DefaultChart version", ADR 0026 §6) changes, and ADR 0048 amends that sentence of ADR 0026 §6.
 - `internal/cli/cli.go:75` help text is chart-neutral. `generate` must take chart and version from the profile. Check
   this with a trust-anchor profile fixture.
 - `internal/load/corpus_test.go` and `internal/overrides/corpus_test.go` classify each corpus file against the
@@ -128,8 +139,11 @@ Stage 4 for the Operator, as data in `infrastructure:`. Bump `revision`.
     `k3s/trust-anchor.yaml`.
   - `external` writes both false and asks, per component, for host, port, database, user and an existing Secret,
     never a password.
-  - `components:`: `til` (`trusted-issuers-list.database.{host,port,name,username,existingSecret.name,existingSecret.key}`)
-    and `consentManager` (`consent-manager.config.database.url`, gated `features: [consent.authority]`).
+  - `components:`: only `til` (`trusted-issuers-list.database.{host,port,name,username,existingSecret.name,existingSecret.key}`).
+    There is deliberately no `consentManager` row: in `bundled`/`cluster` the Zalando operator creates its database
+    from `managedPostgres.config.databases` and the chart's default `consent-manager.config.database.url` already
+    names it, so there is nothing to ask; in `external` the rule below makes the combination an error, so a
+    question there could only be answered in a state that cannot be generated.
   - An optional `bundled`/`cluster` question `volumeSize` writes `managedPostgres.config.volume.size`.
 - `certManager`: the chart has no cert-manager subchart, so there are only two modes. `cluster` asks for the
   ClusterIssuer, which goes into `perIngress` annotations; `external` asks for a TLS Secret per host (`replaces`).
@@ -222,10 +236,21 @@ Make L1 validation behave for trust-anchor as it does for DSC.
     open maps (`managedPostgres.config`, `podLabels`, `annotations`, `resources`, list-of-object entries) get
     `type: object`, `additionalProperties: true`, `properties: {}`.
   - Nullable defaults (`activeDeadlineSeconds`, `ttlSecondsAfterFinished`) get `type: [integer, "null"]`.
-- Bump `charts/trust-anchor/Chart.yaml` to `1.6.0` (additive). `helm lint charts/trust-anchor`, `helm unittest
-  charts/trust-anchor`, and `helm template` with `k3s/trust-anchor.yaml` and
-  `k3s/consent-trust-anchor-components.yaml` must stay green. Add a helm-unittest case where a mistyped own key is
-  refused.
+- `global`: helm-schema injects a `global` object on its own (the DSC schema has it without a `values.yaml`
+  entry), so Helm's injected key is accepted. Assert that it is present in the generated trust-anchor schema too.
+- Do not hand-bump `charts/trust-anchor/Chart.yaml`: its `version:` is owned by the release bot (`Update helm chart
+  versions`, e.g. 12de9dda 1.5.5 -> 1.5.6). Step 9 settles how the note names the version.
+- Every values file the repo installs the chart with must pass `helm lint` and `helm template` against the new
+  schema, not only the k3s pair. Before writing the schema, grep `pom.xml`, `k3s/deploy.sh`, `it/` and
+  `.github/workflows/` for every `-f`/values list given to `charts/trust-anchor`. Known today:
+  - `k3s/trust-anchor.yaml`
+  - `k3s/trust-anchor.yaml` + `k3s/consent-trust-anchor-components.yaml` (`pom.xml:539`, `:585`)
+  - `charts/trust-anchor/examples/trust-anchor.yaml`, which `pom.xml:688` copies as the reference profile's
+    trust-anchor values (`deploy.trustAnchor.values`, `pom.xml:665`)
+
+  Each is checked in a loop in the same workflow step as the schema `--check`, so a later values file fails CI
+  rather than an install. `helm unittest charts/trust-anchor` stays green, and a new helm-unittest case shows a
+  mistyped own key being refused.
 - `config-tool`:
   - `make chart-sync` copies the schema into `model/1.3.6/chart/`, and the `Makefile:34` comment changes.
   - `internal/validate/validate_test.go` gets trust-anchor rows (valid file, mistyped `consentManagement` key, `null`
@@ -283,14 +308,19 @@ The acceptance gate the story asks for.
   `doc/deployment-integration/roles/operator/README.md` (link to the tool).
 - New `doc/adr/0048-config-tool-operator-role.md`. It records:
   - per-chart feature bodies;
-  - no layout change;
+  - no layout change, and chart detection by resolving the header's version across all charts (amends ADR 0026 §6);
   - which features are not offered and why;
   - the class-A secret model;
   - the trust-anchor schema.
 
   Add it to `doc/adr/README.md` and change "ADRs 0019 to 0047" to "0019 to 0048".
-- Trust-anchor chart change note: put it where trust-anchor changes are recorded (check `doc/release-notes/` and
-  `charts/trust-anchor`), and add a `doc/README.md` doctoc entry when a heading is added.
+- Trust-anchor chart change note: trust-anchor changes are recorded in the DSC release-notes file of the release that
+  ships them (`doc/release-notes/11-x.md`), so the note goes there. It does not invent a version: the release bot owns
+  `charts/trust-anchor/Chart.yaml` `version:`, so the note names the version `Chart.yaml` carries when the PR merges.
+  `11-x.md` currently says "trust-anchor chart 2.0.0" while `Chart.yaml` reads 1.5.6. Align that line with
+  `Chart.yaml` in the same commit, and raise it on the PR for wistefan in case 2.0.0 is the intended next number (then
+  the bot or a maintainer sets it, not this ticket). The note says that the new schema refuses unknown own keys,
+  which Helm used to ignore. Add a `doc/README.md` doctoc entry when a heading is added.
 - `AGENTS.md`: mark US-5.8 shipped and fix the trust-anchor chart version.
 - Run `make ui`, `make build`, `make test`, `make lint`, `helm lint`/`helm unittest` for both charts,
   `.github/scripts/values-schema.sh --check` for both charts, and `.github/scripts/check-links.sh`.
