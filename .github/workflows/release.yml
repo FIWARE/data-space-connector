@@ -30,7 +30,7 @@ jobs:
       contents: write
     with:
       oci-registry: quay.io/fiware/helm-charts
-      oci-charts: data-space-connector trust-anchor
+      oci-charts: data-space-connector
     secrets:
       oci-username: ${{ secrets.QUAY_USERNAME }}
       oci-password: ${{ secrets.QUAY_PASSWORD }}

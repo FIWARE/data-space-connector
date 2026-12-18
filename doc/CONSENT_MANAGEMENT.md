@@ -884,7 +884,7 @@ record's own lifecycle lives in the consent-manager.
 The authority side is deployed as **two releases**, split along the chart boundary and sharing the
 `trust-anchor` namespace:
 
-* the **`trust-anchor` release** ([`charts/trust-anchor`](https://github.com/FIWARE/data-space-connector/tree/main/charts/trust-anchor)) carries the consent
+* the **`trust-anchor` release** ([FIWARE/trust-anchor](https://github.com/FIWARE/trust-anchor)) carries the consent
   **data plane**: the consent-manager, the authority consent-facade, the setup Job and the
   NetworkPolicies, on the chart's Zalando `managedPostgres`. The k3s scenario turns it on with
   [`k3s/consent-trust-anchor-components.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/consent-trust-anchor-components.yaml);
@@ -932,11 +932,11 @@ What the individual components are:
 
 | component | chart | version | pulled by |
 |---|---|---|---|
-| consent-manager | `oci://quay.io/fiware/helm-charts/dsc-consent-manager` (alias `consent-manager`) | 0.1.0 | `charts/trust-anchor` |
-| consent-facade | `oci://quay.io/fiware/helm-charts/consent-facade` | 0.2.1 | `charts/trust-anchor` (authority) and `charts/data-space-connector` (provider) |
+| consent-manager | `oci://quay.io/fiware/helm-charts/dsc-consent-manager` (alias `consent-manager`) | 0.1.0 | `FIWARE/trust-anchor` |
+| consent-facade | `oci://quay.io/fiware/helm-charts/consent-facade` | 0.2.1 | `FIWARE/trust-anchor` (authority) and `charts/data-space-connector` (provider) |
 | consent-owner-resolver | `oci://quay.io/fiware/helm-charts/consent-owner-resolver` | 0.2.0 | `charts/data-space-connector` |
 
-The consent-manager runs image **0.0.3**, which `charts/trust-anchor` pins with
+The consent-manager runs image **0.0.3**, which the `FIWARE/trust-anchor` chart pins with
 `consent-manager.deployment.image.tag` because the chart's own `appVersion` is still 0.0.1. Three
 fixes in it are what this deployment needs: the privacy notice is generated from the bilateral
 endpoint when the contract service answers the ecosystem one with `501` (which the consent-facade

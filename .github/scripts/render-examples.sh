@@ -10,10 +10,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 DSC=charts/data-space-connector
-TA=charts/trust-anchor
 
 helm dependency update "$DSC" >/dev/null
-helm dependency update "$TA" >/dev/null
 
 render() {
     local name=$1 chart=$2
@@ -29,5 +27,4 @@ render() {
 render provider "$DSC" "$DSC/examples/provider.yaml"
 render provider "$DSC" "$DSC/examples/provider.yaml" "$DSC/examples/provider-marketplace.yaml"
 render consumer "$DSC" "$DSC/examples/consumer.yaml"
-render trust-anchor "$TA" "$TA/examples/trust-anchor.yaml"
 echo "All reference profiles render."
