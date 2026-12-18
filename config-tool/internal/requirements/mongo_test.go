@@ -28,7 +28,7 @@ func TestMongoSecrets(t *testing.T) {
 				Target:         profile.Target{Namespace: namespace, ReleaseName: release},
 				Infrastructure: map[string]profile.InfraChoice{"mongo": {Mode: tc.mode, Answers: tc.answers}},
 			}
-			secrets, err := Secrets(shippedBundle(t), model.Bundle{}, p)
+			secrets, err := Secrets(shippedBundle(t), model.Bundle{}, p, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

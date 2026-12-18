@@ -142,13 +142,19 @@ export interface Withheld {
   conflict?: string[]
 }
 
-/** A Secret the values reference but the tool never creates, mirroring `requirements.Secret`. */
+/** Creator of a class-A Secret the chart writes itself (`model.SecretCreatorJob`). */
+export const SECRET_CREATOR_JOB = 'job'
+
+/** A Secret the values reference, mirroring `requirements.Secret`; the tool never creates or reads one. */
 export interface RequiredSecret {
   /** Empty while Stage 1 leaves the namespace unanswered. */
   namespace?: string
   name: string
   keys: string[]
   purpose: string
+  /** Set when the chart creates the Secret itself (ADR 0048); otherwise the user creates it before installing. */
+  createdBy?: typeof SECRET_CREATOR_JOB
+  rotation?: string
 }
 
 /** Answer of POST /api/render; the groups are in bundle order and the first render diffs against an empty tree.

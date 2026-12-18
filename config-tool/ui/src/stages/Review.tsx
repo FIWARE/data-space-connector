@@ -14,6 +14,7 @@ import { Findings } from './Findings'
 import { Pins, RetiredElements } from './Pins'
 import { Placeholder } from './Placeholder'
 import { ReviewOverrides } from './ReviewOverrides'
+import { ReviewSecrets } from './ReviewSecrets'
 import { RoleChanges } from './RoleChanges'
 import { TirCheckSummary } from './TirCheck'
 import { TrialReview } from './TrialReview'
@@ -199,7 +200,7 @@ function Answers({ report }: { report: LoadReport }) {
   )
 }
 
-/** The sections read from one render of the answers: findings, hand-set answers, retired elements, then the overrides layer. */
+/** The sections read from one render of the answers: findings, hand-set answers, retired elements, Secrets, then the overrides layer. */
 function Rendered() {
   const { result, error } = useReviewRender()
   return (
@@ -207,6 +208,7 @@ function Rendered() {
       <Findings findings={result?.findings ?? []} />
       <Pins pins={result?.pins ?? []} error={error} />
       <RetiredElements retired={result?.tree.retired ?? []} />
+      <ReviewSecrets secrets={result?.secrets ?? []} />
       <ReviewOverrides rendered={result} />
     </>
   )

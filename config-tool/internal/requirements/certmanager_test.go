@@ -33,7 +33,7 @@ func TestCertManagerSecrets(t *testing.T) {
 				Answers:        map[string]any{domainBase: exampleDomain},
 				Infrastructure: map[string]profile.InfraChoice{certManager: {Mode: tc.mode, Answers: tc.answers}},
 			}
-			got, err := Secrets(b, model.Bundle{}, p)
+			got, err := Secrets(b, model.Bundle{}, p, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

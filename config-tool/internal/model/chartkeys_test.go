@@ -113,8 +113,8 @@ func TestReadChartKeysErrors(t *testing.T) {
 	}
 }
 
-// missingFeatureKeys returns one message per key, render or question render path of features that its chart does not
-// declare.
+// missingFeatureKeys returns one message per key, render, question render or secret path of features that its chart
+// does not declare.
 func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*ChartKeys) []string {
 	t.Helper()
 	var missing []string
@@ -130,6 +130,9 @@ func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*Cha
 		}
 		for _, q := range f.Questions {
 			paths = append(paths, q.Paths()...)
+		}
+		for _, s := range f.Secrets {
+			paths = append(paths, s.Paths()...)
 		}
 		for _, p := range paths {
 			if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool { return s.Covers(f.Chart, p) }) {
