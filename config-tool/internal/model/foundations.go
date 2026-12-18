@@ -63,6 +63,8 @@ const (
 	TypeSecretKey FoundationType = "secretKey"
 	// TypeRealm is a Keycloak realm name.
 	TypeRealm FoundationType = "realm"
+	// TypeQuantity is a whole Kubernetes storage quantity with an optional binary or decimal suffix, such as 10Gi.
+	TypeQuantity FoundationType = "quantity"
 	// TypeNumber is a finite YAML int or float; only feature questions use it, and only a copy target writes it.
 	TypeNumber FoundationType = "number"
 	// TypeInteger is a whole TypeNumber, such as a replica count; only feature questions use it.
@@ -132,6 +134,8 @@ const (
 	maxSecretKeyLength = 253
 	// maxRealmLength is Keycloak's limit on a realm name.
 	maxRealmLength = 255
+	// quantityPattern is a positive whole number without leading zeros, then an optional Kubernetes suffix.
+	quantityPattern = `^[1-9][0-9]*(Ki|Mi|Gi|Ti|Pi|Ei|k|M|G|T|P|E)?$`
 )
 
 const (
@@ -162,7 +166,7 @@ var (
 )
 
 var (
-	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail, TypePort, TypeDBName, TypeMongoDatabase, TypeMongoUser, TypeSecretKey, TypeRealm}
+	knownTypes = []FoundationType{TypeString, TypeHostname, TypeDomain, TypeChoice, TypeDID, TypeURL, TypeBool, TypeCredentialTypes, TypeSecretName, TypeResourceName, TypeEmail, TypePort, TypeDBName, TypeMongoDatabase, TypeMongoUser, TypeSecretKey, TypeRealm, TypeQuantity}
 	knownFns   = []Fn{FnTpl, FnJoin, FnCopy, FnConst, FnInt}
 	// knownFoundationGroups are the Stage 3 panels, in screen order.
 	knownFoundationGroups = []FoundationGroup{GroupOrganization, GroupDataspace, GroupNetwork, GroupPlatform, GroupEgress}
@@ -183,6 +187,7 @@ var (
 	mongoDB    = regexp.MustCompile(mongoDatabasePattern)
 	mongoUser  = regexp.MustCompile(mongoUserPattern)
 	secretKey  = regexp.MustCompile(secretKeyPattern)
+	quantity   = regexp.MustCompile(quantityPattern)
 )
 
 // Reserved refs seeded from the Stage 1 target besides FieldTargetEnvironment (ADR 0035).
@@ -596,6 +601,10 @@ func (t FoundationType) Check(v any) error {
 	case TypeRealm:
 		if len(s) > maxRealmLength || !secretKey.MatchString(s) {
 			return fmt.Errorf("must be a realm name of letters, digits, '-', '_' and '.', at most %d characters", maxRealmLength)
+		}
+	case TypeQuantity:
+		if !quantity.MatchString(s) {
+			return fmt.Errorf("must be a whole storage size such as 10Gi: a number without leading zeros and an optional suffix Ki, Mi, Gi, Ti, Pi, Ei, k, M, G, T, P or E")
 		}
 	case TypeChoice:
 		return fmt.Errorf("a %s is checked against its foundation's options", t)
