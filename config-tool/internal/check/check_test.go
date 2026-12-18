@@ -268,6 +268,11 @@ func TestSort(t *testing.T) {
 			f("w", model.SeverityWarning, model.LayerSchema, model.StageTarget),
 			f("e", model.SeverityError, model.LayerRender, model.StageTarget),
 		}, []string{"e", "w"}},
+		{"info after warning and error", []Finding{
+			f("i", model.SeverityInfo, model.LayerSchema, model.StageTarget),
+			f("w", model.SeverityWarning, model.LayerRender, model.StageReview),
+			f("e", model.SeverityError, model.LayerRender, model.StageReview),
+		}, []string{"e", "w", "i"}},
 		{"layer before stage", []Finding{
 			f("render", model.SeverityError, model.LayerRender, model.StageTarget),
 			f("rules", model.SeverityError, model.LayerRules, model.StageReview),

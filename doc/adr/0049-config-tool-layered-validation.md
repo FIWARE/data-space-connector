@@ -90,7 +90,10 @@ a client without the header would silently get the other mode. This is how the t
 
 ### 8. Severity
 
-Errors block generation; warnings and `info` findings do not.
+Errors block generation; warnings and `info` findings do not. `model.SeverityInfo` (`info`) is added now and ranks
+after `warning`, so `check.Sort` puts it last. It is reserved for the gate and L3 (for example `render-skipped`): a
+bundle rule may still declare only `error` or `warning`, and the model refuses `info` there. The UI's `Severity` type
+gains `info` too.
 
 ## Consequences
 

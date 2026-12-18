@@ -9,10 +9,14 @@
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
-- name: severity unknown
-  err: 'severity "info" is unknown'
+- name: severity info is the gate's
+  err: 'severity "info" is not error or warning'
   rules:
     - {id: r, severity: info, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+- name: severity unknown
+  err: 'severity "fatal" is not error or warning'
+  rules:
+    - {id: r, severity: fatal, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
 - name: stage unknown
   err: 'stage "nowhere" is unknown'
   rules:

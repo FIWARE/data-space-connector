@@ -103,8 +103,8 @@ export interface AnswerDiff {
   pinned: PinnedAnswer[]
 }
 
-/** How much an L2 finding weighs; only an error blocks generate (ADR 0031). */
-export type Severity = 'error' | 'warning'
+/** How much a finding weighs; only an error blocks generate (ADR 0031), and `info` comes from the gate and L3 only (ADR 0049). */
+export type Severity = 'error' | 'warning' | 'info'
 
 /** The validation layer a finding comes from (ADR 0049); `cluster` is reserved for L4. */
 export type Layer = 'schema' | 'rules' | 'render' | 'cluster'

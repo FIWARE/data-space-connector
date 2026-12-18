@@ -180,8 +180,9 @@ func TestEmbeddedCheckRuleDocs(t *testing.T) {
 }
 
 func TestRank(t *testing.T) {
-	if SeverityError.Rank() >= SeverityWarning.Rank() {
-		t.Errorf("error ranks %d, warning %d; want error first", SeverityError.Rank(), SeverityWarning.Rank())
+	if SeverityError.Rank() >= SeverityWarning.Rank() || SeverityWarning.Rank() >= SeverityInfo.Rank() {
+		t.Errorf("severity ranks error %d, warning %d, info %d; want that order",
+			SeverityError.Rank(), SeverityWarning.Rank(), SeverityInfo.Rank())
 	}
 	if StageTarget.Rank() >= StageFoundations.Rank() || StageFoundations.Rank() >= StageReview.Rank() {
 		t.Errorf("stage ranks target %d, foundations %d, review %d; want wizard order",
