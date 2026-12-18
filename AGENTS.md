@@ -296,13 +296,19 @@ pom.xml                       # drives local-deploy + integration tests
   `id`) from the same row. Seeds of on-features render as derived rows; a stored row with the seed's id is the edit and
   survives toggles. Rule kind `credentialType` (error). Render entry `render.Render` (`render.go`), keyed elements
   `composeLists` (`elements.go`), acceptance `internal/render/provider_test.go` exclusion table.
-- US-5.7 (#143, planned, ADR 0047): one overrides layer, core `internal/overrides` (`Layer`: the loaded doc or an
+- US-5.7 (#143, shipped, ADR 0047): one overrides layer, core `internal/overrides` (`Layer`: the loaded doc or an
   empty one, plus `hand` paths). Advanced `Set`, the Expert editor's `Replace` and Review's `Remove` all edit that
   `roundtrip.Document` (new `Delete`). `load.Result.Hand` feeds `render.handEdits`, so hand paths pin like unknown
   keys. `Compose` = `roundtrip.Merge` of `tree.Nested()` over the layer. Chart schema + values.yaml are embedded under
   `model/<v>/chart/` (`make chart-sync`). `internal/validate` validates the coalesced values with jsonschema/v6.
   `internal/advanced` flattens a feature's `keys` into typed rows, with values.yaml as fallback below open subcharts.
   Hand overrides persist only through the written values file (US-7.1); owned-key edits are flagged and resolved in US-9.4.
+- US-5.8 (#144, planned, ADR 0048): the Operator role fills `model/1.3.6/bundle.yaml` (trust-anchor). Roles stay in the
+  DSC catalogue (roles must equal `KnownRoles`); a feature's body (`keys`/`renders`/`questions`/`secrets`/`needs`) lives in
+  the bundle of its chart and is merged into the catalogue for that target. Load detects the chart (header, then
+  `topLevelKeys`). The trust-anchor chart has no OTEL/`dataSpaceConfig` keys, so only `obs.metrics` (consent-manager
+  `serviceMonitor`) is offered. `Feature.Secrets` models class-A Secrets (`createdBy` switch, `rotation: never`).
+  The acceptance test is `internal/render/trustanchor_test.go` against `k3s/trust-anchor.yaml`.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
@@ -464,7 +470,8 @@ ports 8080 API / 9090 management).
   `fdsc-edc` (2362), `identityhub` (2973), `tracing` (3752),
   `opentelemetry-collector` (3878), `consent-facade` (4134),
   `consent-owner-resolver` (4161).
-- `charts/trust-anchor/Chart.yaml` -- trust-anchor chart (version 2.0.0).
+- `charts/trust-anchor/Chart.yaml` -- trust-anchor chart (version 1.5.6; its
+  bundle is `config-tool/model/1.3.6/`, bundle versions are not chart-at-HEAD versions).
 - `charts/data-space-connector/templates/_helpers.tpl` -- shared Helm
   partials (`dsc.labels`, `dsc.otel.*`, etc.).
 - `charts/data-space-connector/templates/identityhub-deployment.yaml` --

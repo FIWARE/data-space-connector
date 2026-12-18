@@ -19,6 +19,7 @@ const (
 	featRainbow       = "dsp.rainbow"
 	featMarketLocal   = "market.local"
 	featRegistry      = "ta.registry"
+	featOnboarding    = "ta.onboarding"
 	featTMForum       = "contract.tmforum"
 	featManagement    = "contract.management"
 	featPolicies      = "access.policies"
@@ -28,7 +29,7 @@ const (
 )
 
 // taFeatures are the catalogue features of chart trust-anchor, sorted.
-var taFeatures = []string{"consent.authority", "ta.onboarding", featRegistry}
+var taFeatures = []string{"consent.authority", featOnboarding, featRegistry}
 
 // preset applies role to a fresh DSC profile, then the user toggles in sorted order.
 func preset(t *testing.T, shipped []model.Bundle, role string, loaded, toggles map[string]bool) Profile {
@@ -68,6 +69,8 @@ func TestToggleFeature(t *testing.T) {
 		{name: "user back to the preset value stays user", base: preset(t, shipped, model.RoleProvider, nil, map[string]bool{featVerification: false}), id: featVerification, enabled: true},
 		{name: "absent not-offered feature is added with its requirement", base: preset(t, shipped, model.RoleConsumer, nil, nil),
 			id: featMarketLocal, enabled: true, wantDeps: map[string]FeatureState{featTMForum: depState(true)}},
+		{name: "registry off takes onboarding with it", base: preset(t, shipped, model.RoleOperator, nil, map[string]bool{featOnboarding: true}),
+			id: featRegistry, wantDeps: map[string]FeatureState{featOnboarding: depState(false)}},
 		{name: "wallets pull in the issuer", base: preset(t, shipped, model.RoleCustom, nil, nil),
 			id: featWallets, enabled: true, wantDeps: map[string]FeatureState{featIssuer: depState(true)}},
 		{name: "eIDAS pulls in the issuer", base: preset(t, shipped, model.RoleCustom, nil, nil),
@@ -305,7 +308,8 @@ func TestFeatureChoicesScope(t *testing.T) {
 		{model.RoleConsumer, dscFeatures},
 		{model.RoleProvider, dscFeatures},
 		{model.RoleCustom, dscFeatures},
-		{model.RoleOperator, taFeatures},
+		// obs.metrics is a catalogue feature with a trust-anchor body (ADR 0048).
+		{model.RoleOperator, []string{"consent.authority", "obs.metrics", "ta.onboarding", featRegistry}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {

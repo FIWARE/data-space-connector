@@ -185,7 +185,7 @@
 #            otherwise); those two have none
 chart: data-space-connector
 version: 10.16.0
-revision: 42
+revision: 44
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
@@ -519,32 +519,20 @@ features:
     title: Consent authority
     group: consent
     chart: trust-anchor
-    keys: [consentManagement, consent-manager, consent-facade]
     summary: "Run the data space's consent manager"
-    suggests: [ta.registry]
     docs: doc/CONSENT_MANAGEMENT.md#enabling
-    renders:
-      - {path: consentManagement.enabled, value: true}
-      - {path: consent-manager.enabled, value: true}
-      - {path: consent-facade.enabled, value: true}
   - id: ta.registry
     title: Trusted Issuers Registry
     group: operator
     chart: trust-anchor
-    keys: [trusted-issuers-list]
     summary: Keep the list of issuers the data space trusts and serve it to every participant
     consequence: "Without the Trusted Issuers Registry participants cannot check which issuers the data space trusts."
     docs: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
-    renders:
-      - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
-  # Configured by questions once trust-anchor features can have them (ADR 0044 § 6), so it renders no switch.
   - id: ta.onboarding
     title: Participant onboarding
     group: operator
     chart: trust-anchor
-    keys: [trusted-issuers-list.ingress.til]
     summary: Let new participants register with the data space
-    suggests: [ta.registry]
     docs: doc/deployment-integration/roles/operator/README.md#participant-onboarding
   # opentelemetry-operator.enabled is the otelOperator modes' key; tracing works without the operator.
   - id: obs.tracing
@@ -745,7 +733,7 @@ roles:
       ta.onboarding: available
       obs.tracing: not-offered
       obs.traceStore: not-offered
-      obs.metrics: not-offered
+      obs.metrics: available
   - id: custom
     title: Custom
     summary: Nothing preselected. Pick from the whole catalogue yourself.

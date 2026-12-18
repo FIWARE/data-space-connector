@@ -1,0 +1,46 @@
+# dsc-config profile: the answer set values.yaml is rendered from. It never holds a secret value.
+format: 1
+model:
+  chart: trust-anchor
+  version: 1.3.6
+  revision: 11
+catalogue:
+  chart: data-space-connector
+  version: 10.16.0
+  revision: 44
+target:
+  type: cluster
+  context: k3s
+  namespace: trust-anchor
+  releaseName: trust-anchor
+  chart: trust-anchor
+  chartVersion: 1.3.6
+  environment: development
+role: operator
+# k3s/trust-anchor.yaml publishes the TIL, which the Operator preset leaves off.
+features:
+  consent.authority:
+    enabled: false
+    source: preset
+  obs.metrics:
+    enabled: false
+    source: preset
+  ta.onboarding:
+    enabled: true
+    source: user
+  ta.registry:
+    enabled: true
+    source: preset
+answers:
+  domain.base: 127.0.0.1.nip.io
+  resources.profile: development
+# k3s/trust-anchor.yaml uses the operators release's PostgreSQL operator, cert-manager and selfsigned-issuer.
+infrastructure:
+  certManager:
+    mode: cluster
+    answers:
+      issuer: selfsigned-issuer
+  postgres:
+    mode: cluster
+open: []
+secrets: {}

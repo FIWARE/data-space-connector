@@ -46,8 +46,8 @@ export interface DerivedAnswer {
   value: boolean | string | number
   paths: string[]
   from: Origin
-  /** The value equals the one its question inherits (ADR 0045); a fresh load does not seed it, so it stays unpinned. */
-  inherited?: boolean
+  /** The value equals its derived default (ADR 0033, 0045); a fresh load does not seed it, so it stays unpinned. */
+  derived?: boolean
 }
 
 /** An owned marker; `underived` lists the answer ids no owned leaf derived. */
@@ -62,6 +62,8 @@ export interface OwnedMarker {
 export interface LoadReport {
   source: string
   chart: string
+  /** Why the file was read as data-space-connector; absent when its header or its keys named the chart. */
+  chartNote?: string
   chartVersion: string
   chartVersionFrom: VersionSource
   chartVersionNote?: string

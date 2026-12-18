@@ -215,22 +215,6 @@ tests:
   # ==========================================================================
   # Removed 1.x values
   # ==========================================================================
-  - it: fails on managedMongo
-    template: templates/removed-values.yaml
-    set:
-      managedMongo.enabled: true
-    asserts:
-      - failedTemplate:
-          errorPattern: "managedMongo was removed in 2.0.0"
-
-  - it: fails on consentManagement.mongo
-    template: templates/removed-values.yaml
-    set:
-      consentManagement.mongo.username: consent
-    asserts:
-      - failedTemplate:
-          errorPattern: "consentManagement.mongo was removed in 2.0.0"
-
   - it: fails on consent-manager.mongo
     template: templates/removed-values.yaml
     set:

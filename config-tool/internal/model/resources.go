@@ -49,6 +49,8 @@ type ResourceComponent struct {
 	EnabledKeys map[string]bool `yaml:"enabledKeys"`
 	// ChartMemoryLimit is the memory limit the chart sets by default; empty when it sets none.
 	ChartMemoryLimit string `yaml:"chartMemoryLimit"`
+	// Features gate the component's targets on top of the answer foundation's (ADR 0044).
+	Features []string `yaml:"features"`
 }
 
 // ResourceSpec is the requests and limits a profile renders for one component.
@@ -111,7 +113,7 @@ func addResourceTargets(fs []CompiledFoundation, t *ResourceTable) error {
 					Refs:     []string{t.Answer},
 					Only:     name,
 					Block:    p,
-					Features: fs[i].Features,
+					Features: mergeFeatures(fs[i].Features, c.Features),
 				})
 			}
 		}

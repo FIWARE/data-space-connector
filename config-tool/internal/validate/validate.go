@@ -105,6 +105,49 @@ func Values(chartFS fs.FS, composed []byte, root roundtrip.Path) (Result, error)
 	return res, nil
 }
 
+// Coalesced is composed's values under root deep-merged over the chart's values.yaml defaults, as Values validates
+// them; it needs no schema. A chart copy without values.yaml yields the composed values alone.
+func Coalesced(chartFS fs.FS, composed []byte, root roundtrip.Path) (any, error) {
+	all, err := Decode(composed)
+	if err != nil {
+		return nil, err
+	}
+	values, err := fs.ReadFile(chartFS, model.ChartValuesFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return at(all, root), nil
+	} else if err != nil {
+		return nil, fmt.Errorf("validate: %w", err)
+	}
+	defaults, err := decodeDefaults(values)
+	if err != nil {
+		return nil, err
+	}
+	return coalesce(at(all, root), defaults), nil
+}
+
+// defaultsCache holds decoded values.yaml defaults by content digest, so a render decodes a chart's defaults once.
+var defaultsCache sync.Map
+
+// decodeDefaults decodes a chart's values.yaml, or returns the cached tree for the same bytes. The tree is shared:
+// coalesce never mutates it, and neither may any caller of Values or Coalesced.
+func decodeDefaults(values []byte) (any, error) {
+	key := sha256.Sum256(values)
+	if d, ok := defaultsCache.Load(key); ok {
+		return d, nil
+	}
+	d, err := Decode(values)
+	if err != nil {
+		return nil, fmt.Errorf("validate: %s: %w", model.ChartValuesFile, err)
+	}
+	actual, _ := defaultsCache.LoadOrStore(key, d)
+	return actual, nil
+}
+
+// At is the value at p in a decoded tree such as Coalesced returns, or nil when the tree has none there.
+func At(tree any, p roundtrip.Path) any {
+	return at(tree, p)
+}
+
 // Field validates one decoded value at the values path p against the sub-schema there, coalesced over the chart default
 // at p as Values does, so a nil value (Helm's delete) passes. Decode YAML text the user typed with Decode first. It returns an Error, or nil when the schema does not describe
 // p (below an open subchart key, or a chart without a schema).
@@ -237,8 +280,8 @@ func compile(schema, values []byte) (*chart, error) {
 	if c.root, err = c.compiler.Compile(schemaURL); err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
-	if c.defaults, err = Decode(values); err != nil {
-		return nil, fmt.Errorf("validate: %s: %w", model.ChartValuesFile, err)
+	if c.defaults, err = decodeDefaults(values); err != nil {
+		return nil, err
 	}
 	return c, nil
 }

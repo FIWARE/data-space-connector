@@ -1,0 +1,13 @@
+format: 1
+model: {chart: trust-anchor, version: 1.3.6, revision: 4}
+target:
+  type: file
+  namespace: trust-anchor
+  createNamespace: true
+  releaseName: trust-anchor
+  chart: trust-anchor
+  chartVersion: 1.3.6
+  environment: production
+answers: {}
+open: []
+secrets: {}

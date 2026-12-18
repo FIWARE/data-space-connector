@@ -11,7 +11,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
@@ -133,11 +132,8 @@ func Render(t Trial, fsys fs.FS, toolVersion string) ([]Output, error) {
 		if err != nil {
 			return nil, fmt.Errorf("trial: %w", err)
 		}
-		h := roundtrip.Header{ToolVersion: toolVersion, Profile: TrialProfileName}
-		// Loading reads the header's chart version as a DefaultChart version (ADR 0026 §6).
-		if r.Target.Chart == load.DefaultChart {
-			h.ChartVersion = r.Target.ChartVersion
-		}
+		// A bundle version names its chart, so the header reopens every output against its own chart (ADR 0048).
+		h := roundtrip.Header{ToolVersion: toolVersion, ChartVersion: r.Target.ChartVersion, Profile: TrialProfileName}
 		var b bytes.Buffer
 		b.Write(h.Render())
 		fmt.Fprintf(&b, bannerFormat, r.Target.Chart, r.Target.ChartVersion, r.Source)

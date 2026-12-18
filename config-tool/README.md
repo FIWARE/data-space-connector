@@ -1,6 +1,7 @@
 # dsc-config
 
-Guided configuration of the FIWARE Data Space Connector chart. Design:
+Guided configuration of the FIWARE Data Space Connector charts: `data-space-connector` for participants and
+`trust-anchor` for the data space operator ([Operator role](#operator-role-trust-anchor)). Design:
 [`doc/config-tool/`](../doc/config-tool/).
 
 ## Building
@@ -172,9 +173,21 @@ the picker stays disabled until it answers, even across leaving and returning to
 
 Owned leaves back-derive answers too, and before the others, so an owned value always wins.
 Pairs `roundtrip` cannot address (a shadowed duplicate key, an alias or complex key) are listed
-once each as *skipped*. The bundle is the one for the header's chart version, otherwise the
-latest one, and the report says why. Recognizing a new key is a bundle change: the epic that adds
+once each as *skipped*. Recognizing a new key is a bundle change: the epic that adds
 a question appends its rule to `model/<version>/bundle.yaml`, without code.
+
+**Chart detection** ([ADR 0048](../doc/adr/0048-config-tool-operator-role.md)). The header names no chart, but a bundle
+version names exactly one (`model.Versions` refuses two charts sharing a version). The load picks, in this order:
+
+1. the bundle of the header's chart version, of whichever chart;
+2. otherwise the Latest bundle of the chart `load.DetectChart` names: the chart whose `topLevelKeys`, counting only
+   keys no other chart declares (`consent-facade` is in both), the best root candidate holds most of, by a lead of at
+   least `minChartLead`;
+3. otherwise `DefaultChart` (`data-space-connector`), with the note *no chart's own top-level keys prevail in the file*.
+
+The report says why. `POST /api/load` returns the detected chart and version, and the UI makes that chart the target:
+loading a trust-anchor file sets target `trust-anchor` and offers only Operator. `dsc-config generate` takes chart and
+version from the profile.
 
 The UI lands on Review with the report: counts, derived answers, and each entry with its file
 line. Back-derived answers show read-only on their stage's placeholder; only `target.chartVersion`
@@ -189,10 +202,13 @@ The value then lives in the saved `.dscprofile.yaml`, so the CLI sees it too. A 
 it, and a CLI `generate` on it stops at the TIR rule (see [Rules and findings](#rules-and-findings)) until the profile
 is opened and saved once in the GUI.
 
-A seeded value of an [inherited question](#inherited-fields) that equals the value it inherits would pin nothing, so it
-is not seeded ([ADR 0045](../doc/adr/0045-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
-`render.InheritedAnswers` alone decides this. It judges only the answers the seed adds, against the merged answers, so
-a saved override always survives open. `POST /api/load` marks those report answers `inherited: true`, judged against
+A seeded value that equals its derived default pins nothing, so it is not seeded. That covers every foundation whose
+default has refs: a [pinned host](#foundations-stage-3) such as `host.til` = `til.<domain>`, and an
+[inherited question](#inherited-fields) ([ADR 0033](../doc/adr/0033-config-tool-pinned-hosts.md),
+[ADR 0045](../doc/adr/0045-config-tool-inherited-fields.md#6-loading-does-not-pin-a-value-equal-to-the-inherited-one)).
+So a loaded file follows a later change of `domain.base`, and only a host that differs from its default stays pinned.
+`render.DerivedAnswers` alone decides this. It judges only the answers the seed adds, against the merged answers, so
+a saved override always survives open. `POST /api/load` marks those report answers `derived: true`, judged against
 the file's own answers, and the UI skips them on a fresh load only. A root-change re-read seeds every answer not given
 yet. `POST /api/profile/open` drops them after seeding, judged against the opened profile, so `target.*` and `infra.*`
 sources resolve.
@@ -304,7 +320,8 @@ Stage 2 offers five presets ([ADR 0027](../doc/adr/0027-config-tool-role-presets
 `not-offered` (off, left out of the profile unless the user or a loaded file turns it on, see
 [Features](#features-stage-5)). `required` behaves like `recommended` everywhere (`Offer.Recommends()`); only the
 badge differs. A role offers only features of its own chart, so Custom does
-not offer the three trust-anchor features.
+not offer the trust-anchor features. A catalogue feature of another chart counts as the role's own when the role
+chart's Latest bundle declares a body for it: that is how Operator offers `obs.metrics`.
 Each card shows a floor of memory and CPU from [Sizing](../doc/deployment-integration/roles/PREREQUISITES.md#sizing),
 and the chart version it was measured with. Custom has none, because its footprint depends on the selection.
 
@@ -315,6 +332,14 @@ with it. Changing the matrix therefore means changing the bundle and bumping its
 `roundtrip` paths, and each names its node with the whole subtree (`keycloak`, not `keycloak.*`). A segment with `*`
 is refused. Features may share a key. The trust-anchor bundle declares no roles, so its catalogue comes from the
 latest `data-space-connector` release bundle that declares them.
+
+**Per-chart feature bodies** ([ADR 0048](../doc/adr/0048-config-tool-operator-role.md)). The catalogue keeps a
+feature's id, title, summary, group, chart, docs, consequence and offers. Its *body* (`keys`, `renders`, `questions`,
+`secrets`, `requires`, `conflicts`, `needs`, `suggests`) lives in the bundle of the chart it configures. A bundle
+without `roles:` may declare only bodies, each naming a catalogue id. `model.RoleCatalogue(bundles, chart, version)`
+returns the catalogue with every body the target's bundle declares merged in (`model.MergeBodies`), and every consumer
+(render, rules, requirements, Advanced, Stage 6, the server and the CLI) reads that merged view, so no path reads the
+connector's catalogue for a trust-anchor target. Bodies are checked against their own chart's keys.
 
 `GET /api/roles?chart=&version=` lists the roles, the features (`id`, `title`, `summary`, `group`, `consequence`,
 `chart`, `keys`, `renders`, `needs`, `docs` and `questions`, the number of its Stage 6 questions) and `groups`, the
@@ -576,7 +601,8 @@ are listed under [Infrastructure](#infrastructure-stage-4) and [Cluster-wide own
 - `did-web-host` (`didWebHost: {did: did.value, host: host.did}`) is an error on `answers.did.value` when a `did:web`
   DID does not resolve on the DID document host;
 - `java-memory-limit` (`memoryLimit`) warns on `answers.resources.profile` while the environment is `production` and a
-  deployed Java component, sized by the table or not, has no memory limit;
+  deployed Java component, sized by the table or not, has no memory limit. The trust-anchor bundle has the same rule
+  over the TIL and both consent components;
 - `ca-coverage` (`caCoverage`) is an error while `ca.privateSecret` is set and a deployed component's CA mechanism is
   not in effect in the final values, or an APISIX route keeps `ssl_verify: false`. A withheld mechanism is a
   warning;
@@ -1194,7 +1220,7 @@ each preset and compares every feature leaf with `k3s/provider.yaml`, `k3s/consu
 The profile never stores a rendered key, only `features: {<id>: {enabled, source}}`.
 
 **Chart keys exist.** `model.ChartKeys` resolves a path through the chart's `values.schema.json` and, below an open
-subchart object or for `charts/trust-anchor` (no schema), through its `values.yaml` and `Chart.yaml` conditions.
+subchart object, through its `values.yaml` and `Chart.yaml` conditions.
 `internal/model/chartkeys_test.go` checks every `keys` entry and render path of each chart's latest bundle and fails
 with `feature <id>: chart key <path> not in charts/<chart>; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go`. A key set only in a
 subchart's own values goes in `model.SubchartOnlyKeys`, one row with the subchart, the version the key was checked
@@ -1290,15 +1316,16 @@ its type.
 | Field | Meaning |
 |---|---|
 | `id`, `label`, `help` | `id` is unique in the feature; `enabled` is reserved for the feature's toggle answer |
-| `type` | `string`, `url` (http or https, no user info), `bool`, `number`, `integer`, `enum` (with `options`), `stringList`, `secretRef` (a Secret name) or `serviceTable` ([Protected services](#protected-services)) |
+| `type` | `string`, `url` (http or https, no user info), `bool`, `number`, `integer`, `enum` (with `options`), `stringList`, `secretRef` (a Secret name), `did`, `podSelectors` (a list of pod selector rows) or `serviceTable` ([Protected services](#protected-services)) |
 | `default` | The chart default, display only: an unanswered question writes no key; a test checks it against `values.yaml` |
 | `inheritsFrom` | A string-typed Stage 3 or `infra.*` foundation id. The question derives its value from it and an unanswered one writes it ([Inherited fields](#inherited-fields)). Only on `string`, `url`, `enum` and `secretRef`, never with `default` |
 | `minimum` | For `number` and `integer`; checked on the answer and by the loader |
 | `required` | Unanswered, the page is `incomplete` and the question is open |
 | `docs` | Optional deep link for the field |
-| `renders` | Paths under one of the feature's `keys`, without `*`, written by no other target, and present in the chart |
+| `renders` | Paths under one of the feature's `keys`, without `*`, without a list index, written by no other target, and present in the chart; load reads the first back |
+| `targets` | Further leaves, compiled like foundation targets: `fn` `copy`/`const`/`tpl`, `requires`, indices into a list written whole from index 0, and `element` with a `lists:` row. Each sits under one of the feature's `keys` and gets the feature gate. Load never reads them back, so a value worth reopening needs a `recognize:` rule. `renders` or `targets` must be non-empty |
 
-The loader refuses a question on a feature of another chart (trust-anchor questions are a follow-up), an answer id
+The loader refuses a question on a feature whose body is not in the question's own bundle, an answer id
 that equals or prefixes a foundation id, a synthetic id, a reserved ref or another question's, and a scalar question
 without its `stage: configuration` recognize rule. Shipped: `identity.statuslist` (signing, its Secret and the server domain, which inherits `host.statusList`),
 `contract.tmforum` (all-in-one, broker URL), `dsp.edc` (EDC and IdentityHub replicas), `dsp.config` (supported
@@ -1377,6 +1404,46 @@ carries `services` and `retired`. `internal/render/provider_test.go` renders Sco
 and the composite list keys (`[host, uri, priority]` for routes, `id` for services). Revision 39 adds the
 `credentialType` and `serviceReference` rules. Revision 40 follows the chart: Scorpio's database is a prepared one,
 so the operator modes no longer write `users.ngb`/`databases.ngb`.
+
+## Operator role (trust-anchor)
+
+The Operator deploys the `trust-anchor` chart through the same load, render, validation, round-trip and export paths as
+the connector ([ADR 0048](../doc/adr/0048-config-tool-operator-role.md)). Everything below is data in
+`model/1.3.6/bundle.yaml`; `internal/render/trustanchor_test.go` renders it and compares every leaf with
+`k3s/trust-anchor.yaml` and `k3s/consent-trust-anchor-components.yaml`, with an exclusion table for the k3s-only
+leaves.
+
+| Stage | What the Operator gets |
+|---|---|
+| Foundations | `org.displayName` (no chart key), `domain.base`, `host.tir`, `host.til`, `host.consentManager`, `host.consentFacade` (each gated on its feature), `ca.privateSecret` (the facade's trust) and `resources.profile` (TIL, consent-manager, facade). `host-collision` covers all four hosts |
+| Infrastructure | `postgres` (`bundled`, `cluster` as in k3s, `external` for the TIL only; `bundled` and `cluster` optionally ask for the volume size, `managedPostgres.config.volume.size`, chart default 1Gi) and `certManager` (`cluster`, `external`; the chart has no cert-manager to bundle). `consent-authority-external-postgres` is an error: the consent-manager needs `managedPostgres` |
+| Features | `ta.registry` (required, TIR ingress and service name), `ta.onboarding` (TIL ingress), `consent.authority` (consent-manager, facade, OID4VP, network policy, setup Job) and `obs.metrics` (`consent-manager.serviceMonitor` and its scrapers) |
+| Secrets | class A: `consent-manager-env` and `consent-manager-signing-keys`, created once by the setup Job. Every other Secret (holder key, OperatorCredential, SMTP, CA, external TLS) is an existing one named by a `secretRef` answer |
+| Validation | `charts/trust-anchor/values.schema.json`, copied to `model/1.3.6/chart/` by `make chart-sync` |
+
+The volume size has the new type `quantity`: a whole Kubernetes storage size without leading zeros and with an
+optional suffix `Ki`…`Ei` or `k`…`E`, such as `10Gi`.
+
+`dsp.config`, `obs.tracing` and `obs.traceStore` stay `not-offered`: the chart has no `dataSpaceConfig`, tracing or
+OTEL keys, which the separate `consent-authority` connector release serves. For the same reason the facade's holder
+DID is the question `consent.authority.holderDid`, not a `did.*` foundation: the chart has no identity of its own.
+
+**Class-A secrets.** A feature's `secrets:` entry names a Secret the chart creates itself:
+
+| Field | Meaning |
+|---|---|
+| `name`, `nameFrom` | The chart's default name and the leaf the chart reads it from; the composed value of `nameFrom` wins |
+| `keys`, `purpose` | The Secret's keys and why it exists |
+| `class` | `bootstrap` (the only class so far) |
+| `neededWhen` | The leaf that must read true for the Secret to exist at all (its consumer) |
+| `createdBy` | `{kind: job, switches: [...]}`: the chart creates it while every switch reads true |
+| `rotation` | `never` |
+| `otherwise` | `user`: when `neededWhen` holds but a switch is off, the user creates it, as a normal requirement |
+| `keyRules` | Per key: `{key, nameFrom, when}`. `nameFrom` is the leaf that renames the key; `when` is the leaf that must be true or non-empty for the chart to write the key at all. Each rule needs one of the two, and a key has at most one rule |
+
+Every leaf is read from the composed values, so a hand override wins over a feature render. The entries join
+`requirements.Secrets` with `createdBy`, and Review shows them as *created once by the chart's setup Job, never
+rotated*. No secret value is ever read or written.
 
 ## Overrides and the expert escape hatch
 
@@ -1474,9 +1541,9 @@ by default the one of the latest recent profile.
 turns answers into values does not exist yet. `trial/` holds the descriptor `trial.yaml` and byte-identical copies of
 the three `k3s/` files, because `go:embed` cannot reach above the module. A test fails when they drift, or when a
 release's `chartVersion` differs from its `charts/*/Chart.yaml`; `make trial-sync` copies the `k3s/` files over them. Each output is the bundled file behind the generated header (profile
-`local-trial`) and a two-line development banner naming chart, version and source file. Only the provider and
-consumer files can be reopened with *Open values.yaml*: the trust-anchor header carries no chart version, because
-loading reads that version as a `data-space-connector` one (ADR 0026 §6).
+`local-trial`) and a two-line development banner naming chart, version and source file. All three files reopen with
+*Open values.yaml* against their own chart: every header carries its target's bundle version, and a bundle version
+names one chart ([ADR 0048](../doc/adr/0048-config-tool-operator-role.md), amending ADR 0026 §6).
 
 **Nothing is overwritten.** If any of the three files exists, symlinks included, none is written: the CLI fails and
 `POST /api/trial/write` answers 409, both naming every existing file. A failure halfway removes the files the run
@@ -1510,8 +1577,9 @@ embedded into the binary. Its directory name and `version` must be strict `MAJOR
 semver, checked and ordered with Helm's own library (`Masterminds/semver`). `GET /api/model`
 groups the versions by the bundle's `chart`, and the Target stage offers only the selected chart's.
 Per chart, the highest release is the default; a pre-release becomes the default only when that
-chart has no release bundled. The layout holds one bundle per version, so two charts cannot share
-a version number yet.
+chart has no release bundled. The layout holds one bundle per version, and `model.Versions` refuses two
+charts sharing a version: [chart detection](#loading-a-valuesyaml) resolves a header's version across
+all charts, so a shared version would pick one silently.
 
 A bundle's `recognize:` list maps chart keys back to answers when an existing `values.yaml` is
 opened (ADR 0024). Each rule has an exact `path`, an `answer` id, a `stage`, a `kind` (`toggle`
@@ -1527,10 +1595,12 @@ A profile records `chart`, `version` and `revision` of the bundle it was built w
 `features:`, `roles:` and `roleMatrix:` hold the [role presets](#roles).
 `foundations:` holds the [cross-cutting answers](#foundations-stage-3) and the chart keys they reach.
 `roles:` rate the features of `features:`, and `roleMatrix:` needs `roles:`.
-Two charts are shipped: `data-space-connector` (`model/10.16.0/`) and `trust-anchor` (`model/1.3.6/`, only
-`topLevelKeys` and two foundations without targets, no rules and no roles). Their version numbers differ, so they fit the one-bundle-per-version layout.
+Two charts are shipped: `data-space-connector` (`model/10.16.0/`) and `trust-anchor` (`model/1.3.6/`, the
+[Operator role](#operator-role-trust-anchor)). A bundle version is the chart version the bundle serves, not the
+chart at HEAD (`10.16.0` serves chart 10.24.6, `1.3.6` serves 1.5.6); a change bumps `revision`, not the directory.
+The two numbers differ, so no directory per chart is needed ([ADR 0048](../doc/adr/0048-config-tool-operator-role.md)).
 
-Next to each bundle, `model/<version>/chart/` holds the `values.yaml`, `values.schema.json` (trust-anchor has none) and
+Next to each bundle, `model/<version>/chart/` holds the `values.yaml`, `values.schema.json` and
 `Chart.yaml` of the chart **at HEAD**, not of that chart version, plus `VERSION`, the `version:` of that `Chart.yaml`, so
 `model.ReadChartKeys` works on the copy at runtime. `make chart-sync` refreshes them and a test fails when they drift ([ADR 0047](../doc/adr/0047-config-tool-overrides.md)).
 `internal/validate` checks the composed values, coalesced over that `values.yaml` as Helm does (`null` deletes), against

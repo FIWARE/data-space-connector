@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -16,11 +17,11 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// ErrNoBundle means no bundle of DefaultChart is available to fall back to.
-var ErrNoBundle = errors.New("load: no bundle for chart " + DefaultChart)
+// ErrNoBundle means no bundle of the file's chart is available to fall back to.
+var ErrNoBundle = errors.New("load: no bundle for the file's chart")
 
 const (
-	// DefaultChart is the chart whose bundles a loaded file is read against.
+	// DefaultChart is the chart a loaded file is read against when neither its header nor its keys name one.
 	DefaultChart = "data-space-connector"
 
 	// maxValuePreview caps an entry's value, in runes, so the report stays small.
@@ -35,6 +36,7 @@ const (
 	noteNoHeader      = "the file has no dsc-config header"
 	noteHeaderNoChart = "the header names no chart version"
 	noteNoBundle      = "chart version %s from the header has no bundle"
+	noteNoChart       = "no chart's own top-level keys prevail in the file"
 )
 
 // VersionSource says where Report.ChartVersion comes from.
@@ -78,8 +80,10 @@ type Result struct {
 type Report struct {
 	Source string `json:"source"`
 	// SHA256 is the hex digest of the loaded bytes; a profile save names the load it references by it.
-	SHA256           string        `json:"sha256"`
-	Chart            string        `json:"chart"`
+	SHA256 string `json:"sha256"`
+	Chart  string `json:"chart"`
+	// ChartNote says why the file was read as DefaultChart; empty when its header or its keys named the chart.
+	ChartNote        string        `json:"chartNote,omitempty"`
 	ChartVersion     string        `json:"chartVersion"`
 	ChartVersionFrom VersionSource `json:"chartVersionFrom"`
 	// ChartVersionNote says why the latest bundle was used; empty when the header chose it.
@@ -126,8 +130,9 @@ type Answer struct {
 	Value any      `json:"value"`
 	Paths []string `json:"paths"`
 	From  Origin   `json:"from"`
-	// Inherited marks a value equal to the one its question inherits; the server sets it so it is not seeded as a pin.
-	Inherited bool `json:"inherited,omitempty"`
+	// Derived marks a value equal to its derived default (an inherited question, a host); the server sets it so it is
+	// not seeded as a pin.
+	Derived bool `json:"derived,omitempty"`
 }
 
 // Marker is an owned marker; Underived lists its answer ids that no owned leaf derived.
@@ -146,10 +151,10 @@ func Load(src []byte, name string, bundles []model.Bundle, opts Options) (*Resul
 	if err != nil {
 		return nil, fmt.Errorf("load %s: %w", name, err)
 	}
-	bundle, from, note := model.Bundle{}, FromRequested, ""
+	bundle, from, note, chartNote := model.Bundle{}, FromRequested, "", ""
 	if opts.Bundle != nil {
 		bundle = *opts.Bundle
-	} else if bundle, from, note, err = chooseBundle(doc, bundles); err != nil {
+	} else if bundle, from, note, chartNote, err = chooseBundle(doc, bundles); err != nil {
 		return nil, err
 	}
 	candidates := rootCandidates(roundtrip.Classify(doc, nil), chartKeys(bundle))
@@ -178,7 +183,7 @@ func Load(src []byte, name string, bundles []model.Bundle, opts Options) (*Resul
 	}
 
 	r := Report{
-		Source: name, SHA256: digest(src), Chart: bundle.Chart, ChartVersion: bundle.Version,
+		Source: name, SHA256: digest(src), Chart: bundle.Chart, ChartNote: chartNote, ChartVersion: bundle.Version,
 		ChartVersionFrom: from, ChartVersionNote: note, HeaderChartVersion: doc.Header().ChartVersion,
 		Generated: doc.Generated(),
 		Root:      root.String(), RootFrom: rootFrom, RootCandidates: make([]string, 0, len(candidates)),
@@ -213,33 +218,32 @@ func digest(src []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// chooseBundle picks the bundle of the header's chart version, else the latest DefaultChart
-// bundle together with a note on why.
-func chooseBundle(doc *roundtrip.Document, bundles []model.Bundle) (model.Bundle, VersionSource, string, error) {
+// chooseBundle picks the bundle of the header's chart version, whatever its chart, else the latest bundle of the
+// chart DetectChart names, or of DefaultChart, together with notes on why.
+func chooseBundle(doc *roundtrip.Document, bundles []model.Bundle) (b model.Bundle, from VersionSource, note, chartNote string, err error) {
 	version := doc.Header().ChartVersion
-	var latest *model.Bundle
-	for i, b := range bundles {
-		if b.Chart != DefaultChart {
-			continue
-		}
-		if version != "" && b.Version == version {
-			return b, FromHeader, "", nil
-		}
-		if b.Latest {
-			latest = &bundles[i]
+	if version != "" {
+		// model.Versions refuses two bundles sharing a version, so the version names the chart too (ADR 0048).
+		if i := slices.IndexFunc(bundles, func(b model.Bundle) bool { return b.Version == version }); i >= 0 {
+			return bundles[i], FromHeader, "", "", nil
 		}
 	}
-	if latest == nil {
-		return model.Bundle{}, "", "", ErrNoBundle
+	chart, detected := DetectChart(doc, bundles)
+	if !detected {
+		chartNote = noteNoChart
 	}
-	note := fmt.Sprintf(noteNoBundle, version)
+	i := slices.IndexFunc(bundles, func(b model.Bundle) bool { return b.Chart == chart && b.Latest })
+	if i < 0 {
+		return model.Bundle{}, "", "", "", ErrNoBundle
+	}
+	note = fmt.Sprintf(noteNoBundle, version)
 	switch {
 	case !doc.Generated():
 		note = noteNoHeader
 	case version == "":
 		note = noteHeaderNoChart
 	}
-	return *latest, FromLatest, note, nil
+	return bundles[i], FromLatest, note, chartNote, nil
 }
 
 // SkippedEntries reports the pairs Classify skips in doc, in document order, as the report lists them.

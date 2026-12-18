@@ -54,9 +54,10 @@ func fixture(t *testing.T) (map[string]shipped, model.Bundle) {
 	return out, cat
 }
 
-// rowsByPath lists feature's rows under answers with an empty layer, keyed by path.
+// rowsByPath lists feature's rows under answers with an empty layer, keyed by path; cat is merged for s's chart.
 func rowsByPath(t *testing.T, s shipped, cat model.Bundle, feature string, answers map[string]any) map[string]Field {
 	t.Helper()
+	cat = model.MergeBodies(cat, []model.Bundle{s.b}, s.b.Chart, s.b.Version)
 	l := overrides.Empty(s.b.Guard())
 	fields, err := Fields(s.b, cat, s.chart, feature, answers, render.NewValues(render.Tree{}, l.Result()), l)
 	if err != nil {
@@ -223,6 +224,7 @@ func TestFieldsNeverWrittenOrSecret(t *testing.T) {
 	all, cat := fixture(t)
 	for _, f := range cat.Features {
 		s := all[f.Chart]
+		cat := model.MergeBodies(cat, []model.Bundle{s.b}, s.b.Chart, s.b.Version)
 		t.Run(f.ID, func(t *testing.T) {
 			rows := rowsByPath(t, s, cat, f.ID, nil)
 			n, err := Count(s.b, cat, s.chart, f.ID, nil)

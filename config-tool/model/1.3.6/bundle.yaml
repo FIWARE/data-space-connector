@@ -1,10 +1,11 @@
-# Question-model bundle of the trust-anchor chart 1.3.6. Its roles and features come from the
-# data-space-connector bundle (model.RoleCatalogue, ADR 0027). Its foundations carry the answers of a chart
-# switch (ADR 0030) and write no keys yet.
+# Question-model bundle of the trust-anchor chart 1.3.6. Its roles and the ids, titles and offers of its features come
+# from the data-space-connector bundle (model.RoleCatalogue, ADR 0027); features: holds only the bodies of the catalogue
+# features this chart configures, merged in for a trust-anchor target (ADR 0048). Its foundations carry the answers of
+# a chart switch (ADR 0030) and the public hosts of the trust anchor.
 chart: trust-anchor
 version: 1.3.6
-revision: 4
-topLevelKeys: [postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
+revision: 11
+topLevelKeys: [nameOverride, postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
 # one segment, `**` any number, `[*]` any list element); referenceKeys (key names, or globs when they hold `.` or `[`)
@@ -19,16 +20,650 @@ overrideGuard:
     tokenPeriod, tokenPolicyName, provisionToken, propagateToken, "enable_*", "**.secretKeyRef.**", "**.paths.secret"]
   secretEnvNames: ["*PASSWORD*", "*PASSWD*", "*_PASS", "*SECRET", "*TOKEN", "*_KEY", "*APIKEY", "*CREDENTIALS"]
   secretEnvMaps: ["**.env", "**.extraEnv"]
+# A loaded ingress host answers its foundation; one equal to its derived default is not seeded, so it re-renders
+# instead of being pinned (ADR 0033). The base domain is read from the TIR's certificate name, the one leaf that
+# holds the derived host and is not already a rule's path.
+recognize:
+  - {path: 'trusted-issuers-list.ingress.tir.annotations."cert-manager.io/common-name"', answer: domain.base,
+     stage: foundations, kind: value, pattern: '^tir\.(.+)$'}
+  - {path: 'trusted-issuers-list.ingress.tir.hosts[0].host', answer: host.tir, stage: foundations, kind: value}
+  - {path: 'trusted-issuers-list.ingress.til.hosts[0].host', answer: host.til, stage: foundations, kind: value}
+  - {path: 'consent-manager.config.consentManagerUrl', answer: host.consentManager,
+     stage: foundations, kind: value, pattern: '^https://(.+)$'}
+  - {path: 'consent-facade.ingress.hosts[0].host', answer: host.consentFacade, stage: foundations, kind: value}
+  # Each scalar feature question is read back at its first written path, so a loaded value re-renders (ADR 0044).
+  - {path: 'trusted-issuers-list.fullnameOverride', answer: ta.registry.fullnameOverride,
+     stage: configuration, kind: value}
+  - {path: 'consent-manager.config.contractServiceUrl', answer: consent.authority.contractServiceUrl,
+     stage: configuration, kind: value}
+  - {path: 'consent-manager.identityProviders.primary.issuer', answer: consent.authority.issuer,
+     stage: configuration, kind: value}
+  - {path: 'consent-manager.identityProviders.primary.discoveryUrl', answer: consent.authority.discoveryUrl,
+     stage: configuration, kind: value}
+  - {path: 'consent-manager.identityProviders.primary.audience', answer: consent.authority.audience,
+     stage: configuration, kind: value}
+  - {path: 'consent-manager.identityProviders.primary.roleMapping.user', answer: consent.authority.userRole,
+     stage: configuration, kind: value}
+  - {path: 'consent-manager.identityProviders.primary.roleMapping.participant', answer: consent.authority.participantRole,
+     stage: configuration, kind: value}
+  - {path: 'consent-manager.identityProviders.primary.roleMapping.catalog', answer: consent.authority.catalogRole,
+     stage: configuration, kind: value}
+  - {path: 'consent-facade.tmForum.url', answer: consent.authority.tmForumUrl, stage: configuration, kind: value}
+  - {path: 'consent-facade.oid4vp.holder.id', answer: consent.authority.holderDid, stage: configuration, kind: value}
+  - {path: 'consent-facade.oid4vp.clientId', answer: consent.authority.clientId, stage: configuration, kind: value}
+  - {path: 'consent-facade.oid4vp.holder.signatureAlgorithm', answer: consent.authority.signatureAlgorithm,
+     stage: configuration, kind: value}
+  - {path: 'consent-facade.oid4vp.signingKey.secretName', answer: consent.authority.signingKeySecret,
+     stage: configuration, kind: value}
+  - {path: 'consent-facade.oid4vp.credentials[0].secretName', answer: consent.authority.operatorCredentialSecret,
+     stage: configuration, kind: value}
+  - {path: 'consentManagement.signingKey.generate', answer: consent.authority.generateSigningKey,
+     stage: configuration, kind: toggle}
+  - {path: 'consentManagement.smtp.existingSecret', answer: consent.authority.smtpSecret,
+     stage: configuration, kind: value}
+  - {path: 'consentManagement.setup.serviceAccount.create', answer: consent.authority.createServiceAccount,
+     stage: configuration, kind: toggle}
+  - {path: 'consentManagement.setup.rbac.create', answer: consent.authority.createRbac,
+     stage: configuration, kind: toggle}
+features:
+  - id: consent.authority
+    keys: [consentManagement, consent-manager, consent-facade]
+    suggests: [ta.registry]
+    renders:
+      - {path: consentManagement.enabled, value: true}
+      - {path: consent-manager.enabled, value: true}
+      - {path: consent-facade.enabled, value: true}
+      # Only the self-description reads are public; host.consentFacade writes their host and paths.
+      - {path: consent-facade.ingress.enabled, value: true}
+    # Class A (doc/config-tool/SECRETS.md): templates/consent-manager-setup-job.yaml writes both once, gated on
+    # consent-manager.enabled; the names are the _helpers.tpl defaults unless the nameFrom leaf renames them.
+    # "Never rotated" holds for the generated keys: every Job run re-copies DB_USER/DB_PASSWORD from the Zalando
+    # Secret and the SMTP keys from smtp.existingSecret.
+    secrets:
+      - name: consent-manager-env
+        nameFrom: consent-manager.secrets.existingSecret
+        keys: [DB_USER, DB_PASSWORD, LOG_PSEUDONYM_KEY, ERASURE_VERIFICATION_SECRET, SMTP_USER, SMTP_PASSWORD]
+        purpose: Database credentials, log pseudonym and erasure keys of the consent-manager, and its SMTP credentials
+          when consentManagement.smtp.existingSecret is set
+        keyRules:
+          - {key: SMTP_USER, when: consentManagement.smtp.existingSecret}
+          - {key: SMTP_PASSWORD, when: consentManagement.smtp.existingSecret}
+        class: bootstrap
+        neededWhen: consent-manager.enabled
+        createdBy: {kind: job, switches: [consent-manager.enabled]}
+        rotation: never
+      - name: consent-manager-signing-keys
+        nameFrom: consent-manager.signingKeys.secretName
+        keys: [signing-key.jwk]
+        purpose: Key the consent-manager signs consent receipts with (an EC P-256 JWK)
+        # The Job writes, and the consent-manager reads, the key file the subchart names.
+        keyRules:
+          - {key: signing-key.jwk, nameFrom: consent-manager.signingKeys.signingKeyFile}
+        class: bootstrap
+        neededWhen: consent-manager.enabled
+        createdBy: {kind: job, switches: [consent-manager.enabled, consentManagement.signingKey.generate]}
+        rotation: never
+        otherwise: user
+    # The defaults are the charts' own (dsc-consent-manager 0.1.1, consent-facade 0.2.4). doc/CONSENT_MANAGEMENT.md
+    # names what the authority's verifier sends instead; an unanswered question writes no key.
+    questions:
+      - id: issuer
+        label: Token issuer
+        help: >-
+          The issuer every caller's access token carries: the bare address of the authority's verifier, which the
+          consent-manager compares byte for byte with the discovery document's issuer.
+        type: url
+        required: true
+        docs: doc/CONSENT_MANAGEMENT.md
+        renders: [consent-manager.identityProviders.primary.issuer]
+      - id: discoveryUrl
+        label: Discovery URL
+        help: >-
+          The verifier's OpenID discovery document. The verifier serves it per service, under
+          /services/<service id>/.well-known/openid-configuration.
+        type: url
+        required: true
+        renders: [consent-manager.identityProviders.primary.discoveryUrl]
+      - id: audience
+        label: Audience
+        help: The verifier service id, which the verifier writes into the token's aud claim.
+        type: string
+        default: consent-manager
+        renders: [consent-manager.identityProviders.primary.audience]
+      - id: contractServiceUrl
+        label: Consent-facade address
+        help: >-
+          Where the consent-manager reads contract relations: the in-cluster address of the consent-facade, whose
+          name the chart pins. Give the namespace-qualified form,
+          http://consent-facade.<namespace>.svc.cluster.local:8080, when callers in other namespaces resolve it.
+        type: url
+        default: http://consent-facade:8080
+        renders: [consent-manager.config.contractServiceUrl]
+      - id: userClaim
+        label: User identifier claim
+        help: The claim path that names the data subject.
+        type: stringList
+        default: [sub]
+        renders: [consent-manager.identityProviders.primary.claims.userIdentifier]
+      - id: participantClaim
+        label: Participant identifier claim
+        help: The claim path that names the participant; the authority's verifier sends the issuer DID as participant_id.
+        type: stringList
+        default: [participant_id]
+        renders: [consent-manager.identityProviders.primary.claims.participantIdentifier]
+      - id: rolesClaim
+        label: Roles claim
+        help: The claim path of the caller's roles; the authority's verifier sends the credential types as roles.
+        type: stringList
+        default: [realm_access, roles]
+        renders: [consent-manager.identityProviders.primary.claims.roles]
+      - id: userRole
+        label: Data subject role
+        help: The role a data subject holds; with the authority's verifier, the credential type UserCredential.
+        type: string
+        default: consent-user
+        renders: [consent-manager.identityProviders.primary.roleMapping.user]
+      - id: participantRole
+        label: Participant role
+        help: The role a participant holds; with the authority's verifier, the credential type MembershipCredential.
+        type: string
+        default: consent-participant
+        renders: [consent-manager.identityProviders.primary.roleMapping.participant]
+      - id: catalogRole
+        label: Catalog role
+        help: The role that may publish the consent catalog.
+        type: string
+        default: consent-catalog
+        renders: [consent-manager.identityProviders.primary.roleMapping.catalog]
+      - id: tmForumUrl
+        label: TM Forum API
+        help: The provider's TM Forum API the facade reads contracts and participants from.
+        type: url
+        default: http://tm-forum-api:8080
+        renders: [consent-facade.tmForum.url]
+      # The trust-anchor chart has no identity of its own: the DID is the consent-authority release's.
+      - id: holderDid
+        label: Holder DID
+        help: >-
+          The DID of the consent-authority release, which holds the OperatorCredential the facade presents to a
+          provider's OID4VP-protected TM Forum API.
+        type: did
+        required: true
+        docs: doc/CONSENT_MANAGEMENT.md
+        renders: [consent-facade.oid4vp.holder.id]
+        # OID4VP turns on only with the holder key and the credential: the facade mounts both Secrets by name.
+        targets:
+          - {path: consent-facade.oid4vp.enabled, fn: const, args: [true],
+             requires: [consent.authority.holderDid, consent.authority.signingKeySecret,
+                        consent.authority.operatorCredentialSecret]}
+          - {path: consent-facade.oid4vp.credentialsFolder, fn: const, args: [/credential-repo],
+             requires: [consent.authority.holderDid, consent.authority.signingKeySecret,
+                        consent.authority.operatorCredentialSecret]}
+      - id: clientId
+        label: Client id
+        help: >-
+          The verifier service id of the provider's TM Forum API, which the facade asks a token for; tmf-api in the
+          data-space-connector chart.
+        type: string
+        renders: [consent-facade.oid4vp.clientId]
+      - id: scopes
+        label: Scopes
+        help: The scopes the facade requests for the TM Forum API.
+        type: stringList
+        default: [default]
+        renders: [consent-facade.oid4vp.scopes]
+      - id: signatureAlgorithm
+        label: Presentation signature algorithm
+        help: The algorithm the facade signs its verifiable presentation with.
+        type: enum
+        options:
+          - {value: ES256, label: ES256}
+          - {value: ECDH-ES, label: ECDH-ES}
+        default: ES256
+        renders: [consent-facade.oid4vp.holder.signatureAlgorithm]
+      - id: signingKeySecret
+        label: Holder key Secret
+        help: The Secret of the consent-authority release that holds the holder's signing key as tls.key.
+        type: secretRef
+        required: true
+        renders: [consent-facade.oid4vp.signingKey.secretName]
+      # The facade's credential list is written whole; load reads the Secret name back from its first element.
+      - id: operatorCredentialSecret
+        label: OperatorCredential Secret
+        help: The Secret of the consent-authority release that holds the issued OperatorCredential as credential.
+        type: secretRef
+        required: true
+        targets:
+          - {path: 'consent-facade.oid4vp.credentials[0].secretName', fn: copy,
+             args: ["{{ .consent.authority.operatorCredentialSecret }}"]}
+          - {path: 'consent-facade.oid4vp.credentials[0].secretKey', fn: const, args: [credential],
+             requires: [consent.authority.operatorCredentialSecret]}
+          - {path: 'consent-facade.oid4vp.credentials[0].fileName', fn: const, args: [operator-credential.jwt],
+             requires: [consent.authority.operatorCredentialSecret]}
+      - id: managerClients
+        label: Consent-manager clients
+        help: >-
+          The pods outside this namespace that may call the consent-manager, such as each provider's APISIX, whose
+          consent filter asks it before every request.
+        type: podSelectors
+        default: []
+        docs: doc/CONSENT_MANAGEMENT.md
+        renders: [consentManagement.networkPolicy.consentManagerClients]
+      - id: generateSigningKey
+        label: Generate the receipt signing key
+        help: >-
+          The setup Job generates the key the consent-manager signs consent receipts with, once. Turn it off to
+          provide the Secret consent-manager-signing-keys (key signing-key.jwk, an EC P-256 JWK) yourself; Review then
+          lists it as a Secret to create before installing.
+        type: bool
+        default: true
+        renders: [consentManagement.signingKey.generate]
+      - id: smtpSecret
+        label: SMTP Secret
+        help: An existing Secret with the SMTP username and password for e-mail verification. Empty sends no mail.
+        type: secretRef
+        # A target, not a render: the chart's default "" (no mail) is no Secret name, so it cannot be the shown default.
+        targets:
+          - {path: consentManagement.smtp.existingSecret, fn: copy, args: ["{{ .consent.authority.smtpSecret }}"]}
+      - id: createServiceAccount
+        label: Create the setup ServiceAccount
+        help: The setup Job runs under a ServiceAccount of its own. Turn it off to provide one yourself.
+        type: bool
+        default: true
+        renders: [consentManagement.setup.serviceAccount.create]
+      - id: createRbac
+        label: Create the setup RBAC
+        help: The Role that lets the setup Job write its two Secrets. Turn it off to grant it yourself.
+        type: bool
+        default: true
+        renders: [consentManagement.setup.rbac.create]
+  - id: ta.registry
+    keys: [trusted-issuers-list]
+    renders:
+      - {path: trusted-issuers-list.enabled, value: true, whenDisabled: render, off: false}
+      - {path: trusted-issuers-list.ingress.tir.enabled, value: true}
+    questions:
+      - id: fullnameOverride
+        label: Service name
+        help: >-
+          The name of the registry's Service. Verifiers inside the cluster reach the registry by it, so rename it
+          only together with their TIR address. The public TIR address is https://<TIR host> from Foundations.
+        type: string
+        default: tir
+        docs: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
+        renders: [trusted-issuers-list.fullnameOverride]
+  - id: ta.onboarding
+    keys: [trusted-issuers-list.ingress.til]
+    # The TIL ingress sits under the registry's subchart, which ta.registry switches off.
+    requires: [ta.registry]
+    renders:
+      - {path: trusted-issuers-list.ingress.til.enabled, value: true}
+  # The trust-anchor body of the catalogue's metrics: the consent-manager's ServiceMonitor and who may scrape it.
+  - id: obs.metrics
+    keys: [consent-manager.serviceMonitor, consentManagement.networkPolicy.metricsScrapers]
+    requires: [consent.authority]
+    renders:
+      - {path: consent-manager.serviceMonitor.enabled, value: true}
+    questions:
+      - id: scrapers
+        label: Metrics scrapers
+        help: >-
+          The Prometheus pods that may reach the consent-manager's management port. It authenticates nobody, so no
+          other pod reaches it.
+        type: podSelectors
+        default: []
+        renders: [consentManagement.networkPolicy.metricsScrapers]
 foundations:
   - id: org.displayName
     stage: foundations
     group: organization
     type: string
     label: Display name
-    help: The organization's name as other participants see it.
+    help: >-
+      The organization's name as other participants see it. The trust-anchor chart has no key for it, so it is
+      kept in the profile only.
   - id: domain.base
     stage: foundations
     type: domain
     label: Base domain
-    help: The public host names of the trust anchor are derived from it.
+    help: Every public host name is derived from it as <component>.<base domain>, unless that host is overridden.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
+  # The TIL chart fixes each ingress's path (/v4/issuers, /issuer), so no target writes one.
+  - id: host.tir
+    stage: foundations
+    type: hostname
+    features: [ta.registry]
+    default: "tir.{{ .domain.base }}"
+    label: Trusted Issuers Registry host
+    help: The read-only registry API that verifiers of the data space query for trusted issuers.
+    doc: doc/deployment-integration/roles/operator/README.md#trusted-issuers-registry-tir
+    targets:
+      - {path: 'trusted-issuers-list.ingress.tir.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.tir }}"]}
+      - {path: 'trusted-issuers-list.ingress.tir.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.tir }}"]}
+      - {path: 'trusted-issuers-list.ingress.tir.hosts[0].host', fn: copy, args: ["{{ .host.tir }}"]}
+      - {path: 'trusted-issuers-list.ingress.tir.tls[0].secretName', fn: tpl, args: ["{{ .host.tir }}-tls"]}
+      - {path: 'trusted-issuers-list.ingress.tir.tls[0].hosts[0]', fn: copy, args: ["{{ .host.tir }}"]}
+  - id: host.til
+    stage: foundations
+    type: hostname
+    features: [ta.registry, ta.onboarding]
+    default: "til.{{ .domain.base }}"
+    label: Trusted Issuers List host
+    help: The management API of the Trusted Issuers List, through which participants are onboarded.
+    doc: doc/deployment-integration/roles/operator/README.md#trusted-issuers-list-til-management-api
+    targets:
+      - {path: 'trusted-issuers-list.ingress.til.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'trusted-issuers-list.ingress.til.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'trusted-issuers-list.ingress.til.hosts[0].host', fn: copy, args: ["{{ .host.til }}"]}
+      - {path: 'trusted-issuers-list.ingress.til.tls[0].secretName', fn: tpl, args: ["{{ .host.til }}-tls"]}
+      - {path: 'trusted-issuers-list.ingress.til.tls[0].hosts[0]', fn: copy, args: ["{{ .host.til }}"]}
+  # The consent-authority release's APISIX publishes the consent-manager, so this chart has no ingress for it.
+  - id: host.consentManager
+    stage: foundations
+    type: hostname
+    features: [consent.authority]
+    default: "consent-manager.{{ .domain.base }}"
+    label: Consent-manager host
+    help: >-
+      Where data subjects reach the consent-manager. It is written into consent receipts and e-mail verification
+      links, so it must be public.
+    doc: doc/CONSENT_MANAGEMENT.md
+    targets:
+      - {path: consent-manager.config.consentManagerUrl, fn: tpl, args: ["https://{{ .host.consentManager }}"]}
+  # Only the self-description reads are published: the other facade endpoints expose contract relations.
+  - id: host.consentFacade
+    stage: foundations
+    type: hostname
+    features: [consent.authority]
+    default: "consent-facade.{{ .domain.base }}"
+    label: Consent-facade host
+    help: >-
+      The public host of the participants' self-descriptions and the consent catalog. The ids the facade mints carry
+      it, so data subjects and auditors can resolve them.
+    doc: doc/CONSENT_MANAGEMENT.md
+    targets:
+      - {path: consent-facade.selfUrl, fn: tpl, args: ["https://{{ .host.consentFacade }}"]}
+      - {path: 'consent-facade.ingress.annotations."cert-manager.io/common-name"', fn: copy, args: ["{{ .host.consentFacade }}"]}
+      - {path: 'consent-facade.ingress.annotations."cert-manager.io/alt-names"', fn: copy, args: ["{{ .host.consentFacade }}"]}
+      - {path: 'consent-facade.ingress.hosts[0].host', fn: copy, args: ["{{ .host.consentFacade }}"]}
+      - {path: 'consent-facade.ingress.hosts[0].paths[0]', fn: const, args: [/participants]}
+      - {path: 'consent-facade.ingress.hosts[0].paths[1]', fn: const, args: [/catalog]}
+      - {path: 'consent-facade.ingress.tls[0].secretName', fn: tpl, args: ["{{ .host.consentFacade }}-tls"]}
+      - {path: 'consent-facade.ingress.tls[0].hosts[0]', fn: copy, args: ["{{ .host.consentFacade }}"]}
+  # As in the DSC bundle (ADR 0035): one PEM Secret, key ca.crt. The facade imports it into its JVM truststore and
+  # reads it as a PEM file for OID4VP client identification.
+  - id: ca.privateSecret
+    stage: foundations
+    group: egress
+    type: secretName
+    features: [consent.authority]
+    label: Private CA Secret
+    help: >-
+      The Secret in the release namespace whose key ca.crt holds the PEM bundle of the private CA that signs the
+      providers' hosts the consent-facade calls. Leave it empty when every host has a publicly trusted certificate.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#private-ca
+    targets:
+      - {path: consent-facade.truststore.enabled, fn: const, args: [true], requires: [ca.privateSecret]}
+      - {path: consent-facade.truststore.caSecret.name, fn: copy, args: ["{{ .ca.privateSecret }}"]}
+      - path: consent-facade.deployment.additionalVolumes
+        element: {key: root-ca, value: {secret: {secretName: "{{ .ca.privateSecret }}", items: [{key: ca.crt, path: ca.crt}]}}}
+      - path: consent-facade.deployment.additionalVolumeMounts
+        element: {key: root-ca, value: {mountPath: &caPEM /etc/ssl/cacert.pem, subPath: ca.crt, readOnly: true}}
+        requires: [ca.privateSecret]
+      - {path: 'consent-facade.oid4vp.trustAnchors[0]', fn: const, args: [*caPEM], requires: [ca.privateSecret]}
+  - id: resources.profile
+    stage: foundations
+    group: platform
+    type: choice
+    default: "{{ .target.environment }}"
+    label: Resource profile
+    help: >-
+      The CPU and memory requests and limits of the Java components. It follows the environment chosen on Target
+      unless you pick another.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
+    options:
+      - value: development
+        label: Development
+        note: Small requests that fit a single node, with limits that leave room for the JVM's start-up.
+      - value: production
+        label: Production
+        note: Memory request equal to the limit, so the scheduler reserves what the JVM may take.
+      - value: custom
+        label: Custom
+        note: Leaves the chart's defaults; you size the components yourself.
+# Lists the render writes keyed elements into (ADR 0035); consent-facade 0.2.4 defaults both to [], so neither has a base.
+lists:
+  - path: consent-facade.deployment.additionalVolumes
+    key: name
+  - path: consent-facade.deployment.additionalVolumeMounts
+    key: name
+    unique: [mountPath]
+# Every ingress whose TLS the tool owns (ADR 0036).
+ingresses:
+  - {id: tir, label: Trusted Issuers Registry, path: trusted-issuers-list.ingress.tir, owner: host.tir}
+  - {id: til, label: Trusted Issuers List, path: trusted-issuers-list.ingress.til, owner: host.til}
+  - {id: consentFacade, label: Consent facade, path: consent-facade.ingress, owner: host.consentFacade}
+# Stage 4 (ADR 0036, 0037). The chart has no cert-manager subchart, so cert-manager has no bundled mode. In bundled
+# and cluster, the Zalando operator creates the TIL's and the consent-manager's databases from managedPostgres.config,
+# and the chart's defaults already name them and their operator Secrets, so only external asks for a connection. The
+# consent-manager has no row: the chart requires managedPostgres for it (rule consent-authority-external-postgres).
+infrastructure:
+  - id: certManager
+    title: TLS certificates (cert-manager)
+    help: Who issues the TLS certificates of the public hosts.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
+    clusterWide: true
+    detect: {probe: certManager, mode: cluster, ownRelease: cluster, answers: {issuer: clusterIssuer}}
+    install:
+      repo: jetstack
+      repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      version: v1.21.3
+      release: cert-manager
+      namespace: cert-manager
+      set: [crds.enabled=true]
+      why: >-
+        cert-manager owns cluster-wide CRDs and webhooks; a second release that installs it fails on the resources the
+        first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    modes:
+      - id: cluster
+        label: Use the cert-manager already in the cluster
+        questions:
+          - id: issuer
+            type: resourceName
+            label: ClusterIssuer
+            help: >-
+              The ClusterIssuer that signs the certificates of every public host. A namespaced Issuer is not
+              offered here.
+        perIngress:
+          - {key: 'annotations."cert-manager.io/cluster-issuer"', fn: copy, args: ["{{ .infra.certManager.issuer }}"]}
+      - id: external
+        label: I provide a TLS Secret per host
+        perIngressQuestion:
+          id: secret
+          type: secretName
+          label: TLS Secret
+          help: The Secret of type kubernetes.io/tls that holds the host's certificate and key.
+          key: 'tls[0].secretName'
+          replaces: true
+          requirement: {kind: secret, keys: [tls.crt, tls.key], purpose: The TLS certificate and key of a public host.}
+  - id: postgres
+    title: PostgreSQL
+    help: The database server of the Trusted Issuers List and the consent-manager.
+    doc: doc/deployment-integration/roles/operator/README.md#database-sql
+    clusterWide: true
+    detect: {probe: postgresOperator, mode: cluster, ownRelease: bundled}
+    # The chart installs the operator unless told not to (PREREQUISITES.md#installing-the-operators-once).
+    chartDefault: {mode: bundled, switch: postgres-operator.enabled}
+    install:
+      repo: postgres-operator-charts
+      repoURL: https://opensource.zalando.com/postgres-operator/charts/postgres-operator
+      chart: postgres-operator
+      version: 1.15.1
+      release: postgres-operator
+      namespace: postgres-operator
+      why: >-
+        The Postgres operator owns the cluster-wide postgresql CRD; a second release that installs it fails on the
+        resources the first one owns.
+      doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+    components:
+      - id: til
+        label: Trusted Issuers List
+        features: [ta.registry]
+        questions: [host, port, database, user, secret]
+        defaults: {database: tildb, user: til, secret: "{{ .target.release }}-til-postgres"}
+        secretKeys: [password]
+        purpose: The password of the Trusted Issuers List's role, which owns its database.
+        targets:
+          - {path: trusted-issuers-list.database.host, fn: copy, args: ["{{ .infra.postgres.host.til }}"]}
+          - {path: trusted-issuers-list.database.port, fn: int, args: ["{{ .infra.postgres.port.til }}"]}
+          - {path: trusted-issuers-list.database.name, fn: copy, args: ["{{ .infra.postgres.database.til }}"]}
+          - {path: trusted-issuers-list.database.username, fn: copy, args: ["{{ .infra.postgres.user.til }}"]}
+          - {path: trusted-issuers-list.database.existingSecret.enabled, fn: const, args: [true]}
+          - {path: trusted-issuers-list.database.existingSecret.name, fn: copy, args: ["{{ .infra.postgres.secret.til }}"]}
+          - {path: trusted-issuers-list.database.existingSecret.key, fn: const, args: [password]}
+    modes:
+      - id: bundled
+        label: Install the PostgreSQL operator with the trust anchor
+        development: true
+        productionDoc: doc/deployment-integration/roles/operator/README.md#persistence-and-backups
+        warning: >-
+          A cluster can only have one PostgreSQL operator. Install it with the trust anchor only if no other release
+          or installation runs it.
+        doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+        targets:
+          - {path: postgres-operator.enabled, fn: const, args: [true]}
+          - {path: managedPostgres.enabled, fn: const, args: [true]}
+        questions:
+          - id: volumeSize
+            type: quantity
+            label: Volume size
+            help: The size of the database volume the operator claims. The chart requests 1Gi.
+            targets: [{path: managedPostgres.config.volume.size, fn: copy, args: ["{{ .infra.postgres.volumeSize }}"]}]
+      # k3s/trust-anchor.yaml: the operator comes from k3s/operators.yaml.
+      - id: cluster
+        label: Use the PostgreSQL operator already in the cluster
+        targets:
+          - {path: postgres-operator.enabled, fn: const, args: [false]}
+          - {path: managedPostgres.enabled, fn: const, args: [true]}
+        questions:
+          - id: clusterVolumeSize
+            type: quantity
+            label: Volume size
+            help: The size of the database volume the operator claims. The chart requests 1Gi.
+            targets: [{path: managedPostgres.config.volume.size, fn: copy, args: ["{{ .infra.postgres.clusterVolumeSize }}"]}]
+      - id: external
+        label: Use an existing PostgreSQL server
+        targets:
+          - {path: postgres-operator.enabled, fn: const, args: [false]}
+          - {path: managedPostgres.enabled, fn: const, args: [false]}
+        perComponent:
+          - {id: host, type: hostname, label: Host}
+          - {id: port, type: port, label: Port, default: "5432"}
+          - {id: database, type: dbName, label: Database}
+          - {id: user, type: dbName, label: User}
+          - id: secret
+            type: secretName
+            label: Secret
+            help: An existing Secret that holds the component's credentials. The tool never asks for a password.
+            requirement: {kind: secret}
+resources:
+  answer: resources.profile
+  measuredOn: 1.3.0
+  doc: doc/deployment-integration/roles/PREREQUISITES.md#sizing
+  components:
+    - {id: til, label: Trusted Issuers List, path: trusted-issuers-list.deployment.resources,
+       enabledKeys: {trusted-issuers-list.enabled: true}, features: [ta.registry]}
+    - {id: consentManager, label: consent-manager, path: consent-manager.deployment.resources,
+       enabledKeys: {consent-manager.enabled: false}, chartMemoryLimit: 1Gi, features: [consent.authority]}
+    - {id: consentFacade, label: consent-facade, path: consent-facade.deployment.resources,
+       enabledKeys: {consent-facade.enabled: false}, features: [consent.authority]}
+  # development equals the k3s files: the TIL as in k3s/trust-anchor.yaml, both consent components as in
+  # k3s/consent-trust-anchor-components.yaml. production: the TIL as in the DSC bundle (floor 0.2 GiB, measured on
+  # trust-anchor 1.3.0); the consent components were not measured, so the consent-manager keeps the chart's own 1Gi
+  # limit and 250m CPU request (dsc-consent-manager 0.1.1) and the facade takes the figures of the JVM services of its
+  # size, request = limit.
+  profiles:
+    development:
+      til: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 300m, memory: 512Mi}}
+      consentManager: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+      consentFacade: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+    production:
+      til: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
+      consentManager: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "1", memory: 1Gi}}
+      consentFacade: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 512Mi}}
+rules:
+  # As in the DSC bundle: the TIL and the facade charts set no memory limit.
+  - id: java-memory-limit
+    severity: warning
+    stage: foundations
+    field: answers.resources.profile
+    when:
+      - {field: target.environment, equals: production}
+    memoryLimit: {components: [til, consentManager, consentFacade]}
+    message: >-
+      Without a memory limit, the JVM sizes its heap from the node: {{ .components }}.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
+  - id: host-collision
+    severity: error
+    stage: foundations
+    distinct: {prefix: host.}
+    message: >-
+      {{ .first }} and {{ .second }} both resolve to {{ .host }}. The chart routes by host, so one of them stops
+      being reachable. Give one of them another host.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
+  # The setup Job reads the consent-manager's password from the Zalando Secret, and the chart requires
+  # managedPostgres for the consent-manager (charts/trust-anchor/values.yaml).
+  - id: consent-authority-external-postgres
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres
+    when:
+      - {field: features.consent.authority, equals: "on"}
+      - {field: infrastructure.postgres, equals: external}
+    message: >-
+      The consent-manager needs the PostgreSQL operator: its database and password come from the cluster the operator
+      creates. Run the operator with the trust anchor or use the one in the cluster.
+    doc: doc/deployment-integration/roles/operator/README.md#database-sql
+  # As in the DSC bundle: a TIL without a host keeps the chart's in-cluster postgres, which external switches off.
+  - id: postgres-host-unresolved
+    severity: error
+    stage: infrastructure
+    field: infrastructure.postgres
+    when: [{field: infrastructure.postgres, equals: external}]
+    componentUnset: {dependency: postgres, question: host}
+    message: >-
+      {{ .component }} has no database host, so it would connect to the chart's in-cluster server, which this mode
+      does not deploy. Answer the component's {{ .field }}.
+    doc: doc/deployment-integration/roles/operator/README.md#database-sql
+  # As in the DSC bundle (ADR 0041): only a refusal the scan verifies blocks.
+  - id: cluster-wide-owner
+    severity: error
+    stage: infrastructure
+    clusterWideOwner: {}
+    message: >-
+      {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
+      ({{ .releases }}). Choose *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode:
+      cluster in the profile. Installing a second copy with the trust anchor fails on the objects the other release
+      already owns.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  - id: cluster-wide-owner-unverified
+    severity: warning
+    stage: infrastructure
+    clusterWideOwnerUnverified: {}
+    message: >-
+      {{ .dependency }} runs once per cluster, and the tool cannot tell whether this release installed it
+      ({{ .reasons }}). If this release installed it, keep it: nothing needs to change. Otherwise choose
+      *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode: cluster in the profile. On the
+      release that did install it, that switch uninstalls the operator on the next upgrade.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
+  - id: release-collision
+    severity: error
+    stage: target
+    field: target.releaseName
+    releaseCollision: {}
+    message: >-
+      The release {{ .release }} ({{ .chart }}) in namespace {{ .namespace }} collides with this one:
+      {{ .collision }}. Use the suggested free namespace and release name on Stage 1.
+    doc: config-tool/README.md#cluster-wide-ownership

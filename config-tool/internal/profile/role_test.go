@@ -19,8 +19,8 @@ const (
 	roleGoldenFile = "testdata/role.dscprofile.yaml"
 	// shippedTAVersion, shippedTARevision and shippedDSCRevision identify the shipped bundles.
 	shippedTAVersion   = "1.3.6"
-	shippedTARevision  = 4
-	shippedDSCRevision = 42
+	shippedTARevision  = 11
+	shippedDSCRevision = 44
 )
 
 // Feature ids of the shipped catalogue, grouped as the role guide's component matrix (doc/deployment-integration/roles/README.md).
@@ -83,7 +83,7 @@ func TestApplyPresetRoles(t *testing.T) {
 		{model.RoleConsumer, features(identityCore, concat(identityExtra, dspFeatures, obsFeatures))},
 		{model.RoleProvider, providerFeatures},
 		{model.RoleConsumerProvider, providerFeatures},
-		{model.RoleOperator, features([]string{"ta.registry"}, []string{"consent.authority", "ta.onboarding"})},
+		{model.RoleOperator, features([]string{"ta.registry"}, []string{"consent.authority", "obs.metrics", "ta.onboarding"})},
 		{model.RoleCustom, features(nil, concat(identityCore, identityExtra, accessFeatures, []string{"data.scorpio"}, providerOptions, dspFeatures, obsFeatures))},
 	}
 	shipped := shippedBundles(t)
@@ -445,7 +445,7 @@ const (
 	answerUnknown     = "no.rule"
 )
 
-// Recognize rules answerBundles adds, because the shipped bundles have none of stage target or foundations.
+// Recognize rules answerBundles adds, so that a chart switch meets answers of the target, foundations and configuration stages.
 const (
 	dscAnswerRules = `  - {path: fullnameOverride, answer: target.releaseLabel, stage: target, kind: value}
   - {path: nameOverride, answer: foundations.organization, stage: foundations, kind: value}
@@ -470,14 +470,15 @@ func answerBundles(t *testing.T) []model.Bundle {
 		return string(b)
 	}
 	dsc, ta := read(latest+"/bundle.yaml"), read(shippedTAVersion+"/bundle.yaml")
-	if !strings.Contains(dsc, recognizeKey) || strings.Contains(ta, recognizeKey) ||
+	if !strings.Contains(dsc, recognizeKey) || !strings.Contains(ta, recognizeKey) ||
 		strings.Count(dsc, foundationsKey) != 1 || strings.Count(ta, foundationsKey) != 1 {
-		t.Fatal("shipped bundles changed shape: want recognize rules in the DSC bundle only and foundations in both")
+		t.Fatal("shipped bundles changed shape: want recognize rules and foundations in both")
 	}
 	dsc = strings.Replace(dsc, recognizeKey, recognizeKey+dscAnswerRules, 1)
+	ta = strings.Replace(ta, recognizeKey, recognizeKey+taAnswerRules, 1)
 	fsys := fstest.MapFS{
 		latest + "/bundle.yaml":           {Data: []byte(strings.Replace(dsc, foundationsKey, foundationsKey+answerFoundation, 1))},
-		shippedTAVersion + "/bundle.yaml": {Data: []byte(strings.Replace(ta, foundationsKey, foundationsKey+answerFoundation, 1) + recognizeKey + taAnswerRules)},
+		shippedTAVersion + "/bundle.yaml": {Data: []byte(strings.Replace(ta, foundationsKey, foundationsKey+answerFoundation, 1))},
 	}
 	b, err := model.Versions(fsys)
 	if err != nil {

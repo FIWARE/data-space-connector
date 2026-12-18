@@ -37,7 +37,7 @@ func TestPostgresSecrets(t *testing.T) {
 				Target:         profile.Target{Namespace: namespace, ReleaseName: release},
 				Infrastructure: map[string]profile.InfraChoice{"postgres": {Mode: tc.mode, Answers: tc.answers}},
 			}
-			secrets, err := Secrets(shippedBundle(t), model.Bundle{}, p)
+			secrets, err := Secrets(shippedBundle(t), model.Bundle{}, p, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +96,7 @@ func TestSecretsFeatureGate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			secrets, err := Secrets(shippedBundle(t), cat, tc.p)
+			secrets, err := Secrets(shippedBundle(t), cat, tc.p, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

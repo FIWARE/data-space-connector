@@ -113,8 +113,8 @@ func TestReadChartKeysErrors(t *testing.T) {
 	}
 }
 
-// missingFeatureKeys returns one message per key, render or question render path of features that its chart does not
-// declare.
+// missingFeatureKeys returns one message per key, render, question render or secret path of features that its chart
+// does not declare.
 func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*ChartKeys) []string {
 	t.Helper()
 	var missing []string
@@ -129,12 +129,13 @@ func missingFeatureKeys(t *testing.T, features []Feature, charts map[string]*Cha
 			paths = append(paths, r.Path)
 		}
 		for _, q := range f.Questions {
-			paths = append(paths, q.Renders...)
+			paths = append(paths, q.Paths()...)
+		}
+		for _, s := range f.Secrets {
+			paths = append(paths, s.Paths()...)
 		}
 		for _, p := range paths {
-			if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool {
-				return s.Chart == f.Chart && s.Path == p
-			}) {
+			if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool { return s.Covers(f.Chart, p) }) {
 				continue
 			}
 			missing = append(missing, fmt.Sprintf(missingKeyError, f.ID, p, f.Chart))
@@ -179,12 +180,15 @@ func TestFeatureChartKeysMisspelled(t *testing.T) {
 			Questions: []FeatureQuestion{{ID: "sampler", Renders: []string{"tracing.smapler"}}}},
 		{ID: "ta.registry", Chart: trustAnchor, Keys: []string{"trusted-issuers-list"},
 			Renders: []Render{{Path: "trusted-issuers-list.enabeld", Value: true}}},
+		{ID: "consent.authority", Chart: trustAnchor, Keys: []string{"consent-facade.oid4vp"},
+			Questions: []FeatureQuestion{{ID: "holderDid", Renders: []string{"consent-facade.oid4vp.holdr.id"}}}},
 	}
 	got := missingFeatureKeys(t, features, map[string]*ChartKeys{})
 	want := []string{
 		"feature data.scorpio: chart key scorpoi not in charts/data-space-connector; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
 		"feature obs.tracing: chart key tracing.smapler not in charts/data-space-connector; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
 		"feature ta.registry: chart key trusted-issuers-list.enabeld not in charts/trust-anchor; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
+		"feature consent.authority: chart key consent-facade.oid4vp.holdr.id not in charts/trust-anchor; fix the path in model/<version>/bundle.yaml, or, if only a subchart's own values declare it, add a SubchartOnlyKeys row in internal/model/chartkeys.go",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("missing = %q, want %q", got, want)
@@ -208,5 +212,42 @@ func TestRegistrationSwitchChartKey(t *testing.T) {
 		}) {
 			t.Errorf("%s %s: registration.enabled %s is not a key of the chart", b.Chart, b.Version, p)
 		}
+	}
+}
+
+// TestTrustAnchorPathsDeclared checks every path the trust-anchor bundle writes or reads outside its features against
+// the chart; a path below a SubchartOnlyKeys row counts as declared only when the row lists it as a leaf.
+func TestTrustAnchorPathsDeclared(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := got[slices.IndexFunc(got, func(b Bundle) bool { return b.Chart == trustAnchor && b.Latest })]
+	keys := chartKeys(t, trustAnchor)
+	var paths []string
+	for _, f := range b.CompiledFoundations() {
+		for _, tg := range f.Targets {
+			paths = append(paths, tg.Path.String())
+		}
+	}
+	for _, r := range b.Recognize {
+		paths = append(paths, r.Path)
+	}
+	for _, in := range b.Ingresses {
+		paths = append(paths, in.Path)
+	}
+	if b.Resources != nil {
+		for _, c := range b.Resources.Components {
+			paths = append(paths, c.Path)
+		}
+	}
+	if len(paths) == 0 {
+		t.Fatal("no paths, want the hosts, ingresses and resources")
+	}
+	for _, p := range paths {
+		if keys.Has(p) || slices.ContainsFunc(SubchartOnlyKeys, func(s SubchartOnlyKey) bool { return s.Covers(trustAnchor, p) }) {
+			continue
+		}
+		t.Errorf("chart key %s not in charts/%s; fix the path in the bundle or add a SubchartOnlyKeys row", p, trustAnchor)
 	}
 }

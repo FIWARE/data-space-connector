@@ -37,6 +37,13 @@ var apisixUpstreams = map[string]string{
 	"host.vault":                 "",
 }
 
+// publishedElsewhere maps a host another release publishes, so its chart has no ingress for it, onto the features
+// it is asked for.
+var publishedElsewhere = map[string][]string{
+	// The consent-authority release's APISIX publishes the consent-manager.
+	"host.consentManager": {"consent.authority"},
+}
+
 // under reports whether path p is key k or lies below it.
 func under(t *testing.T, p, k string) bool {
 	t.Helper()
@@ -68,6 +75,13 @@ func TestShippedHostFeatures(t *testing.T) {
 					ingress = append(ingress, p)
 				}
 			}
+			if want, ok := publishedElsewhere[f.ID]; ok {
+				seen[f.ID] = true
+				if len(ingress) != 0 || !slices.Equal(f.Features, want) {
+					t.Errorf("%s %s: %s has ingress host targets %v and features %v, want none and %v", b.Chart, b.Version, f.ID, ingress, f.Features, want)
+				}
+				continue
+			}
 			if len(ingress) != 1 {
 				t.Errorf("%s %s: %s has ingress host targets %v, want exactly one", b.Chart, b.Version, f.ID, ingress)
 				continue
@@ -93,6 +107,11 @@ func TestShippedHostFeatures(t *testing.T) {
 			if !slices.Equal(have, want) {
 				t.Errorf("%s %s: %s features = %v, want %v", b.Chart, b.Version, f.ID, have, want)
 			}
+		}
+	}
+	for id := range publishedElsewhere {
+		if !seen[id] {
+			t.Errorf("publishedElsewhere row %s names no shipped host; drop the stale row", id)
 		}
 	}
 	for id := range apisixUpstreams {

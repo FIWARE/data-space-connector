@@ -24,6 +24,10 @@ const (
 	QuestionSecretRef QuestionType = "secretRef"
 	// QuestionServiceTable is the protected-services table (ADR 0046); the protectedServices section renders it.
 	QuestionServiceTable QuestionType = "serviceTable"
+	// QuestionDID is a DID, checked like the did foundation type.
+	QuestionDID QuestionType = "did"
+	// QuestionPodSelectors lists NetworkPolicy peers, each a namespace and pod labels.
+	QuestionPodSelectors QuestionType = "podSelectors"
 )
 
 // questionTypes maps each question type onto the foundation type its answer is checked and rendered as.
@@ -37,6 +41,8 @@ var questionTypes = map[QuestionType]FoundationType{
 	QuestionStringList:   TypeStringList,
 	QuestionSecretRef:    TypeSecretName,
 	QuestionServiceTable: TypeServiceTable,
+	QuestionDID:          TypeDID,
+	QuestionPodSelectors: TypePodSelectors,
 }
 
 // inheritingQuestionTypes are the question types inheritsFrom is allowed on: a derived default is a string template.
@@ -73,6 +79,18 @@ type FeatureQuestion struct {
 	// Renders are the chart keys the answer is copied to, each under one of the feature's keys; a recognize rule
 	// reads the first back, except for a stringList.
 	Renders []string `yaml:"renders"`
+	// Targets are further leaves the answer writes, compiled like a foundation's targets (fn, requires, list indices,
+	// elements), each under one of the feature's keys. Load never reads them back; a recognize rule does.
+	Targets []Target `yaml:"targets"`
+}
+
+// Paths are the paths q writes: its renders, then its targets' paths (a list itself for an element target).
+func (q FeatureQuestion) Paths() []string {
+	out := slices.Clone(q.Renders)
+	for _, t := range q.Targets {
+		out = append(out, t.Path)
+	}
+	return out
 }
 
 // QuestionID is the answer id of question of feature.
@@ -95,7 +113,8 @@ func (b Bundle) Questions(feature string) []CompiledFoundation {
 	return qs
 }
 
-// compileQuestions compiles the questions of the bundle's own features into synthetic foundations and re-checks
+// compileQuestions compiles the questions of the bundle's features, catalogue entries or bodies (checkCatalogue
+// keeps another chart's out), into synthetic foundations and re-checks
 // them together with the declared and infra ones.
 func compileQuestions(b *Bundle) error {
 	var compiled []CompiledFoundation
@@ -104,9 +123,6 @@ func compileQuestions(b *Bundle) error {
 	for i, f := range b.Features {
 		if len(f.Questions) == 0 {
 			continue
-		}
-		if f.Chart != b.Chart {
-			return fmt.Errorf("features[%d] (%s): questions are only allowed on a feature of chart %s, not %s", i, f.ID, b.Chart, f.Chart)
 		}
 		// checkFeatures has parsed every key already.
 		keys := make([]roundtrip.Path, len(f.Keys))
@@ -163,7 +179,7 @@ func compileQuestions(b *Bundle) error {
 }
 
 // compileFeatureQuestion compiles q of feature, whose parsed keys are keys, into a foundation of stage configuration
-// with one copy target per render path; its only default is the one inheritsFrom derives.
+// with one copy target per render path, then its targets; its only default is the one inheritsFrom derives.
 func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQuestion, topLevelKeys []string) (CompiledFoundation, error) {
 	if q.Label == "" {
 		return CompiledFoundation{}, fmt.Errorf("label is missing")
@@ -179,11 +195,11 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 		return CompiledFoundation{}, err
 	}
 	if t == TypeServiceTable {
-		if len(q.Renders) > 0 || q.Default != nil || q.InheritsFrom != "" {
-			return CompiledFoundation{}, fmt.Errorf("a %s takes no renders, default or inheritsFrom; protectedServices renders it", q.Type)
+		if len(q.Renders) > 0 || len(q.Targets) > 0 || q.Default != nil || q.InheritsFrom != "" {
+			return CompiledFoundation{}, fmt.Errorf("a %s takes no renders, targets, default or inheritsFrom; protectedServices renders it", q.Type)
 		}
-	} else if len(q.Renders) == 0 {
-		return CompiledFoundation{}, fmt.Errorf("renders is missing")
+	} else if len(q.Renders) == 0 && len(q.Targets) == 0 {
+		return CompiledFoundation{}, fmt.Errorf("renders and targets are missing")
 	}
 	id := QuestionID(feature, q.ID)
 	if err := checkID(id); err != nil {
@@ -208,6 +224,17 @@ func compileFeatureQuestion(feature string, keys []roundtrip.Path, q FeatureQues
 		ct, err := compileTarget(id, Target{Path: r, Fn: FnCopy, Args: []any{"{{ ." + id + " }}"}}, nil, topLevelKeys)
 		if err != nil {
 			return CompiledFoundation{}, fmt.Errorf("renders[%d]: %w", i, err)
+		}
+		ct.Features = c.Features
+		c.Targets = append(c.Targets, ct)
+	}
+	for i, t := range q.Targets {
+		ct, err := compileTarget(id, t, nil, topLevelKeys)
+		switch {
+		case err != nil:
+			return CompiledFoundation{}, fmt.Errorf("targets[%d]: %w", i, err)
+		case !slices.ContainsFunc(keys, func(k roundtrip.Path) bool { return slices.Equal(ct.Path, k) || isUnder(ct.Path, k) }):
+			return CompiledFoundation{}, fmt.Errorf("targets[%d]: %q is under none of the feature's keys", i, t.Path)
 		}
 		ct.Features = c.Features
 		c.Targets = append(c.Targets, ct)
@@ -324,7 +351,7 @@ func checkQuestionAnswerID(id string, fs []CompiledFoundation, rules []CompiledR
 }
 
 // checkQuestionRules requires exactly one recognize rule at a scalar question's first render path and none for a
-// stringList or serviceTable, which a single leaf cannot answer; checkRecognizedFoundations then checks its stage and kind.
+// stringList, serviceTable or podSelectors, which a single leaf cannot answer; checkRecognizedFoundations then checks its stage and kind.
 func checkQuestionRules(f CompiledFoundation, rules []CompiledRule) error {
 	var hits []int
 	for i, r := range rules {
@@ -332,7 +359,7 @@ func checkQuestionRules(f CompiledFoundation, rules []CompiledRule) error {
 			hits = append(hits, i)
 		}
 	}
-	if f.Type == TypeStringList || f.Type == TypeServiceTable {
+	if f.Type == TypeStringList || f.Type == TypeServiceTable || f.Type == TypePodSelectors {
 		if len(hits) > 0 {
 			return fmt.Errorf("recognize[%d] answers it, but a %s is not back-derived", hits[0], f.Type)
 		}

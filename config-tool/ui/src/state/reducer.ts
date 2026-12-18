@@ -389,24 +389,26 @@ function declaresField(dependencies: readonly Dependency[], field: FieldId): boo
 
 function loadedAnswers(report: LoadReport): Answers {
   const answers = emptyAnswers()
+  // The server read the file against its own chart (ADR 0048), so that chart is the target and fixes the role choice.
+  answers.target.chart = report.chart
   if (report.chartVersionFrom === VersionSource.Header) {
     answers.target.chartVersion = report.chartVersion
   }
-  return { ...answers, values: seedAnswers(answers.values, report, { skipInherited: true }) }
+  return { ...answers, values: seedAnswers(answers.values, report, { skipDerived: true }) }
 }
 
 /**
  * Adds the foundation and question answers a report derives to values, as the server seeds an opened profile (ADR 0032,
  * 0044).
  * A given answer wins; values is returned unchanged when nothing is added, so the saved profile does not go stale.
- * `skipInherited` leaves out the answers the server flagged as equal to their inherited value, which it judged
+ * `skipDerived` leaves out the answers the server flagged as equal to their derived default, which it judged
  * against the file's own answers only.
  */
-function seedAnswers(values: Answers['values'], report: LoadReport, { skipInherited = false } = {}): Answers['values'] {
+function seedAnswers(values: Answers['values'], report: LoadReport, { skipDerived = false } = {}): Answers['values'] {
   const seeded = { ...values }
   let added = false
   for (const a of report.answers) {
-    if (seeds(a) && !(a.id in seeded) && !(skipInherited && a.inherited)) {
+    if (seeds(a) && !(a.id in seeded) && !(skipDerived && a.derived)) {
       seeded[a.id] = a.value
       added = true
     }
