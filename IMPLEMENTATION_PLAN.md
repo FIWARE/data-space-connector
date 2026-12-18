@@ -113,16 +113,19 @@ is data in `model/1.3.6/bundle.yaml`; bump `revision`.
   - `host.til` (default `til.{{ .domain.base }}`, gated `[ta.onboarding]`) does the same under
     `trusted-issuers-list.ingress.til`.
   - `resources.profile` reads the reserved `target.environment` ref.
-- `ingresses:` gets `tir` and `til` with owners `host.tir` and `host.til`.
-- `resources:` sizes the TIL at `trusted-issuers-list.deployment.resources`, and the consent-manager when
-  `consent.authority` is on. The development row equals `k3s/trust-anchor.yaml` (100m/128Mi requests, 300m/512Mi
-  limits). Production follows `doc/deployment-integration/roles/PREREQUISITES.md#sizing`, with the source recorded
+- `ingresses:` gets `tir` and `til` with owners `host.tir` and `host.til`, and `consentFacade` with owner
+  `host.consentFacade` (Step 5), so the certManager modes of Step 4 annotate or `replace` all three alike.
+- `resources:` sizes the TIL at `trusted-issuers-list.deployment.resources`, and, when `consent.authority` is on,
+  the consent-manager (`consent-manager.deployment.resources`) and the facade (`consent-facade.deployment.resources`).
+  The development row equals the k3s files: the TIL as in `k3s/trust-anchor.yaml` (100m/128Mi requests, 300m/512Mi
+  limits), both consent components as in `k3s/consent-trust-anchor-components.yaml` (100m/256Mi, 500m/512Mi). Production follows `doc/deployment-integration/roles/PREREQUISITES.md#sizing`, with the source recorded
   in a comment.
 - `recognize:` rules back-derive `domain.base`, `host.tir` and `host.til` from the ingress hosts. Every rule path is
   checked against the chart by the existing test.
 - `internal/model/chartkeys.go` `SubchartOnlyKeys`: add a row for every new path below the TIL subchart that
   trust-anchor's `values.yaml` does not declare, with the subchart default (`ingress.*.enabled: false`).
-- Rule: the existing `distinct` kind gives `host-collision` over `host.tir` and `host.til`.
+- Rule: the existing `distinct` kind (prefix `host.`) gives `host-collision` over `host.tir` and `host.til`, and
+  over the consent hosts Step 5 adds.
 - Update the tests that pin the old trust-anchor emptiness:
   - `server/foundations_test.go:89` and `:250`
   - `dataspace/dataspace_test.go:260` and `:289`
@@ -150,9 +153,15 @@ Stage 4 for the Operator, as data in `infrastructure:`. Bump `revision`.
   If `internal/model/infrastructure.go` refuses a `clusterWide` dependency without `bundled`, or `checkOwnership`
   (`:252`) needs an owner switch, relax it for dependencies with no `bundled` mode and add a table row to
   `infrastructure_test.go`.
-- `rules:`: a `consent-authority-external-postgres` error when `consent.authority` is on and `infra.postgres.mode` is
+- `rules:`: a `consent-authority-external-postgres` error when `consent.authority` is on and the postgres mode is
   `external`. The setup Job reads the Zalando Secret, and the chart says the consent-manager *requires
-  `managedPostgres.enabled`*. Use the existing `notEquals` kind with a feature `when`.
+  `managedPostgres.enabled`*. There is no rule kind for this; it is a standalone `when` rule (`Field` plus `When`,
+  no kind block), shaped like `postgis-for-scorpio-external` in `10.16.0/bundle.yaml`:
+  `field: infrastructure.postgres`, `when: [{field: features.consent.authority, equals: "on"},
+  {field: infrastructure.postgres, equals: external}]`. The feature gate is a `RuleWhen` over the reserved
+  `features.<id>` field (`model.FeatureFieldPrefix`, checked in `checkWhen`, `internal/model/checkrules.go`), so
+  nothing in `checkrules.go` changes. Add a table row to the `internal/check` tests: feature on/off × the three
+  modes, an error only for on + `external`.
 - `internal/cluster/probe_releases.go:49-58` and `internal/trial/warnings.go`: keep the hard-coded trust-anchor
   PostgreSQL key consistent with the bundle, or read it from the bundle.
 - Update `server/infrastructure_test.go:109` and add trust-anchor rows to the render infrastructure, postgres and
@@ -168,18 +177,58 @@ Fill the bodies moved in Step 2 with questions, and add `obs.metrics`. Bump `rev
 - `ta.onboarding`: renders `trusted-issuers-list.ingress.til.enabled: true`. Its page explains that the TIL
   management API is how participants are registered, with a link to
   `doc/deployment-integration/roles/operator/README.md#participant-onboarding`. Drop the "no switch" comment.
-- `consent.authority`: keeps its three `renders`. Questions:
-  - `consent-manager.config.consentManagerUrl`, `inheritsFrom` a new foundation `host.consentManager`, gated on the
-    feature.
-  - `consent-manager.identityProviders.primary.{issuer,discoveryUrl,audience}`.
-  - `consent-facade.selfUrl` and the facade ingress via a new `host.consentFacade`.
-  - `consent-facade.tmForum.url`.
-  - `consentManagement.networkPolicy.consentManagerClients` (list of rows).
-  - `consentManagement.signingKey.generate`.
-  - `consentManagement.smtp.existingSecret`, a class-B requirement.
-  - `consentManagement.setup.serviceAccount.create` and `.rbac.create`.
+- `consent.authority`: keeps its three `renders`. The list below covers every leaf of
+  `k3s/consent-trust-anchor-components.yaml`; what it leaves out is named as an exclusion row in Step 8.
+  - Consent-manager:
+    - `consent-manager.config.consentManagerUrl`, `inheritsFrom` a new foundation `host.consentManager`, gated on
+      the feature. `host.consentManager` has no ingress in this chart (the authority's APISIX in the
+      `consent-authority` release publishes it), so it is not in `ingresses:`.
+    - `consent-manager.config.contractServiceUrl`, a derived `tpl` render
+      `http://consent-facade.{{ .target.namespace }}.svc.cluster.local:8080` with `requires: [target.namespace]`
+      (the facade name is pinned by the chart's `fullnameOverride`). Without a namespace it writes nothing and the
+      chart default `http://consent-facade:8080` applies.
+    - `consent-manager.identityProviders.primary.{issuer,discoveryUrl,audience}`.
+    - `consent-manager.identityProviders.primary.claims.{userIdentifier,participantIdentifier,roles}` (lists) and
+      `.roleMapping.{user,participant,catalog}`: the verifier's claim contract. Their `default` is display-only and
+      shows the contract of `doc/CONSENT_MANAGEMENT.md`, so an unanswered one writes no key.
+  - Facade:
+    - `consent-facade.selfUrl` and the facade ingress via a new `host.consentFacade` (gated on the feature, shaped
+      like `host.tir`: `ingress.hosts[0].host`, the common-name/alt-names annotations, `tls[0].secretName`,
+      `tls[0].hosts[0]`). The feature renders `consent-facade.ingress.enabled: true` and the fixed
+      `ingress.hosts[0].paths: [/participants, /catalog]` (a `const`; the other facade endpoints expose contract
+      relations and must stay internal, as the k3s comment says).
+    - `consent-facade.tmForum.url`.
+    - OID4VP, which the facade needs to call a provider's OID4VP-protected TM Forum API:
+      - `holderDid` (type `did`, no default) writes `oid4vp.holder.id`, plus `oid4vp.enabled: true` as a `const`
+        target with `requires: [consent.authority.holderDid]`. It is a feature question, not a `did.*` foundation:
+        the trust-anchor chart has no identity of its own. The DID belongs to the separate `consent-authority` DSC
+        release (`did:web:dataspace-authority.org` in k3s), and a `did.value` foundation would assert an identity
+        this chart does not have. The help text points at that release. An unanswered `holderDid` leaves the page
+        `incomplete`.
+      - `clientId` (display default `tmf-api`, the verifier service id of the DSC TM Forum API), `scopes` (list,
+        display default `[default]`) and `signatureAlgorithm` (enum, display default `ECDH-ES`).
+      - `signingKeySecret` writes `oid4vp.signingKey.secretName`. `operatorCredentialSecret` writes
+        `oid4vp.credentials[0].secretName`, and the fixed `secretKey: credential` and
+        `fileName: operator-credential.jwt` (`const`, `requires` the question) go alongside it. The fixed
+        `oid4vp.credentialsFolder: /credential-repo` is a `const` with `requires: [consent.authority.holderDid]`.
+        Both Secrets are created by the `consent-authority` release, so they are class-B `requirements` entries
+        (key `tls.key` for the holder key, `credential` for the OperatorCredential), like `smtp.existingSecret`.
+    - Trust, through the US-3.6 foundation `ca.privateSecret`, added to the trust-anchor bundle with the same id and
+      meaning (one PEM Secret, key `ca.crt`), gated `features: [consent.authority]`. It writes
+      `consent-facade.truststore.{enabled: true, caSecret.name}` (JVM truststore) and the PEM for OID4VP client
+      identification: the `root-ca` element of `deployment.additionalVolumes` and of
+      `deployment.additionalVolumeMounts` (keyed on `name` through the `lists:` table, as US-3.6 does), and
+      `oid4vp.trustAnchors[0]`, the mount path as a named constant (`/etc/ssl/cacert.pem`). Unset, it writes none
+      of them. Add a `lists:` row for each list and a `SubchartOnlyKeys` row for each path the trust-anchor
+      `values.yaml` does not declare.
+  - Network policy and setup:
+    - `consentManagement.networkPolicy.consentManagerClients` (list of rows).
+    - `consentManagement.signingKey.generate`.
+    - `consentManagement.smtp.existingSecret`, a class-B requirement.
+    - `consentManagement.setup.serviceAccount.create` and `.rbac.create`.
 
-  Each question uses the `copy` target type, and an unanswered one writes no key.
+  Each question uses the `copy` target type, and an unanswered one writes no key. Question ids are
+  `consent.authority.<question>` (US-5.3).
 - `obs.metrics` (trust-anchor body): renders `consent-manager.serviceMonitor.enabled: true` and asks for
   `consentManagement.networkPolicy.metricsScrapers`. `requires: [consent.authority]`.
 - `model/10.16.0/bundle.yaml` `roles:`:
@@ -277,9 +326,25 @@ The acceptance gate the story asks for.
     - The rendered `tls[]` blocks, which k3s leaves out and the tool always writes for cert-manager.
 
     Do not change `k3s/*.yaml` to make the test pass.
-  - A second row reproduces the answer-valued leaves of `k3s/consent-trust-anchor-components.yaml` (layered on
-    `trust-anchor.yaml`) with `consent.authority` on. The k3s-only proxy `extraEnv` and security-context leaves are
-    excluded.
+  - A second row renders `k3s/trust-anchor.yaml` layered with `k3s/consent-trust-anchor-components.yaml`, with
+    `consent.authority` on and its Step 5 questions answered (`holderDid` = `did:web:dataspace-authority.org`,
+    `ca.privateSecret` = `dataspace-authority.org-tls`, `target.namespace` = `trust-anchor`, ...). It applies the
+    same rule as the first row: every leaf of the layered file is rendered with the same value, or excluded by a
+    row that names a story and a reason, and a stale row fails. Its expected exclusions, kept minimal:
+    - `consent-manager.config.extraEnv.*` and `consent-facade.oid4vp.proxy.*`: the k3s squid egress. US-3.6 models
+      the proxy for the DSC chart only, and k3s needs it because `*.nip.io` resolves to 127.0.0.1 inside pods.
+      `MICRONAUT_HTTP_CLIENT_SSL_INSECURE_TRUST_ALL_CERTIFICATES` is never rendered by any story, because no option
+      disables TLS verification (US-3.6).
+    - `consent-facade.deployment.podSecurityContext.*` and `.securityContext.*`: the image's uid 185, which is not a
+      user answer. If the facade chart's default differs, that is a chart-default gap for
+      `charts/trust-anchor/values.yaml`, recorded as a follow-up, not a question.
+    - `consent-manager.deployment.replicaCount`: no story asks for replicas (US-3.5 sizes resources only).
+    - The k3s-only facade ingress annotations `traefik.ingress.kubernetes.io/router.tls` and
+      `cert-manager.io/private-key-algorithm`, as in the first row.
+
+    Every other leaf (OID4VP, truststore, `additionalVolumes`/`additionalVolumeMounts`, `contractServiceUrl`,
+    `claims`/`roleMapping`, ingress `paths`/`tls`, both `deployment.resources`) has a Step 3 or Step 5 target. A
+    leaf the test finds without one is a missing target, not a new exclusion row.
 - `render/presets_test.go`: the Operator row gets `demoOn("ta.onboarding", roleOperator)` for the TIL ingress.
 - Full path, table-driven over both charts, for example `internal/server/fullpath_test.go` or a CLI test: load the
   reference file (`k3s/provider.yaml`, `k3s/trust-anchor.yaml`), then:
@@ -310,6 +375,7 @@ The acceptance gate the story asks for.
   - per-chart feature bodies;
   - no layout change, and chart detection by resolving the header's version across all charts (amends ADR 0026 §6);
   - which features are not offered and why;
+  - why the facade's holder DID is a `consent.authority` question and not a `did.*` foundation;
   - the class-A secret model;
   - the trust-anchor schema.
 
