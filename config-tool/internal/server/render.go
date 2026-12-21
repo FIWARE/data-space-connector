@@ -218,7 +218,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	findings = append(append(findings, schema...), valueFindings...)
+	findings = overrides.Locate(append(append(findings, schema...), valueFindings...), composed)
 	check.Sort(findings)
 	secrets, err := requirements.Secrets(*b, cat, p, values)
 	if err != nil {

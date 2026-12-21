@@ -134,9 +134,11 @@ func Render(ctx context.Context, o Options, values []byte) ([]check.Finding, err
 	}
 	findings := []check.Finding{}
 	if o.BundleVersion != "" && ch.Metadata.Version != o.BundleVersion {
-		findings = append(findings, finding(RuleChartVersion, model.SeverityWarning, model.LayerRender, "",
+		f := finding(RuleChartVersion, model.SeverityWarning, model.LayerRender, model.FieldTargetChartVersion,
 			fmt.Sprintf("rendered chart %s %s, but the bundle pins %s; pass the pinned chart for an authoritative result",
-				ch.Name(), ch.Metadata.Version, o.BundleVersion)))
+				ch.Name(), ch.Metadata.Version, o.BundleVersion))
+		f.Stage = model.StageTarget
+		findings = append(findings, f)
 	}
 	if err := action.CheckDependencies(ch, metaDependencies(ch)); err != nil {
 		findings = append(findings, finding(RuleDependenciesMissing, model.SeverityWarning, model.LayerRender, "",

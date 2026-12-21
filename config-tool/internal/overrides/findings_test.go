@@ -157,6 +157,8 @@ func TestFindingsOrigin(t *testing.T) {
 		return render.Leaf{Path: path(t, key), Value: value,
 			Provenance: render.Provenance{Foundation: answer, Answers: []string{answer}, Fn: string(model.FnCopy), Pinned: pinned, Kept: pinned}}
 	}
+	shared := leaf(invalidKey, invalidValue, replicasAnswer, false)
+	shared.Provenance.Answers = []string{replicasAnswer, ingressAnswer}
 	tests := []struct {
 		name      string
 		leaves    []render.Leaf
@@ -174,6 +176,8 @@ func TestFindingsOrigin(t *testing.T) {
 			wantStage: model.StageReview, wantField: FieldPrefix + invalidKey},
 		{name: "hand key", hand: invalidKey, key: invalidKey,
 			wantStage: model.StageReview, wantField: FieldPrefix + invalidKey},
+		{name: "chart key written from two answers", leaves: []render.Leaf{shared}, key: invalidKey,
+			wantStage: model.StageReview, wantField: FieldPrefix + invalidKey},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,7 +185,7 @@ func TestFindingsOrigin(t *testing.T) {
 			if tt.hand != "" {
 				l = must(t)(l.Set(path(t, tt.hand), invalidValue))
 			}
-			_, got, err := Check(l, render.Tree{Leaves: tt.leaves}, b, chart)
+			c, got, err := Check(l, render.Tree{Leaves: tt.leaves}, b, chart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,11 +197,47 @@ func TestFindingsOrigin(t *testing.T) {
 			if f.Stage != tt.wantStage || f.Field != tt.wantField || !check.Blocking(got) {
 				t.Errorf("finding %+v, want a blocking one in %s at %s", f, tt.wantStage, tt.wantField)
 			}
-			// The values path stays visible: in the field of an override, else leading the message.
-			attributed := f.Field != FieldPrefix+tt.key
-			if named := strings.HasPrefix(f.Message, fmt.Sprintf(keyPrefix, tt.key)); named != attributed {
-				t.Errorf("message %q: names %s %t, want %t", f.Message, tt.key, named, attributed)
+			// The values path is the detail, never part of the message (ADR 0050).
+			if wantLine := c.PathLine(tt.key); f.Path != tt.key || f.PathLine != wantLine || f.Line != wantLine || wantLine == 0 {
+				t.Errorf("finding %+v, want path %s at line %d", f, tt.key, wantLine)
+			}
+			if strings.Contains(f.Message, tt.key) {
+				t.Errorf("message %q names the path %s", f.Message, tt.key)
+			}
+			if f.Consequence == "" || f.Doc == "" {
+				t.Errorf("finding %+v lacks a consequence or doc", f)
 			}
 		})
+	}
+}
+
+// TestLocate fills the line of a finding's path from the composed file, and leaves a set line or a missing path alone.
+func TestLocate(t *testing.T) {
+	const (
+		absentKey = "identityhub.noSuchKey"
+		setLine   = 7
+	)
+	b, _ := dscBundle(t)
+	l := must(t)(Empty(b.Guard()).Set(path(t, invalidKey), invalidValue))
+	c := composed(t, l, render.Tree{})
+	tests := []struct {
+		name string
+		in   check.Finding
+		want int
+	}{
+		{name: "a path in the file", in: check.Finding{Path: invalidKey}, want: c.PathLine(invalidKey)},
+		{name: "a path the file lacks", in: check.Finding{Path: absentKey}},
+		{name: "a line already set", in: check.Finding{Path: invalidKey, PathLine: setLine}, want: setLine},
+		{name: "no path", in: check.Finding{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Locate([]check.Finding{tt.in}, c)[0].PathLine; got != tt.want {
+				t.Errorf("PathLine = %d, want %d", got, tt.want)
+			}
+		})
+	}
+	if c.PathLine(invalidKey) == 0 {
+		t.Errorf("%s has no line in %s", invalidKey, c.Bytes)
 	}
 }

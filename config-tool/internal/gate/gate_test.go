@@ -122,6 +122,7 @@ func TestValidate(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := Validate(context.Background(), input(t, c))
+			assertExplained(t, got.Findings)
 			if got.Blocking != c.wantBlocking {
 				t.Errorf("blocking = %v, want %v; findings %+v", got.Blocking, c.wantBlocking, got.Findings)
 			}
@@ -144,6 +145,24 @@ func TestValidate(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// environmentRules are the findings about the tool's environment, which point at Review with no field (ADR 0050).
+var environmentRules = []string{RuleRenderSkipped, RuleRenderNotRun, RuleLayerFailed, helmrender.RuleDependenciesMissing}
+
+// assertExplained fails t for a finding without a stage, a consequence or a doc, or without a field unless it is about
+// the environment or a template failure no key produced, which names its template instead.
+func assertExplained(t *testing.T, findings []check.Finding) {
+	t.Helper()
+	for _, f := range findings {
+		if f.Stage == "" || f.Consequence == "" || f.Doc == "" {
+			t.Errorf("finding %+v lacks a stage, consequence or doc", f)
+		}
+		templateOnly := f.Rule == helmrender.RuleRenderFailed && f.Template != ""
+		if f.Field == "" && !slices.Contains(environmentRules, f.Rule) && !templateOnly {
+			t.Errorf("finding %+v has no field", f)
+		}
 	}
 }
 

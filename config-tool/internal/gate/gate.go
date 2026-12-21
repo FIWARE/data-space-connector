@@ -123,6 +123,12 @@ func run(ctx context.Context, in Input, rules bool) Result {
 	} else {
 		res.Layers = append(res.Layers, LayerStatus{Layer: model.LayerRender, Reason: reasonNotComposed})
 	}
+	if composedOK {
+		res.Findings = overrides.Locate(res.Findings, composed)
+	}
+	for i, f := range res.Findings {
+		res.Findings[i] = check.Explain(f)
+	}
 	// Chart defaults are public in values.yaml, so only what the user supplied is redacted.
 	res.redact(secretValues(in.Bundle.Guard(), supplied))
 	if res.Findings == nil {

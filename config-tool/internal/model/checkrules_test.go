@@ -1,17 +1,16 @@
 package model
 
 import (
-	"fmt"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
-	"unicode"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/doclink"
 	"github.com/FIWARE/data-space-connector/config-tool/model"
 )
 
@@ -196,56 +195,11 @@ func TestEmbeddedCheckRuleDocs(t *testing.T) {
 	}
 	for _, b := range got {
 		for _, r := range b.CheckRules() {
-			file, anchor, _ := strings.Cut(r.Doc, docAnchor)
-			data, err := os.ReadFile(repoRoot + "/" + file)
-			if err != nil {
+			if err := doclink.Check(repoRoot, r.Doc); err != nil {
 				t.Errorf("%s %s rule %s: doc %s: %v", b.Chart, b.Version, r.ID, r.Doc, err)
-				continue
-			}
-			if anchor != "" && !slices.Contains(headingSlugs(string(data)), anchor) {
-				t.Errorf("%s %s rule %s: doc %s: no heading has the anchor %q", b.Chart, b.Version, r.ID, r.Doc, anchor)
 			}
 		}
 	}
-}
-
-// headingSlugs returns the GitHub anchor of every ATX heading in markdown, outside fenced code blocks.
-func headingSlugs(markdown string) []string {
-	var slugs []string
-	seen := map[string]int{}
-	fenced := false
-	for _, line := range strings.Split(markdown, "\n") {
-		if strings.HasPrefix(line, "```") {
-			fenced = !fenced
-			continue
-		}
-		title, ok := strings.CutPrefix(strings.TrimLeft(line, "#"), " ")
-		if fenced || !ok || !strings.HasPrefix(line, "#") {
-			continue
-		}
-		slug := githubSlug(title)
-		if n := seen[slug]; n > 0 {
-			slugs = append(slugs, fmt.Sprintf("%s-%d", slug, n))
-		} else {
-			slugs = append(slugs, slug)
-		}
-		seen[slug]++
-	}
-	return slugs
-}
-
-// githubSlug lowercases title, keeps letters, digits, '-' and '_', and turns spaces into '-', as GitHub does.
-func githubSlug(title string) string {
-	var sb strings.Builder
-	for _, c := range strings.ToLower(strings.TrimSpace(title)) {
-		switch {
-		case unicode.IsLetter(c) || unicode.IsDigit(c) || c == '-' || c == '_':
-			sb.WriteRune(c)
-		case c == ' ':
-			sb.WriteByte('-')
-		}
-	}
-	return sb.String()
 }
 
 func TestRank(t *testing.T) {
