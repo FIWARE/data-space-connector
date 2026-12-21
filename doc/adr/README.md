@@ -23,6 +23,7 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0016](0016-publisher-in-the-authority-release.md) | Run the data space publisher in the authority's release, reusing its identity | Accepted | |
 | [0017](0017-best-effort-stateless-event-delivery.md) | Deliver events best-effort from stateless publishers, and reconcile instead | Accepted | |
 | [0018](0018-no-event-payload-signature.md) | Do not sign the event payload; authenticate events at the transport | Accepted | |
+| [0019](0019-tmforum-postgres-opt-in.md) | Keep the broker-backed TMForum API as the pinned default, offer 3.x on PostgreSQL as a values-only opt-in | Accepted | |
 
 ADRs 0002 and 0003 constrain the consent-facade's own API, so they are **mirrored** in
 [consent-facade](https://github.com/SEAMWARE/consent-facade) under `doc/adr/` with the same numbers. This repository holds the
