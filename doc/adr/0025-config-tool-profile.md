@@ -329,6 +329,10 @@ yet. Until the render epic decides that precedence, `generate` keeps refusing an
 file. CT-4's save likewise writes only `source` into the profile (rule 2), never the overrides layer
 back into a values file. This amends ADR 0023 and ADR 0024 (§1, §6).
 
+*Update (#149):* settled by [ADR 0051](0051-config-tool-values-export.md): `generate` writes onto an existing file
+through the same path as a new one, rewrites only owned keys and retires a leaf only in a marker run whose
+`source.generated` record still matches. A write repoints `source` only onto the profile's own source file.
+
 ## Consequences
 
 - A profile can be committed as is: it holds answers, markers and metadata, never a value from

@@ -141,6 +141,10 @@ questions would need the trust-anchor render bundle, which the connector bundle'
 fires only if the writer lists the list question. The writer must therefore list, in each owned marker, every answer
 id rendered in its scope, `stringList` question ids included. The tests use hand-built marker fixtures until then.
 
+*Update (#149):* [ADR 0051](0051-config-tool-values-export.md#3-the-writer-closes-every-marker-scope-itself) is that
+writer. A scope written only by a `const` target has no answer id, so its marker lists the foundation id instead, and
+load skips an id whose compiled targets are all `const` when it counts `Underived`.
+
 ## Consequences
 
 - A Consumer no longer gets the provider's hosts, and a disabled feature's database rows, host certificates and
