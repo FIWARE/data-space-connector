@@ -319,6 +319,11 @@ pom.xml                       # drives local-deploy + integration tests
   Non-rule findings (L1/L3/gate) take consequence+doc from `internal/check/explain.go`. `Finding.Path`/`PathLine` keep
   the raw values path; `overrides.Attribute` maps it to an answer via `Tree.Owner`, else `overrides.<path>` (an Expert
   key). The UI reuses `focusField`; `features.*` focuses Stage 5, `overrides.*` opens Expert at the line.
+- US-7.1 (#149, planned, ADR 0051): core `internal/export` = `overrides.Compose` + header (bundle version, profile
+  hash) + `# dsc-config:owned` markers on each run of sibling units (never on a parent), written via `roundtrip`
+  (new `SetMarker`/`DeleteMarker`). New and existing files share one path. Compose retires owned keys the render no
+  longer writes; unknown/recognized/hand keys are never touched. CLI `generate -o` and `POST /api/generate` must be
+  byte-identical (agreement test); `POST /api/render` returns `values`/`valuesDiff`.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
