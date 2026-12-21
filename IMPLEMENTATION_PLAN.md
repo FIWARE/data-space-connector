@@ -58,9 +58,9 @@ Decisions to record:
      marker key whose hash equals the canonical-JSON SHA-256 of the run's current scope (every key/value pair in the
      marker's scope as it sits in the file, the way ADR 0046 hashes a `written` element).
 
-   `source.generated` is written **only by generate**, one `{path, sha256}` per marker run it lays. A profile save
-   or a preset never computes it. `prepareProfile` carries the session's records over unchanged, and loading a
-   different file drops them. The records are hashes of what the tool wrote, not of the file, so carrying them
+   `source.generated` is written **only by generate**: one `{path, sha256}` per marker run it lays, plus the old
+   record of each *kept* run, carried forward unchanged (below). A profile save or a preset never computes it.
+   `prepareProfile` carries the session's records over unchanged, and loading a different file drops them. The records are hashes of what the tool wrote, not of the file, so carrying them
    past an editor edit is harmless: the edited run no longer matches. Re-stamping `source.sha256` on a save, which
    `prepareProfile` does today, therefore cannot make an edit pass as the tool's own. A whole-file sha256 check is
    a rejected alternative for that reason, and because any edit to an unknown key would stop all retirement.
@@ -70,6 +70,16 @@ Decisions to record:
    and Review's existing *Remove* deletes it. Per-run records are chosen over per-leaf records to keep the profile
    small. The cost is that one edited leaf keeps its whole run, which the warning lists. Back-derivation alone
    cannot tell an edit from the tool's value, because it reads the edited leaf. Resolving such edits stays US-9.4.
+
+   A run that keeps such a leaf is a **kept run**, and it stays recognisable until the user resolves it: the writer
+   keeps its marker on the same key with the kept leaf's id listed (§3) and copies its old `source.generated`
+   record forward unchanged. While the edit is there the run stays unverified on every later open and generate.
+   The kept leaf is reported again each time, by `retire-kept` and by the open-time notice (§8), and its answer is
+   never seeded back. A kept run ends when its scope matches the old record again (the user reverted the edit, or
+   the only difference was a user key that a terminator now cuts off), so the next generate retires the leaf. It
+   also ends when the user deletes the kept leaf (Review's *Remove* or the editor), so the next generate lays the
+   run afresh with a new record. Rejected: dropping the record of a kept run. Its cleared answers would then seed
+   as if from a hand-written file and come back with no notice.
 
    This is how an answer that is cleared again stops emitting its key, across sessions too, provided §8 holds.
   Retirement belongs in `overrides.Compose`, so
@@ -86,7 +96,11 @@ Decisions to record:
 
    So no sibling the tool did not write is ever in a fresh marker's scope, and it reloads as *unknown*. A key a user
    adds later directly below a generated block reloads as *owned*. §2 still never retires it, and the next generate
-   re-lays the markers and terminators, so it is *unknown* again. Ids:
+   re-lays the markers and terminators, so it is *unknown* again. A kept run (§2) differs in one way: its kept
+   leaves count as members of the run when the writer groups and terminates, so its marker stays on the same key
+   and is not merged with a neighbour, and its ids become the old ids plus those of the rendered units in its
+   scope. The kept leaf's id therefore stays listed. A user key in its scope is still cut off by a terminator.
+   Ids:
    - the sorted union of `Provenance.Answers` in scope, per the ADR 0044 contract;
    - a scope written only by a `const` lists its `Provenance.Foundation`. Load skips such an id when it counts
      *underived* (Step 2), and the ADR 0044 writer contract gets an *Update (#149)* saying so.
@@ -126,30 +140,37 @@ Decisions to record:
    0036/0037), an unanswered `inheritsFrom` question (ADR 0045)), a `const` target, or a feature `renders` switch
    (`whenDisabled: render` included, ADR 0042). So the chart default stays in force for everything else. This follows
    from the render plus retirement and is restated as an invariant with its test (Step 4).
-8. **Seeding on open: the profile is authoritative for verified runs.** Today the GUI's open-profile handler
+8. **Seeding on open: the profile is authoritative for recorded runs.** Today the GUI's open-profile handler
    back-fills every answer the profile lacks from the source's derived answers (`load.SeedAnswers`, minus
    `render.DerivedAnswers`), and the CLI's `prepare` does not seed at all. Under §2 that breaks in two ways. An
    answer cleared and saved is re-seeded from its own owned leaf on reopen, so it is re-emitted and never retired.
    And the two front ends render different trees from the same profile file. The rule:
-   - a *verified run* is a marker run whose current canonical hash equals its `source.generated` record (§2's test);
+   - a *recorded run* is a marker run that has a `source.generated` record. It is *verified* when its current
+     canonical hash equals that record (§2's test);
    - opening a profile seeds a derived answer only if at least one of its `load.Answer.Paths` lies outside every
-     verified run. An answer derived only from verified runs is the tool's own output of an earlier profile state,
-     so the profile wins, and an answer missing from the profile stays missing;
-   - leaves with no record keep today's seeding: a hand-written file, a first load, a run edited in a text editor
-     (the edit is the user's value, and a conflict with the profile stays US-9.4);
+     recorded run. A record exists only for a run the tool wrote together with the profile (§6), and that profile
+     held every answer the run lists, or the run rendered it from an active default. So an answer the profile now
+     lacks was cleared after the write: the profile wins and the answer stays missing (or back on its default),
+     whether or not the run has since been edited;
+   - leaves outside every recorded run keep today's seeding: a hand-written file, a first load, a fresh profile
+     opened on a generated file (its records are in another profile);
+   - an editor edit to a leaf of a recorded run is not adopted as an answer. A rendered unit is overwritten by the
+     profile's value, as today for a given answer, and the Review diff shows it. A unit the render no longer writes
+     is kept (§2). Resolving such edits stays US-9.4;
    - one core helper, `render.OpenAnswers(b, p, res)` next to `DerivedAnswers` in `internal/render/seed.go`, applies
      the rule and the existing derived-default removal. The server's open-profile handler and the CLI's `prepare`
      both call it, so the CLI now seeds exactly as an open does. The run check is one function,
-     `render.VerifiedRuns(res, p.Source.Generated)`, which Compose's retirement (§2) uses too;
+     `render.RecordedRuns(res, p.Source.Generated)` (each recorded run with its `Verified` flag), which Compose's
+     retirement (§2) uses too;
    - `POST /api/load` of a values file without a profile has no records and seeds as today.
-   - **Accepted cost: seeding is decided per run.** An editor edit to one leaf of a run makes the run unverified, so
-     every answer derived from it seeds again, including one the user cleared and saved: X and Y share a run, Y is
-     edited in an editor, X is cleared in the GUI, and the next open seeds X back. This is the same per-run
-     trade-off as §2, chosen for the same reason (per-leaf records grow the profile, and back-derivation cannot tell
-     an edited leaf from the tool's value). It is not silent: `OpenAnswers` also returns the ids it seeded from a
-     run that has a record whose hash differs (`Reseeded`). The GUI shows them as a notice on open and the CLI
-     prints one stderr line, each saying that Review's *Remove* of the leaf (or the editor) makes the clear stick.
-     A test pins this behaviour (Step 3).
+   - **Accepted cost: retirement is decided per run.** X and Y share a run, Y is edited in an editor, and X is
+     cleared in the GUI. X is not seeded back, but its leaf stays in the file, because the run is unverified (§2).
+     This is the same per-run trade-off as §2, chosen for the same reason: per-leaf records grow the profile, and
+     back-derivation cannot tell an edited leaf from the tool's value. It is not silent, and it stays reported
+     until resolved, because a kept run keeps its record (§2). `OpenAnswers` returns `Held`: the ids the profile
+     lacks, with no active default, whose leaves sit in an unverified recorded run. The GUI shows them as a notice on open and the CLI prints
+     one stderr line, each saying that the key stays in the file until Review's *Remove* (or the editor) deletes
+     it. Every generate also reports it as `retire-kept`. Tests pin this across two reopens (Steps 3 and 6).
 
    Rejected: recording cleared answers in the profile (a tombstone list). It is a new profile field for what the
    run records already prove, and it would have to be pruned by hand. Also rejected: never seeding from owned
@@ -202,16 +223,17 @@ Files: `config-tool/internal/overrides/compose.go` (+ tests in `layer_test.go`/n
 `load.Result.Report.Markers` or `doc.OwnedMarkers()`, and the run records: the caller that builds the layer (CLI
 `prepare`, the server's loaded slot) passes the profile's `source.generated` only when the layer is the profile's
 source file, else none.
-- `render.VerifiedRuns(res *load.Result, runs []profile.GeneratedRun)` returns the marker runs whose current
-  canonical hash equals their record. It is the only place that compares run hashes. Retirement below and open-time
-  seeding (ADR 0051 §8) both call it.
+- `render.RecordedRuns(res *load.Result, runs []profile.GeneratedRun)` returns the marker runs that have a record,
+  each with its record and a `Verified` flag (current canonical hash equals the record). It is the only place that
+  compares run hashes. Retirement below and open-time seeding (ADR 0051 §8) both call it.
 - `render.OpenAnswers(b, p, res)` replaces the inline seeding in the server's open-profile handler
-  (`load.SeedAnswers` minus `DerivedAnswers`). It also skips a derived answer whose `Paths` all lie in verified runs
-  (ADR 0051 §8), and returns `Reseeded`: the ids it seeded from a run whose record does not match. Table-driven
-  tests: an answer derived only from a verified run is not seeded; the same run with an edited leaf is seeded with
-  the edited value; a file without records seeds as today and reports no `Reseeded`; an answer with one path in a
-  verified run and one outside it is seeded. The accepted cost is pinned: X and Y share a recorded run, Y's leaf is
-  edited and X is absent from the profile, so X is seeded back and `Reseeded` lists X.
+  (`load.SeedAnswers` minus `DerivedAnswers`). It also skips a derived answer whose `Paths` all lie in recorded runs
+  (ADR 0051 §8), and returns `Held`: the ids the profile lacks, with no active default, whose leaves sit in an
+  unverified recorded run. Table-driven tests: an answer derived only from a verified run is not seeded and not
+  held; the same run with an edited leaf still does not seed it and lists it in `Held`; a file without records
+  seeds as today and reports no `Held`; an answer with one path in a recorded run and one outside it is seeded. The
+  accepted cost is pinned: X and Y share a recorded run, Y's leaf is edited and X is absent from the profile, so X
+  is not seeded and `Held` lists X.
 - A bundle method (e.g. `model.Bundle.WritablePaths`, built from the compiled targets, feature `renders` and the
   `lists:` table) answers whether a path is at or below a key the bundle can write.
 - Before the merge, `Delete` each path that meets every condition of ADR 0051 §2: in an old marker's scope, not a
@@ -219,7 +241,8 @@ source file, else none.
   run's current canonical hash. Drop a mapping that only the deletion emptied, but only when the tool created it (it
   held only owned keys).
 - For a run with no record or a different hash, delete nothing in it. Return each path that would have been
-  retired in `Composed.Kept`, which `overrides.Findings` reports as the warning `retire-kept`.
+  retired in `Composed.Kept`, which `overrides.Findings` reports as the warning `retire-kept`, and each run that
+  holds one in `Composed.KeptRuns` with its old record (nil without one), so the writer keeps it (ADR 0051 §2).
 - Return the deleted paths in `Composed.Retired`. The Expert view, `PathLine` and `Replace` keep working, and the
   existing `overrides` and `roundtrip` corpus tests stay green.
 
@@ -233,6 +256,8 @@ Tests:
   still survives, because the decision reads only the run records;
 - a key the user added directly below a marked key (in scope, not writable) survives, and its run is reported
   `Kept` rather than retired;
+- a kept run is reported in `KeptRuns` with its old record, unchanged, on a second compose over the output of the
+  first (the record is not dropped and not recomputed);
 - unknown keys and their comments inside the same mapping are untouched;
 - a file without a header (no markers) retires nothing.
 
@@ -246,15 +271,17 @@ Package GoDoc, terse doc comments, named constants.
   2. Parse the composed bytes.
   3. Group `Composed.Rendered` into runs of adjacent sibling units with equal id sets: ids from the leaves' provenance
      under each unit, falling back to the foundation id for a const-only scope. A blank line or non-tool head
-     comment between two units splits a run (ADR 0051 §3).
+     comment between two units splits a run (ADR 0051 §3). The leaves of each `Composed.KeptRuns` entry count as
+     members of that run, so its marker stays on the same key with the kept ids listed.
   4. `SetMarker` each group with its bundle label (`Bundle.AnswerLabel` / catalogue feature title, else the id).
      `SetScopeEnd` above the next sibling of each run that is neither rendered nor already separated. Remove stale
-     tool markers whose scope no longer holds a rendered unit, and terminators no run needs any more.
+     tool markers whose scope no longer holds a rendered or kept unit, and terminators no run needs any more.
   5. `SetHeader` with the step 1 header fields.
   6. `Write`.
 - `Output{Bytes []byte; Source profile.Source; Retired []roundtrip.Path; Groups []Group}`. `Source` carries the new
   sha256, the `written` elements per ADR 0046 and one `generated` record per group (marker key path + canonical-JSON
-  hash of its scope in the output bytes), using the existing canonical-JSON hash helper the load side uses.
+  hash of its scope in the output bytes), using the existing canonical-JSON hash helper the load side uses. A kept
+  run's record is its old one, copied unchanged; a kept run without an old record gets none (ADR 0051 §2).
 - `func Diff(old, new []byte) []DiffLine`: a small line diff (LCS/Myers, no new dependency, per TECH_STACK) for the
   Review pane, with owned line ranges from the markers.
 
@@ -279,7 +306,11 @@ Table-driven tests in `export_test.go`:
   retired;
 - **later user key:** add a key in the text directly below a generated block, then generate again with an answer of
   that block cleared and one of another block cleared: the key survives, its block is kept (`retire-kept`), the other
-  block's leaf is retired, and after the generate the key reloads as *unknown*;
+  block's leaf is retired, and after the generate the key reloads as *unknown*. The kept block keeps its old record;
+  a third generate, with the key now cut off by a terminator, finds the record matching and retires the leaf;
+- **kept run:** X and Y share a recorded run, Y is edited in the text and X is cleared. Two generates in a row both
+  keep X's leaf byte-equal, keep the marker on the same key with X listed, and return the run's old record unchanged
+  in `Output.Source.Generated`;
 - **reload:** `load.Load` of the output classifies every rendered leaf *owned*, back-derives the same answers and
   reports no `Underived` (the ADR 0044 contract), `stringList` questions and const-only scopes included;
 - the header round-trips through `Document.Header()`, and no secret value (the bundle `Guard`) appears in the
@@ -291,7 +322,7 @@ Files: `config-tool/internal/cli/cli.go` (+ `cli_test.go`, testdata), possibly a
 - `prepare` seeds the profile through `render.OpenAnswers` (ADR 0051 §8), exactly as the server's open does. Today
   it does not seed at all, so this also makes `render`/`check` agree with an opened GUI session for a hand-written
   profile that points at a source. Update the `cli_test.go` cases whose expected output changes because of that.
-  A non-empty `Reseeded` prints one stderr line naming the ids (ADR 0051 §8).
+  A non-empty `Held` prints one stderr line naming the ids (ADR 0051 §8).
 - Replace `errGeneratePending`. `generate` runs the gate (`renderProfile`/`gateProfile`); on `Blocking` it writes
   nothing.
 - When `-o` exists (symlinks resolved and refused, as today), the CLI loads it as the layer and re-renders over it
@@ -322,7 +353,7 @@ cases:
 ### Step 6: Server — generated bytes in `POST /api/render`, new `POST /api/generate`
 Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (route), `profile.go`
 (`prepareProfile` carries `source.generated`; the open-profile handler calls `render.OpenAnswers` and returns
-`reseeded`), tests; extend
+`held`), tests; extend
 `config-tool/internal/cli/agreement_test.go`.
 - `renderResponse` gains `values` (the `export.Generate` bytes as a string), `valuesDiff` (`export.Diff` against
   the loaded source bytes, all lines added for a new file) and `owned` line ranges. Both front ends build
@@ -348,6 +379,12 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
 - Clear-and-reopen test, through the server: generate with answer `X`; clear `X` and save; open the profile again
   through the open-profile endpoint; generate. `X` is absent from the reopened profile's answers, its key is gone
   from the written file, and `retired` names it (ADR 0051 §8).
+- Kept-run test, through the server: generate with answers `X` and `Y` in one run; edit `Y`'s leaf on disk; clear
+  `X` and save; generate; reopen; generate; reopen. Both reopens leave `X` out of the profile's answers and list it
+  in `held`. Both generates keep `X`'s leaf byte-equal, report it as `retire-kept` and never re-emit it from an
+  answer, and the profile's record for the run is the same after each. Then *Remove* `X`'s leaf and generate: the
+  run is laid afresh with a new record, and the next reopen reports no `held`. The CLI runs the same sequence in
+  `cli_test.go`, with the stderr line in place of `held`.
 - Agreement after a reopen: write a profile in which an answer of a generated run was cleared, open it through the
   open-profile endpoint, then compare `POST /api/render` `values` and `POST /api/generate` against `dsc-config
   generate -p` on the same profile file. They are byte-identical and neither re-emits the cleared key. A second case
@@ -356,8 +393,8 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
 ### Step 7: UI — Review *Generate* and the YAML pane
 Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `ReviewYaml.tsx`, `validationText.ts`
 (UI copy), the API client and types, plus vitest tests. Wording comes from `doc/config-tool/MOCKUPS.md#s7--review-and-generate`.
-- The open-profile response carries `reseeded`; a non-empty list shows a notice (UI copy) that names the answers
-  and says Review's *Remove* makes a clear stick (ADR 0051 §8).
+- The open-profile response carries `held`; a non-empty list shows a notice (UI copy) that names the answers and
+  says their keys stay in the file until Review's *Remove* deletes them (ADR 0051 §8).
 - Wire `onGenerate`. The output path defaults to the loaded source, else `values.yaml` next to the profile. An
   unsaved profile is saved first (existing save dialog).
 - Overwriting the loaded source asks for confirmation (`chrome/ConfirmDialog.tsx`). Success shows the written path
@@ -366,7 +403,7 @@ Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `Revi
 - YAML pane: the `values` text with owned ranges highlighted and the `valuesDiff` against what was loaded. Each
   component carries a one-line JSDoc.
 - Tests: Generate enabled and disabled (blocking, stale, unsaved), success path, 409 path, the diff render, the
-  reseeded notice. `npm test`, `make lint` (eslint/tsc) green.
+  held notice. `npm test`, `make lint` (eslint/tsc) green.
 
 ### Step 8: Documentation and context
 - `config-tool/README.md`: a new section *Generating a values.yaml*, with the doctoc/anchor links. It covers:
