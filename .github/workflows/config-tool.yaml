@@ -73,6 +73,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HELM_VERSION: "v4.2.2"
+      # Must match the bundle directories config-tool/model/<v>/.
+      DSC_BUNDLE_VERSION: "10.16.0"
+      TA_BUNDLE_VERSION: "1.3.6"
     steps:
       - uses: actions/checkout@v5
 
@@ -103,6 +106,31 @@ jobs:
 
       - name: helm template
         run: DSC_CONFIG_REQUIRE_HELM=1 go test ./internal/trial -run TestRenderedValuesTemplate -v
+
+      # The bundles validate against the chart versions they were written for (config-tool/model/<v>/), not HEAD.
+      - name: Pinned charts
+        working-directory: .
+        run: |
+          helm repo add fiware-dsc https://fiware.github.io/data-space-connector
+          helm pull fiware-dsc/data-space-connector --version "$DSC_BUNDLE_VERSION" --untar --untardir "$RUNNER_TEMP/pinned"
+          helm pull fiware-dsc/trust-anchor --version "$TA_BUNDLE_VERSION" --untar --untardir "$RUNNER_TEMP/pinned"
+
+      - name: Role presets render
+        env:
+          DSC_CONFIG_REQUIRE_HELM: "1"
+          DSC_CONFIG_CHART_DIR_DATA_SPACE_CONNECTOR: ${{ runner.temp }}/pinned/data-space-connector
+          DSC_CONFIG_CHART_DIR_TRUST_ANCHOR: ${{ runner.temp }}/pinned/trust-anchor
+          DSC_CONFIG_PRESET_OUT: ${{ runner.temp }}/presets
+        run: |
+          mkdir -p "$DSC_CONFIG_PRESET_OUT"
+          go test ./internal/gate -run 'TestPreset' -v
+
+      # Any render line means L3 skipped or rendered another chart than the pinned one.
+      - name: dsc-config validate smoke
+        run: |
+          go run ./cmd/dsc-config validate -f "$RUNNER_TEMP/presets/provider.yaml" \
+            --chart-dir "$RUNNER_TEMP/pinned/data-space-connector" | tee "$RUNNER_TEMP/validate.out"
+          ! grep -F '[render' "$RUNNER_TEMP/validate.out"
 
   # One job for all five targets, so CI and `make cross` share the target list and ldflags (ADR 0021).
   build:

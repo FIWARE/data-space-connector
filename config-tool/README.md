@@ -69,6 +69,13 @@ epic decides how rendered keys merge with overrides (ADR 0025).
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
 [local trial](#try-it-locally).
 
+`dsc-config validate -f values.yaml [--chart c] [--chart-version v] [--chart-dir d]` checks a values file without a
+profile: L1 against the bundle's embedded chart schema and L3, a template render against `--chart-dir` or
+`charts/<chart>` of the checkout. The rules (L2) need a profile, so only `generate` runs them. The chart comes from the
+file's header, else from its top-level keys; the version from the header, else the newest shipped bundle. An unknown
+`--chart` or `--chart-version` is a usage error. Every finding prints as one line
+(`error [render data-space-connector/templates/x.yaml:8]: Stage ...`), and only an error finding exits non-zero.
+
 ## Security model
 
 - The server listens on `127.0.0.1` with a random port and answers only for the hosts
@@ -1569,6 +1576,12 @@ helm dependency update charts/data-space-connector
 helm dependency update charts/trust-anchor
 cd config-tool && DSC_CONFIG_REQUIRE_HELM=1 go test ./internal/trial -run TestRenderedValuesTemplate
 ```
+
+`TestPresetsRender` (`internal/gate`) applies every role preset, renders it and runs the three layers; an error finding
+is a bundle bug. It renders the chart named by `DSC_CONFIG_CHART_DIR_<CHART>` (for example
+`DSC_CONFIG_CHART_DIR_TRUST_ANCHOR`), else the checkout's. CI pulls the bundles' pinned versions there, and under
+`DSC_CONFIG_REQUIRE_HELM=1` a `render-chart-version` warning fails the test. `DSC_CONFIG_PRESET_OUT=<dir>` writes each
+preset's composed values as `<role>.yaml`, which CI then passes to `dsc-config validate`.
 
 ## Chart versions
 

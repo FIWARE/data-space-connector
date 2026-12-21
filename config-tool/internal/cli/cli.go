@@ -97,7 +97,7 @@ func NewRootCommand(runGUI GUIRunner) *cobra.Command {
 	root.PersistentFlags().StringVar(&chartDir, flagChartDir, "",
 		"chart directory the template render (L3) uses; default: charts/<chart> in a checkout above the working directory")
 	root.SetVersionTemplate(binaryName + " {{.Version}}\n")
-	root.AddCommand(newGenerateCommand(&chartDir))
+	root.AddCommand(newGenerateCommand(&chartDir), newValidateCommand(&chartDir))
 	return root
 }
 
