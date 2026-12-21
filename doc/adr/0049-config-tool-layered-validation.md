@@ -35,6 +35,10 @@ An L1 error below keys that one answer alone wrote (`render.Tree.Owner`: every l
 single answer) names `answers.<id>` (or the infrastructure field) and that answer's stage, and its message starts
 with the values path, so the chart key stays visible; any other stays `overrides.<path>` on Review.
 
+Amended by [ADR 0050](0050-config-tool-actionable-findings.md): a finding also carries `consequence`, `path` and
+`pathLine`. The values path moves from the L1 message to `path` (§4), every finding gets a consequence and a doc (§3),
+and L3 findings are attributed the same way as L1 (§5).
+
 ### 2. Packages
 
 `internal/validate` stays the L1 primitive. `overrides` imports `check`, so `check` cannot run L1, and the

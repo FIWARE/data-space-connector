@@ -591,15 +591,19 @@ pinned leaf is reported only when its rendered value changes (ADR 0030 §7-8).
 
 A bundle's `rules:` are L2 checks across answers ([ADR 0031](../doc/adr/0031-config-tool-l2-rules.md)). Each rule has
 an `id`, a `severity` (`warning` or `error`), the `stage` and open `field` it points at, `when` conditions
-(`{field, equals}`, all must hold, read on the resolved answers so a derived default counts), a `message` and a `doc`
-path. Core package `internal/check` evaluates them into findings. Stage 3 shows a finding under its field, Review lists
-it with a link back, and `generate` prints it. A warning never blocks; only an error stops `generate`.
+(`{field, equals}`, all must hold, read on the resolved answers so a derived default counts), a `message` (what to
+change), a `consequence` (fixed text, what breaks) and a `doc` path. `stage`, `field`, `consequence` and `doc` are
+required on every kind ([ADR 0050](../doc/adr/0050-config-tool-actionable-findings.md)). A kind that computes the field
+per finding declares the family as a prefix pattern ending in `*` (such as `answers.host.*`), and the loader refuses a
+pattern that does not cover every field the kind can emit. Core package `internal/check` evaluates the rules into
+findings. Stage 3 shows a finding under its field, Review lists it with a link back, and `generate` prints it. A warning
+never blocks; only an error stops `generate`.
 
 A `when` may also address a feature as `features.<feature id>` with `equals: "on"` or `"off"`, and may use
 `unset: true` instead of `equals`, which holds while the resolved answer, given or derived, is absent. Each condition
 has exactly one of `equals` and `unset` (ADR 0032 Decision 6).
 
-Two more rule kinds, each used instead of `field` and `when` ([ADR 0033](../doc/adr/0033-config-tool-pinned-hosts.md)).
+Two more rule kinds, each used instead of `when` with a `field` pattern ([ADR 0033](../doc/adr/0033-config-tool-pinned-hosts.md)).
 `distinct: {prefix}` is an error per pair of foundations under the prefix that resolve to the same host (ignoring case
 and a trailing dot); its `message` may use only `{{ .first }}`, `{{ .second }}` (the labels) and `{{ .host }}`.
 `didWebHost: {did, host}` fires when a `did:web` DID's host (percent-decoded, without port, before the document path)
@@ -640,14 +644,15 @@ are listed under [Infrastructure](#infrastructure-stage-4) and [Cluster-wide own
 `unless` is given, do not set `true` at `unless`.
 
 `clusterWideOwner: {}` and `clusterWideOwnerUnverified: {}`
-([ADR 0041](../doc/adr/0041-config-tool-cluster-wide-ownership.md)) take no `field` or `when`; stage `infrastructure`,
+([ADR 0041](../doc/adr/0041-config-tool-cluster-wide-ownership.md)) take `field: infrastructure.*` and no `when`; stage `infrastructure`,
 severity fixed to `error` and `warning`; one finding per refused cluster-wide dependency whose effective mode is
 `bundled`, on `infrastructure.<dep>`; the message may use `{{ .dependency }}`, `{{ .reasons }}`, `{{ .releases }}`.
-`releaseCollision: {}` takes `field` `target.namespace` or `target.releaseName`, no `when`, stage `target`; the message
+`releaseCollision: {}` takes `field: target.*` (a finding is on `target.namespace` for a namespace collision, else on
+`target.releaseName`), no `when`, stage `target`; the message
 may use `{{ .release }}`, `{{ .namespace }}`, `{{ .chart }}`, `{{ .collision }}`.
 
 `needs: {reason}` and `featureConsistency: {conflictMessage}` ([ADR 0043](../doc/adr/0043-config-tool-feature-resolution.md#7-rule-kinds-needs-and-featureconsistency))
-take no `field` or `when`. `needs` yields one finding per feature and dependency from `check.Unmet`, on
+take a `field` pattern (`infrastructure.*`, `features.*`) and no `when`. `needs` yields one finding per feature and dependency from `check.Unmet`, on
 `infrastructure.<dep>` with the dependency's `doc`, so the link lands on Stage 4; its message may use
 `{{ .feature }}` and `{{ .dependency }}` (titles). Reason `off`: the feature is on and the dependency has no chosen
 mode, no `chartDefault` and no `impliedBy` in force; a loaded owner switch does not count. Reason `excluded`: a
@@ -671,6 +676,19 @@ points at whoever wrote the longest prefix of it present in the composed values:
 produced (a chart default) leaves it on Review with its template.
 Only an error finding blocks.
 
+**What a finding carries** ([ADR 0050](../doc/adr/0050-config-tool-actionable-findings.md)).
+
+- Every finding has a stage, a field, a `consequence` (what breaks) and a `doc` (the guide).
+- A rule finding takes these from its rule. The findings no rule raises take them from one table in
+  `internal/check/explain.go`: L1 `schema`, the L3 `render-*` and `subchart-schema` findings, and the gate's
+  `render-skipped`, `render-not-run` and `layer-failed`.
+- An L1 finding is attributed like an L3 one: to `answers.<id>` (or the infrastructure field) when one answer alone
+  wrote the key, else to `overrides.<path>`.
+- The raw values path is `path`, with its line in the composed file as `pathLine` (`overrides.Locate`, also for the
+  `valuePrefix` rule). The message no longer repeats the path or the line.
+- Findings about the tool's environment have no field and stay on Review: `render-skipped`, `render-not-run`,
+  `layer-failed` and `render-dependencies-missing`. `render-chart-version` is on `target.chartVersion`.
+
 **Which chart L3 renders.** `--chart-dir <dir>` (on the GUI and on `validate`), otherwise `charts/<bundle chart>` found
 by walking up from the working directory. Without either, L3 is skipped with an `info` finding. A chart whose version is
 not the bundle's gives the warning `render-chart-version`. A subchart that is not built is a warning, not a fetch, so
@@ -691,14 +709,23 @@ dsc-config --chart-dir /tmp/pinned/data-space-connector
 ```
 
 **API.** `POST /api/validate/layers` takes the body of `POST /api/render` (`profile`, `sourceSha256`, optional `scan`
-and `reconfigure`) and returns `{findings, blocking, layers: [{layer, ran, reason}]}`, secret values redacted; a bad
+and `reconfigure`) and returns `{findings, blocking, layers: [{layer, ran, reason}]}`, secret values redacted. Each
+finding carries `consequence`, `doc`, `path` and `pathLine` as above, as do the findings of `POST /api/render`. A bad
 body or scan gives 400, a profile that does not validate or a stale sha 422. `POST /api/validate` (one uploaded file
 against the embedded schema) is unchanged.
 
 **Review.** The validation pane runs the gate when Review opens and on *Validate again*, never on a keystroke (L3
-takes seconds). It groups findings by severity, errors first, then by layer, links each to its stage and field, shows
-`template:line` for L3, and names why a layer was skipped. The gate line reads "Generation blocked: N errors" or
-"Ready to generate (N warnings)", and Generate stays disabled while the result blocks.
+takes seconds). It groups findings by severity, errors first, then by layer, and names why a layer was skipped. Each
+row leads with the consequence, then the message, the values path with its line, `template:line` for L3, and a
+*Read more* link to the doc. *go* opens the field, the same way as an open question:
+
+- a Stage 3/4 field opens with that field focused;
+- `features.<id>` opens the Stage 5 toggle, labelled with the feature's title;
+- a feature question `answers.<feature>.<q>` opens its Stage 6 page;
+- `overrides.<path>` becomes *open in Expert*, which puts the editor's cursor on `pathLine`.
+
+The gate line reads "Generation blocked: N errors" or "Ready to generate (N warnings)", and Generate stays disabled
+while the result blocks.
 
 ## Infrastructure (Stage 4)
 
