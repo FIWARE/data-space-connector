@@ -164,8 +164,8 @@ decentralizedIam:
     # opentelemetry is NOT in APISIX's default plugin list, so it must
     # be added explicitly. Setting apisix.plugins overrides the entire
     # default list, so all needed plugins must be listed here.
-    # pluginAttrs configures the collector connection. A global rule is
-    # registered via the admin API so the plugin runs on every route
+    # The collector connection (plugin metadata) and a global rule with the
+    # sampler are registered via the admin API from `tracing.apisix`
     # (see apisix-otel-global-rule-job.yaml).
     apisix:
       apisix:
@@ -228,19 +228,6 @@ decentralizedIam:
           - ext-plugin-post-req
           - ext-plugin-post-resp
           - opentelemetry
-        pluginAttrs:
-          opentelemetry:
-            resource:
-              service.name: apisix
-            collector:
-              address: provider-opentelemetry-collector:4317
-              request_timeout: 3
-            trace_id_source: x-request-id
-            batch_span_processor:
-              max_queue_size: 1024
-              batch_timeout: 2
-              inactive_timeout: 1
-              max_export_batch_size: 16
 
 marketplace:
   bizEcosystemChargingBackend:
