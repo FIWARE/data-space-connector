@@ -54,13 +54,22 @@ Decisions to record:
      `lists:` key (a *writable path*). A key the user added in an editor below a generated block is in scope but not
      writable, so it is never retired;
    - it is not a hand path of this session (`load.Result.Hand`) and not pinned in the tree;
-   - the file is the tool's own bytes: its sha256 equals the profile's `source.sha256` from the last write.
+   - its run is unchanged since the tool wrote it: the profile's `source.generated` holds an entry for the run's
+     marker key whose hash equals the canonical-JSON SHA-256 of the run's current scope (every key/value pair in the
+     marker's scope as it sits in the file, the way ADR 0046 hashes a `written` element).
 
-   When the file changed outside the tool since the last write (sha256 differs, or no profile `source`), nothing is
-   retired. A leaf that would have been is kept and reported as a non-blocking warning (`retire-kept`, consequence
-   and doc via `internal/check/explain.go`, ADR 0050), and Review's existing *Remove* deletes it. A finer per-leaf
-   check is a rejected alternative: back-derivation reads the edited leaf itself, so it cannot tell an edit from the
-   tool's value. Resolving such edits stays US-9.4.
+   `source.generated` is written **only by generate**, one `{path, sha256}` per marker run it lays. A profile save
+   or a preset never computes it. `prepareProfile` carries the session's records over unchanged, and loading a
+   different file drops them. The records are hashes of what the tool wrote, not of the file, so carrying them
+   past an editor edit is harmless: the edited run no longer matches. Re-stamping `source.sha256` on a save, which
+   `prepareProfile` does today, therefore cannot make an edit pass as the tool's own. A whole-file sha256 check is
+   a rejected alternative for that reason, and because any edit to an unknown key would stop all retirement.
+
+   When a run has no record or its hash differs, nothing in it is retired. A leaf that would have been is kept and
+   reported as a non-blocking warning (`retire-kept`, consequence and doc via `internal/check/explain.go`, ADR 0050),
+   and Review's existing *Remove* deletes it. Per-run records are chosen over per-leaf records to keep the profile
+   small. The cost is that one edited leaf keeps its whole run, which the warning lists. Back-derivation alone
+   cannot tell an edit from the tool's value, because it reads the edited leaf. Resolving such edits stays US-9.4.
 
    This is how an answer that is cleared again stops emitting its key. Retirement belongs in `overrides.Compose`, so
    the Expert view and the file agree on content. Recognized leaves (no marker) are never retired, because the tool
@@ -98,10 +107,20 @@ Decisions to record:
 6. **Gate and evidence.**
    - `gate.Result.Blocking` stops every write.
    - After a write, `source` = {output base name, root, sha256 of the written bytes, `written` = every table element
-     written}, recorded only when the output sits in the profile's directory (`Source.File` is a base name).
-   - The CLI then rewrites the profile atomically. The GUI saves it through the existing profile save.
-7. **Unanswered questions emit nothing.** This follows from the render plus retirement. It is restated as an
-   invariant with its test.
+     written, `generated` = one record per marker run (§2)}.
+   - `source` is repointed only when the output is the profile's current source, or the profile has no source, and
+     the output sits in the profile's directory (`Source.File` is a base name). Writing to any other file leaves the
+     profile untouched, so `-o out.yaml` never silently changes which file the next GUI session opens as its layer.
+     The CLI prints one stderr line naming the source that stays. `source.generated` belongs to the source file
+     only, so generating onto another file retires nothing there and reports `retire-kept` instead.
+   - When `source` is updated, the CLI rewrites the profile atomically and the GUI saves it through the existing
+     profile save.
+7. **Unanswered questions emit no key of their own.** Precisely: a question with no given answer and no active
+   default writes no key, and every emitted leaf's provenance is one of a given answer, an active derived default
+   (`resources.profile` from `target.environment` (ADR 0034), `infra.*` mode and per-component defaults (ADR
+   0036/0037), an unanswered `inheritsFrom` question (ADR 0045)), a `const` target, or a feature `renders` switch
+   (`whenDisabled: render` included, ADR 0042). So the chart default stays in force for everything else. This follows
+   from the render plus retirement and is restated as an invariant with its test (Step 4).
 
 Acceptance: `.github/scripts/check-links.sh` passes, and the ADR index and doctoc ToC (if touched) are updated.
 
@@ -124,6 +143,9 @@ Core changes that `export` needs. Files: `config-tool/internal/roundtrip/marker.
 - `internal/load/classify.go` `markerList`: skip a marker id that is a foundation whose compiled targets are all
   `const` (it has no answer to derive), so a reloaded generated file reports no *underived* id for it. Test: a marker
   naming a const-only foundation has empty `Underived`, and an unknown id still counts.
+- `profile.Source` gains `Generated []GeneratedRun` (`{path, sha256}`, `omitempty`, still `format: 1`, like ADR
+  0046's `written`) and `GeneratedRun` reuses the canonical-JSON hash helper `written` uses. `Validate` refuses a
+  malformed path or hash.
 - `profile.Hash(p Profile) (string, error)` plus the exported constant `HashLen`. It hashes `Marshal` with `Source`
   nil and normalises `Answers` value types first (JSON numbers vs YAML ints), so a profile decoded from JSON (GUI)
   and from YAML (CLI) hash equally.
@@ -138,31 +160,36 @@ Table-driven tests:
 - `SetMarker` then `DeleteMarker` over every corpus file (`k3s/*.yaml`, both charts' `values.yaml`, at a few keys)
   is byte-identical;
 - the hash is stable across runs, ignores `source`, agrees between JSON and YAML decoding, and changes when an
-  answer changes.
+  answer changes;
+- `source.generated` round-trips through `Marshal`/strict decode, and a profile without it still decodes.
 
 ### Step 3: Compose retires owned keys the render no longer writes
 Files: `config-tool/internal/overrides/compose.go` (+ tests in `layer_test.go`/new `retire_test.go`),
 `config-tool/internal/model` (writable paths). `Layer` needs the loaded markers, which come from
-`load.Result.Report.Markers` or `doc.OwnedMarkers()`, and whether the loaded bytes are the tool's own: the caller
-that builds the layer (CLI `prepare`, the server's loaded slot) sets it when the sha256 of the loaded bytes equals
-the profile's `source.sha256`.
+`load.Result.Report.Markers` or `doc.OwnedMarkers()`, and the run records: the caller that builds the layer (CLI
+`prepare`, the server's loaded slot) passes the profile's `source.generated` only when the layer is the profile's
+source file, else none.
 - A bundle method (e.g. `model.Bundle.WritablePaths`, built from the compiled targets, feature `renders` and the
   `lists:` table) answers whether a path is at or below a key the bundle can write.
 - Before the merge, `Delete` each path that meets every condition of ADR 0051 §2: in an old marker's scope, not a
-  rendered unit, not below one, writable, not a hand path, not pinned in the tree, and the bytes are the tool's own.
-  Drop a mapping that only the deletion emptied, but only when the tool created it (it held only owned keys).
-- When the bytes are not the tool's own, delete nothing. Return each path that would have been retired in
-  `Composed.Kept`, which `overrides.Findings` reports as the warning `retire-kept`.
+  rendered unit, not below one, writable, not a hand path, not pinned in the tree, and its run's record matches the
+  run's current canonical hash. Drop a mapping that only the deletion emptied, but only when the tool created it (it
+  held only owned keys).
+- For a run with no record or a different hash, delete nothing in it. Return each path that would have been
+  retired in `Composed.Kept`, which `overrides.Findings` reports as the warning `retire-kept`.
 - Return the deleted paths in `Composed.Retired`. The Expert view, `PathLine` and `Replace` keep working, and the
   existing `overrides` and `roundtrip` corpus tests stay green.
 
 Tests:
 - answered, generated, then unanswered: the key is gone and the parent is removed if it is now empty;
 - a hand-edited owned key (session edit) survives and is still flagged `Conflict`;
-- an owned leaf changed in a text editor between two generates (file sha256 differs from `source.sha256`, no hand
-  record), whose answer is then cleared: the leaf survives byte-equal and is reported in `Kept` / `retire-kept`;
-- a key the user added directly below a marked key (in scope, not writable) survives even when the bytes are the
-  tool's own;
+- an owned leaf changed in a text editor between two generates (no hand record, the run's hash no longer matches
+  its record), whose answer is then cleared: the leaf survives byte-equal and is reported in `Kept` / `retire-kept`;
+  a run elsewhere in the same file whose hash still matches is retired as usual;
+- the same edit, with the layer's `source.sha256` set to the edited file's sha (what a GUI save stamps): the leaf
+  still survives, because the decision reads only the run records;
+- a key the user added directly below a marked key (in scope, not writable) survives, and its run is reported
+  `Kept` rather than retired;
 - unknown keys and their comments inside the same mapping are untouched;
 - a file without a header (no markers) retires nothing.
 
@@ -183,26 +210,33 @@ Package GoDoc, terse doc comments, named constants.
   5. `SetHeader` with the step 1 header fields.
   6. `Write`.
 - `Output{Bytes []byte; Source profile.Source; Retired []roundtrip.Path; Groups []Group}`. `Source` carries the new
-  sha256 and the `written` elements per ADR 0046, using the existing canonical-JSON hash helper the load side uses.
+  sha256, the `written` elements per ADR 0046 and one `generated` record per group (marker key path + canonical-JSON
+  hash of its scope in the output bytes), using the existing canonical-JSON hash helper the load side uses.
 - `func Diff(old, new []byte) []DiffLine`: a small line diff (LCS/Myers, no new dependency, per TECH_STACK) for the
   Review pane, with owned line ranges from the markers.
 
 Table-driven tests in `export_test.go`:
 - **determinism:** the same input twice, and 20 runs with shuffled map construction, give identical bytes;
-- **unanswered:** a profile with most questions untouched (target + role only) emits no key whose answer is
-  unanswered (assert against the bundle's foundations/questions);
+- **unanswered (ADR 0051 §7):** for a target + role profile with no other answers, and for one with a few answers,
+  every emitted leaf's `Provenance` is a given answer, an active derived default, a `const` target or a feature
+  `renders` switch, and every foundation/question with neither a given answer nor an active default writes no leaf.
+  The case table names the expected derived sources (e.g. `resources.profile` via `target.environment`, preset
+  feature switches) so the test cannot pass by weakening the check;
 - **existing file:** generating onto `k3s/provider.yaml` and onto a fixture with unknown keys, comments, anchors,
   CRLF and BOM changes only owned keys, header and marker lines. Unknown keys and their comments are byte-equal
   (compare every `Unknown` pair span via `roundtrip.PairSpan`);
-- **corpus:** loading every corpus file and generating with no answer changes is byte-identical apart from the
-  header and markers;
+- **corpus:** load every corpus file and generate with a pinned profile (the `load.SeedAnswers` answers, empty
+  target, no role). Assert that the only differing lines are the header, tool lines (label, marker, terminator) and
+  lines inside rendered-unit spans, and that every unknown and recognized pair span is byte-equal. The ticket's own
+  corpus acceptance (load + save unchanged) stays the `roundtrip` test it already is;
 - **idempotence:** generating onto the output again gives the same bytes;
 - **unknown neighbours:** generate twice onto `k3s/provider.yaml` (whose `tirAddress` is directly followed by `did`
   and `supportedModes` with no blank line) and onto a fixture where an unknown key directly follows a rendered key.
   Every leaf that was *unknown* before is byte-equal and still classifies *unknown* after each reload, and none is
   retired;
-- **later user key:** add a key in the text directly below a generated block, then generate again (with an answer
-  cleared, so retirement runs): the key survives, and after the generate it reloads as *unknown*;
+- **later user key:** add a key in the text directly below a generated block, then generate again with an answer of
+  that block cleared and one of another block cleared: the key survives, its block is kept (`retire-kept`), the other
+  block's leaf is retired, and after the generate the key reloads as *unknown*;
 - **reload:** `load.Load` of the output classifies every rendered leaf *owned*, back-derives the same answers and
   reports no `Underived` (the ADR 0044 contract), `stringList` questions and const-only scopes included;
 - the header round-trips through `Document.Header()`, and no secret value (the bundle `Guard`) appears in the
@@ -217,8 +251,10 @@ Files: `config-tool/internal/cli/cli.go` (+ `cli_test.go`, testdata), possibly a
   (`prepare` takes the layer source). Otherwise it uses the profile's `source` or the empty layer.
 - It calls `export.Generate` and writes stdout (`-`) or the file. A replacement goes through `internal/atomicfile`
   and keeps the existing mode; a new file is created with `roundtrip.ValuesFileMode`.
-- When the output sits in the profile's directory, the CLI writes the updated `source` back into the profile
-  atomically. It prints one line on stderr saying so. It never touches the profile for stdout.
+- The CLI writes the updated `source` back into the profile atomically only under ADR 0051 §6: the output is the
+  profile's current source, or the profile has none, and it sits in the profile's directory. It prints one stderr line
+  saying so. For any other output it leaves the profile untouched and prints one stderr line naming the source that
+  stays. It never touches the profile for stdout.
 - Remove `outputExistsError` and its "arrives with the render epic" text.
 
 Update every `cli_test.go` case that expects `errGeneratePending`: success now writes to stdout. New table-driven
@@ -227,11 +263,15 @@ cases:
 - an existing generated file (idempotent);
 - an existing hand-written file (unknown keys kept);
 - blocking findings write nothing;
-- the profile `source` is updated with `written`, and the profile hash in the header is unchanged after that update;
+- the profile `source` is updated with `written` and `generated`, and the profile hash in the header is unchanged
+  after that update;
+- `-o` another file in the profile's directory while the profile has a different source: the file is written, the
+  profile is byte-unchanged, and stderr names the source that stays;
 - stdout output equals file output.
 
 ### Step 6: Server — generated bytes in `POST /api/render`, new `POST /api/generate`
-Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (route), tests; extend
+Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (route), `profile.go`
+(`prepareProfile` carries `source.generated`), tests; extend
 `config-tool/internal/cli/agreement_test.go`.
 - `renderResponse` gains `values` (the `export.Generate` bytes as a string), `valuesDiff` (`export.Diff` against
   the loaded source bytes, all lines added for a new file) and `owned` line ranges. Both front ends build
@@ -242,12 +282,18 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
      differs from `sourceSha256` (changed on disk).
   3. Write values atomically, then the profile with the updated `source` (paths only, profile suffix enforced as on
      save).
-  4. Replace the loaded slot with a load of the written bytes.
+  4. Replace the loaded slot with a load of the written bytes, and keep the new `source.generated` as session state
+     that `prepareProfile` carries over unchanged on later saves and presets (opening a profile restores it from the
+     profile; loading a different file drops it).
   5. Return `{sourceSha256, profile, path, retired}`. The token and loopback rules are unchanged, and nothing touches
      a cluster.
 - Agreement test: the server's `POST /api/generate` output and `dsc-config generate -p <the saved profile> -o
   <other path>` are byte-identical. Run it on a fresh profile and on one with a loaded source (`k3s/provider.yaml`).
-  Also assert that `values` from `POST /api/render` equals the written bytes.
+  Also assert that `values` from `POST /api/render` equals the written bytes. The CLI writes to a path that is not
+  the profile's source, so the test also asserts the profile file is unchanged (ADR 0051 §6).
+- Save-after-edit test, through the server: generate, edit an owned leaf on disk, reopen the profile, change an
+  unrelated answer and save (`source.sha256` is re-stamped, `source.generated` is unchanged), clear the edited
+  leaf's answer and generate. The edited leaf survives byte-equal and `retire-kept` names it.
 
 ### Step 7: UI — Review *Generate* and the YAML pane
 Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `ReviewYaml.tsx`, `validationText.ts`
