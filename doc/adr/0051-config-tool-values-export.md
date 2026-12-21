@@ -36,13 +36,20 @@ What the tool had before this story:
 
 ### 1. One path for a new and an existing file
 
-The written file is `Compose(layer, tree)` plus trivia: the header, the markers and their group comments. A new file
-starts from `overrides.Empty`; an existing file is the layer.
+The written file is `Compose(layer, tree)` plus trivia: the header, the markers and their group comments. The layer
+is the output file when it exists, else the profile's source, else `overrides.Empty`.
 
 - The CLI loads an existing `-o` as the layer, against the profile's bundle, and warns when it is not the profile's
   `source`.
 - The GUI writes to the loaded source or to a new path. It refuses any other existing file with 409 and points to
   *Open*, so its preview always equals what it writes.
+
+**Answers and records come from the profile's source only.** The answers seeded on open (§ 8) and the run records
+(§ 2) are read from the load of the profile's `source`, or from nothing when the profile has none. They are never read
+from a layer that is another file. An existing `-o` that is not the source is only the merge target: its markers say
+which of its keys the tool owns, but no answer is seeded from it and no record applies to it. So a leaf there whose
+answer was cleared is kept and reported as `retire-kept` (§ 6), never re-emitted. The GUI cannot reach this case,
+because it refuses such a file.
 
 ### 2. Only owned keys are rewritten or retired
 
@@ -176,7 +183,9 @@ bytes.
   while their leaves become verified runs, so the next open would not seed them and § 2 would retire them. The CLI
   rewrites the profile atomically; the GUI saves it through the existing profile save. The header's `ProfileHash`
   (§ 4) is computed from that same profile, so `profile.Hash` of the written profile file equals the header hash.
-- When the profile is not written (another output, stdout), nothing is recorded, so no seeded answer can be lost.
+- When the profile is not written (another output, stdout), nothing is recorded, so no seeded answer can be lost. The
+  header's `ProfileHash` is still that of the profile as rendered, so it differs from `profile.Hash` of the profile file
+  on disk whenever § 8 seeded an answer. The two are equal only when this section writes the profile.
 
 ### 7. Unanswered questions emit no key of their own
 
@@ -216,6 +225,8 @@ because only the GUI seeds. The rule:
   rule and the existing derived-default removal. The server's open-profile handler and the CLI's `prepare` both call
   it, so the CLI now seeds exactly as an open does. The run check is one function, `render.RecordedRuns(res,
   p.Source.Generated)` (each recorded run with its `Verified` flag), which `Compose`'s retirement (§ 2) uses too.
+- `res` is the load of the profile's source (§ 1), in both front ends and for every output. A non-source `-o` layer
+  is never passed. A profile without a source seeds nothing and has no `HeldAnswers`.
 
 **Accepted cost: retirement is decided per run.** Answers X and Y share a run, and X is cleared in the GUI. X is never
 seeded back, but its leaf stays in the file while the run is unverified (§ 2):
@@ -244,6 +255,9 @@ it. Every generate also reports it as `retire-kept`.
   run until a generate undoes the edit or the user removes the leaf.
 - The CLI now seeds answers on `prepare` like the GUI's open, so `render`/`check` output changes for a profile that
   lacks answers its source file derives.
+- The header's `ProfileHash` identifies the profile as rendered, not necessarily a file on disk. It matches the profile
+  file only after a write that repoints `source` (§ 6); after a write to another output or stdout it differs whenever
+  answers were seeded. A later drift check must compare against the rendered profile, or seed the same way first.
 - Generated files carry `# dsc-config:group` and `# dsc-config:end` lines; `collectMarkers` needs no change to honour
   them.
 - The local trial ([ADR 0026](0026-config-tool-local-trial.md#5-outputs-never-overwrite)) keeps never overwriting; it

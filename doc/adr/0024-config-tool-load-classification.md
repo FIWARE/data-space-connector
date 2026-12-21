@@ -35,6 +35,9 @@ the profile ([ADR 0025](0025-config-tool-profile.md)).
    was not written by the tool. Markers on sequence items and in line or foot comments are
    ignored. yaml.v3 attaches a comment directly above a key to that key's `HeadComment`; one
    separated by a blank line goes to the document node and is ignored. Tests pin both layouts.
+   Amended by [ADR 0051 §3](0051-config-tool-values-export.md#3-the-writer-closes-every-marker-scope-itself): the
+   writer puts a `# dsc-config:group <label>` line above each marker and a `# dsc-config:end` terminator above the
+   first sibling it did not write. The terminator is a head comment, so this scope rule ends there; load ignores both.
 3. **Recognition rules are data** in `model/<version>/bundle.yaml` under `recognize:`. A rule has
    an exact `path` (`roundtrip.ParsePath` syntax, no wildcards), an `answer` id, a UI `stage`, a
    `kind` (`toggle` needs a `!!bool` scalar, `value` takes any scalar) and, for `value` rules, an
@@ -54,6 +57,8 @@ the profile ([ADR 0025](0025-config-tool-profile.md)).
      `key is not a scalar`, without their nested pairs. They are never owned or recognized; their
      bytes are carried over verbatim like unknown leaves.
    - Answer ids a marker names but no owned leaf derived are reported as owned but not derived.
+     Amended by [ADR 0051 §3](0051-config-tool-values-export.md#3-the-writer-closes-every-marker-scope-itself): an id
+     that is a foundation whose compiled targets are all `const` has no answer to derive and is skipped.
    - Every line in the report is a file line: `Document.FileLine` adds the stripped header's
      lines in one place.
 5. **The bundle** is the one for the header's chart version when there is one, and that version
