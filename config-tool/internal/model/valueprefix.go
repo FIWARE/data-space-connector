@@ -38,12 +38,6 @@ type RuleValueWhen struct {
 	NotEquals string `yaml:"notEquals"`
 }
 
-// PrefixRefs lists the values paths r's prefix template reads; the bundle validated the template.
-func (r RuleValuePrefix) PrefixRefs() []string {
-	_, refs, _ := parseTemplate(r.Prefix, r.Prefix)
-	return refs
-}
-
 // RenderPrefix fills r's prefix from the composed values; false when a ref is not a non-empty string.
 func (r RuleValuePrefix) RenderPrefix(values any) (string, bool) {
 	t, refs, err := parseTemplate(r.Prefix, r.Prefix)
