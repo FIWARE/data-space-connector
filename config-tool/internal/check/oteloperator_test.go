@@ -43,7 +43,7 @@ func TestAutoInstrumentationWithoutOwnOperator(t *testing.T) {
 			if tc.mode != "" {
 				p.Infrastructure = map[string]profile.InfraChoice{otelOperator: {Mode: tc.mode}}
 			}
-			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

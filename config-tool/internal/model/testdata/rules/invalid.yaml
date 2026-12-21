@@ -3,28 +3,28 @@
 - name: id missing
   err: "rules[0]: id is missing"
   rules:
-    - {severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: duplicate id
   err: 'rules[1]: id "r" is already used by rules[0]'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: severity info is the gate's
   err: 'severity "info" is not error or warning'
   rules:
-    - {id: r, severity: info, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: info, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: severity unknown
   err: 'severity "fatal" is not error or warning'
   rules:
-    - {id: r, severity: fatal, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: fatal, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: stage unknown
   err: 'stage "nowhere" is unknown'
   rules:
-    - {id: r, severity: warning, stage: nowhere, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: nowhere, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: stage is not the field's
   err: "stage target is not foundations, the stage of field answers.did.method"
   rules:
-    - {id: r, severity: warning, stage: target, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: target, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: message missing
   err: "message is missing"
   rules:
@@ -32,148 +32,180 @@
 - name: when missing
   err: "when, distinct, didWebHost, memoryLimit, caCoverage, noProxyCoverage, valueSet, componentUnset or inClusterReference is missing"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, message: M, consequence: C, doc: doc/a.md}
 - name: field is not a foundation
   err: 'field: "answers.did.typo" is neither one of target.environment, target.namespace, target.releaseName nor answers.<foundation id>'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.typo, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.typo, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: field without prefix
   err: 'field: "did.method" is neither'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: when field unknown
   err: 'when[0]: "target.chart" is neither'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.chart, equals: x}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.chart, equals: x}], message: M, consequence: C, doc: doc/a.md}
 - name: when value not an option
   err: 'when[0]: "did:jwk" is not a value of answers.did.method (did:web, did:key)'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:jwk"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:jwk"}], message: M, consequence: C, doc: doc/a.md}
 - name: when value not an environment
   err: 'when[0]: "prod" is not a value of target.environment (development, production)'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, equals: prod}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, equals: prod}], message: M, consequence: C, doc: doc/a.md}
 - name: doc missing
   err: 'doc "" is not a repo-relative path'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C}
 - name: doc is a URL
   err: 'doc "https://example.org/a.md" is not a repo-relative path'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: "https://example.org/a.md"}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: "https://example.org/a.md"}
 - name: doc is absolute
   err: 'doc "/doc/a.md" is not a repo-relative path'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: /doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: /doc/a.md}
 - name: doc leaves the repo
   err: 'doc "../a.md#x" is not a repo-relative path'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: "../a.md#x"}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: "../a.md#x"}
 - name: doc not clean
   err: 'doc "doc/./a.md" is not a repo-relative path'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/./a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/./a.md}
 - name: unknown rule field
   err: "field equal not found"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equal: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equal: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: field feature not in the catalogue
   err: 'field: "features.access.typo" names no feature of the catalogue'
   rules:
-    - {id: r, severity: warning, stage: features, field: features.access.typo, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: features, field: features.access.typo, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
 - name: when feature not in the catalogue
   err: 'when[0]: "features.access.typo" names no feature of the catalogue'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: features.access.typo, equals: "on"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: features.access.typo, equals: "on"}], message: M, consequence: C, doc: doc/a.md}
 - name: when feature value not on or off
   err: 'when[0]: "true" is not a value of features.access.verification (on, off)'
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: features.access.verification, equals: "true"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: features.access.verification, equals: "true"}], message: M, consequence: C, doc: doc/a.md}
 - name: when has more than one of equals, notEquals, unset and set
   err: "when[0]: answers.did.value has more than one of equals, notEquals, unset and set"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.value, equals: x, unset: true}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.value, equals: x, unset: true}], message: M, consequence: C, doc: doc/a.md}
 - name: when has none of equals, notEquals, unset and set
   err: "when[0]: answers.did.value has none of equals, notEquals, unset and set"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.value}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.value}], message: M, consequence: C, doc: doc/a.md}
 - name: when unset is false
   err: "when[0]: answers.did.value has none of equals, notEquals, unset and set"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.value, unset: false}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.value, unset: false}], message: M, consequence: C, doc: doc/a.md}
 - name: when unset on a feature
   err: "when[0]: unset and set apply to answers.<foundation id> and infrastructure.<dependency>[.<question>] only, not features.access.verification"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: features.access.verification, unset: true}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: features.access.verification, unset: true}], message: M, consequence: C, doc: doc/a.md}
 - name: when unset on the environment
   err: "when[0]: unset and set apply to answers.<foundation id> and infrastructure.<dependency>[.<question>] only, not target.environment"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, unset: true}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, unset: true}], message: M, consequence: C, doc: doc/a.md}
 - name: memoryLimit with distinct
   err: "memoryLimit combines with when only, not with distinct, didWebHost or another kind"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, equals: production}], distinct: {prefix: did.}, memoryLimit: {components: [keycloak]}, message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, equals: production}], distinct: {prefix: did.}, memoryLimit: {components: [keycloak]}, message: M, consequence: C, doc: doc/a.md}
 - name: memoryLimit without when
-  err: "memoryLimit needs when, its precondition, and field, where the finding points"
+  err: "memoryLimit needs when, its precondition"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, memoryLimit: {components: [keycloak]}, message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, memoryLimit: {components: [keycloak]}, message: M, consequence: C, doc: doc/a.md}
 - name: memoryLimit without field
-  err: "memoryLimit needs when, its precondition, and field, where the finding points"
+  err: "rules[0]: field is missing"
   rules:
-    - {id: r, severity: warning, stage: foundations, when: [{field: target.environment, equals: production}], memoryLimit: {components: [keycloak]}, message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, when: [{field: target.environment, equals: production}], memoryLimit: {components: [keycloak]}, message: M, consequence: C, doc: doc/a.md}
 - name: memoryLimit without a resources table
   err: "memoryLimit: the bundle has no resources table"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, equals: production}], memoryLimit: {components: [keycloak]}, message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: target.environment, equals: production}], memoryLimit: {components: [keycloak]}, message: M, consequence: C, doc: doc/a.md}
 - name: memoryLimit with a bad when
   err: "answers.nope"
   rules:
-    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.nope, equals: x}], memoryLimit: {components: [keycloak]}, message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.nope, equals: x}], memoryLimit: {components: [keycloak]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix outside review
   err: "valuePrefix: stage foundations is not review"
   rules:
-    - {id: r, severity: error, stage: foundations, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: foundations, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix with a field
-  err: "valuePrefix combines with when only and takes no field"
+  err: 'valuePrefix: field "answers.did.method" does not cover overrides.keycloak.p, which the rule can emit'
   rules:
-    - {id: r, severity: error, stage: review, field: answers.did.method, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, field: answers.did.method, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix without prefix
   err: "valuePrefix: prefix is missing"
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix prefix outside the chart
   err: 'valuePrefix: prefix: "nope.name": root is not in topLevelKeys'
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/{{ .nope.name }}/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/{{ .nope.name }}/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix without paths
   err: "valuePrefix: paths is empty"
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/"}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/"}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix path outside the chart
   err: 'valuePrefix: paths[0]: path: "nope.p": root is not in topLevelKeys'
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: nope.p}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: nope.p}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix per-path when outside the chart
   err: 'valuePrefix: paths[0]: when: path: "nope.on": root is not in topLevelKeys'
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: nope.on, equals: "true"}}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: nope.on, equals: "true"}}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix per-path when with equals and notEquals
   err: "valuePrefix: paths[0]: when: keycloak.on has not exactly one of equals and notEquals"
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on, equals: "true", notEquals: "false"}}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on, equals: "true", notEquals: "false"}}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix per-path when with neither
   err: "valuePrefix: paths[0]: when: keycloak.on has not exactly one of equals and notEquals"
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on}}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on}}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix per-path when with an unknown key
   err: "field equal not found"
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on, equal: "true"}}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on, equal: "true"}}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix bad rule-level when
   err: 'when[0]: "features.access.typo" names no feature of the catalogue'
   rules:
-    - {id: r, severity: error, stage: review, when: [{field: features.access.typo, equals: "on"}], valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+    - {id: r, severity: error, stage: review, when: [{field: features.access.typo, equals: "on"}], valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
 - name: valuePrefix message key unknown
   err: "nope"
   rules:
-    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: "{{ .nope }}", doc: doc/a.md}
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: "{{ .nope }}", consequence: C, doc: doc/a.md}
+- name: consequence missing
+  err: 'consequence is missing'
+  rules:
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+- name: consequence with a template action
+  err: 'consequence is fixed text and holds no template action'
+  rules:
+    - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: '{{ .x }}', doc: doc/a.md}
+- name: when without a field
+  err: 'rules[0]: field is missing'
+  rules:
+    - {id: r, severity: warning, stage: foundations, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
+- name: when with a pattern
+  err: 'field: "answers.did.*" is neither one of'
+  rules:
+    - {id: r, severity: warning, stage: foundations, field: answers.did.*, when: [{field: answers.did.method, equals: "did:key"}], message: M, consequence: C, doc: doc/a.md}
+- name: valuePrefix without a field
+  err: 'rules[0]: field is missing'
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
+- name: valuePrefix with a wildcard inside the pattern
+  err: 'field "overrides.*.p": * may only end a pattern'
+  rules:
+    - {id: r, severity: error, stage: review, field: overrides.*.p, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
+- name: valuePrefix pattern not on a segment
+  err: 'field "overrides.key*": a pattern ends in ".*"'
+  rules:
+    - {id: r, severity: error, stage: review, field: overrides.key*, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}
+- name: valuePrefix pattern that cannot match
+  err: 'valuePrefix: field "overrides.elsi.*" does not cover overrides.keycloak.p, which the rule can emit'
+  rules:
+    - {id: r, severity: error, stage: review, field: overrides.elsi.*, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, consequence: C, doc: doc/a.md}

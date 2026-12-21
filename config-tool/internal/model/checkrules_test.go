@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/doclink"
 	"github.com/FIWARE/data-space-connector/config-tool/model"
 )
 
@@ -94,23 +95,23 @@ func TestHostRules(t *testing.T) {
 		wantIDs     []string
 		wantMessage string
 	}{
-		{"distinct", "distinct: {prefix: host.}",
-			CheckRule{Distinct: &RuleDistinct{Prefix: "host."}},
+		{"distinct", "field: answers.host.*, distinct: {prefix: host.}",
+			CheckRule{Field: "answers.host.*", Distinct: &RuleDistinct{Prefix: "host."}},
 			[]string{"host.a", "host.b"}, "A host and B host on a.example.org"},
-		{"didWebHost", "didWebHost: {did: did.value, host: host.a}",
-			CheckRule{DIDWebHost: &RuleDIDWebHost{DID: "did.value", Host: "host.a"}},
+		{"didWebHost", "field: answers.did.value, didWebHost: {did: did.value, host: host.a}",
+			CheckRule{Field: "answers.did.value", DIDWebHost: &RuleDIDWebHost{DID: "did.value", Host: "host.a"}},
 			nil, message},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rules := "rules:\n  - {id: r, severity: error, stage: foundations, " + tc.rule +
-				", message: \"" + message + "\", doc: doc/a.md}\n"
+				", message: \"" + message + "\", consequence: C, doc: doc/a.md}\n"
 			got, err := Versions(fstest.MapFS{fixtureFile: {Data: append(readHostHead(t), rules...)}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := tc.want
-			want.ID, want.Severity, want.Stage, want.Message, want.Doc = "r", SeverityError, StageFoundations, message, "doc/a.md"
+			want.ID, want.Severity, want.Stage, want.Message, want.Consequence, want.Doc = "r", SeverityError, StageFoundations, message, "C", "doc/a.md"
 			rs := got[0].CheckRules()
 			if !reflect.DeepEqual(rs, []CheckRule{want}) {
 				t.Fatalf("CheckRules() = %+v, want %+v", rs, []CheckRule{want})
@@ -147,14 +148,14 @@ func TestCheckRules(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rules := "rules:\n  - {id: r, severity: error, stage: foundations, field: answers.domain.base, when: " + tc.when +
-				", message: M, doc: doc/a.md#b}\n"
+				", message: M, consequence: C, doc: doc/a.md#b}\n"
 			got, err := Versions(fstest.MapFS{fixtureFile: {Data: append(slices.Clone(head), rules...)}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := []CheckRule{{
 				ID: "r", Severity: SeverityError, Stage: StageFoundations, Field: "answers.domain.base",
-				When: tc.want, Message: "M", Doc: "doc/a.md#b",
+				When: tc.want, Message: "M", Consequence: "C", Doc: "doc/a.md#b",
 			}}
 			if rs := got[0].CheckRules(); !reflect.DeepEqual(rs, want) {
 				t.Errorf("CheckRules() = %+v, want %+v", rs, want)
@@ -163,7 +164,30 @@ func TestCheckRules(t *testing.T) {
 	}
 }
 
-// TestEmbeddedCheckRuleDocs keeps every shipped rule's doc pointing at a file the repository has.
+// TestEmbeddedCheckRuleContract holds every shipped rule to ADR 0050: a known stage, a field, a consequence and a doc.
+func TestEmbeddedCheckRuleContract(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range got {
+		for _, r := range b.CheckRules() {
+			t.Run(b.Chart+"/"+b.Version+"/"+r.ID, func(t *testing.T) {
+				if r.Stage.Rank() < 0 {
+					t.Errorf("stage %q is unknown", r.Stage)
+				}
+				for name, v := range map[string]string{"field": r.Field, "consequence": r.Consequence, "doc": r.Doc} {
+					if v == "" {
+						t.Errorf("%s is empty", name)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestEmbeddedCheckRuleDocs keeps every shipped rule's doc pointing at a file the repository has and, when it names
+// an anchor, at one of that file's headings.
 func TestEmbeddedCheckRuleDocs(t *testing.T) {
 	got, err := Versions(bundles.FS)
 	if err != nil {
@@ -171,8 +195,7 @@ func TestEmbeddedCheckRuleDocs(t *testing.T) {
 	}
 	for _, b := range got {
 		for _, r := range b.CheckRules() {
-			file, _, _ := strings.Cut(r.Doc, docAnchor)
-			if _, err := os.Stat(repoRoot + "/" + file); err != nil {
+			if err := doclink.Check(repoRoot, r.Doc); err != nil {
 				t.Errorf("%s %s rule %s: doc %s: %v", b.Chart, b.Version, r.ID, r.Doc, err)
 			}
 		}

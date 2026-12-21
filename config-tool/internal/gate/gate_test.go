@@ -122,6 +122,7 @@ func TestValidate(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := Validate(context.Background(), input(t, c))
+			assertExplained(t, got.Findings)
 			if got.Blocking != c.wantBlocking {
 				t.Errorf("blocking = %v, want %v; findings %+v", got.Blocking, c.wantBlocking, got.Findings)
 			}
@@ -147,6 +148,24 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// environmentRules are the findings about the tool's environment, which point at Review with no field (ADR 0050).
+var environmentRules = []string{RuleRenderSkipped, RuleRenderNotRun, RuleLayerFailed, helmrender.RuleDependenciesMissing}
+
+// assertExplained fails t for a finding without a stage, a consequence or a doc, or without a field unless it is about
+// the environment or a template failure no key produced, which names its template instead.
+func assertExplained(t *testing.T, findings []check.Finding) {
+	t.Helper()
+	for _, f := range findings {
+		if f.Stage == "" || f.Consequence == "" || f.Doc == "" {
+			t.Errorf("finding %+v lacks a stage, consequence or doc", f)
+		}
+		templateOnly := f.Rule == helmrender.RuleRenderFailed && f.Template != ""
+		if f.Field == "" && !slices.Contains(environmentRules, f.Rule) && !templateOnly {
+			t.Errorf("finding %+v has no field", f)
+		}
+	}
+}
+
 // TestRenderFailureNamesTemplate pins that an L3 failure carries the template and its line.
 func TestRenderFailureNamesTemplate(t *testing.T) {
 	got := Validate(context.Background(), input(t, gateCase{environment: profile.EnvDevelopment,
@@ -157,6 +176,70 @@ func TestRenderFailureNamesTemplate(t *testing.T) {
 	}
 	if f := got.Findings[i]; !strings.HasSuffix(f.Template, "templates/configmap.yaml") || f.Line == 0 {
 		t.Errorf("finding %+v, want the template and its line", f)
+	}
+}
+
+// TestRenderFailureAttribution pins that an L3 failure naming a values path links the longest prefix of it present in
+// the composed values to whoever wrote it, keeps Helm's raw path, and stays on Review when no key produced the value.
+func TestRenderFailureAttribution(t *testing.T) {
+	const (
+		answer = "domain.base"
+		// rawPath is what the fixture's broken template reads; brokenLeaf the longest prefix a value can set.
+		rawPath    = "broken.leaf.name"
+		brokenLeaf = "broken.leaf"
+		guard      = "brokenPath: true\n"
+		// handLeaf sets broken.leaf on line handLeafLine; handSibling sets broken but not broken.leaf.
+		handLeaf     = guard + "broken:\n  leaf: x\n"
+		handLeafLine = 3
+		handSibling  = guard + "broken:\n  other: 1\n"
+	)
+	b, _ := dscBundle(t)
+	f, ok := b.Foundation(answer)
+	if !ok {
+		t.Fatalf("no foundation %s", answer)
+	}
+	written := func(key string, value any) *render.Leaf {
+		return &render.Leaf{Path: roundtrip.Path{roundtrip.Key("broken"), roundtrip.Key(key)}, Value: value,
+			Provenance: render.Provenance{Foundation: answer, Answers: []string{answer}, Fn: "copy"}}
+	}
+	cases := []struct {
+		name   string
+		values string
+		// answerLeaf is added to the tree, as if the answer wrote it.
+		answerLeaf *render.Leaf
+		stage      model.Stage
+		field      string
+		// pathLine is the line wanted; -1 means any line of the composed file.
+		pathLine int
+	}{
+		{name: "an answer wrote the prefix", values: guard, answerLeaf: written("leaf", "x"), stage: f.Stage,
+			field: check.FieldOf(answer), pathLine: -1},
+		{name: "a hand override wrote the prefix", values: handLeaf, stage: model.StageReview,
+			field: overrides.FieldPrefix + brokenLeaf, pathLine: handLeafLine},
+		{name: "no key produced the value", values: guard, stage: model.StageReview},
+		{name: "a hand-written mapping lacks the segment", values: handSibling, stage: model.StageReview},
+		{name: "an answer-written mapping lacks the segment", values: guard, answerLeaf: written("other", 1),
+			stage: model.StageReview},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := input(t, gateCase{environment: profile.EnvDevelopment, answers: map[string]any{answer: testDomain},
+				values: c.values, chartDir: fixtureChart})
+			if c.answerLeaf != nil {
+				in.Tree.Leaves = append(in.Tree.Leaves, *c.answerLeaf)
+			}
+			got := Validate(context.Background(), in)
+			i := slices.IndexFunc(got.Findings, func(f check.Finding) bool { return f.Rule == helmrender.RuleRenderFailed })
+			if i < 0 {
+				t.Fatalf("no %s finding in %+v", helmrender.RuleRenderFailed, got.Findings)
+			}
+			g := got.Findings[i]
+			lineOK := g.PathLine == c.pathLine || c.pathLine < 0 && g.PathLine > 0
+			if g.Path != rawPath || g.Stage != c.stage || g.Field != c.field || !lineOK || g.Template == "" || g.Line == 0 {
+				t.Errorf("finding %+v, want path %s, stage %s, field %q, path line %d, a template and its line",
+					g, rawPath, c.stage, c.field, c.pathLine)
+			}
+		})
 	}
 }
 

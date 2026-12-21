@@ -1,17 +1,22 @@
 /** Review's validation pane: grouping, links, L3 locations, the gate line, skipped layers and when the gate runs. */
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { EditorView } from '@codemirror/view'
 import { describe, expect, it, vi } from 'vitest'
+import type { FeatureQuestions, Question } from '../api/configuration'
 import type { Finding } from '../api/render'
 import type { ValidationResult } from '../api/validate'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { Environment, TargetType } from '../state/answers'
 import { useStore } from '../state/context'
+import { fieldElementId } from '../state/openQuestions'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { DOMAIN_WARNING, FOUNDATIONS, mockApi, VALIDATION_PASSED } from '../test/api'
+import { DOMAIN_WARNING, FOUNDATIONS, mockApi, pagesOf, VALIDATION_PASSED } from '../test/api'
+import { EDITOR_LABEL } from './expertText'
+import { READ_MORE } from './findingsText'
 import { FOUNDATIONS_HEADING } from './Foundations'
 import { ReviewValidation } from './ReviewValidation'
 import {
@@ -49,6 +54,36 @@ const SCHEMA_WARNING: Finding = { ...SCHEMA_ERROR, severity: 'warning', message:
 const RENDER_WARNING: Finding = { ...DOMAIN_WARNING, rule: 'render', layer: 'render', message: 'template failed', template: RENDER_TEMPLATE, line: RENDER_LINE }
 const RENDER_INFO: Finding = { ...RENDER_WARNING, severity: 'info', message: 'chart version differs', template: undefined, line: undefined }
 
+const CONSEQUENCE = 'Participants cannot reach the connector.'
+const VALUES_PATH = 'keycloak.ingress.hostname'
+const PATH_LINE = 12
+const ATTRIBUTED_SCHEMA: Finding = { ...SCHEMA_ERROR, consequence: CONSEQUENCE, path: VALUES_PATH, pathLine: PATH_LINE }
+const COMPOSED = 'tracing:\n  enabled: true\nkeycloak:\n  replicas: 2\n'
+const REPLICAS_LINE = 4
+const ENABLED_LINE = 2
+const UNATTRIBUTED_SCHEMA: Finding = { ...SCHEMA_ERROR, stage: StageId.Review, field: 'overrides.keycloak.replicas', path: 'keycloak.replicas', pathLine: REPLICAS_LINE }
+const ACME_FIELD = 'infrastructure.certManager.acmeEmail'
+const WHEN_RULE: Finding = { ...DOMAIN_WARNING, rule: 'acme-email-for-prod-issuer', severity: 'error', stage: StageId.Infrastructure, field: ACME_FIELD }
+const ENDPOINT: Question = {
+  answerId: 'obs.tracing.endpoint', id: 'endpoint', label: 'Collector endpoint', help: '', type: 'string', options: [], default: null,
+  minimum: null, required: true, docs: '', renders: [], inheritsFrom: null,
+}
+const TRACING: FeatureQuestions = { feature: 'obs.tracing', title: 'Tracing', summary: 'Tracing.', docs: '', keys: ['tracing'], questions: [ENDPOINT] }
+const QUESTION_RULE: Finding = { ...DOMAIN_WARNING, rule: 'tracing-endpoint', stage: StageId.Configuration, field: `answers.${ENDPOINT.answerId}` }
+const FEATURE_RULE: Finding = { ...DOMAIN_WARNING, rule: 'needs', stage: StageId.Features, field: `features.${TRACING.feature}` }
+const RENDER_UNKEYED: Finding = { ...RENDER_WARNING, stage: StageId.Review, field: '' }
+/** An L3 failure under a hand-written key: Helm names the whole chain, the gate attributes its longest present prefix. */
+const RENDER_HAND: Finding = { ...RENDER_WARNING, stage: StageId.Review, field: 'overrides.tracing.enabled', path: 'tracing.enabled.name', pathLine: ENABLED_LINE }
+
+/** The store of a click-to-field case: the answers that show the field its finding names. */
+const NAVIGABLE: Partial<AppState> = {
+  answers: {
+    ...(ANSWERED.answers as AppState['answers']),
+    features: { [TRACING.feature]: { enabled: true, source: 'preset' } },
+    infrastructure: { certManager: { mode: 'bundled', answers: { type: 'prod' } } },
+  },
+}
+
 function result(findings: Finding[], layers = VALIDATION_PASSED.layers): ValidationResult {
   return { findings, blocking: findings.some((f) => f.severity === 'error'), layers }
 }
@@ -75,6 +110,28 @@ function EditAnswer() {
       {EDIT_ANSWER}
     </button>
   )
+}
+
+/** Review over a gate answering `findings`, with the bundle data every stage a finding links to needs. */
+function renderNavigable(findings: Finding[]) {
+  mockApi(undefined, undefined, undefined, {}, {}, {}, {
+    validateLayers: () => result(findings),
+    questions: () => ({ features: [TRACING] }),
+    pages: (body) => pagesOf(body.profile, [TRACING]),
+    expert: () => ({ text: COMPOSED, sha256: 'c'.repeat(64), owned: [], findings: [UNATTRIBUTED_SCHEMA] }),
+  })
+  return render(
+    <StoreProvider initial={{ ...initialState, entered: true, stage: StageId.Review, visited: [StageId.Review], ...ANSWERED, ...NAVIGABLE }}>
+      <Chrome stages={STAGES} />
+    </StoreProvider>,
+  )
+}
+
+const focused = (field: string) => () => expect(document.getElementById(fieldElementId(field as Parameters<typeof fieldElementId>[0]))).toHaveFocus()
+const expertAt = (line: number) => () => {
+  const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: EDITOR_LABEL }))
+  expect(view?.hasFocus).toBe(true)
+  expect(view && view.state.doc.lineAt(view.state.selection.main.head).number).toBe(line)
 }
 
 const pane = async () => within((await screen.findByRole('heading', { level: 3, name: VALIDATION_HEADING })).closest('.panel') as HTMLElement)
@@ -106,6 +163,39 @@ describe('ReviewValidation', () => {
     const p = await pane()
     await userEvent.click(await p.findByRole('button', { name: link }))
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(FOUNDATIONS_HEADING)
+  })
+
+  it.each<[string, Finding, string, () => void]>([
+    ['an attributed schema finding to its Foundations field', ATTRIBUTED_SCHEMA, 'Go to Base domain', focused('answers.domain.base')],
+    ['a when rule to its Stage 4 field', WHEN_RULE, 'Go to TLS certificates (cert-manager): ACME contact', focused(ACME_FIELD)],
+    ['a feature question to its Configuration page', QUESTION_RULE, 'Go to Tracing: Collector endpoint', focused(QUESTION_RULE.field)],
+    ['a feature finding to its toggle', FEATURE_RULE, 'Go to Tracing', focused(FEATURE_RULE.field)],
+    ['a keyed render finding to its field', RENDER_WARNING, 'Go to Base domain', focused('answers.domain.base')],
+    ['an unattributed schema finding to its line in Expert', UNATTRIBUTED_SCHEMA, 'Open keycloak.replicas in Expert', expertAt(REPLICAS_LINE)],
+    ['a render finding under a hand-written key to its line in Expert', RENDER_HAND, 'Open tracing.enabled in Expert', expertAt(ENABLED_LINE)],
+  ])('takes %s', async (_name, finding, link, landed) => {
+    renderNavigable([finding])
+    const p = await pane()
+    await userEvent.click(await p.findByRole('button', { name: link }))
+    await waitFor(landed)
+  })
+
+  it('leads with the consequence, then the message, the values path with its line and the doc', async () => {
+    fakeGate(result([ATTRIBUTED_SCHEMA]))
+    renderReview()
+    const item = await (await pane()).findByRole('listitem')
+    expect(item).toHaveTextContent(`${CONSEQUENCE}${ATTRIBUTED_SCHEMA.message}${VALUES_PATH} (line ${PATH_LINE})${READ_MORE}`)
+    expect(item.querySelector('strong')?.textContent).toBe(CONSEQUENCE)
+    expect(item.querySelector('code')?.textContent).toBe(`${VALUES_PATH} (line ${PATH_LINE})`)
+    expect(within(item).getByRole('link', { name: READ_MORE })).toBeInTheDocument()
+  })
+
+  it('shows a render finding without a key at its template line, with no link to a field', async () => {
+    fakeGate(result([RENDER_UNKEYED]))
+    renderReview()
+    const item = await (await pane()).findByRole('listitem')
+    expect(item.querySelector('code')?.textContent).toBe(`${RENDER_TEMPLATE}:${RENDER_LINE}`)
+    expect(within(item).queryByRole('button')).not.toBeInTheDocument()
   })
 
   it.each<[string, Finding, string | undefined]>([

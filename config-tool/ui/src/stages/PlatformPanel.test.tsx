@@ -20,6 +20,7 @@ const JAVA_MEMORY_LIMIT: Finding = {
   stage: 'foundations',
   field: `answers.${RESOURCE_PROFILE.id}`,
   message: 'Without a memory limit, the JVM sizes its heap from the node: Keycloak, Scorpio.',
+  consequence: '',
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components',
 }
 

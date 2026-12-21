@@ -44,6 +44,8 @@ const (
 	// FieldTargetNamespace and FieldTargetReleaseName are the Target stage's namespace and release name.
 	FieldTargetNamespace   = "target.namespace"
 	FieldTargetReleaseName = "target.releaseName"
+	// FieldTargetChartVersion is the Target stage's chart version.
+	FieldTargetChartVersion = "target.chartVersion"
 	// AnswerFieldPrefix starts the field id of a foundation answer: answers.<foundation id>.
 	AnswerFieldPrefix = "answers."
 	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; a when, or a when rule's
@@ -52,6 +54,11 @@ const (
 	// InfrastructureFieldPrefix starts the field id of a Stage 4 answer: infrastructure.<dependency> is its mode,
 	// infrastructure.<dependency>.<question> a question (ADR 0036).
 	InfrastructureFieldPrefix = "infrastructure."
+	// OverridesFieldPrefix starts the field id of a composed values path, overrides.<path>: an Expert-editor key.
+	OverridesFieldPrefix = "overrides."
+	// FieldWildcard ends a rule field that is a prefix pattern, such as answers.host.*, for a kind that computes
+	// the field per finding (ADR 0050).
+	FieldWildcard = "*"
 )
 
 // Values a features.<id> field resolves to; a feature the profile does not record is off.
@@ -65,6 +72,8 @@ const (
 	docAnchor = "#"
 	// idSeparator separates the segments of a foundation id.
 	idSeparator = "."
+	// templateAction starts a template action, which a rule's fixed consequence may not hold.
+	templateAction = "{{"
 )
 
 // The keys a distinct rule's message template may use.
@@ -201,10 +210,10 @@ func (s Stage) Rank() int {
 }
 
 // CheckRule is an L2 rule as written in a bundle's rules list. It has exactly one kind: When (a finding on
-// Field while every condition holds), Distinct, DIDWebHost, one of the ownership kinds, or one of the precondition
-// kinds (MemoryLimit, CACoverage, NoProxyCoverage, ValueSet, ComponentUnset, InClusterReference), which need When as
-// their precondition and Field; Distinct, DIDWebHost and the clusterWideOwner kinds name their field in the finding,
-// ReleaseCollision takes Field without When, and Distinct may take When as its precondition.
+// Field while every condition holds), Distinct, DIDWebHost, one of the standalone kinds, ValuePrefix, or one of the
+// precondition kinds (MemoryLimit, CACoverage, NoProxyCoverage, ValueSet, ComponentUnset, InClusterReference), which
+// need When as their precondition. Every rule names Field; a kind that computes the field per finding may declare
+// it as a prefix pattern ending in FieldWildcard, which must cover every field the kind can emit (ADR 0050).
 type CheckRule struct {
 	ID              string               `yaml:"id"`
 	Severity        Severity             `yaml:"severity"`
@@ -239,6 +248,8 @@ type CheckRule struct {
 	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset,
 	// inClusterReference, valuePrefix or standalone rule, where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
+	// Consequence is fixed text saying what breaks while the finding stands; the message says what to change.
+	Consequence string `yaml:"consequence"`
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc string `yaml:"doc"`
 }
@@ -411,6 +422,7 @@ type ruleContext struct {
 	order        []string
 	table        *ResourceTable
 	topLevelKeys []string
+	services     *CompiledServices
 }
 
 // checkCheckRules validates rules against the compiled foundations, the feature catalogue and the resources table.
@@ -438,17 +450,35 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 		return fmt.Errorf("stage %q is unknown", r.Stage)
 	case r.Message == "":
 		return errors.New("message is missing")
+	case r.Consequence == "":
+		return errors.New("consequence is missing")
+	case strings.Contains(r.Consequence, templateAction):
+		return errors.New("consequence is fixed text and holds no template action")
 	}
+	if err := checkRuleKind(r, c); err != nil {
+		return err
+	}
+	if r.Field == "" {
+		return errMissingField
+	}
+	if err := checkFieldPattern(r, c); err != nil {
+		return err
+	}
+	return checkDoc(r.Doc)
+}
+
+// errMissingField refuses a rule that does not say where its finding points.
+var errMissingField = errors.New("field is missing")
+
+// checkRuleKind validates the kind r has and its kind-specific keys.
+func checkRuleKind(r CheckRule, c ruleContext) error {
 	// A precondition kind's when is its precondition, not a kind of its own.
 	pre := r.preconditionKind()
 	if r.ValuePrefix != nil {
-		if pre != "" || r.standaloneKind() != "" || r.Distinct != nil || r.DIDWebHost != nil || r.Field != "" {
-			return errors.New("valuePrefix combines with when only and takes no field; the finding names its path")
+		if pre != "" || r.standaloneKind() != "" || r.Distinct != nil || r.DIDWebHost != nil {
+			return errors.New("valuePrefix combines with when only")
 		}
-		if err := checkValuePrefix(r, c); err != nil {
-			return err
-		}
-		return checkDoc(r.Doc)
+		return checkValuePrefix(r, c)
 	}
 	if own := r.standaloneKind(); own != "" {
 		return checkStandaloneRule(r, own, pre, c.fs)
@@ -471,13 +501,16 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 		return fmt.Errorf("%s combines with when only, not with distinct, didWebHost or another kind", pre)
 	case kinds > 1:
 		return errors.New("a rule has exactly one of when, distinct and didWebHost")
-	case pre != "" && (len(r.When) == 0 || r.Field == ""):
-		return fmt.Errorf("%s needs when, its precondition, and field, where the finding points", pre)
-	case r.Field != "" && (len(r.When) == 0 || r.Distinct != nil):
-		return errors.New("field is for when only: the finding of distinct and didWebHost names its field")
+	case pre != "" && len(r.When) == 0:
+		return fmt.Errorf("%s needs when, its precondition", pre)
 	}
 	var err error
 	switch {
+	case r.ComponentUnset != nil:
+		// The dependency anchors the stage check, so it has to be known first.
+		if err = checkComponentUnset(r, c.deps); err == nil {
+			err = checkWhenRule(r, c.fs, c.features)
+		}
 	case r.Distinct != nil:
 		err = checkDistinct(r, c.fs, c.order, c.features)
 	case r.DIDWebHost != nil:
@@ -495,16 +528,11 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 			err = checkNoProxyCoverage(r, c.fs)
 		case r.ValueSet != nil:
 			err = checkValueSet(r, c.topLevelKeys)
-		case r.ComponentUnset != nil:
-			err = checkComponentUnset(r, c.deps)
 		case r.InClusterReference != nil:
 			err = checkInClusterReference(r, c)
 		}
 	}
-	if err != nil {
-		return err
-	}
-	return checkDoc(r.Doc)
+	return err
 }
 
 // standaloneKinds names each standalone kind r has, in declaration order; empty for one it lacks. A standalone kind
@@ -563,14 +591,10 @@ func checkStandaloneRule(r CheckRule, own, pre string, fs []CompiledFoundation) 
 		return fmt.Errorf("%s: stage %s is not %s", own, r.Stage, stage)
 	case r.Severity != severity:
 		return fmt.Errorf("%s: severity %s is not %s", own, r.Severity, severity)
-	case r.ReleaseCollision != nil && !slices.Contains(releaseCollisionFields, r.Field):
-		return fmt.Errorf("%s: field %q is not one of %s", own, r.Field, strings.Join(releaseCollisionFields, ", "))
 	case r.CredentialType != nil && keys == nil:
 		return fmt.Errorf("%s: case %q is not %s or %s", own, r.CredentialType.Case, CredentialUnknown, CredentialMissing)
 	case r.CredentialType != nil && !isServiceTable(r.Field, fs):
 		return fmt.Errorf("%s: field %q is not %s<a %s answer>", own, r.Field, AnswerFieldPrefix, TypeServiceTable)
-	case r.ReleaseCollision == nil && r.CredentialType == nil && r.Field != "":
-		return fmt.Errorf("%s: field is for releaseCollision and credentialType only; the finding names its field", own)
 	}
 	if err := checkMessage(r, keys); err != nil {
 		return err
@@ -583,7 +607,7 @@ func checkStandaloneRule(r CheckRule, own, pre string, fs []CompiledFoundation) 
 			return err
 		}
 	}
-	return checkDoc(r.Doc)
+	return nil
 }
 
 // isServiceTable reports whether field addresses a serviceTable answer.
@@ -624,13 +648,21 @@ func kindIf(has bool, kind string) string {
 }
 
 func checkWhenRule(r CheckRule, fs []CompiledFoundation, features []Feature) error {
-	stage, err := ruleFieldStage(r.Field, fs, features)
+	// componentUnset declares a pattern over its rows' fields, so its dependency anchors the stage.
+	anchor := r.Field
+	if r.ComponentUnset != nil {
+		anchor = InfrastructureFieldPrefix + r.ComponentUnset.Dependency
+	}
+	if anchor == "" {
+		return errMissingField
+	}
+	stage, err := ruleFieldStage(anchor, fs, features)
 	if err != nil {
 		return fmt.Errorf("field: %w", err)
 	}
 	// The stage labels and links the finding, so it has to be the stage that shows the field.
 	if stage != r.Stage {
-		return fmt.Errorf("stage %s is not %s, the stage of field %s", r.Stage, stage, r.Field)
+		return fmt.Errorf("stage %s is not %s, the stage of field %s", r.Stage, stage, anchor)
 	}
 	for i, w := range r.When {
 		if err := checkWhen(w, fs, features); err != nil {

@@ -1,5 +1,5 @@
 /** The Expert view: outside the journey, it covers the current stage until the next stage jump. */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchExpert, isStale, saveExpert, validateText, type ExpertSave, type ExpertText } from '../api/expert'
 import { refusalOf, replacesLayer } from '../api/overrides'
 import { toProfile } from '../api/profile'
@@ -8,7 +8,7 @@ import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { useStore } from '../state/context'
 import { carriedOverCount } from '../state/report'
 import { refusalText, REPLACE_CANCEL, REPLACE_CONFIRM, REPLACE_TEXT, REPLACE_TITLE } from './advancedText'
-import { findingMessage, keyedMessage, lineMarks, ownedLines, type LineMark } from './expertMarks'
+import { findingMessage, focusedLine, keyedMessage, lineMarks, ownedLines, type LineMark } from './expertMarks'
 import {
   EDITOR_HEADING,
   EDITOR_HINT,
@@ -32,6 +32,8 @@ import {
 import { Overrides } from './Overrides'
 
 const SCHEMA_SEVERITY = 'error'
+/** A line no text has, so the editor clears a focus whose key it cannot place. */
+const NO_LINE = 0
 
 // CodeMirror is most of the bundle and only this view needs it, so it loads in its own chunk on first open.
 const YamlEditor = lazy(() => import('./YamlEditor').then((m) => ({ default: m.YamlEditor })))
@@ -154,6 +156,8 @@ function ExpertEditor() {
     }
   }
 
+  const focusDone = useCallback(() => dispatch({ type: 'expertFocusDone' }), [dispatch])
+
   function reload() {
     setStale(false)
     setLoadError(undefined)
@@ -169,6 +173,8 @@ function ExpertEditor() {
     const lineCount = file.text.split(lineSeparator(file.text)).length
     return { owned: ownedLines(file.owned, lineCount), placed: lineMarks(file.findings, lineCount) }
   }, [file])
+  const focus = state.expertFocus
+  const focusLine = file && focus ? (focusedLine(focus, file.owned, file.findings) ?? NO_LINE) : undefined
   return (
     <div className="panel">
       <h3>{EDITOR_HEADING}</h3>
@@ -192,6 +198,8 @@ function ExpertEditor() {
               marks={validated?.marks ?? placed.marks}
               label={EDITOR_LABEL}
               onChange={(text) => (draft.current = text)}
+              focusLine={focusLine}
+              onFocused={focusDone}
             />
           </Suspense>
           <div className="editor-actions">

@@ -9,10 +9,6 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 )
 
-// overridesFieldPrefix starts the field of a finding on a composed values path; overrides.FieldPrefix, which this
-// package cannot import, is the same (the test keeps them equal).
-const overridesFieldPrefix = "overrides."
-
 // Values returns the findings of b's rules that read the composed values (valuePrefix), sorted as Sort does.
 // coalesced is validate.Coalesced's result, so a chart default counts. It errors when the answers do not resolve.
 func Values(b, cat model.Bundle, p profile.Profile, coalesced any) ([]Finding, error) {
@@ -56,7 +52,9 @@ func valuePrefix(r model.CheckRule, coalesced any) ([]Finding, error) {
 		if err != nil {
 			return nil, fmt.Errorf("rule %s: %w", r.ID, err)
 		}
-		out = append(out, finding(r, overridesFieldPrefix+p.Path, "", msg))
+		f := finding(r, model.OverridesFieldPrefix+p.Path, "", msg)
+		f.Path = p.Path
+		out = append(out, f)
 	}
 	return out, nil
 }

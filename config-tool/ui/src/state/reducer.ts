@@ -12,7 +12,7 @@ import { TIR_ADDRESS_ID, type TirCheck } from './dataspace'
 import { dropMismatched, featureAnswers, reservedRefs, type RolePreset } from './foundations'
 import { declaredInfrastructure, setInfraAnswer, setInfraMode } from './infrastructure'
 import { emptyAnswers, Environment, type Answers, type AnswerValue, type FeatureState, type InfraChoice, type Session, type Target } from './answers'
-import { answerFieldId, answerId, fieldStage, infraField, isAnswerFieldId, isInfraFieldId, type FieldId, type QuestionId } from './openQuestions'
+import { answerFieldId, answerId, fieldStage, infraField, isAnswerFieldId, isInfraFieldId, type FieldId, type FocusId } from './openQuestions'
 import { applyDetection, hiddenDependencies, resetDetected, ScanSlot, ScanStatus, type ScanKey, type ScanState } from './scan'
 import { FIRST_STAGE, StageId } from './stageIds'
 
@@ -29,12 +29,14 @@ export interface AppState {
   loadedFile?: File
   /** The Expert view covers the current stage; any stage jump closes it. */
   expert: boolean
+  /** Where the Expert editor should put its cursor once shown; the editor clears it with `expertFocusDone`. */
+  expertFocus?: ExpertFocus
   /** A root re-read is in flight; kept here so the picker stays disabled when Review remounts. */
   rereading: boolean
   /** Fields marked "ask later", sorted by id as the profile's `open`. */
   open: readonly FieldId[]
   /** A field its stage should focus once shown; the stage clears it with `focusDone`. */
-  focus?: QuestionId
+  focus?: FocusId
   /** Where this configuration was last saved or opened from; ⌘S saves there in place. */
   profilePath?: string
   /** The bundle the profile was built with; the server keeps it while no chart version is answered. */
@@ -78,6 +80,12 @@ export interface AppState {
   overridesRevision: number
 }
 
+/** A key a finding sends the Expert editor to; `line` is its 1-based line in the composed file when known. */
+export interface ExpertFocus {
+  path: string
+  line?: number
+}
+
 /** A release by namespace and name. */
 export interface ReleaseRef {
   namespace: string
@@ -109,9 +117,10 @@ export type Action =
   | { type: 'rootRereadStarted' }
   | { type: 'rootChanged'; report: LoadReport; file: File }
   | { type: 'rootRereadFailed' }
-  | { type: 'openExpert' }
+  | { type: 'openExpert'; focus?: ExpertFocus }
+  | { type: 'expertFocusDone' }
   | { type: 'toggleOpen'; field: FieldId }
-  | { type: 'focusField'; field: QuestionId }
+  | { type: 'focusField'; field: FocusId }
   | { type: 'focusDone' }
   | { type: 'overridesChanged' }
   | { type: 'profileOpened'; path: string; profile: Profile; report?: LoadReport; notes: readonly string[] }
@@ -160,7 +169,7 @@ function visit(visited: readonly StageId[], stage: StageId): readonly StageId[] 
 }
 
 function goTo(state: AppState, stage: StageId): AppState {
-  return { ...state, stage, visited: visit(state.visited, stage), expert: false, chartSwitch: undefined, roleCleared: undefined }
+  return { ...state, stage, visited: visit(state.visited, stage), expert: false, expertFocus: undefined, chartSwitch: undefined, roleCleared: undefined }
 }
 
 function toggle(open: readonly FieldId[], field: FieldId): readonly FieldId[] {
@@ -180,6 +189,7 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     loaded,
     loadedFile,
     expert: false,
+    expertFocus: undefined,
     open: [],
     focus: undefined,
     profilePath: undefined,
@@ -434,7 +444,7 @@ function rootChanged(state: AppState, report: LoadReport, file: File): AppState 
 }
 
 // A question's field sits on its feature's page, so that page is shown.
-function focusField(state: AppState, field: QuestionId): AppState {
+function focusField(state: AppState, field: FocusId): AppState {
   const next = { ...goTo(state, fieldStage(field, state.questions)), focus: field }
   const feature = isAnswerFieldId(field) ? questionFeature(state.questions, answerId(field)) : undefined
   return feature ? { ...next, configurationPage: feature.feature } : next
@@ -538,7 +548,9 @@ export function reducer(state: AppState, action: Action): AppState {
       // The value stays either way: marking makes it provisional, unmarking keeps it.
       return { ...state, open: toggle(state.open, action.field) }
     case 'openExpert':
-      return { ...state, expert: true }
+      return { ...state, expert: true, expertFocus: action.focus }
+    case 'expertFocusDone':
+      return { ...state, expertFocus: undefined }
     case 'setTarget':
       return setTarget(state, action.target)
     case 'setSession':

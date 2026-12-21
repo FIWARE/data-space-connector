@@ -83,7 +83,7 @@ func scanWith(releases []cluster.Finding, deps []string, items ...cluster.Findin
 // warning, after settling p over opts like the callers do.
 func ownershipFindings(t *testing.T, b model.Bundle, p profile.Profile, opts render.Options, env ownership.Env) (errs, warns []string) {
 	t.Helper()
-	findings, err := Evaluate(b, ownership.Settle(b, p, opts.Overrides), opts, env)
+	findings, err := evaluate(t, b, ownership.Settle(b, p, opts.Overrides), opts, env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestClusterWideOwnerMessage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Target: clusterTarget(namespace, release, tc.shared),
 				Infrastructure: map[string]profile.InfraChoice{certManagerDep: {Mode: model.ModeBundled}}}
-			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{Scan: tc.scan})
+			findings, err := evaluate(t, b, p, render.Options{}, ownership.Env{Scan: tc.scan})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -344,7 +344,7 @@ func TestReleaseCollision(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Target: clusterTarget(namespace, release, false)}
 			env := ownership.Env{Scan: scanWith([]cluster.Finding{tc.release}, nil), Reconfigure: tc.reconfigure}
-			findings, err := Evaluate(b, p, render.Options{}, env)
+			findings, err := evaluate(t, b, p, render.Options{}, env)
 			if err != nil {
 				t.Fatal(err)
 			}

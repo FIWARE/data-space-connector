@@ -28,6 +28,7 @@ const SCHEMA_ERROR: Finding = {
   stage: 'review',
   field: `${SCHEMA_FIELD_PREFIX}${SCHEMA_PATH}`,
   message: 'expected integer, but got string',
+  consequence: '',
   doc: '',
 }
 

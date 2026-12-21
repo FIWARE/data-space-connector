@@ -16,7 +16,8 @@ const (
 	resourcesField = "answers.resources.profile"
 	profileAnswer  = "resources.profile"
 	profileCustom  = "custom"
-	memoryPrefix   = "Without a memory limit, the JVM sizes its heap from the node: "
+	memoryPrefix   = "No memory limit is set for "
+	memorySuffix   = ". Choose a resources profile that sets one, or set it yourself."
 	scorpioFeature = "data.scorpio"
 	loadedName     = "values.yaml"
 	// defaultUnlimited are the components a production custom profile leaves unlimited by default, in table order.
@@ -119,7 +120,7 @@ func TestJavaMemoryLimit(t *testing.T) {
 			}
 			p := profileOf(tc.env, answers)
 			p.Features = tc.features
-			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +156,7 @@ func TestJavaMemoryLimitTrustAnchor(t *testing.T) {
 			if tc.resource != "" {
 				answers[profileAnswer] = tc.resource
 			}
-			findings, err := Evaluate(b, profileOf(tc.env, answers), loadedOptionsFor(t, b, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, profileOf(tc.env, answers), loadedOptionsFor(t, b, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +179,7 @@ func assertMemoryFinding(t *testing.T, findings []Finding, want string) {
 		t.Fatalf("findings = %+v, want exactly one", got)
 	}
 	f := got[0]
-	if msg := memoryPrefix + want + "."; f.Message != msg {
+	if msg := memoryPrefix + want + memorySuffix; f.Message != msg {
 		t.Errorf("message = %q, want %q", f.Message, msg)
 	}
 	if f.Field != resourcesField || f.Severity != model.SeverityWarning || Blocking(got) {

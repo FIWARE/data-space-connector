@@ -12,7 +12,6 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
-	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 )
 
 const (
@@ -21,6 +20,10 @@ const (
 	testNamespace  = "ns"
 	failLine       = 8
 	parseLine      = 4
+	// brokenLine is the guarded `name:` line reading .Values.broken.leaf.name.
+	brokenLine = 11
+	// brokenPath is the values path that line reads, as Helm names it.
+	brokenPath = "broken.leaf.name"
 	// basicChart is the fixture whose templates fail on demand; it carries the DSC chart's name so the gate, server
 	// and CLI tests can render it for the DSC bundle.
 	basicChart = "data-space-connector"
@@ -32,8 +35,12 @@ type want struct {
 	severity model.Severity
 	layer    model.Layer
 	field    string
+	// stage is the finding's stage; empty means Review.
+	stage    model.Stage
 	template string
 	line     int
+	// path is the values path a render failure names; empty when it names none.
+	path     string
 	contains string
 }
 
@@ -52,6 +59,16 @@ func TestRender(t *testing.T) {
 		{name: "template parse error", chart: "parseerror",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
 				template: "parseerror/templates/configmap.yaml", line: parseLine}}},
+		// Evaluating a field on a scalar is a type error; Helm names the whole chain it read.
+		{name: "field of a scalar names template, line and values path", chart: basicChart,
+			values: "brokenPath: true\nbroken: {leaf: x}",
+			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
+				template: basicChart + "/templates/configmap.yaml", line: brokenLine, path: brokenPath,
+				contains: "can't evaluate field name"}}},
+		{name: "unset values path names template, line and values path", chart: basicChart, values: "brokenPath: true",
+			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
+				template: basicChart + "/templates/configmap.yaml", line: brokenLine, path: brokenPath,
+				contains: "nil pointer"}}},
 		{name: "malformed manifest has a template but no line", chart: basicChart, values: "malformed: true",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
 				template: basicChart + "/templates/malformed.yaml"}}},
@@ -60,7 +77,7 @@ func TestRender(t *testing.T) {
 				contains: "helm dependency build"}}},
 		{name: "chart version differs from the bundle", chart: basicChart, version: "9.9.9", values: "replicas: 2",
 			want: []want{{rule: RuleChartVersion, severity: model.SeverityWarning, layer: model.LayerRender,
-				contains: "9.9.9"}}},
+				field: model.FieldTargetChartVersion, stage: model.StageTarget, contains: "9.9.9"}}},
 		// The umbrella's own schema is L1's: only the template failure comes back.
 		{name: "umbrella schema is not checked", chart: basicChart, values: "replicas: x\nfail: true",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
@@ -116,8 +133,11 @@ func TestRender(t *testing.T) {
 
 func assertFinding(t *testing.T, f check.Finding, w want) {
 	t.Helper()
+	if w.stage == "" {
+		w.stage = model.StageReview
+	}
 	if f.Rule != w.rule || f.Severity != w.severity || f.Layer != w.layer || f.Field != w.field ||
-		f.Template != w.template || f.Line != w.line || f.Stage != model.StageReview {
+		f.Template != w.template || f.Line != w.line || f.Path != w.path || f.Stage != w.stage {
 		t.Errorf("finding %+v, want %+v", f, w)
 	}
 	if !strings.Contains(f.Message, w.contains) {
@@ -231,26 +251,41 @@ func TestLocate(t *testing.T) {
 
 func TestLocations(t *testing.T) {
 	cases := []struct {
-		msg, template string
-		line          int
+		msg  string
+		want location
 	}{
-		{"execution error at (c/templates/a.yaml:8:6): boom", "c/templates/a.yaml", 8},
-		{"parse error at (c/templates/a.yaml:4): unexpected", "c/templates/a.yaml", 4},
-		{"template: c/charts/s/templates/a.yaml:12:3: executing \"x\" at <.a.b>: nil pointer", "c/charts/s/templates/a.yaml", 12},
-		{"YAML parse error on c/templates/a.yaml: error converting YAML", "c/templates/a.yaml", 0},
-		{"something else", "", 0},
+		{"execution error at (c/templates/a.yaml:8:6): boom", location{template: "c/templates/a.yaml", line: 8}},
+		{"parse error at (c/templates/a.yaml:4): unexpected", location{template: "c/templates/a.yaml", line: 4}},
+		{"template: c/charts/s/templates/a.yaml:12:3: executing \"x\" at <.a.b>: nil pointer",
+			location{template: "c/charts/s/templates/a.yaml", line: 12}},
+		{"template: c/charts/s/templates/a.yaml:12:3: executing \"x\" at <.Values.a.b>: nil pointer",
+			location{template: "c/charts/s/templates/a.yaml", line: 12, path: "s.a.b"}},
+		{"c/templates/a.yaml:11:18\n  executing \"c/templates/a.yaml\" at <.Values.a.b>:\n    nil pointer",
+			location{template: "c/templates/a.yaml", line: 11, path: "a.b"}},
+		{"c/charts/s/charts/n/templates/a.yaml:2:1\n  executing \"x\" at <quote $.Values.a_1.b>:\n    boom",
+			location{template: "c/charts/s/charts/n/templates/a.yaml", line: 2, path: "s.n.a_1.b"}},
+		// An include's frame comes first; the innermost frame reading .Values names the path, and the rendered
+		// template's chart owns it, since the helper reads its caller's context, not the defining chart's.
+		{"c/templates/a.yaml:3:4\n  executing \"c/templates/a.yaml\" at <include \"h\" .>:\n    error calling include\n" +
+			"c/charts/s/templates/_h.tpl:5:6\n  executing \"h\" at <.Values.x.y>:\n    nil pointer",
+			location{template: "c/templates/a.yaml", line: 3, path: "x.y"}},
+		// A subchart's template calling its library chart's helper reads the subchart's values.
+		{"c/charts/s/templates/a.yaml:3:4\n  executing \"c/charts/s/templates/a.yaml\" at <include \"common.h\" .>:\n" +
+			"    error calling include\n" +
+			"c/charts/s/charts/common/templates/_h.tpl:2:10\n  executing \"common.h\" at <.Values.x>:\n    nil pointer",
+			location{template: "c/charts/s/templates/a.yaml", line: 3, path: "s.x"}},
+		// The same in text/template's plain form, where the include wraps the helper's error.
+		{"template: c/charts/s/templates/a.yaml:3:4: executing \"c/charts/s/templates/a.yaml\" at <include \"common.h\" .>: " +
+			"error calling include: template: c/charts/s/charts/common/templates/_h.tpl:2:10: executing \"common.h\" " +
+			"at <.Values.x>: nil pointer", location{template: "c/charts/s/templates/a.yaml", line: 3, path: "s.x"}},
+		{"YAML parse error on c/templates/a.yaml: error converting YAML", location{template: "c/templates/a.yaml"}},
+		{"something else", location{}},
 	}
 	for _, c := range cases {
 		t.Run(c.msg, func(t *testing.T) {
-			if tpl, line := locate(c.msg); tpl != c.template || line != c.line {
-				t.Fatalf("locate = %q, %d; want %q, %d", tpl, line, c.template, c.line)
+			if got := locate(c.msg); got != c.want {
+				t.Fatalf("locate = %+v; want %+v", got, c.want)
 			}
 		})
-	}
-}
-
-func TestFieldPrefixMatchesOverrides(t *testing.T) {
-	if FieldPrefix != overrides.FieldPrefix {
-		t.Fatalf("FieldPrefix %q, overrides.FieldPrefix %q", FieldPrefix, overrides.FieldPrefix)
 	}
 }

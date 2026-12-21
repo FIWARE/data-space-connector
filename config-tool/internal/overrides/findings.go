@@ -17,19 +17,14 @@ const (
 	// RuleSchema is the rule id of a schema finding.
 	RuleSchema = "schema"
 	// FieldPrefix starts the field of a schema finding; the values path follows.
-	FieldPrefix = "overrides."
-	// lineSuffix names the composed file's line of a violation.
-	lineSuffix = " (line %d)"
-	// keyPrefix keeps the values path in the message of a finding whose field names an answer instead.
-	keyPrefix = "%s: "
+	FieldPrefix = model.OverridesFieldPrefix
 	// otherBundleNote says why a schema error only warns (ADR 0047, Decision 7).
 	otherBundleNote = "; validated against chart %s (bundle %s); this file names bundle %s"
 )
 
 // Findings turns schema errors into findings. They block unless the loaded file names another bundle than the one it
-// was loaded with, as then this chart's schema is not the file's own; rep is nil without a loaded file. An error below
-// keys that one answer of b alone wrote (render.Tree.Owner) points at that answer and its stage, with the values path
-// leading its message; any other points at Review.
+// was loaded with, as then this chart's schema is not the file's own; rep is nil without a loaded file. Each points
+// where Attribute says, carries its values path as Path and its consequence and doc (check.Explain).
 func Findings(res validate.Result, rep *load.Report, tree render.Tree, b model.Bundle) []check.Finding {
 	severity, note := model.SeverityError, ""
 	if rep != nil && rep.HeaderChartVersion != "" && rep.HeaderChartVersion != rep.ChartVersion {
@@ -38,33 +33,42 @@ func Findings(res validate.Result, rep *load.Report, tree render.Tree, b model.B
 	}
 	out := make([]check.Finding, 0, len(res.Errors))
 	for _, e := range res.Errors {
-		msg := e.Message
-		if e.Line > 0 {
-			msg += fmt.Sprintf(lineSuffix, e.Line)
-		}
-		stage, field, attributed := origin(e.Path, tree, b)
-		if attributed {
-			msg = fmt.Sprintf(keyPrefix, e.Path) + msg
-		}
-		out = append(out, check.Finding{
-			Rule: RuleSchema, Severity: severity, Layer: model.LayerSchema, Stage: stage, Field: field, Message: msg + note,
-			Line: e.Line,
-		})
+		stage, field := attribute(e.Path, tree, b)
+		out = append(out, check.Explain(check.Finding{
+			Rule: RuleSchema, Severity: severity, Layer: model.LayerSchema, Stage: stage, Field: field,
+			Message: e.Message + note, Line: e.Line, Path: e.Path, PathLine: e.Line,
+		}))
 	}
 	return out
 }
 
-// origin is the stage and field of the answer that alone wrote the values at path and true, else Review, the override
-// and false.
-func origin(path string, tree render.Tree, b model.Bundle) (model.Stage, string, bool) {
+// Attribute is the stage and field a finding about the values path belongs to, and the path's line in c (0 when c
+// lacks it): the answer that alone wrote the values there (render.Tree.Owner), else the override on Review.
+func Attribute(path string, tree render.Tree, b model.Bundle, c Composed) (model.Stage, string, int) {
+	stage, field := attribute(path, tree, b)
+	return stage, field, c.PathLine(path)
+}
+
+// attribute is Attribute without the line.
+func attribute(path string, tree render.Tree, b model.Bundle) (model.Stage, string) {
 	if p, err := roundtrip.ParsePath(path); err == nil {
 		if id, ok := tree.Owner(p); ok {
 			if f, ok := b.Foundation(id); ok {
-				return f.Stage, check.FieldOf(id), true
+				return f.Stage, check.FieldOf(id)
 			}
 		}
 	}
-	return model.StageReview, FieldPrefix + path, false
+	return model.StageReview, FieldPrefix + path
+}
+
+// Locate fills PathLine from c for every finding with a Path and none; a path c lacks keeps 0.
+func Locate(findings []check.Finding, c Composed) []check.Finding {
+	for i, f := range findings {
+		if f.Path != "" && f.PathLine == 0 {
+			findings[i].PathLine = c.PathLine(f.Path)
+		}
+	}
+	return findings
 }
 
 // Check composes tree over l and turns the schema errors of the result into findings, as the render response and

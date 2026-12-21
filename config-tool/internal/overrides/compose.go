@@ -24,6 +24,35 @@ type Composed struct {
 	Created []roundtrip.Path
 	// merged is what was merged, wrapped under the root; Replace re-composes from it.
 	merged map[string]any
+	// doc is Bytes parsed and root the layer's values root, so a values path finds its line (PathLine).
+	doc  *roundtrip.Document
+	root roundtrip.Path
+}
+
+// PathLine is the key line in Bytes of the values path (relative to the root); 0 when the file lacks it or the path
+// does not parse.
+func (c Composed) PathLine(path string) int {
+	p, err := roundtrip.ParsePath(path)
+	if err != nil || c.doc == nil {
+		return 0
+	}
+	return c.doc.KeyLine(append(slices.Clip(c.root), p...))
+}
+
+// Mapping reports whether the values path (relative to the root) holds a mapping in Bytes; false when it is absent.
+func (c Composed) Mapping(path string) bool {
+	p, err := roundtrip.ParsePath(path)
+	if err != nil || c.doc == nil {
+		return false
+	}
+	n, err := c.doc.Lookup(append(slices.Clip(c.root), p...))
+	if err != nil {
+		return false
+	}
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n.Kind == yaml.MappingNode
 }
 
 // RenderedUnit is one value the render wrote: a scalar, a whole list, or a whole mapping written over an alias, a
@@ -68,7 +97,7 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 	for i := range w.units {
 		w.units[i].Line = cd.KeyLine(w.units[i].Path)
 	}
-	return Composed{Bytes: out, Rendered: w.units, Created: w.created, merged: merged}, nil
+	return Composed{Bytes: out, Rendered: w.units, Created: w.created, merged: merged, doc: cd, root: l.root}, nil
 }
 
 // unpinned is tree without its pinned leaves.

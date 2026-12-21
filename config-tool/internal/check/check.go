@@ -21,13 +21,20 @@ type Finding struct {
 	Stage    model.Stage    `json:"stage"`
 	Field    string         `json:"field"`
 	Message  string         `json:"message"`
-	Doc      string         `json:"doc"`
+	// Consequence says what breaks while the finding stands; fixed text from the rule (ADR 0050).
+	Consequence string `json:"consequence"`
+	Doc         string `json:"doc"`
 	// Related is the other field a distinct, didWebHost, needs or featureConsistency finding concerns; empty for a when rule.
 	Related string `json:"related,omitempty"`
-	// Line is the composed file's line of a schema finding (overrides.Findings); 0 when it has none.
+	// Line is the composed file's line of a schema finding (overrides.Findings), the template's line of a render
+	// finding; 0 when it has none.
 	Line int `json:"line,omitempty"`
 	// Template is the chart template a render finding points at; empty for the other layers.
 	Template string `json:"template,omitempty"`
+	// Path is the raw values path the finding concerns, shown as its detail; empty when it names none.
+	Path string `json:"path,omitempty"`
+	// PathLine is Path's key line in the composed file (overrides.Locate); 0 when the file lacks it.
+	PathLine int `json:"pathLine,omitempty"`
 }
 
 const (
@@ -154,7 +161,8 @@ func Blocking(findings []Finding) bool {
 
 func finding(r model.CheckRule, field, related, message string) Finding {
 	return Finding{
-		Rule: r.ID, Severity: r.Severity, Layer: model.LayerRules, Stage: r.Stage, Field: field, Related: related, Message: message, Doc: r.Doc,
+		Rule: r.ID, Severity: r.Severity, Layer: model.LayerRules, Stage: r.Stage, Field: field, Related: related, Message: message,
+		Consequence: r.Consequence, Doc: r.Doc,
 	}
 }
 
@@ -296,10 +304,7 @@ func label(b model.Bundle, id string) string {
 
 // FieldOf is the open-field id of answer id: its infrastructure field for a synthetic answer, else answers.<id>.
 func FieldOf(id string) string {
-	if field, ok := model.InfraAnswerField(id); ok {
-		return field
-	}
-	return model.AnswerFieldPrefix + id
+	return model.AnswerField(id)
 }
 
 // given reports whether p answers id itself, rather than id deriving from a default.

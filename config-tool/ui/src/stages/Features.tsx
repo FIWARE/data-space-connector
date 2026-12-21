@@ -6,7 +6,7 @@ import { toProfile, type FeatureState, type Profile } from '../api/profile'
 import { recommends, type Feature, type FeatureChange, type Role as RoleDef } from '../api/roles'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { currentPages, needsConfiguration } from '../state/configuration'
-import { pageOpenCount } from '../state/openQuestions'
+import { featureFieldId, fieldElementId, fieldStage, pageOpenCount } from '../state/openQuestions'
 import { repositoryDocUrl } from '../links'
 import { useStore } from '../state/context'
 import { deliberateLabel } from '../state/deliberate'
@@ -205,6 +205,7 @@ function FeatureRow({
       <label className="mode">
         <input
           type="checkbox"
+          id={fieldElementId(featureFieldId(feature.id))}
           checked={choice.enabled}
           disabled={choice.excludedBy !== undefined}
           onChange={onToggle}
@@ -375,6 +376,16 @@ function FeatureList({ roleId }: { roleId: string }) {
       (err: Error) => mounted.current && setLoadError(err.message),
     )
   }, [])
+
+  // A finding's link may arrive before the choices, so the toggle is focused once it exists.
+  useEffect(() => {
+    if (!state.focus || fieldStage(state.focus, state.questions) !== StageId.Features) return
+    const input = document.getElementById(fieldElementId(state.focus))
+    if (!input) return
+    input.scrollIntoView({ block: 'center' })
+    input.focus({ preventScroll: true })
+    dispatch({ type: 'focusDone' })
+  }, [state.focus, state.questions, choices, catalogue, dispatch])
 
   // A preview that needs consent, or any toggle `ask` marks, changes nothing until the dialog confirms and re-sends it.
   const send = (feature: Feature, toggle: FeatureToggle, ask = false) => {

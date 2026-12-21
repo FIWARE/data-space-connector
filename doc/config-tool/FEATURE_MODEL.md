@@ -459,7 +459,7 @@ Four layers, each a separate pass so a failure says which one failed. L1 to L3 a
 `internal/gate` runs them independently, and every finding carries its `layer` (`schema`, `rules`, `render`; `cluster`
 is reserved for L4), so one failing layer never hides another's findings. Only error findings block `generate`
 ([ADR 0049](../adr/0049-config-tool-layered-validation.md)). Review runs the gate when it opens and on demand
-(`POST /api/validate/layers`). On the command line, `dsc-config generate -p` runs all three, and
+(`POST /api/validate/layers`). On the command line, `dsc-config generate -p` and `dsc-config validate -p` run all three, and
 `dsc-config validate -f` runs L1 and L3 on an existing values file, because L2 needs a profile.
 
 **L1 — schema.** [`values.schema.json`](../../charts/data-space-connector/values.schema.json)
@@ -467,8 +467,8 @@ is reserved for L4), so one failing layer never hides another's findings. Only e
 already refuses a key that is not in `values.yaml`, so this is the same gate CI applies. The tool validates the
 composed values coalesced over `values.yaml`, against the copy embedded with the bundle; for a file whose header names
 another bundle the findings are warnings ([ADR 0047 §7](../adr/0047-config-tool-overrides.md#7-a-schema-per-bundle-validated-coalesced)).
-A schema finding names the stage and field of the answer that wrote the key, and a `subchart-schema` pass validates
-each enabled subchart's values against that subchart's own schema, which the umbrella render skips.
+A schema finding is attributed (*What a finding says*, below) to the answer that wrote the key, and a `subchart-schema` pass
+validates each enabled subchart's values against that subchart's own schema, which the umbrella render skips.
 
 **L2 — cross-field rules**, the tool's own. The current ones, each from a documented failure:
 
@@ -494,13 +494,21 @@ each enabled subchart's values against that subchart's own schema, which the umb
 The L2 rules live in the bundle's `rules:` list (`model/<version>/bundle.yaml`), not in a separate
 `rules.yaml`: each is a warning or an error on one open field, raised while all of its `field equals value`
 conditions hold over the resolved answers. Only errors block `generate`
-([ADR 0031](../adr/0031-config-tool-l2-rules.md)).
+([ADR 0031](../adr/0031-config-tool-l2-rules.md)). The model load refuses a rule that lacks any of these keys
+([ADR 0050](../adr/0050-config-tool-actionable-findings.md)):
+
+| Key | Holds |
+|---|---|
+| `stage` | The stage the finding opens. For a `field` pattern it is checked against what the kind names: the dependency's stage for `componentUnset`, `needs` and `clusterWideOwner*`, Target for `releaseCollision`, Features for `featureConsistency`, Review for `valuePrefix`, the matched foundations' stage for `distinct`, `didWebHost` and `serviceReference` |
+| `field` | The field the finding points at. A kind that computes the field per finding declares the family as a prefix pattern ending in `*` (`answers.host.*`, `infrastructure.postgres.host.*`, `target.*`, `infrastructure.*`, `features.*`, `overrides.*`), and the loader refuses a pattern that cannot cover every field the kind can emit. A finding always carries an exact field, never a pattern |
+| `message` | What is wrong and what to change; kinds that template it keep doing so |
+| `consequence` | Fixed text, no template action: what breaks while the finding stands. It never restates the guide |
+| `doc` | The repo-relative guide that explains the fix; a `#anchor` in it must be a heading of that file |
 
 The secret-specific rules are listed in full in
 [Secret handling](SECRETS.md#validation).
 
-Errors block generation; warnings do not. Every message names the stage and field it came
-from and links back to it.
+Errors block generation; warnings do not.
 
 **L3 — render** (shipped, core package `internal/helmrender`). `helm template` through the Helm v4 SDK, client-only
 (`action.DryRunClient`): no `helm` binary, no cluster, no download. Catches what no rule anticipated, and each finding
@@ -508,7 +516,29 @@ names the `template` and `line` that failed. The chart is the one passed with `-
 `charts/<bundle chart>` found by walking up from the working directory; without either, L3 is skipped with an `info`
 finding. A chart whose version is not the bundle's adds the warning `render-chart-version`: the checkout is usually ahead
 of the bundle, so the authoritative run is against the pinned chart, which CI pulls and renders every role preset
-against. A subchart that is not built is a warning too, never a fetch.
+against. A subchart that is not built is a warning too, never a fetch. When the failing action reads `.Values`, the
+finding's `path` is that values path, and it is attributed (*What a finding says*, below) through the longest prefix of it
+present in the composed values.
+
+**What a finding says.** Every finding, whatever its layer, names its stage and field, a consequence and a doc, so a
+click on it in Review opens the field ([ADR 0050](../adr/0050-config-tool-actionable-findings.md)).
+
+- A rule finding takes them from its rule. A finding no rule raises (L1 `schema`, the L3 `render-*` and
+  `subchart-schema` findings, the gate's own) takes its consequence and doc from one table in the tool,
+  `internal/check/explain.go`, so the CLI and the UI print the same text.
+- A values path is attributed in one way for L1 and L3. When one answer alone wrote the key (`render.Tree.Owner`), the
+  field is `answers.<id>` or the infrastructure field, on that answer's stage. Anything else gives `overrides.<path>`,
+  a key the Expert editor opens on Review.
+- For L3, the path Helm names includes the segment that failed, so the longest prefix present in the composed values
+  is attributed instead. When no prefix exists, the value is a chart default no key produced, and the finding stays on
+  Review with its template and line.
+- The raw values path stays on the finding as a detail (`path`), with its line in the composed file (`pathLine`). It is
+  no longer part of the message.
+- A `features.<id>` field opens the Stage 5 toggle, and a feature question's `answers.<feature>.<q>` opens its Stage 6
+  page.
+- One exception: findings about the tool's environment rather than the configuration (`render-skipped`,
+  `render-not-run`, `layer-failed`, `render-dependencies-missing`) point at Review with no field. `render-chart-version`
+  points at `target.chartVersion`.
 
 **L4 — cluster preflight** (iteration 2). Storage class exists, ingress class exists, CRDs
 present, hostnames resolve from inside the cluster, the referenced Secrets exist, enough

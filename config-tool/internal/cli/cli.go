@@ -35,13 +35,15 @@ import (
 const (
 	binaryName = "dsc-config"
 	// stdoutPath as --output writes the values to standard output.
-	stdoutPath    = "-"
-	flagProfile   = "profile"
-	flagOutput    = "output"
-	flagNoBrowser = "no-browser"
-	flagTrial     = "trial"
-	flagOutputDir = "output-dir"
-	flagChartDir  = "chart-dir"
+	stdoutPath = "-"
+	// pathLineSuffix names a finding's line in the composed file.
+	pathLineSuffix = " (line %d)"
+	flagProfile    = "profile"
+	flagOutput     = "output"
+	flagNoBrowser  = "no-browser"
+	flagTrial      = "trial"
+	flagOutputDir  = "output-dir"
+	flagChartDir   = "chart-dir"
 	// quickStartURL is the Quick Start guide that installs the trial releases.
 	quickStartURL = "https://github.com/FIWARE/data-space-connector/blob/main/doc/deployment-integration/local-deployment/LOCAL.MD"
 	warningPrefix = "warning: "
@@ -192,41 +194,122 @@ func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, []mo
 // renderProfile runs the gate (ADR 0049) over the profile at path, so bundle and profile errors surface before
 // anything is written. Every finding goes to stderr; an error of any layer fails, a warning never does.
 func renderProfile(ctx context.Context, stderr io.Writer, path string, models fs.FS, chartDir func(string) string) error {
-	in, err := prepare(stderr, path, models)
+	in, res, err := gateProfile(ctx, stderr, path, models, chartDir)
 	if err != nil {
 		return err
 	}
-	in.ChartDir = chartDir(in.Bundle.Chart)
-	res := gate.Validate(ctx, in)
-	for _, f := range res.Findings {
-		fmt.Fprintln(stderr, findingLine(f))
-	}
+	printFindings(stderr, in, res)
 	if res.Blocking {
 		return fmt.Errorf("%s: %w", path, errBlockingFindings)
 	}
 	return nil
 }
 
-// findingLine is a finding as generate prints it: severity, layer (with template:line for L3), stage, field, message
-// and doc; empty parts are left out.
-func findingLine(f check.Finding) string {
-	where := string(f.Layer)
-	if f.Template != "" {
-		where += " " + f.Template
-		// A YAML parse error names the template but has no line.
-		if f.Line > 0 {
-			where += fmt.Sprintf(":%d", f.Line)
+// gateProfile runs every layer of the gate over the profile at path; prepare's warnings go to stderr.
+func gateProfile(ctx context.Context, stderr io.Writer, path string, models fs.FS, chartDir func(string) string) (gate.Input, gate.Result, error) {
+	in, err := prepare(stderr, path, models)
+	if err != nil {
+		return gate.Input{}, gate.Result{}, err
+	}
+	in.ChartDir = chartDir(in.Bundle.Chart)
+	return in, gate.Validate(ctx, in), nil
+}
+
+// printFindings writes one printFinding block per finding of r, labelling fields from in's bundle and catalogue.
+func printFindings(w io.Writer, in gate.Input, r gate.Result) {
+	for _, f := range r.Findings {
+		printFinding(w, in.Bundle, in.Options.Catalogue, f)
+	}
+}
+
+// Parts of a printed finding (README § Printed findings): a heading, then one indented line per non-empty part.
+const (
+	// severityWidth pads the severity to the longest one, so the layers line up.
+	severityWidth  = len(model.SeverityWarning)
+	stagePrefix    = "Stage %d %s"
+	fieldSeparator = " › "
+	detailIndent   = "  "
+	consequenceTag = "Consequence: "
+	keyTag         = "Key: "
+	templateTag    = "Template: "
+	docTag         = "Read more: "
+	// templateLineSuffix appends a render finding's template line.
+	templateLineSuffix = ":%d"
+)
+
+// printFinding writes f as generate and validate print it: severity, layer, stage and field, then the message,
+// consequence, values key, template and doc, each on its own indented line and left out when empty.
+// The field is labelled from b's foundations and dependencies or cat's features, else shown as its id.
+func printFinding(w io.Writer, b, cat model.Bundle, f check.Finding) {
+	head := fmt.Sprintf("%-*s [%s] "+stagePrefix, severityWidth, f.Severity, f.Layer, f.Stage.Rank()+firstStageNumber, stageLabel(f.Stage))
+	if f.Field != "" {
+		head += fieldSeparator + fieldName(b, cat, f.Field)
+	}
+	fmt.Fprintln(w, head)
+	detail := func(tag, text string) {
+		if text != "" {
+			fmt.Fprintln(w, detailIndent+tag+strings.ReplaceAll(text, "\n", "\n"+detailIndent))
 		}
 	}
-	line := fmt.Sprintf("%s [%s]: Stage %d %s, ", f.Severity, where, f.Stage.Rank()+firstStageNumber, stageLabel(f.Stage))
-	if f.Field != "" {
-		line += f.Field + ": "
+	detail("", f.Message)
+	detail(consequenceTag, f.Consequence)
+	if f.Path != "" {
+		key := f.Path
+		if f.PathLine > 0 {
+			key += fmt.Sprintf(pathLineSuffix, f.PathLine)
+		}
+		detail(keyTag, key)
 	}
-	line += f.Message
-	if f.Doc != "" {
-		line += " (" + f.Doc + ")"
+	if f.Template != "" {
+		tpl := f.Template
+		// A YAML parse error names the template but has no line.
+		if f.Line > 0 {
+			tpl += fmt.Sprintf(templateLineSuffix, f.Line)
+		}
+		detail(templateTag, tpl)
 	}
-	return line
+	detail(docTag, f.Doc)
+}
+
+// fieldName is "<label> (<field>)" when b or cat labels field, else field itself.
+func fieldName(b, cat model.Bundle, field string) string {
+	if label := fieldLabel(b, cat, field); label != "" {
+		return label + " (" + field + ")"
+	}
+	return field
+}
+
+// targetOnlyFieldLabels label the Target fields that are no answer id (AnswerLabel knows target.release, not
+// target.releaseName), worded as ui/src/stages/Target.tsx shows them.
+var targetOnlyFieldLabels = map[string]string{
+	model.FieldTargetReleaseName:  "Release name",
+	model.FieldTargetChartVersion: "Chart version",
+}
+
+// fieldLabel is the wizard's label of field: a foundation's label (Target fields and synthetic Stage 4 answers
+// included), a dependency's title for its mode, or a feature's title; "" when none names it.
+func fieldLabel(b, cat model.Bundle, field string) string {
+	id, ok := strings.CutPrefix(field, model.AnswerFieldPrefix)
+	if !ok {
+		id, ok = b.InfraFieldAnswer(field)
+	}
+	if !ok {
+		id = field
+	}
+	if label, _, ok := b.AnswerLabel(id); ok {
+		return label
+	}
+	if label, ok := targetOnlyFieldLabels[field]; ok {
+		return label
+	}
+	if id, ok := strings.CutPrefix(field, model.FeatureFieldPrefix); ok {
+		for _, features := range [][]model.Feature{b.Features, cat.Features} {
+			if i := slices.IndexFunc(features, func(f model.Feature) bool { return f.ID == id }); i >= 0 {
+				return features[i].Title
+			}
+		}
+	}
+	return ""
 }
 
 // rendering is what the CLI computes for a profile; POST /api/render computes the same for the same profile and file.
@@ -308,7 +391,7 @@ func compose(in gate.Input) ([]byte, []check.Finding, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return composed.Bytes, append(findings, valueFindings...), nil
+	return composed.Bytes, overrides.Locate(append(findings, valueFindings...), composed), nil
 }
 
 // loadSource loads the values file the profile at path references, resolved against its directory; nil without

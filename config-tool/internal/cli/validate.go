@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -30,39 +29,66 @@ const (
 )
 
 var (
-	// errBlockingValues fails validate on an error finding; warnings and info never do.
-	errBlockingValues = errors.New("error findings in the values file")
+	// errBlockingValidate fails validate on an error finding; warnings and info never do.
+	errBlockingValidate = errors.New("error findings")
 	// errUnknownChart and errUnknownChartVersion are usage errors: the flag names no shipped bundle.
 	errUnknownChart        = errors.New("usage: --" + flagChart + " names no shipped bundle")
 	errUnknownChartVersion = errors.New("usage: --" + flagChartVersion + " names no shipped bundle")
 )
 
 func newValidateCommand(chartDir *string) *cobra.Command {
-	var file, chart, chartVersion string
+	var file, profilePath, chart, chartVersion string
 	cmd := &cobra.Command{
 		Use:   "validate",
-		Short: "Check a values.yaml against the chart's schema (L1) and its templates (L3), without a profile",
-		Long: "validate checks a values.yaml against the schema of the chart it is for and renders the chart's\n" +
-			"templates with it. The rules (L2) need a profile, so only generate runs them.\n" +
+		Short: "Check a profile (schema, rules and templates) or a values.yaml (schema and templates)",
+		Long: "validate checks a profile, or a values.yaml, and prints every finding with its stage, field,\n" +
+			"consequence and the guide to read.\n" +
+			"With -p it runs all three layers over the profile as generate does: the chart's schema (L1),\n" +
+			"the rules (L2) and the chart's templates (L3). With -f it checks the values file against the\n" +
+			"schema of the chart it is for and renders the templates with it; the rules need a profile.\n" +
 			"It exits non-zero when any finding is an error.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			blocking, err := validateFile(cmd, file, chart, chartVersion, bundles.FS, chartFinder(*chartDir))
+			path, run := file, func() (bool, error) {
+				return validateFile(cmd, file, chart, chartVersion, bundles.FS, chartFinder(*chartDir))
+			}
+			if profilePath != "" {
+				path, run = profilePath, func() (bool, error) {
+					return validateProfile(cmd, profilePath, bundles.FS, chartFinder(*chartDir))
+				}
+			}
+			blocking, err := run()
 			if err != nil {
 				return fmt.Errorf("validate: %w", err)
 			}
 			if blocking {
-				return fmt.Errorf("validate: %s: %w", file, errBlockingValues)
+				return fmt.Errorf("validate: %s: %w", path, errBlockingValidate)
 			}
 			return nil
 		},
 	}
+	cmd.Flags().StringVarP(&profilePath, flagProfile, "p", "", "profile (.dscprofile.yaml) to validate")
 	cmd.Flags().StringVarP(&file, flagFile, "f", "", "values file to validate")
 	cmd.Flags().StringVar(&chart, flagChart, "", "chart the file is for; default: from its header, else from its top-level keys")
 	cmd.Flags().StringVar(&chartVersion, flagChartVersion, "",
 		"chart version whose bundle validates the file; default: from its header, else the newest shipped bundle of the chart")
-	_ = cmd.MarkFlagRequired(flagFile)
+	cmd.MarkFlagsOneRequired(flagProfile, flagFile)
+	cmd.MarkFlagsMutuallyExclusive(flagProfile, flagFile)
+	// A profile names its chart and version.
+	cmd.MarkFlagsMutuallyExclusive(flagProfile, flagChart)
+	cmd.MarkFlagsMutuallyExclusive(flagProfile, flagChartVersion)
 	return cmd
+}
+
+// validateProfile runs L1, L2 and L3 (gate.Validate) over the profile at path as generate does and prints every
+// finding to stdout; it reports whether one is an error. Warnings about the profile's source file go to stderr.
+func validateProfile(cmd *cobra.Command, path string, models fs.FS, chartDir func(string) string) (bool, error) {
+	in, res, err := gateProfile(cmd.Context(), cmd.ErrOrStderr(), path, models, chartDir)
+	if err != nil {
+		return false, err
+	}
+	printFindings(cmd.OutOrStdout(), in, res)
+	return res.Blocking, nil
 }
 
 // validateFile runs L1 and L3 (gate.ValidateFile) over the values file at path and prints every finding to stdout;
@@ -92,20 +118,14 @@ func validateFile(cmd *cobra.Command, path, chart, version string, models fs.FS,
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
-	result := gate.ValidateFile(cmd.Context(), gate.Input{
+	in := gate.Input{
 		Bundle: b, Tree: render.Tree{}, Layer: layer, Chart: chartCopy, ChartDir: chartDir(b.Chart),
 		// A values file names no release; the chart name is a valid one.
 		Profile: profile.Profile{Target: profile.Target{ReleaseName: b.Chart, Namespace: validateNamespace}},
-	})
-	printFindings(cmd.OutOrStdout(), result)
-	return result.Blocking, nil
-}
-
-// printFindings writes one findingLine per finding.
-func printFindings(w io.Writer, r gate.Result) {
-	for _, f := range r.Findings {
-		fmt.Fprintln(w, findingLine(f))
 	}
+	result := gate.ValidateFile(cmd.Context(), in)
+	printFindings(cmd.OutOrStdout(), in, result)
+	return result.Blocking, nil
 }
 
 // fileBundle is the shipped bundle that validates src: the one of version when given (of chart, when given too), else

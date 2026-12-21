@@ -34,9 +34,8 @@ const (
 	// RuleRenderFailed is a template that does not render or renders a malformed manifest.
 	RuleRenderFailed = "render-failed"
 
-	// FieldPrefix starts the field of a subchart-schema finding; overrides.FieldPrefix is the same (the test keeps
-	// them equal).
-	FieldPrefix = "overrides."
+	// FieldPrefix starts the field of a subchart-schema finding; the values path follows.
+	FieldPrefix = model.OverridesFieldPrefix
 
 	// KubeVersion is the Kubernetes version the render reports in .Capabilities: above PREREQUISITES.md's 1.26
 	// minimum, and fixed so findings do not move with the client-go pin.
@@ -135,9 +134,11 @@ func Render(ctx context.Context, o Options, values []byte) ([]check.Finding, err
 	}
 	findings := []check.Finding{}
 	if o.BundleVersion != "" && ch.Metadata.Version != o.BundleVersion {
-		findings = append(findings, finding(RuleChartVersion, model.SeverityWarning, model.LayerRender, "",
+		f := finding(RuleChartVersion, model.SeverityWarning, model.LayerRender, model.FieldTargetChartVersion,
 			fmt.Sprintf("rendered chart %s %s, but the bundle pins %s; pass the pinned chart for an authoritative result",
-				ch.Name(), ch.Metadata.Version, o.BundleVersion)))
+				ch.Name(), ch.Metadata.Version, o.BundleVersion))
+		f.Stage = model.StageTarget
+		findings = append(findings, f)
 	}
 	if err := action.CheckDependencies(ch, metaDependencies(ch)); err != nil {
 		findings = append(findings, finding(RuleDependenciesMissing, model.SeverityWarning, model.LayerRender, "",
@@ -219,7 +220,8 @@ func install(ctx context.Context, ch *chart.Chart, o Options, vals map[string]an
 			return check.Finding{}, false, ctxErr
 		}
 		f := finding(RuleRenderFailed, model.SeverityError, model.LayerRender, "", strings.TrimSpace(err.Error()))
-		f.Template, f.Line = locate(err.Error())
+		loc := locate(err.Error())
+		f.Template, f.Line, f.Path = loc.template, loc.line, loc.path
 		return f, true, nil
 	}
 	return check.Finding{}, false, nil

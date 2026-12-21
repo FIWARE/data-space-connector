@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { EditorView } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 import { QUERY_REREAD, RootSource, VersionSource, type LoadReport } from '../api/load'
 import { Chrome } from '../chrome/Chrome'
@@ -7,7 +8,7 @@ import { STAGES } from '../stages'
 import { Environment, TargetType, type Target } from '../state/answers'
 import type { FeatureState } from '../api/profile'
 import { NO_STAGE, PinKind, SECRET_CREATOR_JOB, type Pin, type RenderResult, type RequiredSecret } from '../api/render'
-import type { FieldId } from '../state/openQuestions'
+import { featureFieldId, fieldElementId, type FieldId } from '../state/openQuestions'
 import { initialState, type AppliedRoleChange, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
@@ -15,6 +16,7 @@ import { catalogueFeature, CERT_MANAGER, DOMAIN_WARNING, FOUNDATIONS, labelOf, l
 import { repositoryDocUrl } from '../links'
 import { FINDINGS_HEADING, FINDINGS_HINT, READ_MORE, stageName } from './findingsText'
 import { DELIBERATE_HEADING } from './DeliberateChoices'
+import { EDITOR_LABEL } from './expertText'
 import { FEATURES_HEADING } from './Features'
 import { FOUNDATIONS_HEADING } from './Foundations'
 import { LEAF_PIN_HINT, PINNED_LABEL, PINS_HEADING, PINS_HINT, RESET_PIN_LABEL, SOURCES_LABEL, stageLabelText, wouldDerive } from './pinsText'
@@ -483,6 +485,44 @@ describe('Review', () => {
       await userEvent.click(links[0] as HTMLElement)
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(FOUNDATIONS_HEADING)
       await waitFor(() => expect(screen.getByLabelText('Keycloak host')).toHaveFocus())
+    })
+
+    const STORE_PATH = 'keycloak.signingKey.storePath'
+    const STORE_PATH_LINE = 3
+    const KEYSTORE_TEXT = 'keycloak:\n  signingKey:\n    storePath: /tmp/ks\n'
+    const keystore = {
+      ...DOMAIN_WARNING, rule: 'keycloak-keystore-path', severity: 'error' as const, stage: StageId.Review, field: `overrides.${STORE_PATH}`,
+      consequence: 'Keycloak cannot read the signing key.', path: STORE_PATH, pathLine: STORE_PATH_LINE,
+    }
+    const needs = { ...DOMAIN_WARNING, rule: 'needs', stage: StageId.Features, field: featureFieldId(TRACING.id), consequence: 'No traces leave the cluster.' }
+
+    it.each<[string, typeof keystore | typeof needs, string, () => void]>([
+      [
+        'a chart-key rule to its line in Expert',
+        keystore,
+        `Open ${STORE_PATH} in Expert`,
+        () => {
+          const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: EDITOR_LABEL }))
+          expect(view?.hasFocus).toBe(true)
+          expect(view && view.state.doc.lineAt(view.state.selection.main.head).number).toBe(STORE_PATH_LINE)
+        },
+      ],
+      ['a feature finding to its toggle on Features, named by its title', needs, `Go to ${TRACING.title}`, () => {
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(FEATURES_HEADING)
+        expect(document.getElementById(fieldElementId(needs.field))).toHaveFocus()
+      }],
+    ])('takes %s, leading with its consequence', async (_name, finding, link, landed) => {
+      mockApi(undefined, undefined, undefined, {}, {}, {}, {
+        render: renderWithFindings([finding]),
+        expert: () => ({ text: KEYSTORE_TEXT, sha256: 'd'.repeat(64), owned: [], findings: [] }),
+      })
+      renderReview(undefined, undefined, withDomain)
+      await screen.findByRole('heading', { level: 3, name: FINDINGS_HEADING })
+      const item = findingsPanel().getByRole('listitem')
+      expect(item.querySelector('strong')?.textContent).toBe(finding.consequence)
+      expect(within(item).getByRole('link', { name: READ_MORE })).toHaveAttribute('href', repositoryDocUrl(finding.doc))
+      await userEvent.click(within(item).getByRole('button', { name: link }))
+      await waitFor(landed)
     })
 
     it('leaves the section out without a finding', async () => {

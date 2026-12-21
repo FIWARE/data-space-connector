@@ -132,7 +132,7 @@ func TestCACoverage(t *testing.T) {
 			if !tc.noCA {
 				answers[caAnswer] = caSecret
 			}
-			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -200,7 +200,7 @@ func TestNoProxyCoverage(t *testing.T) {
 			if tc.noRelease {
 				p.Target.ReleaseName = ""
 			}
-			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -231,7 +231,7 @@ func TestKeycloakProxyMappings(t *testing.T) {
 			if tc.https {
 				answers[httpsAnswer] = proxyURL
 			}
-			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
