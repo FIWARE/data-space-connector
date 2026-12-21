@@ -314,6 +314,11 @@ pom.xml                       # drives local-deploy + integration tests
   with a `layer`; core `internal/gate` runs the three independently and decides `Blocking`. The chart comes from
   `--chart-dir` or the checkout (`charts/<bundle chart>`); a version other than the bundle's is a warning. Helm tests
   that need built subcharts skip unless `DSC_CONFIG_REQUIRE_HELM=1` (CI job `trial-render` fetches them).
+- US-6.2 (#146, planned, ADR 0050): every bundle rule requires `stage`, `field` (exact id, or a `*` prefix pattern for
+  kinds that compute it per finding), `consequence` (fixed text, what breaks) and `doc`; `message` says what to change.
+  Non-rule findings (L1/L3/gate) take consequence+doc from `internal/check/explain.go`. `Finding.Path`/`PathLine` keep
+  the raw values path; `overrides.Attribute` maps it to an answer via `Tree.Owner`, else `overrides.<path>` (an Expert
+  key). The UI reuses `focusField`; `features.*` focuses Stage 5, `overrides.*` opens Expert at the line.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
