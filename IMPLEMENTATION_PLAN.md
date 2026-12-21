@@ -60,8 +60,9 @@ Decisions to record:
 
    `source.generated` is written **only by generate**: one `{path, sha256}` per marker run it lays, plus the old
    record of each *kept* run, carried forward unchanged (below). A profile save or a preset never computes it.
-   `prepareProfile` carries the session's records over unchanged, and loading a different file drops them. The records are hashes of what the tool wrote, not of the file, so carrying them
-   past an editor edit is harmless: the edited run no longer matches. Re-stamping `source.sha256` on a save, which
+   `prepareProfile` carries the session's records over unchanged, and loading a different file drops them. The
+   records are hashes of what the tool wrote, not of the file, so carrying them past an editor edit is harmless:
+   the edited run no longer matches. Re-stamping `source.sha256` on a save, which
    `prepareProfile` does today, therefore cannot make an edit pass as the tool's own. A whole-file sha256 check is
    a rejected alternative for that reason, and because any edit to an unknown key would stop all retirement.
 
@@ -168,9 +169,9 @@ Decisions to record:
      This is the same per-run trade-off as §2, chosen for the same reason: per-leaf records grow the profile, and
      back-derivation cannot tell an edited leaf from the tool's value. It is not silent, and it stays reported
      until resolved, because a kept run keeps its record (§2). `OpenAnswers` returns `Held`: the ids the profile
-     lacks, with no active default, whose leaves sit in an unverified recorded run. The GUI shows them as a notice on open and the CLI prints
-     one stderr line, each saying that the key stays in the file until Review's *Remove* (or the editor) deletes
-     it. Every generate also reports it as `retire-kept`. Tests pin this across two reopens (Steps 3 and 6).
+     lacks, with no active default, whose leaves sit in an unverified recorded run. The GUI shows them as a notice
+     on open and the CLI prints one stderr line, each saying that the key stays in the file until Review's *Remove*
+     (or the editor) deletes it. Every generate also reports it as `retire-kept`. Tests pin this across two reopens (Steps 3 and 6).
 
    Rejected: recording cleared answers in the profile (a tombstone list). It is a new profile field for what the
    run records already prove, and it would have to be pruned by hand. Also rejected: never seeding from owned
