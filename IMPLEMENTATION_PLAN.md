@@ -74,17 +74,23 @@ Decisions to record:
 
    A run that keeps such a leaf is a **kept run**, and it stays recognisable until the user resolves it: the writer
    keeps its marker on the same key with the kept leaf's id listed (§3) and copies its old `source.generated`
-   record forward unchanged. While the edit is there the run stays unverified on every later open and generate.
-   The kept leaf is reported again each time, by `retire-kept` and by the open-time notice (§8), and its answer is
-   never seeded back. A kept run ends when its scope matches the old record again (the user reverted the edit, or
-   the only difference was a user key that a terminator now cuts off), so the next generate retires the leaf. It
-   also ends when the user deletes the kept leaf (Review's *Remove* or the editor), so the next generate lays the
-   run afresh with a new record. Rejected: dropping the record of a kept run. Its cleared answers would then seed
-   as if from a hand-written file and come back with no notice.
+   record forward unchanged. Its answer is never seeded back (§8). A kept run ends in one of two ways:
+   - its scope matches the old record again, so the next generate retires the leaf. The generate that keeps the
+     run can itself bring that about: it overwrites an edited rendered unit with the profile's value (§8), and a
+     terminator cuts off a user key that is not writable (§3). So a run whose only edits were of those two kinds is
+     kept by one generate and retired by the next. The open in between finds it verified and reports nothing;
+   - the user deletes the kept leaf (Review's *Remove* or the editor), so the next generate lays the run afresh
+     with a new record.
+
+   A run stays kept, on every later open and generate, only while it holds an edit that a generate does not undo:
+   a kept leaf whose value differs from what the tool wrote, a writable key the user added in its scope, or a
+   rendered unit whose answer changed after the record was taken. Per-run records cannot tell the last case from an
+   edit, so it is part of §8's accepted cost. Each time, the kept leaf is reported by `retire-kept` and by the
+   open-time notice (§8). Rejected: dropping the record of a kept run. Its cleared answers would then seed as if
+   from a hand-written file and come back with no notice.
 
    This is how an answer that is cleared again stops emitting its key, across sessions too, provided §8 holds.
-  Retirement belongs in `overrides.Compose`, so
-   the Expert view and the file agree on content. Recognized leaves (no marker) are never retired, because the tool
+   Retirement belongs in `overrides.Compose`, so the Expert view and the file agree on content. Recognized leaves (no marker) are never retired, because the tool
    did not write them. Unknown keys, comments, order, anchors, quoting, CRLF and BOM are untouched.
 3. **Markers and scope.** `collectMarkers` (ADR 0024) runs a marker's scope over every following sibling key until a
    blank line or a head comment. The writer therefore closes every run itself:
@@ -127,7 +133,8 @@ Decisions to record:
    - `source` is repointed only when the output is the profile's current source, or the profile has no source, and
      the output sits in the profile's directory (`Source.File` is a base name). Writing to any other file leaves the
      profile untouched, so `-o out.yaml` never silently changes which file the next GUI session opens as its layer.
-     The CLI prints one stderr line naming the source that stays. `source.generated` belongs to the source file
+     Both front ends apply this one rule. The CLI prints one stderr line naming the source that stays. The server
+     leaves the profile file and its loaded slot alone and returns the same note. `source.generated` belongs to the source file
      only, so generating onto another file retires nothing there and reports `retire-kept` instead.
    - When `source` is updated, the profile written is **the profile as rendered**, answers seeded on open (§8)
      included, never the file as read plus a new `source`. Otherwise the seeded answers would be lost while their
@@ -156,23 +163,29 @@ Decisions to record:
    - leaves outside every recorded run keep today's seeding: a hand-written file, a first load, a fresh profile
      opened on a generated file (its records are in another profile);
    - an editor edit to a leaf of a recorded run is not adopted as an answer. A rendered unit is overwritten by the
-     profile's value, as today for a given answer, and the Review diff shows it. A unit the render no longer writes
-     is kept (§2). Resolving such edits stays US-9.4;
+     profile's value, as today for a given answer, and the Review diff shows it. That overwrite can make the run
+     match its record again (§2). A unit the render no longer writes is kept (§2). Resolving such edits stays US-9.4;
    - one core helper, `render.OpenAnswers(b, p, res)` next to `DerivedAnswers` in `internal/render/seed.go`, applies
      the rule and the existing derived-default removal. The server's open-profile handler and the CLI's `prepare`
      both call it, so the CLI now seeds exactly as an open does. The run check is one function,
      `render.RecordedRuns(res, p.Source.Generated)` (each recorded run with its `Verified` flag), which Compose's
      retirement (§2) uses too;
    - `POST /api/load` of a values file without a profile has no records and seeds as today.
-   - **Accepted cost: retirement is decided per run.** X and Y share a run, Y is edited in an editor, and X is
-     cleared in the GUI. X is not seeded back, but its leaf stays in the file, because the run is unverified (§2).
+   - **Accepted cost: retirement is decided per run.** X and Y share a run, and X is cleared in the GUI. X is
+     never seeded back, but its leaf stays in the file while the run is unverified (§2):
+     - Y's leaf was edited in an editor. The first generate keeps X's leaf, reports `retire-kept` and writes Y back
+       from the profile. The run now matches its record, so the next open reports nothing and the next generate
+       retires X. The cost is one extra generate;
+     - X's own leaf was edited, or Y's answer changed after the record was taken. No generate undoes that, so X's
+       leaf stays until Review's *Remove* (or the editor) deletes it.
+
      This is the same per-run trade-off as §2, chosen for the same reason: per-leaf records grow the profile, and
      back-derivation cannot tell an edited leaf from the tool's value. It is not silent, and it stays reported
-     until resolved, because a kept run keeps its record (§2). `OpenAnswers` returns `Held`: the ids the profile
-     lacks, with no active default, whose leaves sit in an unverified recorded run. The GUI shows them as a notice
-     on open and the CLI prints one stderr line, each saying that the key stays in the file until Review's *Remove*
-     (or the editor) deletes it. Every generate also reports it as `retire-kept`. Tests pin this across two
-     reopens (Steps 3 and 6).
+     until resolved, because a kept run keeps its record (§2). `OpenAnswers` returns `HeldAnswers`: the ids the
+     profile lacks, with no active default, whose leaves sit in an unverified recorded run. The name avoids the
+     existing `render.Held` (written elements, `services.go`). The GUI shows them as a notice on open and the CLI
+     prints one stderr line, each saying that the key stays in the file until Review's *Remove* (or the editor)
+     deletes it. Every generate also reports it as `retire-kept`. Tests pin both cases (Steps 3, 4 and 6).
 
    Rejected: recording cleared answers in the profile (a tombstone list). It is a new profile field for what the
    run records already prove, and it would have to be pruned by hand. Also rejected: never seeding from owned
@@ -230,12 +243,12 @@ source file, else none.
   compares run hashes. Retirement below and open-time seeding (ADR 0051 §8) both call it.
 - `render.OpenAnswers(b, p, res)` replaces the inline seeding in the server's open-profile handler
   (`load.SeedAnswers` minus `DerivedAnswers`). It also skips a derived answer whose `Paths` all lie in recorded runs
-  (ADR 0051 §8), and returns `Held`: the ids the profile lacks, with no active default, whose leaves sit in an
-  unverified recorded run. Table-driven tests: an answer derived only from a verified run is not seeded and not
-  held; the same run with an edited leaf still does not seed it and lists it in `Held`; a file without records
-  seeds as today and reports no `Held`; an answer with one path in a recorded run and one outside it is seeded. The
-  accepted cost is pinned: X and Y share a recorded run, Y's leaf is edited and X is absent from the profile, so X
-  is not seeded and `Held` lists X.
+  (ADR 0051 §8), and returns `HeldAnswers`: the ids the profile lacks, with no active default, whose leaves sit in
+  an unverified recorded run. Table-driven tests: an answer derived only from a verified run is not seeded and not
+  held; the same run with an edited leaf still does not seed it and lists it in `HeldAnswers`; a file without
+  records seeds as today and reports no `HeldAnswers`; an answer with one path in a recorded run and one outside it
+  is seeded. The accepted cost is pinned: X and Y share a recorded run, Y's leaf is edited and X is absent from the
+  profile, so X is not seeded and `HeldAnswers` lists X.
 - A bundle method (e.g. `model.Bundle.WritablePaths`, built from the compiled targets, feature `renders` and the
   `lists:` table) answers whether a path is at or below a key the bundle can write.
 - Before the merge, `Delete` each path that meets every condition of ADR 0051 §2: in an old marker's scope, not a
@@ -258,8 +271,11 @@ Tests:
   still survives, because the decision reads only the run records;
 - a key the user added directly below a marked key (in scope, not writable) survives, and its run is reported
   `Kept` rather than retired;
-- a kept run is reported in `KeptRuns` with its old record, unchanged, on a second compose over the output of the
-  first (the record is not dropped and not recomputed);
+- kept runs over a second compose of the first one's output (ADR 0051 §2), X and Y in one recorded run, X cleared:
+  - X's own leaf edited: the run is in `KeptRuns` with its old record both times (not dropped, not recomputed);
+  - only Y's leaf edited: the first compose keeps X and writes Y back, the second finds the run verified and
+    retires X;
+  - Y's leaf edited and Y's answer changed: X is kept by both composes with the old record (the accepted cost);
 - unknown keys and their comments inside the same mapping are untouched;
 - a file without a header (no markers) retires nothing.
 
@@ -310,9 +326,10 @@ Table-driven tests in `export_test.go`:
   that block cleared and one of another block cleared: the key survives, its block is kept (`retire-kept`), the other
   block's leaf is retired, and after the generate the key reloads as *unknown*. The kept block keeps its old record;
   a third generate, with the key now cut off by a terminator, finds the record matching and retires the leaf;
-- **kept run:** X and Y share a recorded run, Y is edited in the text and X is cleared. Two generates in a row both
-  keep X's leaf byte-equal, keep the marker on the same key with X listed, and return the run's old record unchanged
-  in `Output.Source.Generated`;
+- **kept run:** X and Y share a recorded run and X is cleared. With X's own leaf edited in the text, two generates in
+  a row both keep X's leaf byte-equal, keep the marker on the same key with X listed, and return the run's old
+  record unchanged in `Output.Source.Generated`. With only Y's leaf edited, the first generate keeps X, writes Y
+  back and returns the old record, and the second generate over its output retires X and records the run afresh;
 - **reload:** `load.Load` of the output classifies every rendered leaf *owned*, back-derives the same answers and
   reports no `Underived` (the ADR 0044 contract), `stringList` questions and const-only scopes included;
 - the header round-trips through `Document.Header()`, and no secret value (the bundle `Guard`) appears in the
@@ -324,7 +341,7 @@ Files: `config-tool/internal/cli/cli.go` (+ `cli_test.go`, testdata), possibly a
 - `prepare` seeds the profile through `render.OpenAnswers` (ADR 0051 §8), exactly as the server's open does. Today
   it does not seed at all, so this also makes `render`/`check` agree with an opened GUI session for a hand-written
   profile that points at a source. Update the `cli_test.go` cases whose expected output changes because of that.
-  A non-empty `Held` prints one stderr line naming the ids (ADR 0051 §8).
+  A non-empty `HeldAnswers` prints one stderr line naming the ids (ADR 0051 §8).
 - Replace `errGeneratePending`. `generate` runs the gate (`renderProfile`/`gateProfile`); on `Blocking` it writes
   nothing.
 - When `-o` exists (symlinks resolved and refused, as today), the CLI loads it as the layer and re-renders over it
@@ -355,7 +372,7 @@ cases:
 ### Step 6: Server — generated bytes in `POST /api/render`, new `POST /api/generate`
 Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (route), `profile.go`
 (`prepareProfile` carries `source.generated`; the open-profile handler calls `render.OpenAnswers` and returns
-`held`), tests; extend
+`heldAnswers`), tests; extend
 `config-tool/internal/cli/agreement_test.go`.
 - `renderResponse` gains `values` (the `export.Generate` bytes as a string), `valuesDiff` (`export.Diff` against
   the loaded source bytes, all lines added for a new file) and `owned` line ranges. Both front ends build
@@ -364,13 +381,16 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
   1. Run the gate; 422 with the findings on `Blocking`.
   2. Refuse (409) an `output` that exists and is not the loaded source, and a loaded source whose on-disk sha256
      differs from `sourceSha256` (changed on disk).
-  3. Write values atomically, then the profile as rendered (seeded answers included, ADR 0051 §6) with the updated
-     `source` (paths only, profile suffix enforced as on save).
-  4. Replace the loaded slot with a load of the written bytes, and keep the new `source.generated` as session state
-     that `prepareProfile` carries over unchanged on later saves and presets (opening a profile restores it from the
-     profile; loading a different file drops it).
-  5. Return `{sourceSha256, profile, path, retired}`. The token and loopback rules are unchanged, and nothing touches
-     a cluster.
+  3. Write values atomically.
+  4. Only when ADR 0051 §6 allows the repoint (the output is the loaded source, or the profile has no source and
+     the output is in `profilePath`'s directory): write the profile as rendered (seeded answers included) with the
+     updated `source` (paths only, profile suffix enforced as on save), replace the loaded slot with a load of the
+     written bytes, and keep the new `source.generated` as session state that `prepareProfile` carries over
+     unchanged on later saves and presets (opening a profile restores it from the profile; loading a different
+     file drops it). Otherwise leave the profile file, the loaded slot and the session's records alone.
+  5. Return `{path, retired, profileUpdated}`, plus `sourceSha256` and `profile` when `profileUpdated`, else a
+     `note` naming the source that stays. The token and loopback rules are unchanged, and nothing touches a
+     cluster.
 - Agreement test: the server's `POST /api/generate` output and `dsc-config generate -p <the saved profile> -o
   <other path>` are byte-identical. Run it on a fresh profile and on one with a loaded source (`k3s/provider.yaml`).
   Also assert that `values` from `POST /api/render` equals the written bytes. The CLI writes to a path that is not
@@ -381,12 +401,20 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
 - Clear-and-reopen test, through the server: generate with answer `X`; clear `X` and save; open the profile again
   through the open-profile endpoint; generate. `X` is absent from the reopened profile's answers, its key is gone
   from the written file, and `retired` names it (ADR 0051 §8).
-- Kept-run test, through the server: generate with answers `X` and `Y` in one run; edit `Y`'s leaf on disk; clear
-  `X` and save; generate; reopen; generate; reopen. Both reopens leave `X` out of the profile's answers and list it
-  in `held`. Both generates keep `X`'s leaf byte-equal, report it as `retire-kept` and never re-emit it from an
-  answer, and the profile's record for the run is the same after each. Then *Remove* `X`'s leaf and generate: the
-  run is laid afresh with a new record, and the next reopen reports no `held`. The CLI runs the same sequence in
-  `cli_test.go`, with the stderr line in place of `held`.
+- Kept-run tests, through the server, with answers `X` and `Y` in one run (ADR 0051 §2/§8). The CLI runs both
+  sequences in `cli_test.go`, with the stderr line in place of `heldAnswers`:
+  - persistent: generate; edit `X`'s own leaf on disk; clear `X` and save; generate; reopen; generate; reopen.
+    Both reopens leave `X` out of the profile's answers and list it in `heldAnswers`. Both generates keep `X`'s
+    leaf byte-equal, report it as `retire-kept` and never re-emit it from an answer, and the profile's record for
+    the run is the same after each. Then *Remove* `X`'s leaf and generate: the run is laid afresh with a new
+    record, and the next reopen reports no `heldAnswers`;
+  - ended by a generate: generate; edit `Y`'s leaf on disk; clear `X` and save; generate. `X` is kept and reported
+    as `retire-kept`, and `Y` is written back. Reopen: no `heldAnswers` and `X` is not seeded. Generate again: `X`
+    is retired.
+- Other-output test, through the server: with a loaded source, generate to a new file in another directory. The
+  file is written, the profile file is byte-unchanged, the loaded slot keeps its `sourceSha256`, and the response
+  has `profileUpdated: false` and the note. A profile without a source that generates into its own directory gets
+  `profileUpdated: true` and a repointed `source`.
 - Agreement after a reopen: write a profile in which an answer of a generated run was cleared, open it through the
   open-profile endpoint, then compare `POST /api/render` `values` and `POST /api/generate` against `dsc-config
   generate -p` on the same profile file. They are byte-identical and neither re-emits the cleared key. A second case
@@ -395,17 +423,18 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
 ### Step 7: UI — Review *Generate* and the YAML pane
 Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `ReviewYaml.tsx`, `validationText.ts`
 (UI copy), the API client and types, plus vitest tests. Wording comes from `doc/config-tool/MOCKUPS.md#s7--review-and-generate`.
-- The open-profile response carries `held`; a non-empty list shows a notice (UI copy) that names the answers and
-  says their keys stay in the file until Review's *Remove* deletes them (ADR 0051 §8).
+- The open-profile response carries `heldAnswers`; a non-empty list shows a notice (UI copy) that names the answers
+  and says their keys stay in the file until Review's *Remove* deletes them (ADR 0051 §8).
 - Wire `onGenerate`. The output path defaults to the loaded source, else `values.yaml` next to the profile. An
   unsaved profile is saved first (existing save dialog).
-- Overwriting the loaded source asks for confirmation (`chrome/ConfirmDialog.tsx`). Success shows the written path
-  and adopts the returned profile and `sourceSha256`. A 409 explains the conflict and offers *Open* for another
+- Overwriting the loaded source asks for confirmation (`chrome/ConfirmDialog.tsx`). Success shows the written path.
+  With `profileUpdated` it adopts the returned profile and `sourceSha256`; without it, it shows the server's note
+  and keeps the session as it was (ADR 0051 §6). A 409 explains the conflict and offers *Open* for another
   existing file.
 - YAML pane: the `values` text with owned ranges highlighted and the `valuesDiff` against what was loaded. Each
   component carries a one-line JSDoc.
-- Tests: Generate enabled and disabled (blocking, stale, unsaved), success path, 409 path, the diff render, the
-  held notice. `npm test`, `make lint` (eslint/tsc) green.
+- Tests: Generate enabled and disabled (blocking, stale, unsaved), success path with and without
+  `profileUpdated`, 409 path, the diff render, the held-answers notice. `npm test`, `make lint` (eslint/tsc) green.
 
 ### Step 8: Documentation and context
 - `config-tool/README.md`: a new section *Generating a values.yaml*, with the doctoc/anchor links. It covers:
@@ -419,5 +448,8 @@ Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `Revi
   Also drop the "lands with US-7.1" notes from *Profiles* / *Overrides and the expert escape hatch* and from ADR 0047
   §10's interim note via an *Update (#149)*.
 - `doc/config-tool/USER_JOURNEY.md` Stage 7: link ADR 0051.
-- `AGENTS.md`: mark US-7.1 *shipped* and make its line state the final contracts.
+- `AGENTS.md`: mark US-7.1 *shipped* and make its line state the final contracts. It must name the roundtrip
+  writers (`SetMarker`/`DeleteMarker`/`SetScopeEnd`), the `group`/`owned`/`end` tool lines, `source.generated`,
+  the retirement rule (only in a recorded run whose record matches, else `retire-kept`; a kept run keeps its
+  record) and `render.OpenAnswers` (no seeding from recorded runs, `HeldAnswers`).
 - Verify `make test`, `make lint`, `go test ./...` from `config-tool/`, plus `.github/scripts/check-links.sh`.
