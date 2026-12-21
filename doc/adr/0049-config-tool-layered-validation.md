@@ -98,6 +98,13 @@ after `warning`, so `check.Sort` puts it last. It is reserved for the gate and L
 bundle rule may still declare only `error` or `warning`, and the model refuses `info` there. The UI's `Severity` type
 gains `info` too.
 
+### 9. Rules over composed values
+
+Some cross-field rules read chart keys that no answer owns, such as the Keycloak keystore paths. The rule kind
+`valuePrefix` reads them from the composed values coalesced over the chart's `values.yaml`, so a chart default counts.
+`check.Evaluate` has no composed values, and `check` cannot import `overrides`, so these rules run in a separate
+`check.Values`, next to the L1 findings. They stay L2 findings, on `overrides.<path>` in stage `review`.
+
 ## Consequences
 
 - The UI's `Finding` type carries `layer` and `template`; the Review pane can group by layer.

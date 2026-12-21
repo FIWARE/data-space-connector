@@ -46,7 +46,8 @@ const (
 	FieldTargetReleaseName = "target.releaseName"
 	// AnswerFieldPrefix starts the field id of a foundation answer: answers.<foundation id>.
 	AnswerFieldPrefix = "answers."
-	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; only a when addresses it.
+	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; a when, or a when rule's
+	// field, addresses it.
 	FeatureFieldPrefix = "features."
 	// InfrastructureFieldPrefix starts the field id of a Stage 4 answer: infrastructure.<dependency> is its mode,
 	// infrastructure.<dependency>.<question> a question (ADR 0036).
@@ -233,8 +234,10 @@ type CheckRule struct {
 	CredentialType *RuleCredentialType `yaml:"credentialType"`
 	// ServiceReference finds an openid-connect route of the output whose verifier service is not registered.
 	ServiceReference *RuleServiceReference `yaml:"serviceReference"`
+	// ValuePrefix finds composed values paths outside a prefix; When is its precondition (ADR 0049).
+	ValuePrefix *RuleValuePrefix `yaml:"valuePrefix"`
 	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset,
-	// inClusterReference or standalone rule, where it is a template over the keys its kind documents.
+	// inClusterReference, valuePrefix or standalone rule, where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc string `yaml:"doc"`
@@ -324,7 +327,7 @@ func (b Bundle) DistinctIDs(r CheckRule) []string {
 // RenderMessage returns r's message, with data filled in for a rule whose kind makes it a template.
 func (r CheckRule) RenderMessage(data map[string]string) (string, error) {
 	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil && r.ComponentUnset == nil &&
-		r.InClusterReference == nil && r.standaloneKind() == "" {
+		r.InClusterReference == nil && r.ValuePrefix == nil && r.standaloneKind() == "" {
 		return r.Message, nil
 	}
 	return RenderTemplate(r.ID, r.Message, data)
@@ -438,6 +441,15 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	}
 	// A precondition kind's when is its precondition, not a kind of its own.
 	pre := r.preconditionKind()
+	if r.ValuePrefix != nil {
+		if pre != "" || r.standaloneKind() != "" || r.Distinct != nil || r.DIDWebHost != nil || r.Field != "" {
+			return errors.New("valuePrefix combines with when only and takes no field; the finding names its path")
+		}
+		if err := checkValuePrefix(r, c); err != nil {
+			return err
+		}
+		return checkDoc(r.Doc)
+	}
 	if own := r.standaloneKind(); own != "" {
 		return checkStandaloneRule(r, own, pre, c.fs)
 	}
@@ -612,7 +624,7 @@ func kindIf(has bool, kind string) string {
 }
 
 func checkWhenRule(r CheckRule, fs []CompiledFoundation, features []Feature) error {
-	stage, _, err := addressable(r.Field, fs)
+	stage, err := ruleFieldStage(r.Field, fs, features)
 	if err != nil {
 		return fmt.Errorf("field: %w", err)
 	}
@@ -626,6 +638,20 @@ func checkWhenRule(r CheckRule, fs []CompiledFoundation, features []Feature) err
 		}
 	}
 	return nil
+}
+
+// ruleFieldStage is the stage showing a when rule's field: a catalogue feature's is Stage 5, any other field's the
+// one addressable returns.
+func ruleFieldStage(field string, fs []CompiledFoundation, features []Feature) (Stage, error) {
+	id, ok := strings.CutPrefix(field, FeatureFieldPrefix)
+	if !ok {
+		stage, _, err := addressable(field, fs)
+		return stage, err
+	}
+	if !slices.ContainsFunc(features, func(f Feature) bool { return f.ID == id }) {
+		return "", fmt.Errorf("%q names no feature of the catalogue", field)
+	}
+	return StageFeatures, nil
 }
 
 // checkDistinct refuses a prefix that is not a dotted segment or matches fewer than two foundations, matched

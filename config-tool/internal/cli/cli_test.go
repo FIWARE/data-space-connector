@@ -689,6 +689,8 @@ func TestGenerateCertManagerModes(t *testing.T) {
 	const (
 		acmeEmailRule    = "error: Stage 4 Infrastructure, infrastructure.certManager.acmeEmail:"
 		ingressClassRule = "error: Stage 4 Infrastructure, infrastructure.certManager.ingressClass:"
+		// selfsignedRule warns because validProfile targets production and the type defaults to selfsigned.
+		selfsignedRule = "warning: Stage 4 Infrastructure, infrastructure.certManager.type:"
 	)
 	tests := []struct {
 		name string
@@ -698,7 +700,7 @@ func TestGenerateCertManagerModes(t *testing.T) {
 		// wantMsg is a fragment of the error, wantStderr of stderr; wantAbsent must not be in stderr.
 		wantMsg, wantStderr, wantAbsent string
 	}{
-		{name: "bundled", infrastructure: "{certManager: {mode: bundled}}", wantErr: errGeneratePending},
+		{name: "bundled", infrastructure: "{certManager: {mode: bundled}}", wantErr: errGeneratePending, wantStderr: selfsignedRule},
 		{name: "bundled prod answered", wantErr: errGeneratePending,
 			infrastructure: "{certManager: {mode: bundled, answers: {type: prod, acmeEmail: ops@fiware.org, ingressClass: traefik}}}"},
 		{name: "cluster", infrastructure: "{certManager: {mode: cluster, answers: {issuer: letsencrypt}}}", wantErr: errGeneratePending},
