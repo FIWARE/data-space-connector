@@ -31,6 +31,8 @@ type want struct {
 	severity model.Severity
 	layer    model.Layer
 	field    string
+	// stage is the finding's stage; empty means Review.
+	stage    model.Stage
 	template string
 	line     int
 	contains string
@@ -59,7 +61,7 @@ func TestRender(t *testing.T) {
 				contains: "helm dependency build"}}},
 		{name: "chart version differs from the bundle", chart: basicChart, version: "9.9.9", values: "replicas: 2",
 			want: []want{{rule: RuleChartVersion, severity: model.SeverityWarning, layer: model.LayerRender,
-				contains: "9.9.9"}}},
+				field: model.FieldTargetChartVersion, stage: model.StageTarget, contains: "9.9.9"}}},
 		// The umbrella's own schema is L1's: only the template failure comes back.
 		{name: "umbrella schema is not checked", chart: basicChart, values: "replicas: x\nfail: true",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
@@ -115,8 +117,11 @@ func TestRender(t *testing.T) {
 
 func assertFinding(t *testing.T, f check.Finding, w want) {
 	t.Helper()
+	if w.stage == "" {
+		w.stage = model.StageReview
+	}
 	if f.Rule != w.rule || f.Severity != w.severity || f.Layer != w.layer || f.Field != w.field ||
-		f.Template != w.template || f.Line != w.line || f.Stage != model.StageReview {
+		f.Template != w.template || f.Line != w.line || f.Stage != w.stage {
 		t.Errorf("finding %+v, want %+v", f, w)
 	}
 	if !strings.Contains(f.Message, w.contains) {

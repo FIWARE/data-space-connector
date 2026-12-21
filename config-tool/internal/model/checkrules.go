@@ -44,6 +44,8 @@ const (
 	// FieldTargetNamespace and FieldTargetReleaseName are the Target stage's namespace and release name.
 	FieldTargetNamespace   = "target.namespace"
 	FieldTargetReleaseName = "target.releaseName"
+	// FieldTargetChartVersion is the Target stage's chart version.
+	FieldTargetChartVersion = "target.chartVersion"
 	// AnswerFieldPrefix starts the field id of a foundation answer: answers.<foundation id>.
 	AnswerFieldPrefix = "answers."
 	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; a when, or a when rule's

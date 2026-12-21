@@ -35,13 +35,15 @@ import (
 const (
 	binaryName = "dsc-config"
 	// stdoutPath as --output writes the values to standard output.
-	stdoutPath    = "-"
-	flagProfile   = "profile"
-	flagOutput    = "output"
-	flagNoBrowser = "no-browser"
-	flagTrial     = "trial"
-	flagOutputDir = "output-dir"
-	flagChartDir  = "chart-dir"
+	stdoutPath = "-"
+	// pathLineSuffix names a finding's line in the composed file.
+	pathLineSuffix = " (line %d)"
+	flagProfile    = "profile"
+	flagOutput     = "output"
+	flagNoBrowser  = "no-browser"
+	flagTrial      = "trial"
+	flagOutputDir  = "output-dir"
+	flagChartDir   = "chart-dir"
 	// quickStartURL is the Quick Start guide that installs the trial releases.
 	quickStartURL = "https://github.com/FIWARE/data-space-connector/blob/main/doc/deployment-integration/local-deployment/LOCAL.MD"
 	warningPrefix = "warning: "
@@ -222,7 +224,14 @@ func findingLine(f check.Finding) string {
 	if f.Field != "" {
 		line += f.Field + ": "
 	}
+	// The values path is a detail of a finding attributed to an answer; an override's field already names it.
+	if f.Path != "" && f.Field != model.OverridesFieldPrefix+f.Path {
+		line += f.Path + ": "
+	}
 	line += f.Message
+	if f.PathLine > 0 {
+		line += fmt.Sprintf(pathLineSuffix, f.PathLine)
+	}
 	if f.Doc != "" {
 		line += " (" + f.Doc + ")"
 	}
@@ -308,7 +317,7 @@ func compose(in gate.Input) ([]byte, []check.Finding, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return composed.Bytes, append(findings, valueFindings...), nil
+	return composed.Bytes, overrides.Locate(append(findings, valueFindings...), composed), nil
 }
 
 // loadSource loads the values file the profile at path references, resolved against its directory; nil without

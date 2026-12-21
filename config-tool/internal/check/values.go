@@ -52,7 +52,9 @@ func valuePrefix(r model.CheckRule, coalesced any) ([]Finding, error) {
 		if err != nil {
 			return nil, fmt.Errorf("rule %s: %w", r.ID, err)
 		}
-		out = append(out, finding(r, model.OverridesFieldPrefix+p.Path, "", msg))
+		f := finding(r, model.OverridesFieldPrefix+p.Path, "", msg)
+		f.Path = p.Path
+		out = append(out, f)
 	}
 	return out, nil
 }
