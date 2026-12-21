@@ -103,13 +103,17 @@ export interface AnswerDiff {
   pinned: PinnedAnswer[]
 }
 
-/** How much an L2 finding weighs; only an error blocks generate (ADR 0031). */
-export type Severity = 'error' | 'warning'
+/** How much a finding weighs; only an error blocks generate (ADR 0031), and `info` comes from the gate and L3 only (ADR 0049). */
+export type Severity = 'error' | 'warning' | 'info'
 
-/** One bundle rule that holds for the profile, mirroring `check.Finding`; `field` is the open-field id it points at. */
+/** The validation layer a finding comes from (ADR 0049); `cluster` is reserved for L4. */
+export type Layer = 'schema' | 'rules' | 'render' | 'cluster'
+
+/** One finding of a validation layer, mirroring `check.Finding`; `field` is the open-field id it points at. */
 export interface Finding {
   rule: string
   severity: Severity
+  layer: Layer
   stage: StageId
   field: string
   /** The other field of a host-collision or did-web-host finding. */
@@ -117,6 +121,8 @@ export interface Finding {
   message: string
   /** The composed file's line of a schema finding. */
   line?: number
+  /** The chart template a render finding points at. */
+  template?: string
   /** A repository-relative doc path, optionally with an anchor. */
   doc: string
 }

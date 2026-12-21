@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Severity says whether an L2 finding blocks generate (ADR 0031).
+// Severity says whether a finding blocks generate (ADR 0031); Rank orders error, warning, info.
 type Severity string
 
 // Severities, most severe first.
@@ -18,6 +18,23 @@ const (
 	SeverityError Severity = "error"
 	// SeverityWarning is shown but never blocks.
 	SeverityWarning Severity = "warning"
+	// SeverityInfo never blocks; only the gate and L3 emit it, a bundle rule may not use it (ADR 0049).
+	SeverityInfo Severity = "info"
+)
+
+// Layer is the validation layer a finding comes from (ADR 0049); Rank orders them schema, rules, render, cluster.
+type Layer string
+
+// Layers, in the order they are reported.
+const (
+	// LayerSchema is L1: the composed values against the chart's values.schema.json.
+	LayerSchema Layer = "schema"
+	// LayerRules is L2: the bundle's check rules.
+	LayerRules Layer = "rules"
+	// LayerRender is L3: an offline helm template of the composed values.
+	LayerRender Layer = "render"
+	// LayerCluster is L4, reserved for US-6.4.
+	LayerCluster Layer = "cluster"
 )
 
 // Field ids a check rule may address; they are the open-field ids the UI links to.
@@ -151,7 +168,10 @@ var (
 )
 
 var (
-	knownSeverities = []Severity{SeverityError, SeverityWarning}
+	// severityOrder ranks every severity; ruleSeverities are the ones a bundle rule may declare.
+	severityOrder  = []Severity{SeverityError, SeverityWarning, SeverityInfo}
+	ruleSeverities = []Severity{SeverityError, SeverityWarning}
+	knownLayers    = []Layer{LayerSchema, LayerRules, LayerRender, LayerCluster}
 	// targetFields are the Target fields a check rule may address, with the values each takes. They mirror
 	// profile.Target and profile.Environments, which import this package; internal/check's test keeps them equal.
 	targetFields = map[string]struct {
@@ -166,7 +186,12 @@ var (
 
 // Rank orders severities most severe first.
 func (s Severity) Rank() int {
-	return slices.Index(knownSeverities, s)
+	return slices.Index(severityOrder, s)
+}
+
+// Rank orders layers schema, rules, render, cluster.
+func (l Layer) Rank() int {
+	return slices.Index(knownLayers, l)
 }
 
 // Rank orders stages in wizard order.
@@ -404,8 +429,8 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	switch {
 	case r.ID == "":
 		return errors.New("id is missing")
-	case !slices.Contains(knownSeverities, r.Severity):
-		return fmt.Errorf("severity %q is unknown", r.Severity)
+	case !slices.Contains(ruleSeverities, r.Severity):
+		return fmt.Errorf("severity %q is not error or warning", r.Severity)
 	case !slices.Contains(knownStages, r.Stage):
 		return fmt.Errorf("stage %q is unknown", r.Stage)
 	case r.Message == "":

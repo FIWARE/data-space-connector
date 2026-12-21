@@ -9,7 +9,7 @@ export const FINDINGS_HINT = 'Warnings never block generating values.yaml; only 
 /** The link to a finding's doc. */
 export const READ_MORE = 'Read more ↗'
 /** How a finding names its severity. */
-export const SEVERITY_LABELS: Record<Severity, string> = { error: 'Error', warning: 'Warning' }
+export const SEVERITY_LABELS: Record<Severity, string> = { error: 'Error', warning: 'Warning', info: 'Info' }
 
 /** The number the rail shows for the first stage. */
 const FIRST_STAGE_NUMBER = 1

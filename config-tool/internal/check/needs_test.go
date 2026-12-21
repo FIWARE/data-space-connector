@@ -226,7 +226,7 @@ func TestFeatureConsistencyConflict(t *testing.T) {
 		want []Finding
 	}{
 		{"both on", []string{alpha, beta, gamma}, []Finding{{
-			Rule: unsatisfied, Severity: model.SeverityError, Stage: model.StageFeatures,
+			Rule: unsatisfied, Severity: model.SeverityError, Layer: model.LayerRules, Stage: model.StageFeatures,
 			Field: model.FeatureFieldPrefix + alpha, Related: model.FeatureFieldPrefix + beta,
 			Message: "Alpha and Beta cannot be on together.",
 		}}},

@@ -38,7 +38,7 @@ func Findings(res validate.Result, rep *load.Report) []check.Finding {
 			msg += fmt.Sprintf(lineSuffix, e.Line)
 		}
 		out = append(out, check.Finding{
-			Rule: RuleSchema, Severity: severity, Stage: model.StageReview, Field: FieldPrefix + e.Path, Message: msg + note,
+			Rule: RuleSchema, Severity: severity, Layer: model.LayerSchema, Stage: model.StageReview, Field: FieldPrefix + e.Path, Message: msg + note,
 			Line: e.Line,
 		})
 	}

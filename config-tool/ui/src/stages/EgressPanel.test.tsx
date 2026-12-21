@@ -160,6 +160,7 @@ const editedProxy: Withheld = { reason: 'edited', mechanism: '', element: 'HTTPS
 const finding = (rule: string, field: string): Finding => ({
   rule,
   severity: 'warning',
+  layer: 'rules',
   stage: 'foundations',
   field,
   message: `${rule} message`,

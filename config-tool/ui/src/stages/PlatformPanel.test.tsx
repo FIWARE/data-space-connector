@@ -16,6 +16,7 @@ import { CUSTOM_PROFILE, measuredCaption, PLATFORM_PANEL, PROFILE_DERIVED, PROFI
 const JAVA_MEMORY_LIMIT: Finding = {
   rule: 'java-memory-limit',
   severity: 'warning',
+  layer: 'rules',
   stage: 'foundations',
   field: `answers.${RESOURCE_PROFILE.id}`,
   message: 'Without a memory limit, the JVM sizes its heap from the node: Keycloak, Scorpio.',

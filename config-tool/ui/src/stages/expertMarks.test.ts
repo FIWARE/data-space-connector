@@ -8,7 +8,7 @@ import { lineSeparator, nothingChanged, validateSummary } from './expertText'
 const LINES = 5
 
 function finding(line: number | undefined, message = `at ${line}`): Finding {
-  return { rule: 'schema', severity: 'error', stage: StageId.Review, field: 'overrides.a', message, doc: '', line }
+  return { rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: 'overrides.a', message, doc: '', line }
 }
 
 describe('ownedLines', () => {

@@ -233,6 +233,7 @@ func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
 	findings = append(findings, schema...)
+	check.Sort(findings)
 	return rendering{tree: tree, values: values, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
 }
 
