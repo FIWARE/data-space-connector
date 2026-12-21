@@ -53,6 +53,11 @@ which of its keys the tool owns, but no answer is seeded from it and no record a
 answer was cleared is kept and reported as `retire-kept` (§ 6), never re-emitted. The GUI cannot reach this case,
 because it refuses such a file.
 
+**Records apply exactly when the layer is the load of the profile's source**, whatever the output path is. Writing
+the source onto a new path (CLI `-o new.yaml`, the GUI's new path) composes over the source's bytes with its records,
+so it retires the same keys as `POST /api/render`'s preview, which runs before any output path is known, and as a
+write back onto the source. Only an existing `-o` that is not the source (CLI only) gets no records.
+
 ### 2. Only owned keys are rewritten or retired
 
 The writer overwrites rendered units only. It deletes (*retires*) a leaf the render no longer writes only when all of
@@ -189,8 +194,9 @@ bytes.
   Writing to any other file leaves the profile untouched, so `-o out.yaml` never silently changes which file the next
   GUI session opens as its layer. The CLI prints one stderr line naming the source that stays. The server leaves the
   profile file and its loaded slot alone and returns `profileUpdated: false` with the same note.
-- `source.generated` belongs to the source file only, so generating onto another file retires nothing there and
-  reports `retire-kept` instead.
+- `source.generated` describes the source file only. It applies whenever the layer is the source (§ 1), so a write
+  to a new path retires what a write onto the source would. An existing other file retires nothing and reports
+  `retire-kept` instead.
 - **The profile written is the profile as rendered.** When `source` is updated, the profile written includes the
   answers seeded on open (§ 8), never the file as read plus a new `source`. Otherwise the seeded answers would be lost
   while their leaves become verified runs, so the next open would not seed them and § 2 would retire them. The CLI
