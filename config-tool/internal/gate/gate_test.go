@@ -34,6 +34,9 @@ const (
 	// brokenPath is a string leaf brokenValueRule checks; brokenValues sets it under an open subchart key.
 	brokenPath   = "keycloak.realm.name"
 	brokenValues = "keycloak:\n  realm:\n    name: other\n"
+	// superuserKey is a value under the guarded identityhub.superuser.key; the fixture chart's template quotes it.
+	superuserKey    = "hub-superuser-s3cret"
+	superuserValues = "identityhub:\n  superuser:\n    key: " + superuserKey + "\n"
 )
 
 // unencodable is a leaf value no YAML node encodes.
@@ -160,8 +163,64 @@ func TestRedact(t *testing.T) {
 	}
 }
 
-// input renders c's profile over its values file against the shipped DSC bundle.
-func input(t *testing.T, c gateCase) Input {
+// TestRedactsRenderFailure pins that a guarded value from the loaded file never reaches an L3 finding's message.
+func TestRedactsRenderFailure(t *testing.T) {
+	got := Validate(context.Background(), input(t, gateCase{environment: profile.EnvDevelopment,
+		answers: map[string]any{"domain.base": testDomain}, values: superuserValues, chartDir: fixtureChart}))
+	i := slices.IndexFunc(got.Findings, func(f check.Finding) bool { return f.Rule == helmrender.RuleRenderFailed })
+	if i < 0 {
+		t.Fatalf("no %s finding in %+v", helmrender.RuleRenderFailed, got.Findings)
+	}
+	if m := got.Findings[i].Message; strings.Contains(m, superuserKey) || !strings.Contains(m, redacted) {
+		t.Errorf("message = %q, want %q redacted", m, superuserKey)
+	}
+}
+
+// TestSecretValues pins which leaves of the coalesced values the shipped guard picks out for redaction.
+func TestSecretValues(t *testing.T) {
+	const secret = "the-secret"
+	cases := []struct {
+		name      string
+		coalesced any
+		want      []string
+	}{
+		{name: "a refused secretPaths scalar",
+			coalesced: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": secret}}},
+			want:      []string{secret}},
+		{name: "a refused key pattern",
+			coalesced: map[string]any{"keycloak": map[string]any{"auth": map[string]any{"adminPassword": secret}}},
+			want:      []string{secret}},
+		{name: "an env-style element whose name is guarded",
+			coalesced: map[string]any{"rainbow": map[string]any{"env": []any{
+				map[string]any{"name": "DB_PASSWORD", "value": secret},
+				map[string]any{"name": "LOG_LEVEL", "value": "debug"}}}},
+			want: []string{secret}},
+		{name: "a map-style env key whose name is guarded",
+			coalesced: map[string]any{"rainbow": map[string]any{"env": map[string]any{"API_TOKEN": secret, "MODE": "x"}}},
+			want:      []string{secret}},
+		{name: "a reference key and a plain leaf are not secret",
+			coalesced: map[string]any{"keycloak": map[string]any{"auth": map[string]any{"existingSecret": "kc-admin"},
+				"realm": map[string]any{"name": "test-realm"}}}},
+		{name: "an empty secret is not listed",
+			coalesced: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": ""}}}},
+		{name: "a value under two secret paths is listed once",
+			coalesced: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": secret}},
+				"vault": map[string]any{"token": secret}},
+			want: []string{secret}},
+	}
+	b, _ := dscBundle(t)
+	guard := b.Guard()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := secretValues(guard, c.coalesced); !slices.Equal(got, c.want) {
+				t.Errorf("secretValues = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// dscBundle is the shipped DSC bundle, with every shipped bundle.
+func dscBundle(t *testing.T) (model.Bundle, []model.Bundle) {
 	t.Helper()
 	shipped, err := model.Versions(bundles.FS)
 	if err != nil {
@@ -171,7 +230,13 @@ func input(t *testing.T, c gateCase) Input {
 	if i < 0 {
 		t.Fatal("no DSC bundle")
 	}
-	b := shipped[i]
+	return shipped[i], shipped
+}
+
+// input renders c's profile over its values file against the shipped DSC bundle.
+func input(t *testing.T, c gateCase) Input {
+	t.Helper()
+	b, shipped := dscBundle(t)
 	if c.brokenRule {
 		b.Checks = append(slices.Clone(b.Checks), brokenValueRule)
 	}

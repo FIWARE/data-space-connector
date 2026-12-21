@@ -237,7 +237,7 @@ func secretValues(g model.Guard, coalesced any) []string {
 	return out
 }
 
-// finding is a gate finding of L3 on Review.
+// finding is a gate finding on Review, in layer render unless the caller sets Layer.
 func finding(rule string, severity model.Severity, message string) check.Finding {
 	return check.Finding{Rule: rule, Severity: severity, Layer: model.LayerRender, Stage: model.StageReview, Message: message}
 }
