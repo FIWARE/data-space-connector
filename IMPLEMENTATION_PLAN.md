@@ -71,7 +71,8 @@ Decisions to record:
    small. The cost is that one edited leaf keeps its whole run, which the warning lists. Back-derivation alone
    cannot tell an edit from the tool's value, because it reads the edited leaf. Resolving such edits stays US-9.4.
 
-   This is how an answer that is cleared again stops emitting its key. Retirement belongs in `overrides.Compose`, so
+   This is how an answer that is cleared again stops emitting its key, across sessions too, provided §8 holds.
+  Retirement belongs in `overrides.Compose`, so
    the Expert view and the file agree on content. Recognized leaves (no marker) are never retired, because the tool
    did not write them. Unknown keys, comments, order, anchors, quoting, CRLF and BOM are untouched.
 3. **Markers and scope.** `collectMarkers` (ADR 0024) runs a marker's scope over every following sibling key until a
@@ -121,6 +122,26 @@ Decisions to record:
    0036/0037), an unanswered `inheritsFrom` question (ADR 0045)), a `const` target, or a feature `renders` switch
    (`whenDisabled: render` included, ADR 0042). So the chart default stays in force for everything else. This follows
    from the render plus retirement and is restated as an invariant with its test (Step 4).
+8. **Seeding on open: the profile is authoritative for verified runs.** Today the GUI's open-profile handler
+   back-fills every answer the profile lacks from the source's derived answers (`load.SeedAnswers`, minus
+   `render.DerivedAnswers`), and the CLI's `prepare` does not seed at all. Under §2 that breaks in two ways. An
+   answer cleared and saved is re-seeded from its own owned leaf on reopen, so it is re-emitted and never retired.
+   And the two front ends render different trees from the same profile file. The rule:
+   - a *verified run* is a marker run whose current canonical hash equals its `source.generated` record (§2's test);
+   - opening a profile seeds a derived answer only if at least one of its `load.Answer.Paths` lies outside every
+     verified run. An answer derived only from verified runs is the tool's own output of an earlier profile state,
+     so the profile wins, and an answer missing from the profile stays missing;
+   - leaves with no record keep today's seeding: a hand-written file, a first load, a run edited in a text editor
+     (the edit is the user's value, and a conflict with the profile stays US-9.4);
+   - one core helper, `render.OpenAnswers(b, p, res)` next to `DerivedAnswers` in `internal/render/seed.go`, applies
+     the rule and the existing derived-default removal. The server's open-profile handler and the CLI's `prepare`
+     both call it, so the CLI now seeds exactly as an open does. The run check is one function,
+     `render.VerifiedRuns(res, p.Source.Generated)`, which Compose's retirement (§2) uses too;
+   - `POST /api/load` of a values file without a profile has no records and seeds as today.
+
+   Rejected: recording cleared answers in the profile (a tombstone list). It is a new profile field for what the
+   run records already prove, and it would have to be pruned by hand. Also rejected: never seeding from owned
+   leaves. That would lose the answers of a generated file opened with a fresh or hand-written profile.
 
 Acceptance: `.github/scripts/check-links.sh` passes, and the ADR index and doctoc ToC (if touched) are updated.
 
@@ -169,6 +190,14 @@ Files: `config-tool/internal/overrides/compose.go` (+ tests in `layer_test.go`/n
 `load.Result.Report.Markers` or `doc.OwnedMarkers()`, and the run records: the caller that builds the layer (CLI
 `prepare`, the server's loaded slot) passes the profile's `source.generated` only when the layer is the profile's
 source file, else none.
+- `render.VerifiedRuns(res *load.Result, runs []profile.GeneratedRun)` returns the marker runs whose current
+  canonical hash equals their record. It is the only place that compares run hashes. Retirement below and open-time
+  seeding (ADR 0051 §8) both call it.
+- `render.OpenAnswers(b, p, res)` replaces the inline seeding in the server's open-profile handler
+  (`load.SeedAnswers` minus `DerivedAnswers`). It also skips a derived answer whose `Paths` all lie in verified runs
+  (ADR 0051 §8). Table-driven tests: an answer derived only from a verified run is not seeded; the same run with
+  an edited leaf is seeded with the edited value; a file without records seeds as today; an answer with one path
+  in a verified run and one outside it is seeded.
 - A bundle method (e.g. `model.Bundle.WritablePaths`, built from the compiled targets, feature `renders` and the
   `lists:` table) answers whether a path is at or below a key the bundle can write.
 - Before the merge, `Delete` each path that meets every condition of ADR 0051 §2: in an old marker's scope, not a
@@ -245,6 +274,9 @@ Table-driven tests in `export_test.go`:
 ### Step 5: `dsc-config generate -p <profile> -o <file>` writes the file
 Files: `config-tool/internal/cli/cli.go` (+ `cli_test.go`, testdata), possibly a small
 `config-tool/internal/export/write.go` for the shared atomic write.
+- `prepare` seeds the profile through `render.OpenAnswers` (ADR 0051 §8), exactly as the server's open does. Today
+  it does not seed at all, so this also makes `render`/`check` agree with an opened GUI session for a hand-written
+  profile that points at a source. Update the `cli_test.go` cases whose expected output changes because of that.
 - Replace `errGeneratePending`. `generate` runs the gate (`renderProfile`/`gateProfile`); on `Blocking` it writes
   nothing.
 - When `-o` exists (symlinks resolved and refused, as today), the CLI loads it as the layer and re-renders over it
@@ -271,7 +303,7 @@ cases:
 
 ### Step 6: Server — generated bytes in `POST /api/render`, new `POST /api/generate`
 Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (route), `profile.go`
-(`prepareProfile` carries `source.generated`), tests; extend
+(`prepareProfile` carries `source.generated`; the open-profile handler calls `render.OpenAnswers`), tests; extend
 `config-tool/internal/cli/agreement_test.go`.
 - `renderResponse` gains `values` (the `export.Generate` bytes as a string), `valuesDiff` (`export.Diff` against
   the loaded source bytes, all lines added for a new file) and `owned` line ranges. Both front ends build
@@ -294,6 +326,13 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
 - Save-after-edit test, through the server: generate, edit an owned leaf on disk, reopen the profile, change an
   unrelated answer and save (`source.sha256` is re-stamped, `source.generated` is unchanged), clear the edited
   leaf's answer and generate. The edited leaf survives byte-equal and `retire-kept` names it.
+- Clear-and-reopen test, through the server: generate with answer `X`; clear `X` and save; open the profile again
+  through the open-profile endpoint; generate. `X` is absent from the reopened profile's answers, its key is gone
+  from the written file, and `retired` names it (ADR 0051 §8).
+- Agreement after a reopen: write a profile in which an answer of a generated run was cleared, open it through the
+  open-profile endpoint, then compare `POST /api/render` `values` and `POST /api/generate` against `dsc-config
+  generate -p` on the same profile file. They are byte-identical and neither re-emits the cleared key. A second case
+  uses a hand-written source with no records, where both front ends seed the same answers.
 
 ### Step 7: UI — Review *Generate* and the YAML pane
 Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `ReviewYaml.tsx`, `validationText.ts`
@@ -312,7 +351,7 @@ Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `Revi
 - `config-tool/README.md`: a new section *Generating a values.yaml*, with the doctoc/anchor links. It covers:
   - the header fields and profile hash;
   - markers and groups;
-  - existing-file merge and retirement;
+  - existing-file merge and retirement, and why a cleared answer is not seeded back on open (ADR 0051 §8);
   - what is never touched;
   - `generate -o` semantics and the profile `source` update;
   - `POST /api/render` `values`/`valuesDiff` and `POST /api/generate`.
