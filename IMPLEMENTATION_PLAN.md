@@ -39,26 +39,53 @@ Facts the steps rely on (verified on `ticket-149/work`; the ticket's "already sh
 
 ### Step 1: ADR 0051 — how the generated file is written
 Documentation only. Write `doc/adr/0051-config-tool-values-export.md` in the format of 0047/0050, add it to
-`doc/adr/README.md`, and put an *Update (#149)* note under ADR 0025 § *`generate` and existing output files* and under
-ADR 0026 §5, with a link. Decisions to record:
+`doc/adr/README.md`, and put an *Update (#149)* note under ADR 0025 § *`generate` and existing output files*, under
+ADR 0026 §5 and under ADR 0044 § *Writer contract for US-7.1* (const-only marker ids, §3 below), with a link.
+Decisions to record:
 1. **One path.** The file is `Compose(layer, tree)` plus trivia: the header, markers and group comments. A new
    file starts from `overrides.Empty`. An existing file is the layer. The CLI loads an existing `-o` as the layer,
    against the profile's bundle, and warns when it is not the profile's `source`. The GUI writes to the loaded source
    or a new path. It refuses another existing file with 409 and points to *Open*, so its preview always equals what
    it writes.
-2. **Owned keys only.** The writer overwrites rendered units only. It deletes (*retires*) a leaf in an old marker's
-   scope when the render no longer writes it and it is not a hand path (`load.Result.Hand`). This is how an answer
-   that is cleared again stops emitting its key. Retirement belongs in `overrides.Compose`, so the Expert view and
-   the file agree on content. Recognized leaves (no marker) are never retired, because the tool did not write them.
-   Unknown keys, comments, order, anchors, quoting, CRLF and BOM are untouched. Hand-edit conflicts stay US-9.4.
-3. **Markers.** One marker per run of consecutive rendered sibling units with the same id set, placed on the
-   unit's own key and never on a parent, so a hand-added sibling key is never claimed. Ids:
-   - the sorted union of `Provenance.Answers` in scope, per the ADR 0044 contract;
-   - a scope written only by a `const` lists its `Provenance.Foundation`, which load must not count as *underived*.
+2. **Owned keys only.** The writer overwrites rendered units only. It deletes (*retires*) a leaf the render no
+   longer writes only when all of these hold, so a key the user wrote is never deleted:
+   - the leaf sits in an old marker's scope;
+   - its path is one the current bundle can write: at or below a compiled target, a feature `renders` path or a
+     `lists:` key (a *writable path*). A key the user added in an editor below a generated block is in scope but not
+     writable, so it is never retired;
+   - it is not a hand path of this session (`load.Result.Hand`) and not pinned in the tree;
+   - the file is the tool's own bytes: its sha256 equals the profile's `source.sha256` from the last write.
 
-   A comment line goes above the marker: the bundle's label for the first id, or the feature title. This is bundle
-   data, not Go copy. Markers on sequence items stay unsupported (ADR 0044 alternative): a list unit is marked on its
-   key.
+   When the file changed outside the tool since the last write (sha256 differs, or no profile `source`), nothing is
+   retired. A leaf that would have been is kept and reported as a non-blocking warning (`retire-kept`, consequence
+   and doc via `internal/check/explain.go`, ADR 0050), and Review's existing *Remove* deletes it. A finer per-leaf
+   check is a rejected alternative: back-derivation reads the edited leaf itself, so it cannot tell an edit from the
+   tool's value. Resolving such edits stays US-9.4.
+
+   This is how an answer that is cleared again stops emitting its key. Retirement belongs in `overrides.Compose`, so
+   the Expert view and the file agree on content. Recognized leaves (no marker) are never retired, because the tool
+   did not write them. Unknown keys, comments, order, anchors, quoting, CRLF and BOM are untouched.
+3. **Markers and scope.** `collectMarkers` (ADR 0024) runs a marker's scope over every following sibling key until a
+   blank line or a head comment. The writer therefore closes every run itself:
+   - one marker per run of adjacent rendered sibling units with the same id set, on the first unit's own key, never
+     on a parent. A blank line or a non-tool head comment already between two units splits the run, and each part
+     gets its own marker;
+   - a run whose next sibling is not a rendered unit and is not already separated by a blank line or a head comment
+     gets a terminator line `# dsc-config:end` (`roundtrip.MarkerEndPrefix`) directly above that sibling's key.
+     A terminator is a head comment, so the existing scope rule ends there without a parser change. Load ignores it.
+
+   So no sibling the tool did not write is ever in a fresh marker's scope, and it reloads as *unknown*. A key a user
+   adds later directly below a generated block reloads as *owned*. §2 still never retires it, and the next generate
+   re-lays the markers and terminators, so it is *unknown* again. Ids:
+   - the sorted union of `Provenance.Answers` in scope, per the ADR 0044 contract;
+   - a scope written only by a `const` lists its `Provenance.Foundation`. Load skips such an id when it counts
+     *underived* (Step 2), and the ADR 0044 writer contract gets an *Update (#149)* saying so.
+
+   Every marker has a label line directly above it: `# dsc-config:group <label>` (`roundtrip.MarkerLabelPrefix`).
+   The label is the bundle's label for the first id, or the feature title, else the id itself. This is bundle data,
+   not Go copy. The fixed prefix lets the writer tell its own lines from a user comment, so replacing or deleting a
+   marker touches only the contiguous tool lines (label, marker, terminator) and never a user comment above them.
+   Markers on sequence items stay unsupported (ADR 0044 alternative): a list unit is marked on its key.
 4. **Header.** Existing format kept (ADR 0048). Fields:
    - `ToolVersion` = `version.Version`;
    - `ChartVersion` = bundle version;
@@ -82,12 +109,21 @@ Acceptance: `.github/scripts/check-links.sh` passes, and the ADR index and docto
 Core changes that `export` needs. Files: `config-tool/internal/roundtrip/marker.go` (+ new `marker_write_test.go`),
 `config-tool/internal/profile/format.go` (or new `hash.go`) with tests.
 - `(*Document).SetMarker(p Path, label string, ids []string) error`: inserts or replaces the tool's comment block
-  (optional `# <label>` line + `MarkerPrefix` line, same indentation as the key) directly above the block-mapping key
-  at `p`, as a byte patch. It keeps the line ending of the line it sits on (CRLF) and the BOM.
-- `(*Document).DeleteMarker(p Path) error`: removes that block. A non-marker head comment is never touched.
-- Both refuse (typed error) a key inside a sequence or flow collection, or a key that `OwnedMarkers` would not see.
-  The `Write` self-check must accept them.
-- Name the label/marker lines with constants. Add no magic strings.
+  (`MarkerLabelPrefix` label line + `MarkerPrefix` line, same indentation as the key) directly above the
+  block-mapping key at `p`, as a byte patch. It keeps the line ending of the line it sits on (CRLF) and the BOM.
+- `(*Document).DeleteMarker(p Path) error`: removes that block.
+- `(*Document).SetScopeEnd(p Path) error` / `DeleteScopeEnd(p Path) error`: insert or remove the `MarkerEndPrefix`
+  terminator line directly above the key at `p` (ADR 0051 §3).
+- All four touch only the contiguous run of tool lines (lines starting with `MarkerLabelPrefix`, `MarkerPrefix` or
+  `MarkerEndPrefix`) directly above the key. A user comment, even one directly above an unlabelled marker, is never
+  touched, and a relabel replaces the label line instead of adding one.
+- All four refuse (typed error) a key inside a sequence or flow collection, or a key that `OwnedMarkers` would not
+  see. The `Write` self-check must accept them.
+- New constants `MarkerLabelPrefix = "# dsc-config:group "` and `MarkerEndPrefix = "# dsc-config:end"` next to
+  `MarkerPrefix`. Add no magic strings.
+- `internal/load/classify.go` `markerList`: skip a marker id that is a foundation whose compiled targets are all
+  `const` (it has no answer to derive), so a reloaded generated file reports no *underived* id for it. Test: a marker
+  naming a const-only foundation has empty `Underived`, and an unknown id still counts.
 - `profile.Hash(p Profile) (string, error)` plus the exported constant `HashLen`. It hashes `Marshal` with `Source`
   nil and normalises `Answers` value types first (JSON numbers vs YAML ints), so a profile decoded from JSON (GUI)
   and from YAML (CLI) hash equally.
@@ -95,24 +131,38 @@ Core changes that `export` needs. Files: `config-tool/internal/roundtrip/marker.
 Table-driven tests:
 - insert, replace, delete and idempotence over fixtures: nested, last key, after a blank line, CRLF, BOM, tabs in
   comments;
-- after `Write` + `Parse`, `OwnedMarkers` returns exactly the written ids and scope;
+- a user comment directly above an unlabelled (hand-written) marker survives `DeleteMarker` and `SetMarker`; a
+  relabel with a new label leaves exactly one label line;
+- after `Write` + `Parse`, `OwnedMarkers` returns exactly the written ids and scope, and a `SetScopeEnd` above the
+  next sibling ends the scope before it;
 - `SetMarker` then `DeleteMarker` over every corpus file (`k3s/*.yaml`, both charts' `values.yaml`, at a few keys)
   is byte-identical;
 - the hash is stable across runs, ignores `source`, agrees between JSON and YAML decoding, and changes when an
   answer changes.
 
 ### Step 3: Compose retires owned keys the render no longer writes
-Files: `config-tool/internal/overrides/compose.go` (+ tests in `layer_test.go`/new `retire_test.go`); `Layer`
-needs the loaded markers, which come from `load.Result.Report.Markers` or `doc.OwnedMarkers()`.
-- Before the merge, `Delete` each path in an old marker's scope that is not a rendered unit, not below one, not a
-  hand path and not pinned in the tree. Drop a mapping that only the deletion emptied, but only when the tool created
-  it (it held only owned keys).
+Files: `config-tool/internal/overrides/compose.go` (+ tests in `layer_test.go`/new `retire_test.go`),
+`config-tool/internal/model` (writable paths). `Layer` needs the loaded markers, which come from
+`load.Result.Report.Markers` or `doc.OwnedMarkers()`, and whether the loaded bytes are the tool's own: the caller
+that builds the layer (CLI `prepare`, the server's loaded slot) sets it when the sha256 of the loaded bytes equals
+the profile's `source.sha256`.
+- A bundle method (e.g. `model.Bundle.WritablePaths`, built from the compiled targets, feature `renders` and the
+  `lists:` table) answers whether a path is at or below a key the bundle can write.
+- Before the merge, `Delete` each path that meets every condition of ADR 0051 §2: in an old marker's scope, not a
+  rendered unit, not below one, writable, not a hand path, not pinned in the tree, and the bytes are the tool's own.
+  Drop a mapping that only the deletion emptied, but only when the tool created it (it held only owned keys).
+- When the bytes are not the tool's own, delete nothing. Return each path that would have been retired in
+  `Composed.Kept`, which `overrides.Findings` reports as the warning `retire-kept`.
 - Return the deleted paths in `Composed.Retired`. The Expert view, `PathLine` and `Replace` keep working, and the
   existing `overrides` and `roundtrip` corpus tests stay green.
 
 Tests:
 - answered, generated, then unanswered: the key is gone and the parent is removed if it is now empty;
-- a hand-edited owned key survives and is still flagged `Conflict`;
+- a hand-edited owned key (session edit) survives and is still flagged `Conflict`;
+- an owned leaf changed in a text editor between two generates (file sha256 differs from `source.sha256`, no hand
+  record), whose answer is then cleared: the leaf survives byte-equal and is reported in `Kept` / `retire-kept`;
+- a key the user added directly below a marked key (in scope, not writable) survives even when the bytes are the
+  tool's own;
 - unknown keys and their comments inside the same mapping are untouched;
 - a file without a header (no markers) retires nothing.
 
@@ -125,9 +175,11 @@ Package GoDoc, terse doc comments, named constants.
   1. `overrides.Compose`.
   2. Parse the composed bytes.
   3. Group `Composed.Rendered` into runs of adjacent sibling units with equal id sets: ids from the leaves' provenance
-     under each unit, falling back to the foundation id for a const-only scope.
-  4. `SetMarker` each group with its bundle label (`Bundle.AnswerLabel` / catalogue feature title). Remove stale
-     tool markers whose scope no longer holds a rendered unit.
+     under each unit, falling back to the foundation id for a const-only scope. A blank line or non-tool head
+     comment between two units splits a run (ADR 0051 §3).
+  4. `SetMarker` each group with its bundle label (`Bundle.AnswerLabel` / catalogue feature title, else the id).
+     `SetScopeEnd` above the next sibling of each run that is neither rendered nor already separated. Remove stale
+     tool markers whose scope no longer holds a rendered unit, and terminators no run needs any more.
   5. `SetHeader` with the step 1 header fields.
   6. `Write`.
 - `Output{Bytes []byte; Source profile.Source; Retired []roundtrip.Path; Groups []Group}`. `Source` carries the new
@@ -145,8 +197,14 @@ Table-driven tests in `export_test.go`:
 - **corpus:** loading every corpus file and generating with no answer changes is byte-identical apart from the
   header and markers;
 - **idempotence:** generating onto the output again gives the same bytes;
+- **unknown neighbours:** generate twice onto `k3s/provider.yaml` (whose `tirAddress` is directly followed by `did`
+  and `supportedModes` with no blank line) and onto a fixture where an unknown key directly follows a rendered key.
+  Every leaf that was *unknown* before is byte-equal and still classifies *unknown* after each reload, and none is
+  retired;
+- **later user key:** add a key in the text directly below a generated block, then generate again (with an answer
+  cleared, so retirement runs): the key survives, and after the generate it reloads as *unknown*;
 - **reload:** `load.Load` of the output classifies every rendered leaf *owned*, back-derives the same answers and
-  reports no `Underived` (the ADR 0044 contract), `stringList` questions included;
+  reports no `Underived` (the ADR 0044 contract), `stringList` questions and const-only scopes included;
 - the header round-trips through `Document.Header()`, and no secret value (the bundle `Guard`) appears in the
   output.
 
