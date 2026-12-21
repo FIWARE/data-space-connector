@@ -179,6 +179,70 @@ func TestRenderFailureNamesTemplate(t *testing.T) {
 	}
 }
 
+// TestRenderFailureAttribution pins that an L3 failure naming a values path links the longest prefix of it present in
+// the composed values to whoever wrote it, keeps Helm's raw path, and stays on Review when no key produced the value.
+func TestRenderFailureAttribution(t *testing.T) {
+	const (
+		answer = "domain.base"
+		// rawPath is what the fixture's broken template reads; brokenLeaf the longest prefix a value can set.
+		rawPath    = "broken.leaf.name"
+		brokenLeaf = "broken.leaf"
+		guard      = "brokenPath: true\n"
+		// handLeaf sets broken.leaf on line handLeafLine; handSibling sets broken but not broken.leaf.
+		handLeaf     = guard + "broken:\n  leaf: x\n"
+		handLeafLine = 3
+		handSibling  = guard + "broken:\n  other: 1\n"
+	)
+	b, _ := dscBundle(t)
+	f, ok := b.Foundation(answer)
+	if !ok {
+		t.Fatalf("no foundation %s", answer)
+	}
+	written := func(key string, value any) *render.Leaf {
+		return &render.Leaf{Path: roundtrip.Path{roundtrip.Key("broken"), roundtrip.Key(key)}, Value: value,
+			Provenance: render.Provenance{Foundation: answer, Answers: []string{answer}, Fn: "copy"}}
+	}
+	cases := []struct {
+		name   string
+		values string
+		// answerLeaf is added to the tree, as if the answer wrote it.
+		answerLeaf *render.Leaf
+		stage      model.Stage
+		field      string
+		// pathLine is the line wanted; -1 means any line of the composed file.
+		pathLine int
+	}{
+		{name: "an answer wrote the prefix", values: guard, answerLeaf: written("leaf", "x"), stage: f.Stage,
+			field: check.FieldOf(answer), pathLine: -1},
+		{name: "a hand override wrote the prefix", values: handLeaf, stage: model.StageReview,
+			field: overrides.FieldPrefix + brokenLeaf, pathLine: handLeafLine},
+		{name: "no key produced the value", values: guard, stage: model.StageReview},
+		{name: "a hand-written mapping lacks the segment", values: handSibling, stage: model.StageReview},
+		{name: "an answer-written mapping lacks the segment", values: guard, answerLeaf: written("other", 1),
+			stage: model.StageReview},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := input(t, gateCase{environment: profile.EnvDevelopment, answers: map[string]any{answer: testDomain},
+				values: c.values, chartDir: fixtureChart})
+			if c.answerLeaf != nil {
+				in.Tree.Leaves = append(in.Tree.Leaves, *c.answerLeaf)
+			}
+			got := Validate(context.Background(), in)
+			i := slices.IndexFunc(got.Findings, func(f check.Finding) bool { return f.Rule == helmrender.RuleRenderFailed })
+			if i < 0 {
+				t.Fatalf("no %s finding in %+v", helmrender.RuleRenderFailed, got.Findings)
+			}
+			g := got.Findings[i]
+			lineOK := g.PathLine == c.pathLine || c.pathLine < 0 && g.PathLine > 0
+			if g.Path != rawPath || g.Stage != c.stage || g.Field != c.field || !lineOK || g.Template == "" || g.Line == 0 {
+				t.Errorf("finding %+v, want path %s, stage %s, field %q, path line %d, a template and its line",
+					g, rawPath, c.stage, c.field, c.pathLine)
+			}
+		})
+	}
+}
+
 // TestRedact pins that a secret value a finding quotes is replaced, and a value containing another goes whole.
 func TestRedact(t *testing.T) {
 	const short, long = "s3cret", "s3cret-and-more"

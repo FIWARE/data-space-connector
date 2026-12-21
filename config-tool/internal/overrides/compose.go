@@ -39,6 +39,22 @@ func (c Composed) PathLine(path string) int {
 	return c.doc.KeyLine(append(slices.Clip(c.root), p...))
 }
 
+// Mapping reports whether the values path (relative to the root) holds a mapping in Bytes; false when it is absent.
+func (c Composed) Mapping(path string) bool {
+	p, err := roundtrip.ParsePath(path)
+	if err != nil || c.doc == nil {
+		return false
+	}
+	n, err := c.doc.Lookup(append(slices.Clip(c.root), p...))
+	if err != nil {
+		return false
+	}
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n.Kind == yaml.MappingNode
+}
+
 // RenderedUnit is one value the render wrote: a scalar, a whole list, or a whole mapping written over an alias, a
 // `<<`-inherited value or a non-mapping. Path is a file path, Line its key line in Composed.Bytes.
 type RenderedUnit struct {

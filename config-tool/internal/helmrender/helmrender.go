@@ -220,7 +220,8 @@ func install(ctx context.Context, ch *chart.Chart, o Options, vals map[string]an
 			return check.Finding{}, false, ctxErr
 		}
 		f := finding(RuleRenderFailed, model.SeverityError, model.LayerRender, "", strings.TrimSpace(err.Error()))
-		f.Template, f.Line = locate(err.Error())
+		loc := locate(err.Error())
+		f.Template, f.Line, f.Path = loc.template, loc.line, loc.path
 		return f, true, nil
 	}
 	return check.Finding{}, false, nil
