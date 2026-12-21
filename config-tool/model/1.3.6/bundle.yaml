@@ -667,8 +667,8 @@ rules:
       }}). If this release installed it, keep it: nothing needs to change. Otherwise choose *{{ .clusterLabel }}* on its
       card, or set infrastructure.{{ .dependencyId }}.mode: cluster in the profile.
     consequence: >-
-      A second copy fails on the objects another release owns. On the release that did install it, the switch uninstalls
-      the operator on the next upgrade.
+      Installing a second copy of the operator fails on the objects another release owns. On the release that did
+      install the operator, switching it to the cluster mode uninstalls it on the next upgrade.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: release-collision
     severity: error
