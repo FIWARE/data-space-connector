@@ -47,6 +47,7 @@ the window is an opt-in build tag, see [ADR 0021](../adr/0021-config-tool-window
 ```
   dsc-config                       → opens the GUI
   dsc-config generate -p profile.yaml -o values.yaml   → headless, same core
+  dsc-config validate -p profile.yaml                  → all layers, prints findings
   dsc-config validate -f values.yaml --chart-version 10.16.0
   dsc-config install  -p profile.yaml --context prod   (iteration 2)
 ```

@@ -22,6 +22,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/trial"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/version"
+	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 	trialdata "github.com/FIWARE/data-space-connector/config-tool/trial"
 )
 
@@ -193,22 +194,37 @@ func TestGenerateRequiresProfile(t *testing.T) {
 	}
 }
 
-// executeSplit runs args like executeRaw, without the info line of the L3 a test without --chart-dir skips.
+// executeSplit runs args like executeRaw, without the info block of the L3 a test without --chart-dir skips.
 func executeSplit(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	stdout, stderr, err = executeRaw(t, args...)
 	return stdout, dropSkipped(stderr), err
 }
 
-// dropSkipped is stderr without the render-skipped info line.
+// dropSkipped is stderr without the render-skipped info block.
 func dropSkipped(stderr string) string {
 	var kept []string
-	for _, line := range strings.SplitAfter(stderr, "\n") {
-		if !strings.HasPrefix(line, renderSkippedPrefix) {
-			kept = append(kept, line)
+	for _, block := range findingBlocks(stderr) {
+		if !strings.HasPrefix(block, renderSkippedPrefix) {
+			kept = append(kept, block)
 		}
 	}
 	return strings.Join(kept, "")
+}
+
+// findingBlocks splits printed output into one block per unindented line, each with the indented lines below it.
+func findingBlocks(out string) []string {
+	var blocks []string
+	for _, line := range strings.SplitAfter(out, "\n") {
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, detailIndent) && len(blocks) > 0:
+			blocks[len(blocks)-1] += line
+		default:
+			blocks = append(blocks, line)
+		}
+	}
+	return blocks
 }
 
 // executeRaw runs the command tree like execute but keeps stdout and stderr apart.
@@ -234,9 +250,11 @@ func TestGenerateReportsFindings(t *testing.T) {
 		{
 			name: "a warning goes to stderr and does not block",
 			path: productionDIDKey,
-			wantStderr: "warning [rules]: Stage 3 Foundations, answers.did.method: A did:key in production. Production data " +
-				"spaces usually expect did:web; choose it as the DID method. " +
-				"(doc/deployment-integration/roles/provider/README.md#did-and-key-management)\n",
+			wantStderr: "warning [rules] Stage 3 Foundations › DID method (answers.did.method)\n" +
+				"  A did:key in production. Production data spaces usually expect did:web; choose it as the DID method.\n" +
+				"  Consequence: Other participants cannot resolve the DID over the web, and its key cannot be rotated " +
+				"without a new identity.\n" +
+				"  Read more: doc/deployment-integration/roles/provider/README.md#did-and-key-management\n",
 		},
 	}
 	for _, tc := range tests {
@@ -269,7 +287,8 @@ rules:
 	if !errors.Is(err, errBlockingFindings) {
 		t.Fatalf("error = %v, want %v", err, errBlockingFindings)
 	}
-	if want := "error [rules]: Stage 1 Target, target.environment: Not here. (doc/e.md)\n"; dropSkipped(stderr.String()) != want {
+	const want = "error   [rules] Stage 1 Target › Environment (target.environment)\n  Not here.\n  Consequence: C\n  Read more: doc/e.md\n"
+	if dropSkipped(stderr.String()) != want {
 		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 }
@@ -287,7 +306,8 @@ func TestGenerateTIRAddressForVerification(t *testing.T) {
 	}{
 		{name: "seeded answer", path: "testdata/tir-address-seeded.dscprofile.yaml", wantErr: errGeneratePending},
 		{name: "answer missing", path: "testdata/tir-address-missing.dscprofile.yaml", wantErr: errBlockingFindings,
-			wantStderr: "error [rules]: Stage 3 Foundations, " + tirField + ": Credential verification is on, but the TIR address is not set."},
+			wantStderr: "error   [rules] Stage 3 Foundations › Trust Anchor TIR address (" + tirField + ")\n" +
+				"  Credential verification is on, but the TIR address is not set."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -304,8 +324,8 @@ func TestGenerateTIRAddressForVerification(t *testing.T) {
 
 // TestGenerateJavaMemoryLimit pins that the java-memory-limit warning reaches stderr and does not block generate.
 func TestGenerateJavaMemoryLimit(t *testing.T) {
-	const want = "warning [rules]: Stage 3 Foundations, answers.resources.profile: No memory limit is set for Scorpio, " +
-		"TMForum API, Trusted Issuers List, contract-management. Choose a resources profile that sets one, or set it yourself."
+	const want = "warning [rules] Stage 3 Foundations › Resource profile (answers.resources.profile)\n  No memory limit is set for " +
+		"Scorpio, TMForum API, Trusted Issuers List, contract-management. Choose a resources profile that sets one, or set it yourself."
 	_, stderr, err := executeSplit(t, "generate", "-p", "testdata/java-memory-limit.dscprofile.yaml")
 	if !errors.Is(err, errGeneratePending) {
 		t.Fatalf("error = %v, want %v", err, errGeneratePending)
@@ -352,7 +372,8 @@ func TestGenerateFeatureSwitches(t *testing.T) {
 
 // TestGenerateHostCollision pins that host-collision blocks generate whatever the profile's role and features.
 func TestGenerateHostCollision(t *testing.T) {
-	const want = "error [rules]: Stage 3 Foundations, answers.host.marketplace: Keycloak host and Marketplace host both resolve to keycloak.example.org."
+	const want = "error   [rules] Stage 3 Foundations › Marketplace host (answers.host.marketplace)\n" +
+		"  Keycloak host and Marketplace host both resolve to keycloak.example.org."
 	tests := []struct {
 		name string
 		path string
@@ -707,10 +728,10 @@ func TestReplaceOutput(t *testing.T) {
 // TestGenerateCertManagerModes pins that generate validates and checks a profile's Stage 4 cert-manager choice.
 func TestGenerateCertManagerModes(t *testing.T) {
 	const (
-		acmeEmailRule    = "error [rules]: Stage 4 Infrastructure, infrastructure.certManager.acmeEmail:"
-		ingressClassRule = "error [rules]: Stage 4 Infrastructure, infrastructure.certManager.ingressClass:"
+		acmeEmailRule    = "error   [rules] Stage 4 Infrastructure › ACME contact (infrastructure.certManager.acmeEmail)\n"
+		ingressClassRule = "error   [rules] Stage 4 Infrastructure › Ingress class (infrastructure.certManager.ingressClass)\n"
 		// selfsignedRule warns because validProfile targets production and the type defaults to selfsigned.
-		selfsignedRule = "warning [rules]: Stage 4 Infrastructure, infrastructure.certManager.type:"
+		selfsignedRule = "warning [rules] Stage 4 Infrastructure › Issuer (infrastructure.certManager.type)\n"
 	)
 	tests := []struct {
 		name string
@@ -755,7 +776,7 @@ func TestGenerateCertManagerModes(t *testing.T) {
 // refuses, so a bundled operator, stored, defaulted by the chart or loaded, only ever warns.
 func TestGenerateClusterWideOwner(t *testing.T) {
 	const (
-		unverified = "warning [rules]: Stage 4 Infrastructure, infrastructure.%s: "
+		unverified = "warning [rules] Stage 4 Infrastructure › %s (infrastructure.%s)\n"
 		// operatorsFile is the k3s release that owns the operators; its unset choices are loaded bundled ones.
 		operatorsFile = "../../../k3s/operators.yaml"
 		shared        = "  sharedCluster: true\n"
@@ -764,6 +785,7 @@ func TestGenerateClusterWideOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	depTitles := map[string]string{"certManager": "TLS certificates (cert-manager)", "mongo": "MongoDB", "postgres": "PostgreSQL"}
 	sum := sha256.Sum256(operators)
 	source := "source: {file: operators.yaml, root: \"\", sha256: " + hex.EncodeToString(sum[:]) + "}\n"
 	sharedProfile := strings.Replace(validProfile, "  environment: production\n", "  environment: production\n"+shared, 1)
@@ -796,11 +818,11 @@ func TestGenerateClusterWideOwner(t *testing.T) {
 			if !errors.Is(err, errGeneratePending) {
 				t.Fatalf("error = %v, want only %v; stderr %q", err, errGeneratePending, stderr)
 			}
-			if got := strings.Count(stderr, "\n"); got != len(tc.wantDeps) {
+			if got := len(findingBlocks(stderr)); got != len(tc.wantDeps) {
 				t.Errorf("stderr = %q, want %d warnings", stderr, len(tc.wantDeps))
 			}
 			for _, dep := range tc.wantDeps {
-				if !strings.Contains(stderr, fmt.Sprintf(unverified, dep)) {
+				if !strings.Contains(stderr, fmt.Sprintf(unverified, depTitles[dep], dep)) {
 					t.Errorf("stderr = %q, want the unverified warning on %s", stderr, dep)
 				}
 			}
@@ -878,7 +900,7 @@ func TestGenerateBlocksOnSchemaError(t *testing.T) {
 }
 
 // TestGenerateLayers pins that generate runs the gate (ADR 0049): an error of any layer blocks, a warning does not,
-// and each line names its layer, an L3 one also its template and line.
+// and each finding names its layer, an L3 one also its template and line.
 func TestGenerateLayers(t *testing.T) {
 	const (
 		schemaValues = "identityhub:\n  autoscaling:\n    maxReplicas: many\n"
@@ -893,10 +915,11 @@ func TestGenerateLayers(t *testing.T) {
 	}{
 		{name: "no chart skips L3 with an info line", wantErr: errGeneratePending, want: []string{renderSkippedPrefix}},
 		{name: "a schema error blocks", values: schemaValues, wantErr: errBlockingFindings,
-			want: []string{"error [schema]: Stage 7 Review, overrides.identityhub.autoscaling.maxReplicas: "}},
+			want: []string{"error   [schema] Stage 7 Review › overrides.identityhub.autoscaling.maxReplicas\n"}},
 		{name: "a template failure blocks with template and line", values: failValues, chartDir: fixtureChart,
 			wantErr: errBlockingFindings,
-			want:    []string{"error [render data-space-connector/templates/configmap.yaml:8]: Stage 7 Review, ", "error [schema]: "}},
+			want: []string{"error   [render] Stage 7 Review\n", "  Template: data-space-connector/templates/configmap.yaml:8\n",
+				"error   [schema] "}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -929,26 +952,60 @@ func TestGenerateLayers(t *testing.T) {
 	}
 }
 
-// TestFindingLineLocation pins the layer and location prefix of a printed finding; a template without a line (a YAML
-// parse error) prints no ":0".
-func TestFindingLineLocation(t *testing.T) {
-	const template = "c/templates/a.yaml"
+// TestPrintFinding pins the block generate and validate print per finding (golden): the heading labels the field from
+// the bundle, falling back to its id, and every detail line is left out when its part is empty.
+func TestPrintFinding(t *testing.T) {
+	const (
+		template = "c/templates/a.yaml"
+		doc      = "doc/x.md#y"
+	)
+	shipped, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := shipped[slices.IndexFunc(shipped, func(b model.Bundle) bool { return b.Version == dscVersion })]
 	tests := []struct {
 		name string
 		f    check.Finding
 		want string
 	}{
-		{name: "no template", f: check.Finding{Layer: model.LayerSchema}, want: "[schema]: "},
-		{name: "template and line", f: check.Finding{Layer: model.LayerRender, Template: template, Line: 8},
-			want: "[render " + template + ":8]: "},
-		{name: "template without a line", f: check.Finding{Layer: model.LayerRender, Template: template},
-			want: "[render " + template + "]: "},
+		{name: "rule finding on a foundation",
+			f: check.Finding{Severity: model.SeverityWarning, Layer: model.LayerRules, Stage: model.StageFoundations,
+				Field: "answers.host.marketplace", Message: "M.", Consequence: "C.", Doc: doc},
+			want: "warning [rules] Stage 3 Foundations › Marketplace host (answers.host.marketplace)\n  M.\n  Consequence: C.\n" +
+				"  Read more: " + doc + "\n"},
+		{name: "schema finding attributed to an answer",
+			f: check.Finding{Severity: model.SeverityError, Layer: model.LayerSchema, Stage: model.StageFoundations,
+				Field: "answers.host.marketplace", Message: "M.", Consequence: "C.", Doc: doc, Path: "a.host", PathLine: 7},
+			want: "error   [schema] Stage 3 Foundations › Marketplace host (answers.host.marketplace)\n  M.\n  Consequence: C.\n" +
+				"  Key: a.host (line 7)\n  Read more: " + doc + "\n"},
+		{name: "unattributed schema finding names the override and its line",
+			f: check.Finding{Severity: model.SeverityError, Layer: model.LayerSchema, Stage: model.StageReview,
+				Field: "overrides.a.b", Message: "M.", Path: "a.b", PathLine: 3},
+			want: "error   [schema] Stage 7 Review › overrides.a.b\n  M.\n  Key: a.b (line 3)\n"},
+		{name: "render finding with template and line",
+			f: check.Finding{Severity: model.SeverityError, Layer: model.LayerRender, Stage: model.StageReview,
+				Message: "M.", Template: template, Line: 8},
+			want: "error   [render] Stage 7 Review\n  M.\n  Template: " + template + ":8\n"},
+		{name: "a template without a line prints no :0",
+			f:    check.Finding{Severity: model.SeverityInfo, Layer: model.LayerRender, Stage: model.StageReview, Template: template},
+			want: "info    [render] Stage 7 Review\n  Template: " + template + "\n"},
+		{name: "a dependency's mode is labelled with its title",
+			f:    check.Finding{Severity: model.SeverityError, Layer: model.LayerRules, Stage: model.StageInfrastructure, Field: "infrastructure.mongo"},
+			want: "error   [rules] Stage 4 Infrastructure › MongoDB (infrastructure.mongo)\n"},
+		{name: "a feature is labelled with its title",
+			f:    check.Finding{Severity: model.SeverityError, Layer: model.LayerRules, Stage: model.StageFeatures, Field: "features.market.local"},
+			want: "error   [rules] Stage 5 Features › Local marketplace (features.market.local)\n"},
+		{name: "a multi-line message stays indented",
+			f:    check.Finding{Severity: model.SeverityError, Layer: model.LayerRender, Stage: model.StageReview, Message: "one\ntwo"},
+			want: "error   [render] Stage 7 Review\n  one\n  two\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.f.Severity, tc.f.Stage = model.SeverityError, model.StageReview
-			if got := findingLine(tc.f); !strings.HasPrefix(got, string(model.SeverityError)+" "+tc.want) {
-				t.Errorf("findingLine = %q, want prefix %q", got, tc.want)
+			var out bytes.Buffer
+			printFinding(&out, b, model.Bundle{}, tc.f)
+			if out.String() != tc.want {
+				t.Errorf("printFinding =\n%s\nwant\n%s", out.String(), tc.want)
 			}
 		})
 	}

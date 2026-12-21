@@ -62,19 +62,35 @@ printed URL yourself. `dsc-config --no-browser` only prints the URL.
 because rendering needs a complete target. A profile with a `source` loads that values file from its own directory and
 renders over it like the GUI. As on reopening the profile in the GUI, a changed file is still loaded with a warning,
 and a missing or broken one gives a warning and renders the answers alone. It then renders the answers, so bundle and profile errors surface, and
-prints every [finding](#rules-and-findings) to stderr (`warning: Stage 3 Foundations, answers.did.method: ...`), fails
+prints every [finding](#printed-findings) to stderr, fails
 on an error finding only, and otherwise stops with "writing values.yaml lands with US-7.1". An existing output file is refused until the render
 epic decides how rendered keys merge with overrides (ADR 0025).
 
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
 [local trial](#try-it-locally).
 
-`dsc-config validate -f values.yaml [--chart c] [--chart-version v] [--chart-dir d]` checks a values file without a
-profile: L1 against the bundle's embedded chart schema and L3, a template render against `--chart-dir` or
-`charts/<chart>` of the checkout. The rules (L2) need a profile, so only `generate` runs them. The chart comes from the
-file's header, else from its top-level keys; the version from the header, else the newest shipped bundle. An unknown
-`--chart` or `--chart-version` is a usage error. Every finding prints as one line
-(`error [render data-space-connector/templates/x.yaml:8]: Stage ...`), and only an error finding exits non-zero.
+`dsc-config validate -p <name>.dscprofile.yaml [--chart-dir d]` runs all three layers over a profile as `generate`
+does, without writing anything. `dsc-config validate -f values.yaml [--chart c] [--chart-version v] [--chart-dir d]`
+checks a values file without a profile: L1 against the bundle's embedded chart schema and L3, a template render against
+`--chart-dir` or `charts/<chart>` of the checkout. The rules (L2) need a profile. The chart comes from the file's header,
+else from its top-level keys; the version from the header, else the newest shipped bundle. Exactly one of `-p` and `-f`
+is required, a profile names its own chart, and an unknown `--chart` or `--chart-version` is a usage error. Findings
+print to stdout as [below](#printed-findings), and only an error finding exits non-zero.
+
+### Printed findings
+
+`generate` and `validate` print each finding as one block: severity, layer, stage and field (labelled as in the wizard,
+else its id), then the message, the consequence, the values key with its line in the composed file, the L3 template
+with its line, and the guide to read. A line whose part is empty is left out.
+
+```
+error   [schema] Stage 3 Foundations › Base domain (answers.domain.base)
+  <message>
+  Consequence: <consequence>
+  Key: <path> (line N)
+  Template: <template>:<line>
+  Read more: <doc>
+```
 
 ## Security model
 
