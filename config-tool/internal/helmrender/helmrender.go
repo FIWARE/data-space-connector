@@ -48,6 +48,9 @@ const (
 	chartFile = "Chart.yaml"
 )
 
+// schemaPass is the subchart schema pass Render runs; a variable so a test can make it fail.
+var schemaPass = subchartSchemas
+
 // ErrNoChart means Locate found no charts/<chart>/Chart.yaml in the start directory or above it.
 var ErrNoChart = errors.New("helmrender: chart not found")
 
@@ -86,10 +89,13 @@ func Locate(start, chartName string) (string, error) {
 
 // Render renders values against the chart in o and returns the L3 findings, sorted as check.Sort does. Missing
 // subcharts skip the render with a warning. A template failure is a finding; the error is for a chart or values
-// that cannot be read at all.
+// that cannot be read at all, an invalid o.Release, or ctx ending (the layer did not run).
 func Render(ctx context.Context, o Options, values []byte) ([]check.Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if err := chartutil.ValidateReleaseName(o.Release); err != nil {
+		return nil, fmt.Errorf("helmrender: release: %w", err)
 	}
 	vals, err := common.ReadValues(values)
 	if err != nil {
@@ -111,12 +117,18 @@ func Render(ctx context.Context, o Options, values []byte) ([]check.Finding, err
 		check.Sort(findings)
 		return findings, nil
 	}
-	schema, err := subchartSchemas(o.ChartDir, vals)
+	// The schema pass and the render are independent (ADR 0049): a pass that cannot run must not hide the render.
+	schema, err := schemaPass(o.ChartDir, vals)
+	if err != nil {
+		schema = []check.Finding{finding(RuleSubchartSchema, model.SeverityError, model.LayerSchema, "",
+			fmt.Sprintf("subchart schemas not checked: %v", err))}
+	}
+	findings = append(findings, schema...)
+	f, failed, err := install(ctx, ch, o, vals)
 	if err != nil {
 		return nil, err
 	}
-	findings = append(findings, schema...)
-	if f, ok := install(ctx, ch, o, vals); ok {
+	if failed {
 		findings = append(findings, f)
 	}
 	check.Sort(findings)
@@ -156,9 +168,10 @@ func subchartSchemas(chartDir string, vals map[string]any) ([]check.Finding, err
 	return findings, nil
 }
 
-// install runs a client-only helm template of ch; it returns a render-failed finding and true when that fails.
-// The umbrella's schema is L1's job, so the render skips schema validation.
-func install(ctx context.Context, ch *chart.Chart, o Options, vals map[string]any) (check.Finding, bool) {
+// install runs a client-only helm template of ch; it returns a render-failed finding and true when that fails,
+// and ctx's error when ctx ended, so a timeout is never reported as a template failure. The umbrella's schema is
+// L1's job, so the render skips schema validation.
+func install(ctx context.Context, ch *chart.Chart, o Options, vals map[string]any) (check.Finding, bool, error) {
 	kubeVersion, err := common.ParseKubeVersion(KubeVersion)
 	if err != nil {
 		panic(fmt.Sprintf("helmrender: KubeVersion %q: %v", KubeVersion, err))
@@ -174,11 +187,14 @@ func install(ctx context.Context, ch *chart.Chart, o Options, vals map[string]an
 	in.Namespace = o.Namespace
 	in.KubeVersion = kubeVersion
 	if _, err := in.RunWithContext(ctx, ch, vals); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return check.Finding{}, false, ctxErr
+		}
 		f := finding(RuleRenderFailed, model.SeverityError, model.LayerRender, "", strings.TrimSpace(err.Error()))
 		f.Template, f.Line = locate(err.Error())
-		return f, true
+		return f, true, nil
 	}
-	return check.Finding{}, false
+	return check.Finding{}, false, nil
 }
 
 // metaDependencies is ch's Chart.yaml dependency list in the form CheckDependencies takes.

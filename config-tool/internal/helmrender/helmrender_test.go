@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
+
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
@@ -63,10 +65,24 @@ func TestRender(t *testing.T) {
 		{name: "vendored subchart schema", chart: "umbrella", values: "plain: {size: x}",
 			want: []want{{rule: RuleSubchartSchema, severity: model.SeverityError, layer: model.LayerSchema,
 				field: FieldPrefix + "plain", contains: "/size"}}},
-		// Rendering under the alias proves Install got an unprocessed chart.
 		{name: "aliased subchart schema under its alias", chart: "umbrella", values: "renamed: {size: x}",
 			want: []want{{rule: RuleSubchartSchema, severity: model.SeverityError, layer: model.LayerSchema,
 				field: FieldPrefix + "renamed"}}},
+		// A failure inside the aliased subchart proves Install got an unprocessed chart and rendered it.
+		{name: "aliased subchart renders under its alias", chart: "umbrella", values: "renamed: {fail: true}",
+			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
+				template: "umbrella/charts/renamed/templates/configmap.yaml", line: failLine}}},
+		{name: "subchart schema error and template failure both come back", chart: "umbrella",
+			values: "plain: {size: x, fail: true}",
+			want: []want{
+				{rule: RuleSubchartSchema, severity: model.SeverityError, layer: model.LayerSchema,
+					field: FieldPrefix + "plain"},
+				{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
+					template: "umbrella/charts/plain/templates/configmap.yaml", line: failLine}}},
+		{name: "disabled subchart is not rendered", chart: "umbrella", values: "gated: {fail: true}"},
+		{name: "enabled gated subchart is rendered", chart: "umbrella", values: "gated: {fail: true, enabled: true}",
+			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
+				template: "umbrella/charts/gated/templates/configmap.yaml", line: failLine}}},
 		{name: "aliased subchart values under its chart name are not its values", chart: "umbrella",
 			values: "source: {size: x}"},
 		{name: "disabled subchart is not checked", chart: "umbrella", values: "gated: {size: x}"},
@@ -107,14 +123,16 @@ func assertFinding(t *testing.T, f check.Finding, w want) {
 }
 
 func TestRenderRefusesUnreadableInput(t *testing.T) {
-	cases := []struct{ name, chart, values string }{
-		{name: "no chart", chart: "absent", values: ""},
-		{name: "values not YAML", chart: "basic", values: "a: [b"},
+	cases := []struct{ name, chart, release, values string }{
+		{name: "no chart", chart: "absent", release: testRelease},
+		{name: "values not YAML", chart: "basic", release: testRelease, values: "a: [b"},
+		{name: "no release name", chart: "basic"},
+		{name: "invalid release name", chart: "basic", release: "Not_Valid"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			if _, err := Render(context.Background(), Options{ChartDir: filepath.Join("testdata", c.chart),
-				Release: testRelease, Namespace: testNamespace}, []byte(c.values)); err == nil {
+				Release: c.release, Namespace: testNamespace}, []byte(c.values)); err == nil {
 				t.Fatal("Render succeeded, want an error")
 			}
 		})
@@ -127,6 +145,44 @@ func TestRenderHonoursCancel(t *testing.T) {
 	if _, err := Render(ctx, Options{ChartDir: filepath.Join("testdata", "basic"), Release: testRelease},
 		nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v, want context.Canceled", err)
+	}
+}
+
+// A context that ends during the render is an error, never a render-failed finding.
+func TestInstallReportsContextEnd(t *testing.T) {
+	ch, err := loader.Load(filepath.Join("testdata", "basic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f, failed, err := install(ctx, ch, Options{Release: testRelease, Namespace: testNamespace},
+		map[string]any{"fail": true})
+	if !errors.Is(err, context.Canceled) || failed {
+		t.Fatalf("install = %+v, %v, %v; want context.Canceled and no finding", f, failed, err)
+	}
+}
+
+// A schema pass that cannot run is a finding and does not hide the render.
+func TestSchemaPassFailureKeepsRender(t *testing.T) {
+	saved := schemaPass
+	t.Cleanup(func() { schemaPass = saved })
+	schemaPass = func(string, map[string]any) ([]check.Finding, error) { return nil, errors.New("boom") }
+	got, err := Render(context.Background(), Options{ChartDir: filepath.Join("testdata", "basic"),
+		Release: testRelease, Namespace: testNamespace}, []byte("fail: true"))
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	wants := []want{
+		{rule: RuleSubchartSchema, severity: model.SeverityError, layer: model.LayerSchema, contains: "boom"},
+		{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
+			template: "basic/templates/configmap.yaml", line: failLine},
+	}
+	if len(got) != len(wants) {
+		t.Fatalf("got %d findings %+v, want %d", len(got), got, len(wants))
+	}
+	for i, w := range wants {
+		assertFinding(t, got[i], w)
 	}
 }
 
