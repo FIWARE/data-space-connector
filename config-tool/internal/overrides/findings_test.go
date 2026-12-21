@@ -10,6 +10,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
@@ -48,7 +49,8 @@ func TestInvalidHandValueCaught(t *testing.T) {
 	_, res, b, l := providerLayer(t)
 	_, chart := dscBundle(t)
 	l = must(t)(l.Set(path(t, invalidKey), invalidValue))
-	c := composed(t, l, rendered(t, b, res, l, nil))
+	tree := rendered(t, b, res, l, nil)
+	c := composed(t, l, tree)
 	vr, err := validate.Values(chart, c.Bytes, l.Root())
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +64,7 @@ func TestInvalidHandValueCaught(t *testing.T) {
 	if i < 0 || vr.Errors[i].Line != wantLine || wantLine == 0 {
 		t.Fatalf("errors %v, want %s at line %d", vr.Errors, invalidKey, wantLine)
 	}
-	if got := Findings(vr, &res.Report); !check.Blocking(got) {
+	if got := Findings(vr, &res.Report, tree, b); !check.Blocking(got) {
 		t.Errorf("findings %v do not block", got)
 	}
 }
@@ -117,7 +119,7 @@ func TestFindingsSeverity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := Findings(vr, rep)
+			got := Findings(vr, rep, render.Tree{}, b)
 			if len(got) == 0 {
 				t.Fatal("no findings")
 			}
@@ -135,6 +137,66 @@ func TestFindingsSeverity(t *testing.T) {
 				if hasNote := strings.HasSuffix(f.Message, note); hasNote != tt.warn {
 					t.Errorf("message %q: note %t, want %t", f.Message, hasNote, tt.warn)
 				}
+			}
+		})
+	}
+}
+
+// TestFindingsOrigin checks that a schema error below keys one answer alone wrote points at that answer and its
+// stage, and that any other stays an override on Review (ADR 0049). The answers' own types would refuse these
+// values, so the trees are built directly.
+func TestFindingsOrigin(t *testing.T) {
+	const (
+		replicasAnswer = "dsp.edc.identityhubReplicas"
+		ingressKey     = "certManagerResources.ingressClass"
+		ingressAnswer  = "infra.certManager.ingressClass"
+		ingressValue   = 42
+	)
+	b, chart := dscBundle(t)
+	leaf := func(key string, value any, answer string, pinned bool) render.Leaf {
+		return render.Leaf{Path: path(t, key), Value: value,
+			Provenance: render.Provenance{Foundation: answer, Answers: []string{answer}, Fn: string(model.FnCopy), Pinned: pinned, Kept: pinned}}
+	}
+	tests := []struct {
+		name      string
+		leaves    []render.Leaf
+		hand      string
+		key       string
+		wantStage model.Stage
+		wantField string
+	}{
+		{name: "owned leaf", leaves: []render.Leaf{leaf(invalidKey, invalidValue, replicasAnswer, false)}, key: invalidKey,
+			wantStage: model.StageConfiguration, wantField: model.AnswerFieldPrefix + replicasAnswer},
+		{name: "infrastructure leaf", leaves: []render.Leaf{leaf(ingressKey, ingressValue, ingressAnswer, false)}, key: ingressKey,
+			wantStage: model.StageInfrastructure, wantField: model.InfrastructureFieldPrefix + "certManager.ingressClass"},
+		{name: "owned key set by hand", leaves: []render.Leaf{leaf(invalidKey, invalidValue, replicasAnswer, true)},
+			hand: invalidKey, key: invalidKey,
+			wantStage: model.StageReview, wantField: FieldPrefix + invalidKey},
+		{name: "hand key", hand: invalidKey, key: invalidKey,
+			wantStage: model.StageReview, wantField: FieldPrefix + invalidKey},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := Empty(b.Guard())
+			if tt.hand != "" {
+				l = must(t)(l.Set(path(t, tt.hand), invalidValue))
+			}
+			_, got, err := Check(l, render.Tree{Leaves: tt.leaves}, b, chart)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(got, func(f check.Finding) bool { return f.Line > 0 })
+			if len(got) != 1 || i < 0 {
+				t.Fatalf("findings %+v, want one at %s with a line", got, tt.key)
+			}
+			f := got[0]
+			if f.Stage != tt.wantStage || f.Field != tt.wantField || !check.Blocking(got) {
+				t.Errorf("finding %+v, want a blocking one in %s at %s", f, tt.wantStage, tt.wantField)
+			}
+			// The values path stays visible: in the field of an override, else leading the message.
+			attributed := f.Field != FieldPrefix+tt.key
+			if named := strings.HasPrefix(f.Message, fmt.Sprintf(keyPrefix, tt.key)); named != attributed {
+				t.Errorf("message %q: names %s %t, want %t", f.Message, tt.key, named, attributed)
 			}
 		})
 	}

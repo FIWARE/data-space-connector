@@ -32,7 +32,7 @@ func TestFindingsCarryTheirLayer(t *testing.T) {
 		{"schema", func() ([]check.Finding, error) {
 			body := strings.ReplaceAll(invalidKey, ".", ":\n  ") + ": " + invalidValue + "\n"
 			vr, err := validate.Values(chart, []byte(body), nil)
-			return Findings(vr, nil), err
+			return Findings(vr, nil, render.Tree{}, b), err
 		}, model.LayerSchema},
 	}
 	for _, tt := range tests {

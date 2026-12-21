@@ -251,7 +251,7 @@ func compose(models fs.FS, b model.Bundle, res *load.Result, tree render.Tree) (
 	if err != nil {
 		return nil, nil, err
 	}
-	composed, findings, err := overrides.Check(layer, tree, chart)
+	composed, findings, err := overrides.Check(layer, tree, b, chart)
 	if err != nil {
 		return nil, nil, err
 	}
