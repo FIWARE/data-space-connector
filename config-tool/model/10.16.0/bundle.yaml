@@ -1140,7 +1140,7 @@ rules:
     message: >-
       The marketplace has no MongoDB host. Enter the server.
     consequence: >-
-      The component connects to the chart's in-cluster server, which this mode does not deploy.
+      The marketplace connects to the chart's in-cluster MongoDB, which this mode does not deploy.
     doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
   # An external mode removes the in-cluster component, but keys the tool does not own may still name it. The except
   # keeps an existing Keycloak at the derived host.keycloak from warning on every correct reference.

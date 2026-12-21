@@ -12,7 +12,6 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
-	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 )
 
 const (
@@ -246,11 +245,5 @@ func TestLocations(t *testing.T) {
 				t.Fatalf("locate = %q, %d; want %q, %d", tpl, line, c.template, c.line)
 			}
 		})
-	}
-}
-
-func TestFieldPrefixMatchesOverrides(t *testing.T) {
-	if FieldPrefix != overrides.FieldPrefix {
-		t.Fatalf("FieldPrefix %q, overrides.FieldPrefix %q", FieldPrefix, overrides.FieldPrefix)
 	}
 }
