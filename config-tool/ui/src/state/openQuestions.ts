@@ -1,6 +1,7 @@
 /** Open questions: fields left unanswered or deliberately marked "ask later", each counted once. */
 import type { FeatureQuestions, Page } from '../api/configuration'
 import type { Foundation } from '../api/foundations'
+import type { Feature } from '../api/roles'
 import type { Dependency } from '../api/infrastructure'
 import { TargetType, type Target } from './answers'
 import { currentPage, questionErrors, questionFeature } from './configuration'
@@ -173,17 +174,18 @@ export function fieldStage(id: FocusId, questions?: readonly FeatureQuestions[])
 }
 
 /** How Review names a field; an answer takes its foundation's label or its feature's title and question's label, an
- *  infrastructure field its dependency's title and question's label, a toggle its feature's title, each its id until
- *  the labels are loaded. */
+ *  infrastructure field its dependency's title and question's label, a toggle its feature's catalogue title, each its id
+ *  until the labels are loaded. */
 export function fieldLabel(
   id: FieldId | FeatureFieldId,
   foundations: readonly Foundation[] = [],
   dependencies: readonly Dependency[] = [],
   questions: readonly FeatureQuestions[] = [],
+  features: readonly Pick<Feature, 'id' | 'title'>[] = [],
 ): string {
   if (isFeatureFieldId(id)) {
     const feature = id.slice(FEATURE_PREFIX.length)
-    return questions.find((f) => f.feature === feature)?.title ?? feature
+    return features.find((f) => f.id === feature)?.title ?? questions.find((f) => f.feature === feature)?.title ?? feature
   }
   if (isInfraFieldId(id)) return infraFieldLabel(id, dependencies)
   if (!id.startsWith(ANSWERS_PREFIX)) return FIELD_LABELS[id as TargetFieldId]

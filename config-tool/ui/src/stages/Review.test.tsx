@@ -507,7 +507,7 @@ describe('Review', () => {
           expect(view && view.state.doc.lineAt(view.state.selection.main.head).number).toBe(STORE_PATH_LINE)
         },
       ],
-      ['a feature finding to its toggle on Features', needs, `Go to ${TRACING.id}`, () => {
+      ['a feature finding to its toggle on Features, named by its title', needs, `Go to ${TRACING.title}`, () => {
         expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(FEATURES_HEADING)
         expect(document.getElementById(fieldElementId(needs.field))).toHaveFocus()
       }],

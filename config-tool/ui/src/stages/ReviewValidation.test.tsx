@@ -60,6 +60,7 @@ const PATH_LINE = 12
 const ATTRIBUTED_SCHEMA: Finding = { ...SCHEMA_ERROR, consequence: CONSEQUENCE, path: VALUES_PATH, pathLine: PATH_LINE }
 const COMPOSED = 'tracing:\n  enabled: true\nkeycloak:\n  replicas: 2\n'
 const REPLICAS_LINE = 4
+const ENABLED_LINE = 2
 const UNATTRIBUTED_SCHEMA: Finding = { ...SCHEMA_ERROR, stage: StageId.Review, field: 'overrides.keycloak.replicas', path: 'keycloak.replicas', pathLine: REPLICAS_LINE }
 const ACME_FIELD = 'infrastructure.certManager.acmeEmail'
 const WHEN_RULE: Finding = { ...DOMAIN_WARNING, rule: 'acme-email-for-prod-issuer', severity: 'error', stage: StageId.Infrastructure, field: ACME_FIELD }
@@ -71,6 +72,8 @@ const TRACING: FeatureQuestions = { feature: 'obs.tracing', title: 'Tracing', su
 const QUESTION_RULE: Finding = { ...DOMAIN_WARNING, rule: 'tracing-endpoint', stage: StageId.Configuration, field: `answers.${ENDPOINT.answerId}` }
 const FEATURE_RULE: Finding = { ...DOMAIN_WARNING, rule: 'needs', stage: StageId.Features, field: `features.${TRACING.feature}` }
 const RENDER_UNKEYED: Finding = { ...RENDER_WARNING, stage: StageId.Review, field: '' }
+/** An L3 failure under a hand-written key: Helm names the whole chain, the gate attributes its longest present prefix. */
+const RENDER_HAND: Finding = { ...RENDER_WARNING, stage: StageId.Review, field: 'overrides.tracing.enabled', path: 'tracing.enabled.name', pathLine: ENABLED_LINE }
 
 /** The store of a click-to-field case: the answers that show the field its finding names. */
 const NAVIGABLE: Partial<AppState> = {
@@ -125,6 +128,11 @@ function renderNavigable(findings: Finding[]) {
 }
 
 const focused = (field: string) => () => expect(document.getElementById(fieldElementId(field as Parameters<typeof fieldElementId>[0]))).toHaveFocus()
+const expertAt = (line: number) => () => {
+  const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: EDITOR_LABEL }))
+  expect(view?.hasFocus).toBe(true)
+  expect(view && view.state.doc.lineAt(view.state.selection.main.head).number).toBe(line)
+}
 
 const pane = async () => within((await screen.findByRole('heading', { level: 3, name: VALIDATION_HEADING })).closest('.panel') as HTMLElement)
 const layerRequests = (fetchMock: ReturnType<typeof mockApi>) =>
@@ -163,16 +171,8 @@ describe('ReviewValidation', () => {
     ['a feature question to its Configuration page', QUESTION_RULE, 'Go to Tracing: Collector endpoint', focused(QUESTION_RULE.field)],
     ['a feature finding to its toggle', FEATURE_RULE, 'Go to Tracing', focused(FEATURE_RULE.field)],
     ['a keyed render finding to its field', RENDER_WARNING, 'Go to Base domain', focused('answers.domain.base')],
-    [
-      'an unattributed schema finding to its line in Expert',
-      UNATTRIBUTED_SCHEMA,
-      'Open keycloak.replicas in Expert',
-      () => {
-        const view = EditorView.findFromDOM(screen.getByRole('textbox', { name: EDITOR_LABEL }))
-        expect(view?.hasFocus).toBe(true)
-        expect(view && view.state.doc.lineAt(view.state.selection.main.head).number).toBe(REPLICAS_LINE)
-      },
-    ],
+    ['an unattributed schema finding to its line in Expert', UNATTRIBUTED_SCHEMA, 'Open keycloak.replicas in Expert', expertAt(REPLICAS_LINE)],
+    ['a render finding under a hand-written key to its line in Expert', RENDER_HAND, 'Open tracing.enabled in Expert', expertAt(ENABLED_LINE)],
   ])('takes %s', async (_name, finding, link, landed) => {
     renderNavigable([finding])
     const p = await pane()

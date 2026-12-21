@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toProfile } from '../api/profile'
 import type { Finding } from '../api/render'
+import type { Feature } from '../api/roles'
 import { fetchValidation, type ValidationResult } from '../api/validate'
 import { useStore } from '../state/context'
 import type { AppState } from '../state/reducer'
@@ -9,6 +10,7 @@ import { answerErrors, reservedRefs } from '../state/foundations'
 import { renderCluster } from '../state/scan'
 import { FindingRow } from './Findings'
 import { findingKey } from './findingsText'
+import { useCatalogueFeatures } from './useRoles'
 import {
   GENERATE_BLOCKED,
   GENERATE_COMING_IN,
@@ -81,7 +83,7 @@ function useValidation(): { result?: ValidationResult; error?: string; running: 
 }
 
 /** One severity's findings, grouped by layer in L1, L2, L3 order. */
-function SeverityGroup({ heading, findings }: { heading: string; findings: readonly Finding[] }) {
+function SeverityGroup({ heading, findings, features }: { heading: string; findings: readonly Finding[]; features: readonly Feature[] }) {
   return (
     <div className="validation-group">
       <h4>{heading}</h4>
@@ -93,7 +95,7 @@ function SeverityGroup({ heading, findings }: { heading: string; findings: reado
             <h5>{LAYER_LABELS[layer]}</h5>
             <ul className="open-questions">
               {ofLayer.map((f) => (
-                <FindingRow key={findingKey(f)} finding={f} />
+                <FindingRow key={findingKey(f)} finding={f} features={features} />
               ))}
             </ul>
           </div>
@@ -115,6 +117,7 @@ function generateBlockedBy(result: ValidationResult | undefined, running: boolea
 /** The pane and the Generate action; Generate is disabled while an error blocks or no `onGenerate` is wired (US-7.1). */
 export function ReviewValidation({ onGenerate }: { onGenerate?: () => void }) {
   const { result, error, running, waiting, stale, again } = useValidation()
+  const features = useCatalogueFeatures()
   const notes = (result?.layers ?? []).map(layerNote).filter((note): note is string => note !== undefined)
   const blockedBy = generateBlockedBy(waiting ? undefined : result, running, stale, onGenerate)
   return (
@@ -144,7 +147,7 @@ export function ReviewValidation({ onGenerate }: { onGenerate?: () => void }) {
           {result.findings.length === 0 && <p className="hint">{NO_FINDINGS}</p>}
           {SEVERITY_ORDER.map((severity) => {
             const ofSeverity = result.findings.filter((f) => f.severity === severity)
-            return ofSeverity.length === 0 ? null : <SeverityGroup key={severity} heading={SEVERITY_HEADINGS[severity]} findings={ofSeverity} />
+            return ofSeverity.length === 0 ? null : <SeverityGroup key={severity} heading={SEVERITY_HEADINGS[severity]} findings={ofSeverity} features={features} />
           })}
         </>
       )}
