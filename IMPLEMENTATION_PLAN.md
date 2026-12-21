@@ -171,7 +171,8 @@ Decisions to record:
      until resolved, because a kept run keeps its record (§2). `OpenAnswers` returns `Held`: the ids the profile
      lacks, with no active default, whose leaves sit in an unverified recorded run. The GUI shows them as a notice
      on open and the CLI prints one stderr line, each saying that the key stays in the file until Review's *Remove*
-     (or the editor) deletes it. Every generate also reports it as `retire-kept`. Tests pin this across two reopens (Steps 3 and 6).
+     (or the editor) deletes it. Every generate also reports it as `retire-kept`. Tests pin this across two
+     reopens (Steps 3 and 6).
 
    Rejected: recording cleared answers in the profile (a tombstone list). It is a new profile field for what the
    run records already prove, and it would have to be pruned by hand. Also rejected: never seeding from owned
