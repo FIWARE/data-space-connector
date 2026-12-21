@@ -13,9 +13,12 @@ US-6.1 (#145) shipped the three validation layers and the single `check.Finding`
   - `consequence` is fixed text saying what breaks, e.g. *the verifier cannot check issuers without it*. It never restates the guide; `doc` links to the guide.
   - `check.Finding` gains `consequence` (JSON `consequence`).
 - **`field` is required on every rule kind.**
-  - A kind whose finding always points at one field declares that field (the `when`, precondition, `releaseCollision` and `credentialType` kinds, as today).
-  - A kind that computes the field per finding declares the field family as a prefix pattern ending in `*`. These kinds are `distinct`, `didWebHost`, `needs`, `featureConsistency`, `clusterWideOwner*`, `serviceReference` and `valuePrefix`. Examples: `answers.host.*`, `infrastructure.*`, `features.*`, `overrides.<prefix>*`.
+  - A kind whose finding always points at one field declares that field (the `when` and precondition kinds and `credentialType`, as today).
+  - A kind that computes the field per finding declares the field family as a prefix pattern ending in `*`. These kinds are `distinct`, `didWebHost`, `componentUnset`, `releaseCollision`, `needs`, `featureConsistency`, `clusterWideOwner*`, `serviceReference` and `valuePrefix`. Examples: `answers.host.*`, `infrastructure.postgres.host.*`, `target.*`, `infrastructure.*`, `features.*`, `overrides.<prefix>*`.
+    - `componentUnset` emits one field per components row (`check.go` `componentUnset`: `infrastructure.<dep>.<question>.<row>`), so its pattern is `infrastructure.<dep>.<question>.*`.
+    - `releaseCollision` emits `target.namespace` on a namespace collision and `target.releaseName` otherwise (`check/ownership.go` `collisionField`), so its pattern must cover both `releaseCollisionFields`, e.g. `target.*`. The finding's field stays computed as today.
   - The loader refuses a pattern that cannot cover what the kind can emit. A test asserts that every emitted finding's field matches its rule's `field`.
+  - Where `field` is a pattern, the stage check is anchored on what the kind names, not on `field`: the dependency's stage for `componentUnset`/`needs`/`clusterWideOwner*` (`addressable("infrastructure.<dep>")`), Target for `releaseCollision`, Features for `featureConsistency`, the matched foundations' stage for `distinct`/`didWebHost`/`serviceReference` (as today), Review for `valuePrefix`.
   - The checks that refuse a `field` on those kinds today (`internal/model/checkrules.go` ~:445, ~:476, ~:572) are inverted.
 - **Findings that come from no rule get their consequence and doc from a Go table.**
   - These are the L1 `schema` findings, the L3 `render-*`/`subchart-schema` findings and the gate's `render-skipped`/`render-not-run`/`layer-failed`.
@@ -30,6 +33,8 @@ US-6.1 (#145) shipped the three validation layers and the single `check.Finding`
 - **One attribution function serves L1, L3 and `valuePrefix`.** It maps a values path to a field in this order:
   1. the answer that alone wrote it (`render.Tree.Owner`) gives `answers.<id>` or `infrastructure.*` on that foundation's stage;
   2. anything else gives `overrides.<path>`, which is an Expert-editor key on Review.
+  - L3 first walks the path Helm named up to its longest prefix present in the composed values and attributes that prefix (Step 3); `Path` keeps the raw path.
+  - `valuePrefix` sets only `Path` inside `check` (no import of `overrides`); `overrides.Locate` fills `PathLine` in the gate and in `/api/render` (Step 2).
 - **UI navigation reuses the open-question mechanism** (`focusField` in `ui/src/state/reducer.ts`, `fieldElementId`, the per-stage focus `useEffect`).
   - `isFieldId` accepts `features.<id>`, and Stage 5 `Features.tsx` gains the focus effect.
   - `overrides.<path>` dispatches `openExpert` with `{path, line}`, and the Expert editor puts the cursor on that line.
@@ -43,14 +48,15 @@ Make it impossible to add a rule that does not say where the problem is and what
   - In `checkCheckRule`, refuse a rule whose `consequence` is missing, and one whose consequence contains a template action (`{{`), since it is fixed text.
   - Require `field` on every kind. For the computed kinds listed in the Decisions:
     - accept an exact field id or a `*`-terminated prefix pattern;
-    - check it against what the kind can emit: for `distinct`, the `FieldOf` of every `DistinctIDs` foundation; `didWebHost` → `answers.<did>`; `needs`/`clusterWideOwner*` → `infrastructure.`; `featureConsistency` → `features.`; `serviceReference` → `answers.`; `valuePrefix` → `overrides.<prefix>`;
-    - check the stage against the field's stage where the field is addressable (existing `addressable`/`ruleFieldStage`).
+    - check it against what the kind can emit: for `distinct`, the `FieldOf` of every `DistinctIDs` foundation; `didWebHost` → `answers.<did>`; `componentUnset` → `FieldOf(InfraComponentQuestionID(dep, q, row))` for every components row of the dependency that asks the question; `releaseCollision` → both `releaseCollisionFields`; `needs`/`clusterWideOwner*` → `infrastructure.`; `featureConsistency` → `features.`; `serviceReference` → `answers.`; `valuePrefix` → `overrides.<prefix>`;
+    - check the stage: an exact field against its own stage (existing `addressable`/`ruleFieldStage`); a pattern against the anchor named in the Decisions. `componentUnset` today runs through `checkWhenRule`, which takes the stage from `r.Field`; it gets the dependency's stage instead, and its `when` fields are still checked as before.
   - Add an exported `FieldMatches(pattern, field string) bool`.
   - Remove the "field is for when only" and "takes no field" refusals, and update the `CheckRule` GoDoc.
 - **`internal/check/check.go`:** add `Consequence` to `Finding`, and have `finding()` copy `r.Consequence`.
 - **Bundles:**
   - Migrate every rule in `config-tool/model/10.16.0/bundle.yaml` (38 rules, `rules:` ~line 788) and `config-tool/model/1.3.6/bundle.yaml` (7 rules, ~line 596).
   - Add the `field` (or pattern) to the 13 rules that lack one: `host-collision` ×2, `did-web-host`, `distinct-db-users`, `keycloak-keystore-path`, `feature-needs-dependency`, `feature-dependency-excluded`, `feature-unsatisfied`, `route-service-unregistered`, and `cluster-wide-owner` and `cluster-wide-owner-unverified` in each bundle.
+  - Change the `field` of the rules whose kind now takes a pattern but declare an exact id today: `postgres-host-unresolved` (10.16.0 `infrastructure.postgres.server`, 1.3.6 `infrastructure.postgres` → `infrastructure.postgres.host.*`), every other `componentUnset` rule likewise, and each `releaseCollision` rule (`target.releaseName` → `target.*`).
   - Split each `message` into `message` (what is wrong, what to change) and `consequence` (what breaks).
   - Cut any explanation the linked doc already gives.
   - Bump `revision` (10.16.0: 45→46, 1.3.6: 11→12).
@@ -75,7 +81,11 @@ Make it impossible to add a rule that does not say where the problem is and what
   - Drop the `keyPrefix` message prefix.
   - Call `check.Explain`.
   - `overrides.Check` passes the composed document it already builds.
-- **`internal/check/values.go` (`valuePrefix`):** set `Path`/`PathLine` the same way. Keep the field `overrides.<path>`.
+- **`internal/check/values.go` (`valuePrefix`):** set `Path` only; keep the field `overrides.<path>`. `check` cannot call `overrides.Attribute` (`internal/overrides` imports `internal/check`, so that is a cycle), and `check.Evaluate` has only `render.Values`, not the composed document a line needs.
+- **`internal/overrides`:** add `Locate(findings []check.Finding, composed roundtrip.Document) []check.Finding`, which fills `PathLine` for every finding with a `Path` and no `PathLine` (a path absent from the composed file keeps 0). It is the one place a values path gets its line; `Attribute` uses the same lookup.
+- **Callers of `Locate`:**
+  - `gate.Validate` (it imports both packages and composes the values for L1) runs it over the L2 findings.
+  - `/api/render` (`internal/server/render.go`) runs L2 without the gate, but already calls `overrides.Check`, which returns the composed document; it runs `Locate` over the `check.Evaluate` findings too, so the UI gets `pathLine` from both endpoints.
 - **`internal/gate/gate.go`:**
   - Pass every finding from L1, L2 and L3 through `check.Explain` once, before `check.Sort`.
   - The gate's own `finding()` keeps stage Review and no field.
@@ -93,14 +103,19 @@ Make it impossible to add a rule that does not say where the problem is and what
 - **`internal/helmrender/location.go`:** add a matcher for the values path that Helm's execution errors name, e.g. `at <.Values.a.b>: nil pointer evaluating ...` and `error calling ... at <.Values.x>`. It strips `.Values.`. A path under a subchart's template is prefixed with the subchart alias when the template sits under `<chart>/charts/<alias>/`. Return it next to the template and line (`locate` → a small `location` struct).
 - **`internal/helmrender/helmrender.go`:** set `Finding.Path` for `render-failed` when a path was found. Keep `Template` and `Line`.
 - **`internal/gate/gate.go`:**
-  - For an L3 finding with a `Path`, call `overrides.Attribute` (Step 2) to set `Field`, `Stage` and `PathLine`.
-  - When the path is absent from the composed values, so the value is a chart default no key produced, leave the field empty and keep stage Review with template + line. This is "where the provenance allows it".
+  - For an L3 finding with a `Path`, walk up the path Helm named to the **longest prefix that exists in the composed values**, then call `overrides.Attribute` (Step 2) on that prefix to set `Field`, `Stage` and `PathLine`. Helm names the whole chain including the segment that failed (`at <.Values.broken.leaf.name>`), and that full path is never in the values, so an exact lookup would never attribute.
+  - `Path` keeps the raw path Helm named; only the attribution uses the prefix.
+  - When no prefix (other than the root) exists in the composed values, so the value is a chart default no key produced, leave the field empty and keep stage Review with template + line. This is "where the provenance allows it".
 - **Fixtures, `internal/helmrender/testdata/`:**
-  - Extend the `data-space-connector` test chart with a template that dereferences a nested value, `{{ .Values.broken.leaf.name }}` with `broken.leaf` unset. It yields an execution error naming the template, the line and `.Values.broken.leaf`.
+  - Extend the `data-space-connector` test chart with a template `{{ .Values.broken.leaf.name }}`. Two value sets drive it, and each must really error:
+    - **key present:** `broken.leaf: "x"` (a scalar). Evaluating `.name` on a string is a type error (`can't evaluate field name in type ...`) naming `.Values.broken.leaf.name`; the longest existing prefix is `broken.leaf`, so attribution lands on whoever wrote it.
+    - **key unset:** no `broken` key. The nil-pointer error names `.Values.broken.leaf.name`; no prefix exists, so the finding stays on Review with template + line and no field.
+    - A map at `broken.leaf` is not used: `.name` on a missing map key renders `<no value>` without an error.
+  - Pin the exact error text of both cases in the test before relying on the matcher; if Helm phrases the scalar case without `at <.Values...>`, the matcher gains that form.
   - Add the line constant next to `failLine`/`parseLine` in `helmrender_test.go`.
 - **Tests:**
-  - `helmrender_test.go` table rows assert template, line and `Path` for the new fixture, and that the existing `fail`, parse error and malformed manifest rows keep template+line with no `Path`.
-  - A `gate` test with a tree whose answer owns `broken.leaf` asserts the finding's `Field` is that answer, and that a hand-written key yields `overrides.broken.leaf`.
+  - `helmrender_test.go` table rows assert template, line and `Path` (`broken.leaf.name`) for both value sets, and that the existing `fail`, parse error and malformed manifest rows keep template+line with no `Path`.
+  - A `gate` table test over the scalar case: a tree whose answer writes `broken.leaf: "x"` gives that answer's field and stage; the same value hand-written in the overrides layer gives `overrides.broken.leaf` on Review with its `PathLine`; the unset case gives no field, stage Review. All three keep `Path` = `broken.leaf.name`.
   - Tests that need the Helm SDK follow the existing skip rule (`DSC_CONFIG_REQUIRE_HELM`), but the fixture chart has no subcharts and must run unconditionally.
 - **Acceptance:** a deliberately broken template produces a finding naming the template and the line, with the key linked when the provenance allows it.
 
