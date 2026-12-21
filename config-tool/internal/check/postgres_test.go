@@ -124,7 +124,7 @@ func TestPostgresRules(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			findings, err := Evaluate(b, tc.p, render.Options{}, ownership.Env{})
+			findings, err := evaluate(t, b, tc.p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

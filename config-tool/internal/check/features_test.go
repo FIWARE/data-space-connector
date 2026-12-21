@@ -39,7 +39,7 @@ func TestFeatureSwitchDecidesDeployment(t *testing.T) {
 				if role != "" {
 					opts.Catalogue = b
 				}
-				findings, err := Evaluate(b, p, opts, ownership.Env{})
+				findings, err := evaluate(t, b, p, opts, ownership.Env{})
 				if err != nil {
 					t.Fatal(err)
 				}

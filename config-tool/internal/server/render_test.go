@@ -579,7 +579,8 @@ func TestRenderCollisionNamesRelatedField(t *testing.T) {
 func TestRenderMemoryLimitReadsLoad(t *testing.T) {
 	const (
 		memoryRule   = "java-memory-limit"
-		memoryPrefix = "Without a memory limit, the JVM sizes its heap from the node: "
+		memoryPrefix = "No memory limit is set for "
+		memorySuffix = ". Choose a resources profile that sets one, or set it yourself."
 		unlimited    = "TMForum API, Trusted Issuers List, contract-management"
 	)
 	tests := []struct {
@@ -606,7 +607,7 @@ func TestRenderMemoryLimitReadsLoad(t *testing.T) {
 			if i < 0 {
 				t.Fatalf("findings = %v, want %s", findingRules(got.Findings), memoryRule)
 			}
-			if want := memoryPrefix + tc.want + "."; got.Findings[i].Message != want {
+			if want := memoryPrefix + tc.want + memorySuffix; got.Findings[i].Message != want {
 				t.Errorf("message = %q, want %q", got.Findings[i].Message, want)
 			}
 		})

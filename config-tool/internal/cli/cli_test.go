@@ -234,9 +234,9 @@ func TestGenerateReportsFindings(t *testing.T) {
 		{
 			name: "a warning goes to stderr and does not block",
 			path: productionDIDKey,
-			wantStderr: "warning [rules]: Stage 3 Foundations, answers.did.method: A did:key in production: other participants " +
-				"cannot resolve it over the web, and its key cannot be rotated without a new identity. Production data " +
-				"spaces usually expect did:web. (doc/deployment-integration/roles/provider/README.md#did-and-key-management)\n",
+			wantStderr: "warning [rules]: Stage 3 Foundations, answers.did.method: A did:key in production. Production data " +
+				"spaces usually expect did:web; choose it as the DID method. " +
+				"(doc/deployment-integration/roles/provider/README.md#did-and-key-management)\n",
 		},
 	}
 	for _, tc := range tests {
@@ -260,7 +260,7 @@ foundations:
   - {id: domain.base, stage: foundations, type: domain, label: Base domain}
 rules:
   - {id: an-error, severity: error, stage: target, field: target.environment,
-     when: [{field: target.environment, equals: production}], message: Not here., doc: doc/e.md}
+     when: [{field: target.environment, equals: production}], message: Not here., consequence: C, doc: doc/e.md}
 `
 	models := fstest.MapFS{"1.0.0/bundle.yaml": {Data: []byte(bundle)}}
 	path := writeProfile(t, strings.ReplaceAll(validProfile, "10.16.0", "1.0.0"))
@@ -287,7 +287,7 @@ func TestGenerateTIRAddressForVerification(t *testing.T) {
 	}{
 		{name: "seeded answer", path: "testdata/tir-address-seeded.dscprofile.yaml", wantErr: errGeneratePending},
 		{name: "answer missing", path: "testdata/tir-address-missing.dscprofile.yaml", wantErr: errBlockingFindings,
-			wantStderr: "error [rules]: Stage 3 Foundations, " + tirField + ": The verifier cannot check issuers"},
+			wantStderr: "error [rules]: Stage 3 Foundations, " + tirField + ": Credential verification is on, but the TIR address is not set."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -304,8 +304,8 @@ func TestGenerateTIRAddressForVerification(t *testing.T) {
 
 // TestGenerateJavaMemoryLimit pins that the java-memory-limit warning reaches stderr and does not block generate.
 func TestGenerateJavaMemoryLimit(t *testing.T) {
-	const want = "warning [rules]: Stage 3 Foundations, answers.resources.profile: Without a memory limit, the JVM sizes its heap " +
-		"from the node: Scorpio, TMForum API, Trusted Issuers List, contract-management."
+	const want = "warning [rules]: Stage 3 Foundations, answers.resources.profile: No memory limit is set for Scorpio, " +
+		"TMForum API, Trusted Issuers List, contract-management. Choose a resources profile that sets one, or set it yourself."
 	_, stderr, err := executeSplit(t, "generate", "-p", "testdata/java-memory-limit.dscprofile.yaml")
 	if !errors.Is(err, errGeneratePending) {
 		t.Fatalf("error = %v, want %v", err, errGeneratePending)

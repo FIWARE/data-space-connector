@@ -112,4 +112,5 @@ rules:
       - {field: infrastructure.certManager.type, equals: prod}
       - {field: infrastructure.certManager.acmeEmail, unset: true}
     message: Let's Encrypt needs a contact address.
+    consequence: C
     doc: doc/deployment-integration/roles/PREREQUISITES.md

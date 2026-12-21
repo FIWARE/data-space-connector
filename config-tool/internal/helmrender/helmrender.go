@@ -34,9 +34,8 @@ const (
 	// RuleRenderFailed is a template that does not render or renders a malformed manifest.
 	RuleRenderFailed = "render-failed"
 
-	// FieldPrefix starts the field of a subchart-schema finding; overrides.FieldPrefix is the same (the test keeps
-	// them equal).
-	FieldPrefix = "overrides."
+	// FieldPrefix starts the field of a subchart-schema finding; the values path follows.
+	FieldPrefix = model.OverridesFieldPrefix
 
 	// KubeVersion is the Kubernetes version the render reports in .Capabilities: above PREREQUISITES.md's 1.26
 	// minimum, and fixed so findings do not move with the client-go pin.

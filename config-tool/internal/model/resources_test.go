@@ -341,7 +341,7 @@ func TestMemoryLimitRules(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			rules := rulePrefix + "memoryLimit: {components: " + tc.components + "}, message: \"" + tc.message + "\", doc: doc/a.md}\n"
+			rules := rulePrefix + "memoryLimit: {components: " + tc.components + "}, message: \"" + tc.message + "\", consequence: C, doc: doc/a.md}\n"
 			got, err := Versions(fstest.MapFS{fixtureFile: {Data: append(slices.Clone(head), rules...)}})
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {

@@ -94,7 +94,7 @@ func TestComponentRules(t *testing.T) {
 			if tc.mode != "" {
 				p.Infrastructure = map[string]profile.InfraChoice{"db": {Mode: tc.mode, Answers: tc.answers}}
 			}
-			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			findings, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,7 +159,7 @@ func TestUnrecordedFeatureCounts(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := withMode(profile.Profile{Role: model.RoleProvider, Features: tc.features}, postgresDep, model.ModeExternal)
-			findings, err := Evaluate(b, p, render.Options{Catalogue: tc.cat}, ownership.Env{})
+			findings, err := evaluate(t, b, p, render.Options{Catalogue: tc.cat}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

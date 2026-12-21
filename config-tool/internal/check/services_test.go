@@ -168,7 +168,7 @@ func TestCredentialType(t *testing.T) {
 			if tc.p.Role != "" {
 				opts.Catalogue = b
 			}
-			findings, err := Evaluate(b, tc.p, opts, ownership.Env{})
+			findings, err := evaluate(t, b, tc.p, opts, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -218,7 +218,7 @@ func TestServiceReference(t *testing.T) {
 			if tc.p.Role != "" {
 				opts.Catalogue = b
 			}
-			findings, err := Evaluate(b, tc.p, opts, ownership.Env{})
+			findings, err := evaluate(t, b, tc.p, opts, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

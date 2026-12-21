@@ -277,32 +277,32 @@
   err: 'rules[0]: field: "infrastructure.nope" names no infrastructure dependency or question'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.nope, when: [{field: infrastructure.certManager, equals: bundled}], message: M}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.nope, when: [{field: infrastructure.certManager, equals: bundled}], message: M, consequence: C}
 - name: rule when naming an unknown question
   err: 'when[0]: "infrastructure.certManager.nope" names no infrastructure dependency or question'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager.nope, unset: true}], message: M}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager.nope, unset: true}], message: M, consequence: C}
 - name: rule field naming the reserved mode question
   err: '"infrastructure.certManager.mode" is neither one of'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.certManager.mode, when: [{field: infrastructure.certManager, equals: bundled}], message: M}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.certManager.mode, when: [{field: infrastructure.certManager, equals: bundled}], message: M, consequence: C}
 - name: rule when comparing a mode the dependency lacks
   err: '"hosted" is not a value of infrastructure.certManager (bundled, cluster, external)'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, equals: hosted}], message: M}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, equals: hosted}], message: M, consequence: C}
 - name: rule field addressing an infra answer as answers
   err: '"answers.infra.certManager.issuer": an infrastructure answer is addressed as infrastructure.'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: answers.infra.certManager.issuer, when: [{field: infrastructure.certManager, equals: cluster}], message: M}
+      - {id: r, severity: error, stage: infrastructure, field: answers.infra.certManager.issuer, when: [{field: infrastructure.certManager, equals: cluster}], message: M, consequence: C}
 - name: rule on an infrastructure field in another stage
   err: 'stage foundations is not infrastructure, the stage of field infrastructure.certManager.issuer'
   override:
     rules:
-      - {id: r, severity: error, stage: foundations, field: infrastructure.certManager.issuer, when: [{field: infrastructure.certManager, equals: cluster}], message: M}
+      - {id: r, severity: error, stage: foundations, field: infrastructure.certManager.issuer, when: [{field: infrastructure.certManager, equals: cluster}], message: M, consequence: C}
 - name: per-ingress requirement declaring a name
   err: 'perIngressQuestion (secret): requirement: name is the answer, so it is not declared'
   override:

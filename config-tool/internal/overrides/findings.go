@@ -17,7 +17,7 @@ const (
 	// RuleSchema is the rule id of a schema finding.
 	RuleSchema = "schema"
 	// FieldPrefix starts the field of a schema finding; the values path follows.
-	FieldPrefix = "overrides."
+	FieldPrefix = model.OverridesFieldPrefix
 	// lineSuffix names the composed file's line of a violation.
 	lineSuffix = " (line %d)"
 	// keyPrefix keeps the values path in the message of a finding whose field names an answer instead.

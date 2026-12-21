@@ -272,52 +272,52 @@
   err: 'rules[0]: componentUnset: dependency "nope" is not declared'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: nope, question: host}, message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.host.*, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: nope, question: host}, message: M, consequence: C, doc: doc/a.md}
 - name: componentUnset on a dependency without components
   err: 'rules[0]: componentUnset: dependency cache has no components table'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: cache, question: host}, message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.host.*, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: cache, question: host}, message: M, consequence: C, doc: doc/a.md}
 - name: componentUnset on a question that is no perComponent one
   err: 'rules[0]: componentUnset: "server" is no perComponent question of db'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: server}, message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: server}, message: M, consequence: C, doc: doc/a.md}
 - name: componentUnset without when
-  err: 'rules[0]: componentUnset needs when, its precondition, and field'
+  err: 'rules[0]: componentUnset needs when, its precondition'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, componentUnset: {dependency: db, question: host}, message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, componentUnset: {dependency: db, question: host}, message: M, consequence: C, doc: doc/a.md}
 - name: componentUnset message with an unknown key
   err: 'rules[0]: message: {{ .host }} is not one of component, field'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, message: "{{ .host }}", doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.host.*, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, message: "{{ .host }}", consequence: C, doc: doc/a.md}
 - name: componentUnset with distinct
   err: 'rules[0]: componentUnset combines with when only'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.server, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, distinct: {prefix: infra.db.user.}, message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.host.*, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, distinct: {prefix: infra.db.user.}, message: M, consequence: C, doc: doc/a.md}
 - name: distinct mixing dbName and hostname
   err: 'rules[0]: distinct: pair.host is of type hostname, not dbName'
   override:
     rules:
-      - {id: r, severity: error, stage: foundations, distinct: {prefix: pair.}, message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: foundations, distinct: {prefix: pair.}, message: M, consequence: C, doc: doc/a.md}
 - name: distinct with a bad when
   err: 'rules[0]: when[0]: "both" is not a value of infrastructure.db.layout'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, when: [{field: infrastructure.db.layout, equals: both}], distinct: {prefix: infra.db.user.}, message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, when: [{field: infrastructure.db.layout, equals: both}], distinct: {prefix: infra.db.user.}, message: M, consequence: C, doc: doc/a.md}
 - name: notEquals with a value that is no option
   err: 'rules[0]: when[0]: "maybe" is not a value of infrastructure.db.postgis'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.postgis, when: [{field: infrastructure.db.postgis, notEquals: maybe}], message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.postgis, when: [{field: infrastructure.db.postgis, notEquals: maybe}], message: M, consequence: C, doc: doc/a.md}
 - name: notEquals with equals
   err: 'rules[0]: when[0]: infrastructure.db.postgis has more than one of equals, notEquals, unset and set'
   override:
     rules:
-      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.postgis, when: [{field: infrastructure.db.postgis, notEquals: "yes", equals: "no"}], message: M, doc: doc/a.md}
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.postgis, when: [{field: infrastructure.db.postgis, notEquals: "yes", equals: "no"}], message: M, consequence: C, doc: doc/a.md}
 - name: two questions of one mode on one element
   err: 'element OTEL of list "broker.env" is already written by foundations['
   override:
@@ -343,3 +343,18 @@
             perComponent: [{id: host, type: hostname, label: H}]
             questions:
               - {id: name, type: dbName, label: N, targets: [{path: broker.env, element: {key: DBNAME, value: {value: "{{ .infra.db.name }}"}}}]}
+- name: componentUnset without a field
+  err: 'rules[0]: field is missing'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, message: M, consequence: C, doc: doc/a.md}
+- name: componentUnset pattern over another question
+  err: 'rules[0]: componentUnset: field "infrastructure.db.user.*" does not cover infrastructure.db.host.app, which the rule can emit'
+  override:
+    rules:
+      - {id: r, severity: error, stage: infrastructure, field: infrastructure.db.user.*, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, message: M, consequence: C, doc: doc/a.md}
+- name: componentUnset outside its dependency's stage
+  err: 'rules[0]: stage foundations is not infrastructure, the stage of field infrastructure.db'
+  override:
+    rules:
+      - {id: r, severity: error, stage: foundations, field: infrastructure.db.host.*, when: [{field: infrastructure.db, equals: external}], componentUnset: {dependency: db, question: host}, message: M, consequence: C, doc: doc/a.md}
