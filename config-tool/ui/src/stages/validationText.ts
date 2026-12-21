@@ -13,6 +13,8 @@ export const VALIDATE_AGAIN = 'Validate again'
 export const VALIDATING = 'Validating…'
 /** Shown while an answer is missing or invalid, so the gate cannot run. */
 export const VALIDATION_WAITING = 'Answer the questions first: validation needs a valid set of answers.'
+/** Shown once the answers changed after the shown result was computed. */
+export const VALIDATION_STALE = 'Answers changed since this result. Validate again before generating.'
 /** Prefix of a failed request. */
 export const VALIDATION_FAILED = 'Validation failed'
 /** Shown when every layer that ran found nothing. */
@@ -23,6 +25,8 @@ export const GENERATE_LABEL = 'Generate values.yaml'
 export const GENERATE_BLOCKED = 'Fix the errors first.'
 /** Why Generate is disabled before a validation result. */
 export const GENERATE_UNVALIDATED = 'Validate first.'
+/** Why Generate is disabled while the result is older than the answers. */
+export const GENERATE_STALE = 'Answers changed: validate again.'
 /** Why Generate is disabled while nothing writes the file. */
 export const GENERATE_COMING_IN = 'Writing values.yaml comes with Epic 7.'
 

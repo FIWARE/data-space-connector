@@ -4,6 +4,7 @@ import { toProfile } from '../api/profile'
 import type { Finding } from '../api/render'
 import { fetchValidation, type ValidationResult } from '../api/validate'
 import { useStore } from '../state/context'
+import type { AppState } from '../state/reducer'
 import { answerErrors, reservedRefs } from '../state/foundations'
 import { renderCluster } from '../state/scan'
 import { FindingRow } from './Findings'
@@ -12,6 +13,7 @@ import {
   GENERATE_BLOCKED,
   GENERATE_COMING_IN,
   GENERATE_LABEL,
+  GENERATE_STALE,
   GENERATE_UNVALIDATED,
   gateLine,
   LAYER_LABELS,
@@ -25,20 +27,37 @@ import {
   VALIDATION_FAILED,
   VALIDATION_HEADING,
   VALIDATION_HINT,
+  VALIDATION_STALE,
   VALIDATION_WAITING,
 } from './validationText'
 
+/** The inputs a result was computed from, compared by identity: the reducer replaces each one it edits, so any
+ *  change after the request (an answer reset on Review, a new scan) marks the result stale. */
+type Stamp = readonly unknown[]
+
+function stampOf(state: AppState): Stamp {
+  const { scan, reconfigure } = renderCluster(state.answers, state.session, state.reconfigure)
+  return [state.answers, state.loaded?.sha256, state.overridesRevision, scan, reconfigure]
+}
+
+function sameStamp(a: Stamp, b: Stamp): boolean {
+  return a.length === b.length && a.every((v, i) => Object.is(v, b[i]))
+}
+
 /** The gate's last result. It runs on mount, on `again`, and after a load or an override edit, never per keystroke,
- *  because L3 takes seconds. Nothing runs while the answers are empty or invalid. */
-function useValidation(): { result?: ValidationResult; error?: string; running: boolean; waiting: boolean; again: () => void } {
+ *  because L3 takes seconds. Nothing runs while the answers are empty or invalid; `stale` is set once the inputs
+ *  differ from the ones the result was computed for. */
+function useValidation(): { result?: ValidationResult; error?: string; running: boolean; waiting: boolean; stale: boolean; again: () => void } {
   const { state } = useStore()
   const latest = useRef(state)
   const [run, setRun] = useState(0)
-  const [outcome, setOutcome] = useState<{ result?: ValidationResult; error?: string; running: boolean }>({ running: false })
+  const [outcome, setOutcome] = useState<{ key?: string; result?: ValidationResult; stamp?: Stamp; error?: string }>({})
   const sha = state.loaded?.sha256
   const revision = state.overridesRevision
   const values = state.answers.values
   const waiting = Object.keys(values).length === 0 || Object.keys(answerErrors(values, state.foundations, reservedRefs(state.answers.target))).length > 0
+  // Running is derived, not set in the effect: a request is in flight until an outcome answers its key.
+  const key = JSON.stringify([run, sha, revision])
 
   useEffect(() => {
     latest.current = state
@@ -48,15 +67,17 @@ function useValidation(): { result?: ValidationResult; error?: string; running: 
     if (waiting) return
     const controller = new AbortController()
     const current = latest.current
-    setOutcome((before) => ({ ...before, running: true }))
+    const stamp = stampOf(current)
     fetchValidation(toProfile(current), current.loaded?.sha256, controller.signal, renderCluster(current.answers, current.session, current.reconfigure)).then(
-      (result) => setOutcome({ result, running: false }),
-      (err: Error) => controller.signal.aborted || setOutcome({ error: err.message, running: false }),
+      (result) => setOutcome({ key, result, stamp }),
+      (err: Error) => controller.signal.aborted || setOutcome({ key, error: err.message }),
     )
     return () => controller.abort()
-  }, [run, sha, revision, waiting])
+  }, [key, waiting])
 
-  return { ...outcome, waiting, again: () => setRun((n) => n + 1) }
+  const running = !waiting && outcome.key !== key
+  const stale = outcome.stamp !== undefined && !sameStamp(outcome.stamp, stampOf(state))
+  return { result: outcome.result, error: running ? undefined : outcome.error, running, waiting, stale, again: () => setRun((n) => n + 1) }
 }
 
 /** One severity's findings, grouped by layer in L1, L2, L3 order. */
@@ -83,8 +104,9 @@ function SeverityGroup({ heading, findings }: { heading: string; findings: reado
 }
 
 /** Why Generate is disabled, or undefined when it may run. */
-function generateBlockedBy(result: ValidationResult | undefined, running: boolean, onGenerate?: () => void): string | undefined {
+function generateBlockedBy(result: ValidationResult | undefined, running: boolean, stale: boolean, onGenerate?: () => void): string | undefined {
   if (running || !result) return GENERATE_UNVALIDATED
+  if (stale) return GENERATE_STALE
   if (result.blocking) return GENERATE_BLOCKED
   if (!onGenerate) return GENERATE_COMING_IN
   return undefined
@@ -92,9 +114,9 @@ function generateBlockedBy(result: ValidationResult | undefined, running: boolea
 
 /** The pane and the Generate action; Generate is disabled while an error blocks or no `onGenerate` is wired (US-7.1). */
 export function ReviewValidation({ onGenerate }: { onGenerate?: () => void }) {
-  const { result, error, running, waiting, again } = useValidation()
+  const { result, error, running, waiting, stale, again } = useValidation()
   const notes = (result?.layers ?? []).map(layerNote).filter((note): note is string => note !== undefined)
-  const blockedBy = generateBlockedBy(waiting ? undefined : result, running, onGenerate)
+  const blockedBy = generateBlockedBy(waiting ? undefined : result, running, stale, onGenerate)
   return (
     <div className="panel" aria-busy={running}>
       <h3>{VALIDATION_HEADING}</h3>
@@ -109,6 +131,9 @@ export function ReviewValidation({ onGenerate }: { onGenerate?: () => void }) {
       {result && !waiting && (
         <>
           <p className={`gate ${result.blocking ? 'error' : 'ready'}`}>{gateLine(result)}</p>
+          {stale && !running && (
+<p className="info">{VALIDATION_STALE}</p>
+          )}
           {notes.length > 0 && (
             <ul className="notes">
               {notes.map((note) => (

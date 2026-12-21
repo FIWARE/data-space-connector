@@ -7,6 +7,7 @@ import type { ValidationResult } from '../api/validate'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
 import { Environment, TargetType } from '../state/answers'
+import { useStore } from '../state/context'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
@@ -16,11 +17,13 @@ import { ReviewValidation } from './ReviewValidation'
 import {
   GENERATE_BLOCKED,
   GENERATE_LABEL,
+  GENERATE_STALE,
   LAYER_LABELS,
   NO_FINDINGS,
   SEVERITY_HEADINGS,
   VALIDATE_AGAIN,
   VALIDATION_HEADING,
+  VALIDATION_STALE,
 } from './validationText'
 
 const RENDER_TEMPLATE = 'data-space-connector/templates/identityhub-deployment.yaml'
@@ -59,6 +62,18 @@ function renderReview() {
     <StoreProvider initial={{ ...initialState, entered: true, stage: StageId.Review, visited: [StageId.Review], ...ANSWERED }}>
       <Chrome stages={STAGES} />
     </StoreProvider>,
+  )
+}
+
+const EDIT_ANSWER = 'Edit an answer'
+
+/** Stands in for an edit made while Review is open, such as a pin reset. */
+function EditAnswer() {
+  const { dispatch } = useStore()
+  return (
+    <button type="button" onClick={() => dispatch({ type: 'setAnswer', id: 'domain.base', value: 'other.org' })}>
+      {EDIT_ANSWER}
+    </button>
   )
 }
 
@@ -156,5 +171,24 @@ describe('ReviewValidation', () => {
     expect(layerRequests(fetchMock)).toHaveLength(1)
     await userEvent.click(p.getByRole('button', { name: VALIDATE_AGAIN }))
     await waitFor(() => expect(layerRequests(fetchMock)).toHaveLength(2))
+  })
+
+  it('disables Generate once an answer changes after a passing result, until validated again', async () => {
+    fakeGate(VALIDATION_PASSED)
+    render(
+      <StoreProvider initial={{ ...initialState, entered: true, stage: StageId.Review, ...ANSWERED }}>
+        <ReviewValidation onGenerate={vi.fn()} />
+        <EditAnswer />
+      </StoreProvider>,
+    )
+    const generate = screen.getByRole('button', { name: GENERATE_LABEL })
+    await waitFor(() => expect(generate).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: EDIT_ANSWER }))
+    expect(generate).toBeDisabled()
+    expect(generate).toHaveAttribute('title', GENERATE_STALE)
+    expect(screen.getByText(VALIDATION_STALE)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: VALIDATE_AGAIN }))
+    await waitFor(() => expect(generate).toBeEnabled())
+    expect(screen.queryByText(VALIDATION_STALE)).not.toBeInTheDocument()
   })
 })
