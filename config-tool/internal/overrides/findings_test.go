@@ -189,8 +189,14 @@ func TestFindingsOrigin(t *testing.T) {
 			if len(got) != 1 || i < 0 {
 				t.Fatalf("findings %+v, want one at %s with a line", got, tt.key)
 			}
-			if f := got[0]; f.Stage != tt.wantStage || f.Field != tt.wantField || !check.Blocking(got) {
+			f := got[0]
+			if f.Stage != tt.wantStage || f.Field != tt.wantField || !check.Blocking(got) {
 				t.Errorf("finding %+v, want a blocking one in %s at %s", f, tt.wantStage, tt.wantField)
+			}
+			// The values path stays visible: in the field of an override, else leading the message.
+			attributed := f.Field != FieldPrefix+tt.key
+			if named := strings.HasPrefix(f.Message, fmt.Sprintf(keyPrefix, tt.key)); named != attributed {
+				t.Errorf("message %q: names %s %t, want %t", f.Message, tt.key, named, attributed)
 			}
 		})
 	}
