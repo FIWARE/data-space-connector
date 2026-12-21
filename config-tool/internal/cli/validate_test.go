@@ -44,24 +44,41 @@ func writeValues(t *testing.T, content string) string {
 	return path
 }
 
-// TestValidate pins the exit and output of dsc-config validate: an error finding fails with its path, line or
-// template:line, a clean file or one with only warnings passes, and a flag naming no shipped bundle is a usage error.
+// TestValidate pins the exit and output of dsc-config validate: -p runs every layer over a profile and -f L1 and L3
+// over a file; an error finding fails, naming its stage, field, consequence, key line or template:line and doc, a
+// clean input or one with only warnings passes, and a flag naming no shipped bundle is a usage error.
 func TestValidate(t *testing.T) {
+	const (
+		tirMissing = "testdata/tir-address-missing.dscprofile.yaml"
+		// schemaKey is the key wrongType breaks, unattributed as a file has no answers.
+		schemaKey = "overrides.identityhub.autoscaling.maxReplicas"
+	)
 	tests := []struct {
-		name, values string
-		flags        []string
-		wantErr      error
-		want         []string
+		name string
+		// values is written to a file validated with -f; "" validates profile with -p instead.
+		values, profile string
+		flags           []string
+		wantErr         error
+		want            []string
 	}{
-		{name: "wrong type fails naming path and line", values: wrongType, wantErr: errBlockingValues,
-			want: []string{"error [schema]: ", "overrides.identityhub.autoscaling.maxReplicas: ", "(line 3)"}},
+		{name: "rule error in a profile fails naming field, consequence and doc", profile: tirMissing, wantErr: errBlockingValidate,
+			want: []string{"error   [rules] Stage 3 Foundations › Trust Anchor TIR address (answers.dataspace.tirAddress)\n" +
+				"  Credential verification is on, but the TIR address is not set.",
+				"  Consequence: The verifier cannot check issuers without the data space's Trust Anchor.\n" +
+					"  Read more: doc/deployment-integration/roles/provider/README.md#vcverifier\n"}},
+		{name: "a profile with only a warning passes", profile: "testdata/production-did-key.dscprofile.yaml",
+			want: []string{"warning [rules] Stage 3 Foundations › DID method (answers.did.method)\n", renderSkippedPrefix}},
+		{name: "wrong type fails naming the override and its line", values: wrongType, wantErr: errBlockingValidate,
+			want: []string{"error   [schema] Stage 7 Review › " + schemaKey + "\n", "  Consequence: ",
+				"  Key: identityhub.autoscaling.maxReplicas (line 3)\n", "  Read more: "}},
 		{name: "clean file passes", values: cleanDSC, want: []string{renderSkippedPrefix}},
 		{name: "a chart version warning does not fail", values: cleanDSC,
-			flags: []string{"--" + flagChartDir, validateFixtureChart}, want: []string{"warning [render]: "}},
-		{name: "template failure names template and line", values: failValues, wantErr: errBlockingValues,
 			flags: []string{"--" + flagChartDir, validateFixtureChart},
-			want:  []string{"error [render data-space-connector/templates/configmap.yaml:8]: "}},
-		{name: "detected trust-anchor file passes", values: taValues, want: []string{"template render skipped"}},
+			want:  []string{"warning [render] Stage 1 Target › Chart version (" + model.FieldTargetChartVersion + ")\n"}},
+		{name: "template failure names template and line", values: failValues, wantErr: errBlockingValidate,
+			flags: []string{"--" + flagChartDir, validateFixtureChart},
+			want:  []string{"error   [render] Stage 7 Review\n", "  Template: data-space-connector/templates/configmap.yaml:8\n"}},
+		{name: "detected trust-anchor file passes", values: taValues, want: []string{renderSkippedPrefix}},
 		{name: "unknown chart version", values: cleanDSC, flags: []string{"--" + flagChartVersion, "0.0.0"},
 			wantErr: errUnknownChartVersion},
 		{name: "chart version of another chart", values: cleanDSC,
@@ -70,8 +87,11 @@ func TestValidate(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"validate", "-f", writeValues(t, tc.values)}, tc.flags...)
-			stdout, stderr, err := executeRaw(t, args...)
+			args := []string{"validate", "-p", tc.profile}
+			if tc.values != "" {
+				args = []string{"validate", "-f", writeValues(t, tc.values)}
+			}
+			stdout, stderr, err := executeRaw(t, append(args, tc.flags...)...)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v; stdout %q stderr %q", err, tc.wantErr, stdout, stderr)
 			}
@@ -80,17 +100,37 @@ func TestValidate(t *testing.T) {
 					t.Errorf("stdout = %q, want %q", stdout, w)
 				}
 			}
-			if tc.wantErr == nil && strings.Contains(stdout, string(model.SeverityError)+" [") {
+			if tc.wantErr == nil && strings.Contains(stdout, string(model.SeverityError)+" ") {
 				t.Errorf("stdout = %q, want no error finding", stdout)
 			}
 		})
 	}
 }
 
-// TestValidateRequiresFile pins that validate refuses to run without -f.
-func TestValidateRequiresFile(t *testing.T) {
-	if _, _, err := executeRaw(t, "validate"); err == nil || !strings.Contains(err.Error(), flagFile) {
-		t.Errorf("error = %v, want one naming --%s", err, flagFile)
+// TestValidateUsage pins that validate takes exactly one of -p and -f, and no chart flag next to a profile.
+func TestValidateUsage(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "neither", want: []string{flagProfile, flagFile}},
+		{name: "both", args: []string{"-p", "a.dscprofile.yaml", "-f", "values.yaml"}, want: []string{flagProfile, flagFile}},
+		{name: "chart with a profile", args: []string{"-p", "a.dscprofile.yaml", "--" + flagChart, dscChart},
+			want: []string{flagProfile, flagChart}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := executeRaw(t, append([]string{"validate"}, tc.args...)...)
+			if err == nil || errors.Is(err, errBlockingValidate) {
+				t.Fatalf("error = %v, want a usage error", err)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error = %v, want it to name --%s", err, w)
+				}
+			}
+		})
 	}
 }
 

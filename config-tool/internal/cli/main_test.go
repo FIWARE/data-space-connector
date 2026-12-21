@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// renderSkippedPrefix starts the info line of an L3 that had no chart to render.
-const renderSkippedPrefix = "info [render]: Stage 7 Review, template render skipped"
+// renderSkippedPrefix starts the info block of an L3 that had no chart to render.
+const renderSkippedPrefix = "info    [render] Stage 7 Review\n  template render skipped"
 
 // noChart is a chart finder that finds none.
 func noChart(string) string { return "" }

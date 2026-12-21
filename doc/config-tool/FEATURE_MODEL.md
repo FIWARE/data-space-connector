@@ -459,7 +459,7 @@ Four layers, each a separate pass so a failure says which one failed. L1 to L3 a
 `internal/gate` runs them independently, and every finding carries its `layer` (`schema`, `rules`, `render`; `cluster`
 is reserved for L4), so one failing layer never hides another's findings. Only error findings block `generate`
 ([ADR 0049](../adr/0049-config-tool-layered-validation.md)). Review runs the gate when it opens and on demand
-(`POST /api/validate/layers`). On the command line, `dsc-config generate -p` runs all three, and
+(`POST /api/validate/layers`). On the command line, `dsc-config generate -p` and `dsc-config validate -p` run all three, and
 `dsc-config validate -f` runs L1 and L3 on an existing values file, because L2 needs a profile.
 
 **L1 — schema.** [`values.schema.json`](../../charts/data-space-connector/values.schema.json)
