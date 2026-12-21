@@ -134,6 +134,8 @@ All optional components listed below can be deployed using the `fiware/data-spac
 
     The FIWARE implementation of the [TMForum APIs](https://github.com/FIWARE/tmforum-api) is based on [NGSI-LD](https://www.etsi.org/deliver/etsi_gs/CIM/001_099/009/01.08.01_60/gs_CIM009v010801p.pdf), which is why the `fiware/data-space-connector` Helm chart deploys a [Scorpio Context Broker](https://github.com/ScorpioBroker/ScorpioBroker) as its backend. In the provided examples, this same Scorpio instance is also used as the NGSI-LD endpoint that the provider exposes through the connector. However, **in production**, if you want to expose an NGSI-LD endpoint as a data service, you should deploy a **separate Context Broker** for that purpose and not reuse the Scorpio instance that backs the TMForum APIs.
 
+    tmforum-api 3.x can store the TMForum resources in PostgreSQL instead of the broker; it is an opt-in, see [TMForum API storage backend](../../../TMFORUM_STORAGE.md).
+
 ### TMForum API
 
 The [TMForum API](https://github.com/FIWARE/tmforum-api) implements standardized APIs for product catalog management, ordering, inventory, and more. These APIs are used both by the provider's own local marketplace and by the [central marketplace](../../../CENTRAL_MARKETPLACE.md) if one exists in the data space. Enable this when:
