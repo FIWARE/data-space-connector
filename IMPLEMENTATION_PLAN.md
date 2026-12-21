@@ -51,9 +51,10 @@ Make it impossible to add a rule that does not say where the problem is and what
     - accept an exact field id or a `*`-terminated prefix pattern;
     - check it against what the kind can emit: for `distinct`, the `FieldOf` of every `DistinctIDs` foundation; `didWebHost` → `answers.<did>`; `componentUnset` → `FieldOf(InfraComponentQuestionID(dep, q, row))` for every components row of the dependency that asks the question; `releaseCollision` → both `releaseCollisionFields`; `needs`/`clusterWideOwner*` → `infrastructure.`; `featureConsistency` → `features.`; `serviceReference` → `answers.`; `valuePrefix` → `overrides.<path>` for every `paths[].path`;
     - check the stage: an exact field against its own stage (existing `addressable`/`ruleFieldStage`); a pattern against the anchor named in the Decisions. `componentUnset` today runs through `checkWhenRule`, which takes the stage from `r.Field`; it gets the dependency's stage instead, and its `when` fields are still checked as before.
+  - Remove the refusals that forbid a `field` on these kinds (~:446 `valuePrefix`, ~:477 `distinct`/`didWebHost`, ~:573 "field is for releaseCollision and credentialType only"), and update the `CheckRule` GoDoc.
+  - The `releaseCollisionFields` membership check (~:567) becomes a coverage check: the declared field (exact or `target.*`) must match both `releaseCollisionFields` via `FieldMatches`, or the migrated `release-collision` rules fail to load.
   - Add an exported `FieldMatches(pattern, field string) bool`.
 - **`internal/check/ownership.go`:** `collisionField` returns `model.FieldTargetReleaseName` instead of `r.Field` for every collision other than `CollisionNamespaceTaken`.
-  - Remove the "field is for when only" and "takes no field" refusals, and update the `CheckRule` GoDoc.
 - **`internal/check/check.go`:** add `Consequence` to `Finding`, and have `finding()` copy `r.Consequence`.
 - **Bundles:**
   - Migrate every rule in `config-tool/model/10.16.0/bundle.yaml` (38 rules, `rules:` ~line 788) and `config-tool/model/1.3.6/bundle.yaml` (7 rules, ~line 596).
@@ -99,6 +100,7 @@ Make it impossible to add a rule that does not say where the problem is and what
     - an unowned chart key gets the same.
   - `internal/gate/gate_test.go` asserts that every finding the gate emits in its existing cases has a stage, a consequence and a doc, and a field unless its rule id is in the documented environment set.
   - `internal/check/explain_test.go` asserts that every id in the table has a doc that exists, anchor included.
+  - `internal/gate/explain_test.go` (the gate imports `check`, `overrides` and `helmrender`, so it can see every source constant) asserts that the set {`overrides.RuleSchema`, every `helmrender.Rule*`, every `gate.Rule*`} equals the key set of the `check` table, so a renamed or added id fails the build instead of silently losing its consequence and doc. `check` exports the key set (`ExplainedRules() []string`) for that test.
 - **Acceptance:** `go test ./...` and `make lint` pass. The `/api/render` and `/api/validate/layers` JSON carries `consequence`, `doc`, `path` and `pathLine`.
 
 ### Step 3: L3 — template and line plus a link to the key that produced the failing value
@@ -109,12 +111,13 @@ Make it impossible to add a rule that does not say where the problem is and what
   - `Path` keeps the raw path Helm named; only the attribution uses the prefix.
   - When no prefix (other than the root) exists in the composed values, so the value is a chart default no key produced, leave the field empty and keep stage Review with template + line. This is "where the provenance allows it".
 - **Fixtures, `internal/helmrender/testdata/`:**
-  - Extend the `data-space-connector` test chart with a template `{{ .Values.broken.leaf.name }}`. Two value sets drive it, and each must really error:
+  - The `data-space-connector` fixture chart is shared: `helmrender_test.go` renders it as `basicChart` and expects clean renders, and `gate/gate_test.go` and `server/layers_test.go` use it as `fixtureChart`. The broken expression is therefore gated like `fail`/`malformed`: append to `templates/configmap.yaml`, after the `fail` block, `{{- if .Values.brokenPath }}` / `  name: {{ .Values.broken.leaf.name }}` / `{{- end }}`, and declare `brokenPath: false` in the fixture's `values.yaml` (no `broken` key). Clean renders stay clean.
+  - Two value sets drive it, both with `brokenPath: true`, and each must really error:
     - **key present:** `broken.leaf: "x"` (a scalar). Evaluating `.name` on a string is a type error (`can't evaluate field name in type ...`) naming `.Values.broken.leaf.name`; the longest existing prefix is `broken.leaf`, so attribution lands on whoever wrote it.
     - **key unset:** no `broken` key. The nil-pointer error names `.Values.broken.leaf.name`; no prefix exists, so the finding stays on Review with template + line and no field.
     - A map at `broken.leaf` is not used: `.name` on a missing map key renders `<no value>` without an error.
   - Pin the exact error text of both cases in the test before relying on the matcher; if Helm phrases the scalar case without `at <.Values...>`, the matcher gains that form.
-  - Add the line constant next to `failLine`/`parseLine` in `helmrender_test.go`.
+  - Add the line constant (`brokenLine`, the guarded `name:` line) next to `failLine`/`parseLine` in `helmrender_test.go`; `failLine` is unchanged because the new block comes after it.
 - **Tests:**
   - `helmrender_test.go` table rows assert template, line and `Path` (`broken.leaf.name`) for both value sets, and that the existing `fail`, parse error and malformed manifest rows keep template+line with no `Path`.
   - A `gate` table test over the scalar case: a tree whose answer writes `broken.leaf: "x"` gives that answer's field and stage; the same value hand-written in the overrides layer gives `overrides.broken.leaf` on Review with its `PathLine`; the unset case gives no field, stage Review. All three keep `Path` = `broken.leaf.name`.
