@@ -2,9 +2,20 @@
 import type { Finding } from '../api/render'
 import { repositoryDocUrl } from '../links'
 import { useStore } from '../state/context'
-import { fieldLabel, isFieldId, type FieldId } from '../state/openQuestions'
-import { schemaPath as schemaPathOf } from './expertMarks'
-import { findingKey, FINDINGS_HEADING, FINDINGS_HINT, READ_MORE, SEVERITY_LABELS, stageName, templateLocation } from './findingsText'
+import { fieldLabel, isFocusId, overridesPath, type FeatureFieldId, type FieldId } from '../state/openQuestions'
+import {
+  findingKey,
+  FINDINGS_HEADING,
+  FINDINGS_HINT,
+  GO_TO,
+  goToLabel,
+  openInExpertLabel,
+  pathDetail,
+  READ_MORE,
+  SEVERITY_LABELS,
+  stageName,
+  templateLocation,
+} from './findingsText'
 import { OPEN_EXPERT } from './overridesText'
 
 function ReadMore({ finding }: { finding: Finding }) {
@@ -16,55 +27,59 @@ function ReadMore({ finding }: { finding: Finding }) {
   )
 }
 
-/** A finding under the field it points at. */
+/** A finding under the field it points at: what breaks, then what to change. */
 export function FindingNote({ finding, id }: { finding: Finding; id?: string }) {
   return (
     <p className={`finding ${finding.severity}`} id={id}>
-      {SEVERITY_LABELS[finding.severity]}: {finding.message} <ReadMore finding={finding} />
+      {SEVERITY_LABELS[finding.severity]}: {finding.consequence && <>{finding.consequence} </>}
+      {finding.message} <ReadMore finding={finding} />
     </p>
   )
 }
 
 /** The link that takes Review to `field` on its stage. */
-function GoTo({ field }: { field: FieldId }) {
+function GoTo({ field }: { field: FieldId | FeatureFieldId }) {
   const { state, dispatch } = useStore()
   const label = fieldLabel(field, state.foundations, state.dependencies, state.questions)
   return (
-    <button type="button" className="link" aria-label={`Go to ${label}`} onClick={() => dispatch({ type: 'focusField', field })}>
-      go ↗
+    <button type="button" className="link" aria-label={goToLabel(label)} onClick={() => dispatch({ type: 'focusField', field })}>
+      {GO_TO}
     </button>
   )
 }
 
-/** The link that opens the Expert editor, where a schema finding marks its line. */
-function OpenExpert({ path }: { path: string }) {
+/** The link that opens the Expert editor with the cursor on the key. */
+function OpenExpert({ path, line }: { path: string; line?: number }) {
   const { dispatch } = useStore()
   return (
-    <button type="button" className="link" aria-label={`Open ${path} in Expert`} onClick={() => dispatch({ type: 'openExpert' })}>
+    <button type="button" className="link" aria-label={openInExpertLabel(path)} onClick={() => dispatch({ type: 'openExpert', focus: { path, line } })}>
       {OPEN_EXPERT}
     </button>
   )
 }
 
-/** One finding as a list item with its links: a field and a related field go to their stage, a schema finding opens Expert. */
+/** One finding as a list item, consequence first: a field and a related field go to their stage, a key opens Expert. */
 export function FindingRow({ finding: f }: { finding: Finding }) {
   const { state } = useStore()
-  const field = isFieldId(f.field) ? f.field : undefined
-  const schemaPath = schemaPathOf(f.field)
-  const label = field ? fieldLabel(field, state.foundations, state.dependencies, state.questions) : (schemaPath ?? f.field)
-  const related = f.related !== undefined && isFieldId(f.related) ? f.related : undefined
+  const field = isFocusId(f.field) ? f.field : undefined
+  const key = overridesPath(f.field)
+  const label = field ? fieldLabel(field, state.foundations, state.dependencies, state.questions) : (key ?? f.field)
+  const related = f.related !== undefined && isFocusId(f.related) ? f.related : undefined
+  const detail = pathDetail(f)
   const location = templateLocation(f)
   return (
     <li className={`finding ${f.severity}`}>
       <span className="severity">{SEVERITY_LABELS[f.severity]}</span>
       <span className="stage">{stageName(f.stage)}</span>
       {label && <span>{label}</span>}
-      {location && <code>{location}</code>}
+      {f.consequence && <strong className="consequence">{f.consequence}</strong>}
       <span>{f.message}</span>
+      {detail && <code>{detail}</code>}
+      {location && <code>{location}</code>}
       <ReadMore finding={f} />
       {field && <GoTo field={field} />}
       {related && <GoTo field={related} />}
-      {schemaPath !== undefined && <OpenExpert path={schemaPath} />}
+      {key !== undefined && <OpenExpert path={key} line={key === f.path ? f.pathLine : undefined} />}
     </li>
   )
 }

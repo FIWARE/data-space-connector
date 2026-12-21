@@ -688,6 +688,7 @@ export const DOMAIN_WARNING: Finding = {
   stage: 'foundations',
   field: 'answers.domain.base',
   message: 'A domain other participants may not resolve.',
+  consequence: '',
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster',
 }
 

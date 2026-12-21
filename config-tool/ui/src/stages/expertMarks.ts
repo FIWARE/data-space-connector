@@ -22,9 +22,18 @@ export function schemaPath(field: string): string | undefined {
   return field.startsWith(SCHEMA_FIELD_PREFIX) ? field.slice(SCHEMA_FIELD_PREFIX.length) : undefined
 }
 
-/** keyedMessage for a schema finding, whose path sits in its field after SCHEMA_FIELD_PREFIX. */
-export function findingMessage(f: Pick<Finding, 'field' | 'message'>): string {
-  return keyedMessage(schemaPath(f.field) ?? f.field, f.message)
+/** keyedMessage by the finding's values path; an attributed finding's field names an answer, not the key. */
+export function findingMessage(f: Pick<Finding, 'field' | 'message' | 'path'>): string {
+  return keyedMessage(f.path || (schemaPath(f.field) ?? f.field), f.message)
+}
+
+/** The line the editor should focus for a key: the given line, else the key's owned or finding line; undefined if none. */
+export function focusedLine(
+  focus: { path: string; line?: number },
+  owned: readonly OwnedLine[],
+  findings: readonly Pick<Finding, 'path' | 'pathLine'>[],
+): number | undefined {
+  return focus.line || owned.find((o) => o.path === focus.path)?.line || findings.find((f) => f.path === focus.path)?.pathLine || undefined
 }
 
 /** The distinct, sorted 1-based lines of owned that lie in a text of lineCount lines. */

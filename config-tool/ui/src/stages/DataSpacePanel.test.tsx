@@ -49,6 +49,7 @@ const TIR_REQUIRED: Finding = {
   stage: 'foundations',
   field: `answers.${TIR_ADDRESS_ID}`,
   message: 'The verifier cannot check issuers without the data space’s Trust Anchor.',
+  consequence: '',
   doc: 'doc/deployment-integration/roles/provider/README.md#vcverifier',
 }
 

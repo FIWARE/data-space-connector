@@ -164,6 +164,7 @@ const finding = (rule: string, field: string): Finding => ({
   stage: 'foundations',
   field,
   message: `${rule} message`,
+  consequence: '',
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#outbound-access',
 })
 
