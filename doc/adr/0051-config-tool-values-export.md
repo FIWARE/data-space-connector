@@ -140,7 +140,7 @@ Markers on sequence items stay unsupported (the ADR 0044 alternative): a list un
 **What "grouped" means.** The story asks for keys grouped by feature and foundation with a short comment per group. A
 key's place is fixed by its chart path, so a values file cannot be reordered by feature: one feature's keys sit under
 several top-level subcharts. A *group* is therefore one labelled marker per run of adjacent rendered units with the
-same ids, and its label line is the group's comment.
+same ids, and its label line is the group's comment. Generated onto `k3s/provider.yaml`, the verifier block reads:
 
 ```yaml
 decentralizedIam:
@@ -151,9 +151,15 @@ decentralizedIam:
           # dsc-config:group Trust Anchor TIR address
           # dsc-config:owned dataspace.tirAddress
           tirAddress: https://tir.127.0.0.1.nip.io/
-          # dsc-config:end
+          # dsc-config:group Organization DID
+          # dsc-config:owned did.value
           did: did:web:mp-operations.org
+          # dsc-config:end
+          supportedModes: ["byValue", "byReference"]
 ```
+
+`tirAddress` and `did` have different ids, so each is its own run with its own label. `supportedModes` is not a
+bundle target, so a terminator keeps it out of the `did.value` scope.
 
 ### 4. Header
 

@@ -430,12 +430,12 @@ precedence *owned* > *recognized* > *unknown* that loading applies.
        vcverifier:
          deployment:
            verifier:
-             # dsc-config:group Organization DID
-             # dsc-config:owned did.value
-             did: did:web:mp-operations.org
              # dsc-config:group Trust Anchor TIR address
              # dsc-config:owned dataspace.tirAddress
              tirAddress: https://tir.127.0.0.1.nip.io/
+             # dsc-config:group Organization DID
+             # dsc-config:owned did.value
+             did: did:web:mp-operations.org
              # dsc-config:end
              supportedModes: ["byValue", "byReference"]
    ```

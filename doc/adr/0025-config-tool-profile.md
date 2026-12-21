@@ -331,7 +331,8 @@ back into a values file. This amends ADR 0023 and ADR 0024 (§1, §6).
 
 *Update (#149):* settled by [ADR 0051](0051-config-tool-values-export.md): `generate` writes onto an existing file
 through the same path as a new one, rewrites only owned keys and retires a leaf only in a marker run whose
-`source.generated` record still matches. A write repoints `source` only onto the profile's own source file.
+`source.generated` record still matches. A write repoints `source` only onto the profile's own source file, or, for a profile without one, onto an output
+in the profile's directory ([ADR 0051 §6](0051-config-tool-values-export.md#6-gate-and-evidence)).
 
 ## Consequences
 
