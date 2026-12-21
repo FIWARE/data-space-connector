@@ -128,6 +128,8 @@ internal/dataspace  core: data space descriptor parse and import preview, creden
 internal/advanced   core: a feature's keys flattened into typed Advanced rows, schema first, values.yaml below (ADR 0047)
 internal/validate   core: coalesced values against the schema of the bundle's embedded chart copy (ADR 0047)
 internal/overrides  core: the one overrides layer, its composition with the render, and schema findings (ADR 0047)
+internal/helmrender core: L3, a client-only Helm v4 render of the chart plus the subchart-schema pass (ADR 0049)
+internal/gate       core: runs L1, L2 and L3 independently and decides whether the result blocks (ADR 0049)
 internal/trial      core: local trial descriptor, rendered outputs, production warnings, all-or-nothing write
 model/<version>/    question-model bundles, embedded
 trial/              local trial descriptor and k3s/ values copies, embedded (ADR 0026)
@@ -639,6 +641,43 @@ one finding per pair left unresolved: `message` for a `requires` (`{{ .feature }
 `conflictMessage` for a conflict. The 10.16.0 bundle has `feature-needs-dependency` (`off`, error),
 `feature-dependency-excluded` (`excluded`, warning) and `feature-unsatisfied` (error, stage `features`). The first
 replaces `mongo-for-local-marketplace`.
+
+### Validating before generating
+
+Core package `internal/gate` runs three layers independently ([ADR 0049](../doc/adr/0049-config-tool-layered-validation.md)):
+L1 the schema (`internal/validate`, plus a `subchart-schema` pass per enabled subchart), L2 the rules above, and L3 a
+`helm template` through the Helm v4 SDK (`internal/helmrender`, client-only, never a `helm` binary, never a download).
+Every finding carries a `layer` (`schema`, `rules`, `render`), and an L3 finding carries its `template` and `line`.
+Only an error finding blocks.
+
+**Which chart L3 renders.** `--chart-dir <dir>` (on the GUI and on `validate`), otherwise `charts/<bundle chart>` found
+by walking up from the working directory. Without either, L3 is skipped with an `info` finding. A chart whose version is
+not the bundle's gives the warning `render-chart-version`. A subchart that is not built is a warning, not a fetch, so
+add the Helm repositories of the *Add Helm repositories* step of [`pre-release.yml`](../.github/workflows/pre-release.yml)
+and build them in the checkout first:
+
+```shell
+helm dependency build charts/data-space-connector
+```
+
+For an authoritative local run, pull the chart version the bundle was written for (its packages vendor every
+subchart) and pass it:
+
+```shell
+helm repo add fiware-dsc https://fiware.github.io/data-space-connector
+helm pull fiware-dsc/data-space-connector --version 10.16.0 --untar --untardir /tmp/pinned
+dsc-config --chart-dir /tmp/pinned/data-space-connector
+```
+
+**API.** `POST /api/validate/layers` takes the body of `POST /api/render` (`profile`, `sourceSha256`, optional `scan`
+and `reconfigure`) and returns `{findings, blocking, layers: [{layer, ran, reason}]}`, secret values redacted; a bad
+body or scan gives 400, a profile that does not validate or a stale sha 422. `POST /api/validate` (one uploaded file
+against the embedded schema) is unchanged.
+
+**Review.** The validation pane runs the gate when Review opens and on *Validate again*, never on a keystroke (L3
+takes seconds). It groups findings by severity, errors first, then by layer, links each to its stage and field, shows
+`template:line` for L3, and names why a layer was skipped. The gate line reads "Generation blocked: N errors" or
+"Ready to generate (N warnings)", and Generate stays disabled while the result blocks.
 
 ## Infrastructure (Stage 4)
 
