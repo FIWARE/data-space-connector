@@ -24,6 +24,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/trial"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/version"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 	trialdata "github.com/FIWARE/data-space-connector/config-tool/trial"
@@ -228,18 +229,18 @@ func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	values, schema, err := compose(models, b, res, tree)
+	values, composed, err := compose(models, b, cat, p, res, tree)
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	findings = append(findings, schema...)
+	findings = append(findings, composed...)
 	check.Sort(findings)
 	return rendering{tree: tree, values: values, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
 }
 
 // compose composes tree over the overrides layer of res (empty without one) and validates the result against
-// b's embedded chart copy, as POST /api/render does (ADR 0047, Decision 7).
-func compose(models fs.FS, b model.Bundle, res *load.Result, tree render.Tree) ([]byte, []check.Finding, error) {
+// b's embedded chart copy and the rules over composed values, as POST /api/render does (ADR 0047, Decision 7).
+func compose(models fs.FS, b, cat model.Bundle, p profile.Profile, res *load.Result, tree render.Tree) ([]byte, []check.Finding, error) {
 	layer := overrides.Empty(b.Guard())
 	if res != nil {
 		var err error
@@ -255,7 +256,15 @@ func compose(models fs.FS, b model.Bundle, res *load.Result, tree render.Tree) (
 	if err != nil {
 		return nil, nil, err
 	}
-	return composed.Bytes, findings, nil
+	values, err := validate.Coalesced(chart, composed.Bytes, layer.Root())
+	if err != nil {
+		return nil, nil, err
+	}
+	valueFindings, err := check.Values(b, cat, p, values)
+	if err != nil {
+		return nil, nil, err
+	}
+	return composed.Bytes, append(findings, valueFindings...), nil
 }
 
 // loadSource loads the values file the profile at path references, resolved against its directory; nil without

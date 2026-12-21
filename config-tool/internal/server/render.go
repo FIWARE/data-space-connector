@@ -238,13 +238,18 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	findings = append(findings, schema...)
-	check.Sort(findings)
 	values, err := validate.Coalesced(chart, composed.Bytes, layer.Root())
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
+	valueFindings, err := check.Values(*b, cat, p, values)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
+	findings = append(append(findings, schema...), valueFindings...)
+	check.Sort(findings)
 	secrets, err := requirements.Secrets(*b, cat, p, values)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")

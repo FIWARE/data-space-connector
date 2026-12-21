@@ -470,13 +470,13 @@ another bundle the findings are warnings ([ADR 0047 §7](../adr/0047-config-tool
 | `access.verification` on ⇒ `dataspace.tirAddress` set (shipped: `tir-address-for-verification`, an error) | The verifier cannot check issuers without it |
 | Public hostnames must differ per component, and resolve inside the cluster | [Hairpin DNS](../deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster) |
 | Only one release per cluster may own `postgres-operator`, `mongo-operator` or `cert-manager` | Cluster-wide resources belong to one release |
-| `identity.issuer`: the keystore path must be under `/opt/keycloak/data/<realm>/` | KC ≥ 26.6.4 reads realm keystores only from there |
+| `identity.issuer`: the keystore path must be under `/opt/keycloak/data/<realm>/` (shipped: `keycloak-keystore-path`, an error over the composed values) | KC ≥ 26.6.4 reads realm keystores only from there |
 | A feature on ⇒ every dependency it `needs` has a mode, a chart default or an `impliedBy` in force (shipped: `feature-needs-dependency`, an error; it covers `market.local` ⇒ MongoDB) | The BAE has no other store, the EDC no other secret store |
 | A feature turned on deliberately is not excluded by a chosen mode (shipped: `feature-dependency-excluded`, a warning) | It stays off, whatever Stage 5 says |
 | The feature state satisfies every `requires` and `conflicts` (shipped: `feature-unsatisfied`, an error) | A loaded or hand-edited choice the resolver may not override |
 | `data.scorpio` with a PostgreSQL that is not `bundled` ⇒ PostGIS confirmed (shipped: `postgis-for-scorpio-cluster` and `-external`, errors) | Scorpio's queries need it |
-| `dsp.edc` on ⇒ a secret store chosen, and `identity.did` replaced by the IdentityHub | DCP serves the DID document from the IdentityHub |
-| `environment: production` ⇒ `did:web`, a non-self-signed issuer, memory limits on the Java components | [Sizing](../deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components) |
+| `dsp.edc` on ⇒ a secret store chosen (via `feature-needs-dependency`), and `identity.did` replaced by the IdentityHub (shipped: `edc-did-from-identityhub`, a warning) | DCP serves the DID document from the IdentityHub |
+| `environment: production` ⇒ `did:web`, a non-self-signed issuer, memory limits on the Java components (shipped: `did-key-in-production`, `selfsigned-issuer-in-production`, `java-memory-limit`, warnings) | [Sizing](../deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components) |
 | A private CA ⇒ every component that calls a public host must trust it (shipped: `ca-coverage`) | The per-component table in PREREQUISITES |
 | Every `external` dependency's Secret appears in `NEXT_STEPS.md` | The install fails without it |
 | `generatePasswords: true` with a `helm template` or GitOps target | `lookup` is unavailable there, so the value is re-randomised on every render |

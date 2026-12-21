@@ -64,6 +64,8 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 	for _, r := range b.CheckRules() {
 		var fs []Finding
 		switch {
+		// Values evaluates it over the composed values, which Evaluate does not have.
+		case r.ValuePrefix != nil:
 		case r.Distinct != nil:
 			if allHold(b, cat, r.When, p, answers) {
 				fs, err = distinct(b, r, p, answers, dropped)

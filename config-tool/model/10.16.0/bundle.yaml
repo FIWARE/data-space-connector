@@ -102,6 +102,11 @@
 #             reconfiguring it is confirmed. A taken namespace always points at target.namespace, every other
 #             collision at the rule's field. The message may use {{ .release }}, {{ .namespace }}, {{ .chart }} and
 #             {{ .collision }}
+#   valuePrefix {prefix, paths: [{path, when: {path, equals | notEquals}}]}, with when as its precondition and no
+#             field, stage review: a finding on overrides.<path> per path whose composed value (chart defaults
+#             included) is a non-empty string outside prefix, a template over the composed values (ADR 0049). A
+#             path's when compares the composed value at its path as a string. Evaluated by check.Values, not
+#             Evaluate. The message may use {{ .path }}, {{ .value }} and {{ .prefix }}
 #
 # The infrastructure list (ADR 0036) holds the Stage 4 dependencies. Each compiles into synthetic foundations:
 # infra.<dependency>.mode, a choice without a default, and infra.<dependency>.<question> per question, which
@@ -185,7 +190,7 @@
 #            otherwise); those two have none
 chart: data-space-connector
 version: 10.16.0
-revision: 44
+revision: 45
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,
@@ -792,6 +797,33 @@ rules:
       A did:key in production: other participants cannot resolve it over the web, and its key cannot be rotated
       without a new identity. Production data spaces usually expect did:web.
     doc: doc/deployment-integration/roles/provider/README.md#did-and-key-management
+  # KC >= 26.6.4 reads realm keystores only from data/<realm>; _realm.tpl reads the ELSI path while elsi.enabled is
+  # true and the signing key path otherwise, so a leftover path of the unused branch never fires.
+  - id: keycloak-keystore-path
+    severity: error
+    stage: review
+    when:
+      - {field: features.identity.issuer, equals: "on"}
+    valuePrefix:
+      prefix: "/opt/keycloak/data/{{ .keycloak.realm.name }}/"
+      paths:
+        - {path: elsi.storePath, when: {path: elsi.enabled, equals: "true"}}
+        - {path: keycloak.signingKey.storePath, when: {path: elsi.enabled, notEquals: "true"}}
+    message: >-
+      Keycloak reads the realm keystore {{ .path }} = {{ .value }} only from {{ .prefix }}, so the realm would have
+      no signing key. Move the keystore and its volume mount into that folder.
+    doc: doc/release-notes/10-x.md#1040--upstream-keycloak-2670-and-the-realm-scoped-keystore-directory
+  - id: edc-did-from-identityhub
+    severity: warning
+    stage: features
+    field: features.identity.did
+    when:
+      - {field: features.dsp.edc, equals: "on"}
+      - {field: features.identity.did, equals: "on"}
+    message: >-
+      With the EDC connector the IdentityHub serves the DID document, so the separate DID document service is
+      redundant. Turn it off unless another component still needs it.
+    doc: doc/deployment-integration/roles/consumer/README.md#dataspace-protocolfdsc-edc-and-identityhub
   - id: tir-address-for-verification
     severity: error
     stage: foundations
@@ -925,6 +957,18 @@ rules:
     message: >-
       Let's Encrypt checks each host through the ingress controller. Without its ingress class, the chart assumes
       nginx, and on a cluster with another controller no certificate is ever issued.
+    doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
+  - id: selfsigned-issuer-in-production
+    severity: warning
+    stage: infrastructure
+    field: infrastructure.certManager.type
+    when:
+      - {field: target.environment, equals: production}
+      - {field: infrastructure.certManager, equals: bundled}
+      - {field: infrastructure.certManager.type, equals: selfsigned}
+    message: >-
+      A self-signed issuer in production: browsers and other participants do not trust its certificates. Use
+      Let's Encrypt or an existing issuer.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
   - id: postgis-for-scorpio-cluster
     severity: error
