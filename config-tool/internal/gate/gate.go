@@ -207,7 +207,8 @@ func (r *Result) render(ctx context.Context, in Input, composed overrides.Compos
 
 // attributeRender points an L3 finding that names a values path at the key that produced the failing value: the
 // longest prefix of the path present in composed, since Helm names the whole chain including the segment that failed.
-// Without one the value is a chart default no key produced, and the finding stays on Review with its template.
+// A shorter prefix counts only when it is not a mapping: a mapping lacking the next segment means the chart default
+// did, so like a path with no prefix at all the finding stays on Review with its template.
 func attributeRender(f *check.Finding, in Input, composed overrides.Composed) {
 	p, err := roundtrip.ParsePath(f.Path)
 	if err != nil {
@@ -217,6 +218,9 @@ func attributeRender(f *check.Finding, in Input, composed overrides.Composed) {
 		prefix := p[:n].String()
 		if composed.PathLine(prefix) == 0 {
 			continue
+		}
+		if n < len(p) && composed.Mapping(prefix) {
+			return
 		}
 		f.Stage, f.Field, f.PathLine = overrides.Attribute(prefix, in.Tree, in.Bundle, composed)
 		return

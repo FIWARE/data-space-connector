@@ -650,7 +650,8 @@ L1 the schema (`internal/validate`, plus a `subchart-schema` pass per enabled su
 Every finding carries a `layer` (`schema`, `rules`, `render`), and an L3 finding carries its `template` and `line`.
 When the failing action reads `.Values`, its `path` is that values path (a subchart's under its alias), and the finding
 points at whoever wrote the longest prefix of it present in the composed values: the answer, else the Expert key
-`overrides.<prefix>`. A value no key produced (a chart default) leaves it on Review with its template.
+`overrides.<prefix>`. A prefix that is a mapping lacking the next segment counts as no key, so a value no key
+produced (a chart default) leaves it on Review with its template.
 Only an error finding blocks.
 
 **Which chart L3 renders.** `--chart-dir <dir>` (on the GUI and on `validate`), otherwise `charts/<bundle chart>` found
