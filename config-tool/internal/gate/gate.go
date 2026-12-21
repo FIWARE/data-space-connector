@@ -119,7 +119,7 @@ func run(ctx context.Context, in Input, rules bool) Result {
 		res.Layers = append(res.Layers, LayerStatus{Layer: model.LayerRules, Reason: reasonNoProfile})
 	}
 	if composedOK {
-		res.render(ctx, in, composed.Bytes)
+		res.render(ctx, in, composed)
 	} else {
 		res.Layers = append(res.Layers, LayerStatus{Layer: model.LayerRender, Reason: reasonNotComposed})
 	}
@@ -173,13 +173,13 @@ func (r *Result) rules(in Input, composedOK bool, coalesced any, coalesceErr err
 }
 
 // render runs L3 on composed, bounded by RenderTimeout.
-func (r *Result) render(ctx context.Context, in Input, composed []byte) {
+func (r *Result) render(ctx context.Context, in Input, composed overrides.Composed) {
 	if in.ChartDir == "" {
 		r.Findings = append(r.Findings, finding(RuleRenderSkipped, model.SeverityInfo, "template render skipped: "+reasonNoChart))
 		r.Layers = append(r.Layers, LayerStatus{Layer: model.LayerRender, Reason: reasonNoChart})
 		return
 	}
-	values, err := chartValues(composed, in.Layer.Root())
+	values, err := chartValues(composed.Bytes, in.Layer.Root())
 	if err == nil {
 		ctx, cancel := context.WithTimeout(ctx, RenderTimeout)
 		defer cancel()
@@ -189,6 +189,9 @@ func (r *Result) render(ctx context.Context, in Input, composed []byte) {
 			Namespace: in.Profile.Target.Namespace, BundleVersion: in.Bundle.Version,
 		}, values)
 		if err == nil {
+			for i := range findings {
+				attributeRender(&findings[i], in, composed)
+			}
 			r.Findings = append(r.Findings, findings...)
 			r.Layers = append(r.Layers, LayerStatus{Layer: model.LayerRender, Ran: true})
 			return
@@ -200,6 +203,24 @@ func (r *Result) render(ctx context.Context, in Input, composed []byte) {
 	}
 	r.Findings = append(r.Findings, finding(RuleRenderNotRun, model.SeverityWarning, "template render did not run: "+reason))
 	r.Layers = append(r.Layers, LayerStatus{Layer: model.LayerRender, Reason: reason})
+}
+
+// attributeRender points an L3 finding that names a values path at the key that produced the failing value: the
+// longest prefix of the path present in composed, since Helm names the whole chain including the segment that failed.
+// Without one the value is a chart default no key produced, and the finding stays on Review with its template.
+func attributeRender(f *check.Finding, in Input, composed overrides.Composed) {
+	p, err := roundtrip.ParsePath(f.Path)
+	if err != nil {
+		return
+	}
+	for n := len(p); n > 0; n-- {
+		prefix := p[:n].String()
+		if composed.PathLine(prefix) == 0 {
+			continue
+		}
+		f.Stage, f.Field, f.PathLine = overrides.Attribute(prefix, in.Tree, in.Bundle, composed)
+		return
+	}
 }
 
 // fail records that layer failed internally as an error finding and its status.

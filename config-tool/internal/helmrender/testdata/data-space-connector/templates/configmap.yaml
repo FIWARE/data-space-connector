@@ -7,3 +7,6 @@ data:
 {{- if .Values.fail }}
   {{- fail "fail is set" }}
 {{- end }}
+{{- if .Values.brokenPath }}
+  name: {{ .Values.broken.leaf.name }}
+{{- end }}
