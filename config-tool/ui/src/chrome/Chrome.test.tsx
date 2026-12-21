@@ -65,8 +65,8 @@ describe('Chrome', () => {
     await userEvent.click(railButton(index))
     expect(railButton(index)).toHaveAttribute('aria-current', 'step')
     const heading = screen.getByRole('heading', { level: 1 })
-    // Review has a component, but without a loaded file it still shows its placeholder.
-    if (!stage.comingIn) {
+    // A stage with a component never shows the placeholder, even while it still names a later epic.
+    if (stage.component) {
       expect(heading).not.toHaveTextContent('not available yet')
     } else {
       expect(heading).toHaveTextContent(`${label} — not available yet`)

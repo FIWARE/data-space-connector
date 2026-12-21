@@ -1,4 +1,4 @@
-/** S7 Review: open questions, findings, hand-set answers, deliberate feature choices, each feature's configuration and the load report of an opened values.yaml; the validation and generate panes come with Epic 6. */
+/** S7 Review: open questions, findings, hand-set answers, deliberate feature choices, each feature's configuration, the load report of an opened values.yaml and the validation gate; writing the file comes with Epic 7. */
 import { useState } from 'react'
 import { useSave } from '../chrome/saveContext'
 import { loadValues, RootSource, VersionSource, type DerivedAnswer, type LoadReport } from '../api/load'
@@ -12,17 +12,17 @@ import { EntryTable, Overrides } from './Overrides'
 import { FeatureConfiguration } from './FeatureConfiguration'
 import { Findings } from './Findings'
 import { Pins, RetiredElements } from './Pins'
-import { Placeholder } from './Placeholder'
 import { ReviewOverrides } from './ReviewOverrides'
 import { ReviewSecrets } from './ReviewSecrets'
+import { ReviewValidation } from './ReviewValidation'
 import { RoleChanges } from './RoleChanges'
 import { TirCheckSummary } from './TirCheck'
 import { TrialReview } from './TrialReview'
 import { useHandGuard } from './useHandGuard'
 import { useReviewRender } from './useReviewRender'
 
-/** What Review shows without a loaded file. */
-export const REVIEW_COMING_IN = 'Epic 6 — Validation and review'
+/** The part of Review a later epic implements: writing values.yaml. */
+export const REVIEW_COMING_IN = 'Epic 7 — Generating values.yaml'
 
 function isStageId(id: string): id is StageId {
   return id in STAGE_LABELS
@@ -142,7 +142,7 @@ function ProfileNotes() {
   )
 }
 
-/** The actions under Review; export and install come with Epic 6/7. */
+/** The actions under Review; generating and installing come with Epic 7 and Epic 10. */
 function Actions() {
   const { save, busy, disabledReason } = useSave()
   return (
@@ -253,13 +253,14 @@ function Report({ report, file }: { report: LoadReport; file?: File }) {
         <h3>Carried over untouched</h3>
         <Overrides report={report} />
       </div>
+      <ReviewValidation />
       <Actions />
     </section>
   )
 }
 
 /** Review stage: the trial's releases in the local trial; else profile notes, open questions and hand-set answers above the load report
- *  when a file was opened, otherwise above the Epic 6 placeholder. */
+ *  when a file was opened, then the validation gate. */
 export function Review() {
   const { state } = useStore()
   if (state.trial) {
@@ -272,7 +273,9 @@ export function Review() {
   return state.loaded ? (
     <Report report={state.loaded} file={state.loadedFile} />
   ) : (
-    <Placeholder label={STAGE_LABELS[StageId.Review]} comingIn={REVIEW_COMING_IN}>
+    <section>
+      <h1>{STAGE_LABELS[StageId.Review]}</h1>
+      <p className="lede">Writing the file comes with {REVIEW_COMING_IN}.</p>
       <ProfileNotes />
       <OpenQuestions />
       <Rendered />
@@ -280,7 +283,8 @@ export function Review() {
       <FeatureConfiguration />
       <RoleChanges />
       <TirCheckSummary />
+      <ReviewValidation />
       <Actions />
-    </Placeholder>
+    </section>
   )
 }

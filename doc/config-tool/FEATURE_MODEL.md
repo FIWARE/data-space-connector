@@ -455,13 +455,20 @@ from an Advanced row, invalid YAML, or a schema error.
 
 ## Validation rules
 
-Four layers, each a separate pass so a failure says which one failed.
+Four layers, each a separate pass so a failure says which one failed. L1 to L3 are shipped: core package
+`internal/gate` runs them independently, and every finding carries its `layer` (`schema`, `rules`, `render`; `cluster`
+is reserved for L4), so one failing layer never hides another's findings. Only error findings block `generate`
+([ADR 0049](../adr/0049-config-tool-layered-validation.md)). Review runs the gate when it opens and on demand
+(`POST /api/validate/layers`). On the command line, `dsc-config generate -p` runs all three, and
+`dsc-config validate -f` runs L1 and L3 on an existing values file, because L2 needs a profile.
 
 **L1 — schema.** [`values.schema.json`](../../charts/data-space-connector/values.schema.json)
 (111 KiB, generated from `values.yaml`) as-is. Types, unknown keys, required fields. The chart
 already refuses a key that is not in `values.yaml`, so this is the same gate CI applies. The tool validates the
 composed values coalesced over `values.yaml`, against the copy embedded with the bundle; for a file whose header names
 another bundle the findings are warnings ([ADR 0047 §7](../adr/0047-config-tool-overrides.md#7-a-schema-per-bundle-validated-coalesced)).
+A schema finding names the stage and field of the answer that wrote the key, and a `subchart-schema` pass validates
+each enabled subchart's values against that subchart's own schema, which the umbrella render skips.
 
 **L2 — cross-field rules**, the tool's own. The current ones, each from a documented failure:
 
@@ -469,7 +476,7 @@ another bundle the findings are warnings ([ADR 0047 §7](../adr/0047-config-tool
 |---|---|
 | `access.verification` on ⇒ `dataspace.tirAddress` set (shipped: `tir-address-for-verification`, an error) | The verifier cannot check issuers without it |
 | Public hostnames must differ per component, and resolve inside the cluster | [Hairpin DNS](../deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster) |
-| Only one release per cluster may own `postgres-operator`, `mongo-operator` or `cert-manager` | Cluster-wide resources belong to one release |
+| Only one release per cluster may own `postgres-operator`, `mongo-operator` or `cert-manager` (shipped: `cluster-wide-owner`, an error) | Cluster-wide resources belong to one release |
 | `identity.issuer`: the keystore path must be under `/opt/keycloak/data/<realm>/` (shipped: `keycloak-keystore-path`, an error over the composed values) | KC ≥ 26.6.4 reads realm keystores only from there |
 | A feature on ⇒ every dependency it `needs` has a mode, a chart default or an `impliedBy` in force (shipped: `feature-needs-dependency`, an error; it covers `market.local` ⇒ MongoDB) | The BAE has no other store, the EDC no other secret store |
 | A feature turned on deliberately is not excluded by a chosen mode (shipped: `feature-dependency-excluded`, a warning) | It stays off, whatever Stage 5 says |
@@ -495,8 +502,13 @@ The secret-specific rules are listed in full in
 Errors block generation; warnings do not. Every message names the stage and field it came
 from and links back to it.
 
-**L3 — render.** `helm template` through the Helm SDK with the generated values, against the
-pinned chart version. Catches what no rule anticipated.
+**L3 — render** (shipped, core package `internal/helmrender`). `helm template` through the Helm v4 SDK, client-only
+(`action.DryRunClient`): no `helm` binary, no cluster, no download. Catches what no rule anticipated, and each finding
+names the `template` and `line` that failed. The chart is the one passed with `--chart-dir`, otherwise
+`charts/<bundle chart>` found by walking up from the working directory; without either, L3 is skipped with an `info`
+finding. A chart whose version is not the bundle's adds the warning `render-chart-version`: the checkout is usually ahead
+of the bundle, so the authoritative run is against the pinned chart, which CI pulls and renders every role preset
+against. A subchart that is not built is a warning too, never a fetch.
 
 **L4 — cluster preflight** (iteration 2). Storage class exists, ingress class exists, CRDs
 present, hostnames resolve from inside the cluster, the referenced Secrets exist, enough
