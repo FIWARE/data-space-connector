@@ -2,13 +2,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Finding } from '../api/render'
 import { StageId } from '../state/stageIds'
-import { findingMessage, lineMarks, ownedLines } from './expertMarks'
+import { findingMessage, focusedLine, lineMarks, ownedLines } from './expertMarks'
 import { lineSeparator, nothingChanged, validateSummary } from './expertText'
 
 const LINES = 5
 
 function finding(line: number | undefined, message = `at ${line}`): Finding {
-  return { rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: 'overrides.a', message, doc: '', line }
+  return { rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: 'overrides.a', message, consequence: '', doc: '', line }
 }
 
 describe('ownedLines', () => {
@@ -28,11 +28,25 @@ describe('lineMarks', () => {
 })
 
 describe('findingMessage', () => {
-  it.each([
-    ['a schema field', 'overrides.keycloak.replicas', 'keycloak.replicas: m'],
-    ['a field without the prefix', 'answers.domain.base', 'answers.domain.base: m'],
-  ])('prefixes the message with the key of %s', (_, field, want) => {
-    expect(findingMessage({ field, message: 'm' })).toBe(want)
+  it.each<[string, string, string | undefined, string]>([
+    ['a schema field', 'overrides.keycloak.replicas', undefined, 'keycloak.replicas: m'],
+    ['a field without the prefix', 'answers.domain.base', undefined, 'answers.domain.base: m'],
+    ['an attributed finding, by its values path', 'answers.domain.base', 'keycloak.ingress.hostname', 'keycloak.ingress.hostname: m'],
+  ])('prefixes the message with the key of %s', (_, field, path, want) => {
+    expect(findingMessage({ field, message: 'm', path })).toBe(want)
+  })
+})
+
+describe('focusedLine', () => {
+  const owned = [{ path: 'tracing.enabled', line: 2 }]
+  const findings = [{ path: 'keycloak.replicas', pathLine: 4 }]
+  it.each<[string, { path: string; line?: number }, number | undefined]>([
+    ['the given line', { path: 'tracing.enabled', line: 3 }, 3],
+    ['an owned key', { path: 'tracing.enabled' }, 2],
+    ['a finding key', { path: 'keycloak.replicas' }, 4],
+    ['an unknown key', { path: 'nowhere' }, undefined],
+  ])('places %s', (_, focus, want) => {
+    expect(focusedLine(focus, owned, findings)).toBe(want)
   })
 })
 

@@ -67,10 +67,13 @@ interface YamlEditorProps {
   label: string
   /** Called with the text after every edit, joined with initial's own line separator. */
   onChange: (text: string) => void
+  /** A 1-based line to put the cursor on, scroll to and focus; onFocused is called once it is done or out of range. */
+  focusLine?: number
+  onFocused?: () => void
 }
 
 /** The YAML editor; the text keeps the opened file's line separator, so an unchanged file comes back byte for byte. */
-export function YamlEditor({ initial, owned, marks, label, onChange }: YamlEditorProps) {
+export function YamlEditor({ initial, owned, marks, label, onChange, focusLine, onFocused }: YamlEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>()
   const changed = useRef(onChange)
@@ -112,6 +115,17 @@ export function YamlEditor({ initial, owned, marks, label, onChange }: YamlEdito
     const v = view.current
     if (v) v.dispatch(setDiagnostics(v.state, diagnostics(v.state.doc, marks)))
   }, [marks])
+
+  useEffect(() => {
+    const v = view.current
+    if (!v || focusLine === undefined) return
+    if (focusLine >= 1 && focusLine <= v.state.doc.lines) {
+      const at = v.state.doc.line(focusLine).from
+      v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+      v.focus()
+    }
+    onFocused?.()
+  }, [focusLine, onFocused, opening])
 
   return <div className="yaml-editor" ref={host} />
 }

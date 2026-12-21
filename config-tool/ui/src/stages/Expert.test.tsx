@@ -151,7 +151,7 @@ describe('Expert', () => {
     renderExpert({
       expert: () => ({
         ...FILE,
-        findings: [{ rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: 'overrides.keycloak.replicas', message: 'expected string', doc: '', line }],
+        findings: [{ rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: 'overrides.keycloak.replicas', message: 'expected string', consequence: '', doc: '', line }],
       }),
     })
     const view = await editorView()
@@ -167,7 +167,7 @@ describe('Expert', () => {
     renderExpert({
       expert: () => ({
         ...FILE,
-        findings: [{ rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: `overrides.${path}`, message, doc: '', line }],
+        findings: [{ rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: `overrides.${path}`, message, consequence: '', doc: '', line }],
       }),
     })
     const view = await editorView()
@@ -183,7 +183,7 @@ describe('Expert', () => {
     renderExpert({
       expert: () => ({
         ...FILE,
-        findings: [{ rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: 'overrides.keycloak.replicas', message: 'expected string', doc: '', line }],
+        findings: [{ rule: 'schema', severity: 'error', layer: 'schema', stage: StageId.Review, field: 'overrides.keycloak.replicas', message: 'expected string', consequence: '', doc: '', line }],
       }),
       saveExpert: () => ({ status: HTTP_UNPROCESSABLE, body: { path: 'a', reason: RefusalReason.SecretKey, message: 'refused' } }),
     })

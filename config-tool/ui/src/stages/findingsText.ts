@@ -25,7 +25,26 @@ export function templateLocation(f: Pick<Finding, 'template' | 'line'>): string 
   return f.line ? `${f.template}:${f.line}` : f.template
 }
 
+/** The link text that takes a finding to its field. */
+export const GO_TO = 'go ↗'
+
+/** The accessible name of the link to a field. */
+export function goToLabel(label: string): string {
+  return `Go to ${label}`
+}
+
+/** The accessible name of the link that opens a key in the Expert editor. */
+export function openInExpertLabel(path: string): string {
+  return `Open ${path} in Expert`
+}
+
+/** A finding's values path as its detail, with the composed file's line when known. */
+export function pathDetail(f: Pick<Finding, 'path' | 'pathLine'>): string | undefined {
+  if (!f.path) return undefined
+  return f.pathLine ? `${f.path} (line ${f.pathLine})` : f.path
+}
+
 /** A stable list key of a finding. */
 export function findingKey(f: Finding): string {
-  return `${f.layer} ${f.rule} ${f.field} ${f.related ?? ''} ${f.template ?? ''} ${f.line ?? ''} ${f.message}`
+  return `${f.layer} ${f.rule} ${f.field} ${f.related ?? ''} ${f.template ?? ''} ${f.line ?? ''} ${f.path ?? ''} ${f.message}`
 }

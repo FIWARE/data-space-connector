@@ -119,10 +119,16 @@ export interface Finding {
   /** The other field of a host-collision or did-web-host finding. */
   related?: string
   message: string
-  /** The composed file's line of a schema finding. */
+  /** What breaks if the finding stays; fixed text, '' only when the server named none. */
+  consequence: string
+  /** The composed file's line of a schema finding, the template's line of a render finding. */
   line?: number
   /** The chart template a render finding points at. */
   template?: string
+  /** The raw values path the finding concerns, shown as its detail. */
+  path?: string
+  /** The line of `path` in the composed file; the Expert editor puts the cursor there. */
+  pathLine?: number
   /** A repository-relative doc path, optionally with an anchor. */
   doc: string
 }
