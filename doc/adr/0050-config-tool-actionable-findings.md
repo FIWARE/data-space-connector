@@ -50,13 +50,19 @@ The L1 `schema`, L3 `render-*`/`subchart-schema` and the gate's `render-skipped`
 findings belong to the tool's own layers, not to a chart's model. `internal/check/explain.go` maps their rule id to a
 consequence and a repo-relative doc, so the CLI and the API print the same text. Findings about the tool's
 environment (`render-skipped`, `render-not-run`, `layer-failed`, `render-dependencies-missing`) point at Review with
-no field; `render-chart-version` points at `target.chartVersion`.
+no field; `render-chart-version` points at `target.chartVersion`. A schema finding links the chart's values reference
+(`README.md#helm-chart`), every other one [Validating before generating](../../config-tool/README.md#validating-before-generating).
+The gate passes every L1, L2 and L3 finding through `check.Explain` once, which fills only an empty consequence or doc.
+A gate test holds the table's keys equal to `overrides.RuleSchema`, `helmrender.Rule*` and `gate.Rule*`, so a new id
+cannot lose its text.
 
 ### 4. The values path is a detail, not the message
 
 `check.Finding` gains `path` (the raw values path) and `pathLine` (its line in the composed file, for the Expert
 editor). `line` and `template` keep their ADR 0049 meaning. An L1 message loses its path prefix and line suffix;
-front ends print the line next to the path.
+front ends print the line next to the path. `overrides.Locate` is the one place a path gets its line: the gate and
+`POST /api/render` run it over the L2 findings, so a `valuePrefix` finding, which `check` gives only a `path`, gets its
+`pathLine` on both endpoints.
 
 ### 5. One attribution for L1 and L3
 
@@ -64,10 +70,32 @@ A values path maps to `answers.<id>` or `infrastructure.*` when one answer alone
 to `overrides.<path>`, a key in the Expert editor on Review. L3 first walks the path Helm names up to its longest
 prefix present in the composed values. `valuePrefix` findings are not attributed; they already name `overrides.<path>`.
 
+- Helm names the whole chain, including the segment that failed (`at <.Values.broken.leaf.name>`), so an exact lookup
+  would never attribute. A prefix that is a mapping lacking the next segment counts as no key.
+- When no prefix exists, the value is a chart default no key produced: the finding stays on Review with its template
+  and line and no field.
+- A path read by a subchart's template is prefixed with that subchart's alias. The alias is taken from the template
+  that is rendered (the outermost one), because a helper included from another chart reads its caller's `.Values`.
+- `path` always keeps the raw path Helm named; only the attribution uses the prefix.
+
 ### 6. Navigation reuses the open-question focus
 
 The UI's `focusField` accepts `features.<id>`, which focuses the Stage 5 toggle, and `overrides.<path>`, which opens
 the Expert editor at `pathLine`. A feature question's `answers.<feature>.<q>` keeps reaching its Stage 6 page as before.
+
+- A finding row leads with the consequence, then the message, the raw `path` with its line, an L3 `template:line` and
+  the doc link. A `features.*` field is labelled with the catalogue feature's title.
+- *Open in Expert* always passes `pathLine`, so an L3 finding attributed to a hand-written prefix opens at that
+  prefix's line.
+- Expert lists the findings it cannot place under their `path`, not their field, so an attributed L1 finding
+  (`answers.*`) still shows its values path there.
+
+### 7. The CLI prints the same content
+
+`dsc-config generate -p` and the new `dsc-config validate -p` (all three layers over a profile, mutually exclusive with
+`-f`) print each finding as one block: severity, layer, stage and labelled field, then message, consequence, the key with
+its line, the template with its line and the doc. A line whose part is empty is left out. Labels come from the bundle
+(foundation labels, dependency titles), else the field id.
 
 ## Consequences
 
