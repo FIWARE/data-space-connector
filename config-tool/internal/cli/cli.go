@@ -212,7 +212,11 @@ func renderProfile(ctx context.Context, stderr io.Writer, path string, models fs
 func findingLine(f check.Finding) string {
 	where := string(f.Layer)
 	if f.Template != "" {
-		where += fmt.Sprintf(" %s:%d", f.Template, f.Line)
+		where += " " + f.Template
+		// A YAML parse error names the template but has no line.
+		if f.Line > 0 {
+			where += fmt.Sprintf(":%d", f.Line)
+		}
 	}
 	line := fmt.Sprintf("%s [%s]: Stage %d %s, ", f.Severity, where, f.Stage.Rank()+firstStageNumber, stageLabel(f.Stage))
 	if f.Field != "" {

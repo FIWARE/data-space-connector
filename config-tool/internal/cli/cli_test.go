@@ -16,6 +16,8 @@ import (
 	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/trial"
@@ -883,7 +885,7 @@ func TestGenerateLayers(t *testing.T) {
 		// failValues makes the fixture chart's template fail; the DSC schema refuses the key too.
 		failValues = "fail: \"yes\"\n"
 	)
-	fixtureChart := filepath.Join("..", "helmrender", "testdata", "basic")
+	fixtureChart := filepath.Join("..", "helmrender", "testdata", "data-space-connector")
 	tests := []struct {
 		name, values, chartDir string
 		wantErr                error
@@ -894,7 +896,7 @@ func TestGenerateLayers(t *testing.T) {
 			want: []string{"error [schema]: Stage 7 Review, overrides.identityhub.autoscaling.maxReplicas: "}},
 		{name: "a template failure blocks with template and line", values: failValues, chartDir: fixtureChart,
 			wantErr: errBlockingFindings,
-			want:    []string{"error [render basic/templates/configmap.yaml:8]: Stage 7 Review, ", "error [schema]: "}},
+			want:    []string{"error [render data-space-connector/templates/configmap.yaml:8]: Stage 7 Review, ", "error [schema]: "}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -922,6 +924,31 @@ func TestGenerateLayers(t *testing.T) {
 				if !strings.Contains(stderr, w) {
 					t.Errorf("stderr = %q, want %q", stderr, w)
 				}
+			}
+		})
+	}
+}
+
+// TestFindingLineLocation pins the layer and location prefix of a printed finding; a template without a line (a YAML
+// parse error) prints no ":0".
+func TestFindingLineLocation(t *testing.T) {
+	const template = "c/templates/a.yaml"
+	tests := []struct {
+		name string
+		f    check.Finding
+		want string
+	}{
+		{name: "no template", f: check.Finding{Layer: model.LayerSchema}, want: "[schema]: "},
+		{name: "template and line", f: check.Finding{Layer: model.LayerRender, Template: template, Line: 8},
+			want: "[render " + template + ":8]: "},
+		{name: "template without a line", f: check.Finding{Layer: model.LayerRender, Template: template},
+			want: "[render " + template + "]: "},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.f.Severity, tc.f.Stage = model.SeverityError, model.StageReview
+			if got := findingLine(tc.f); !strings.HasPrefix(got, string(model.SeverityError)+" "+tc.want) {
+				t.Errorf("findingLine = %q, want prefix %q", got, tc.want)
 			}
 		})
 	}

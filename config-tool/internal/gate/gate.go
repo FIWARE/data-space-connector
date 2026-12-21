@@ -45,6 +45,8 @@ const (
 	reasonNotComposed = "the values did not compose"
 	// reasonValueRules says L2 ran without its rules over the composed values.
 	reasonValueRules = "rules over the composed values skipped: " + reasonNotComposed
+	// reasonValueRulesFailed says L2 ran but its rules over the composed values failed internally.
+	reasonValueRulesFailed = "rules over the composed values not evaluated"
 )
 
 // Input is one profile's state as the render response and generate see it.
@@ -128,8 +130,12 @@ func (r *Result) rules(in Input, composedOK bool, coalesced any) {
 	default:
 		values, err := check.Values(in.Bundle, in.Options.Catalogue, in.Profile, coalesced)
 		if err != nil {
-			r.fail(model.LayerRules, "rules over the composed values not evaluated", err)
-			return
+			// The answer rules above did run and report, so only this part of L2 is missing.
+			status.Reason = reasonValueRulesFailed + ": " + err.Error()
+			f := finding(RuleLayerFailed, model.SeverityError, status.Reason)
+			f.Layer = model.LayerRules
+			r.Findings = append(r.Findings, f)
+			break
 		}
 		r.Findings = append(r.Findings, values...)
 	}
@@ -149,8 +155,8 @@ func (r *Result) render(ctx context.Context, in Input, composed []byte) {
 		defer cancel()
 		var findings []check.Finding
 		findings, err = helmrender.Render(ctx, helmrender.Options{
-			ChartDir: in.ChartDir, Release: in.Profile.Target.ReleaseName, Namespace: in.Profile.Target.Namespace,
-			BundleVersion: in.Bundle.Version,
+			ChartDir: in.ChartDir, Chart: in.Bundle.Chart, Release: in.Profile.Target.ReleaseName,
+			Namespace: in.Profile.Target.Namespace, BundleVersion: in.Bundle.Version,
 		}, values)
 		if err == nil {
 			r.Findings = append(r.Findings, findings...)

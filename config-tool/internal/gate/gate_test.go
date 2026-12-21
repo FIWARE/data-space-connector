@@ -31,13 +31,24 @@ const (
 	failValue = "fail: \"yes\"\n"
 	// conflictKey is where unencodable writes a value roundtrip cannot encode, so the values do not compose.
 	conflictKey = "contract-management"
+	// brokenPath is a string leaf brokenValueRule checks; brokenValues sets it under an open subchart key.
+	brokenPath   = "keycloak.realm.name"
+	brokenValues = "keycloak:\n  realm:\n    name: other\n"
 )
 
 // unencodable is a leaf value no YAML node encodes.
 var unencodable = uint8(1)
 
-// fixtureChart is helmrender's fixture chart whose template fails when the value fail is set.
-var fixtureChart = filepath.Join("..", "helmrender", "testdata", "basic")
+// fixtureChart is helmrender's fixture chart, named like the DSC chart, whose template fails when the value fail is set.
+var fixtureChart = filepath.Join("..", "helmrender", "testdata", dscChart)
+
+// otherChart is a helmrender fixture chart that is not the DSC chart, as a --chart-dir for the wrong target would be.
+var otherChart = filepath.Join("..", "helmrender", "testdata", "umbrella")
+
+// brokenValueRule is a valuePrefix rule whose message does not execute, so check.Values fails on brokenPath.
+var brokenValueRule = model.CheckRule{ID: "broken-value-rule", Severity: model.SeverityError, Stage: model.StageReview,
+	ValuePrefix: &model.RuleValuePrefix{Prefix: "/elsewhere/", Paths: []model.RulePrefixPath{{Path: brokenPath}}},
+	Message:     "{{ .value.missing }}"}
 
 // gateCase is one profile and values file and what the gate must report for them.
 type gateCase struct {
@@ -48,6 +59,8 @@ type gateCase struct {
 	chartDir    string
 	// unencodable adds a leaf to the render that does not compose.
 	unencodable bool
+	// brokenRule adds brokenValueRule to the bundle.
+	brokenRule bool
 	// rules are the rules that must be reported, each exactly once with its layer.
 	rules        map[string]model.Layer
 	wantBlocking bool
@@ -148,6 +161,9 @@ func input(t *testing.T, c gateCase) Input {
 		t.Fatal("no DSC bundle")
 	}
 	b := shipped[i]
+	if c.brokenRule {
+		b.Checks = append(slices.Clone(b.Checks), brokenValueRule)
+	}
 	chart, err := model.ChartCopy(bundles.FS, b.Version)
 	if err != nil {
 		t.Fatal(err)

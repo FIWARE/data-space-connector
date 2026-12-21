@@ -1,3 +1,3 @@
 apiVersion: v2
-name: basic
+name: data-space-connector
 version: 1.0.0

@@ -20,8 +20,8 @@ const (
 	maxReplicasPath   = "identityhub.autoscaling.maxReplicas"
 )
 
-// fixtureChart is helmrender's basic fixture, whose template fails when the values set fail.
-var fixtureChart = filepath.Join("..", "helmrender", "testdata", "basic")
+// fixtureChart is helmrender's fixture named like the DSC chart, whose template fails when the values set fail.
+var fixtureChart = filepath.Join("..", "helmrender", "testdata", "data-space-connector")
 
 // chartSession is a profile session whose server renders L3 against dir ("" skips L3); set before it serves.
 func chartSession(t *testing.T, dir string) *profileSession {

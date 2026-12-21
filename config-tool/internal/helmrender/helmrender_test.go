@@ -21,6 +21,9 @@ const (
 	testNamespace  = "ns"
 	failLine       = 8
 	parseLine      = 4
+	// basicChart is the fixture whose templates fail on demand; it carries the DSC chart's name so the gate, server
+	// and CLI tests can render it for the DSC bundle.
+	basicChart = "data-space-connector"
 )
 
 // want is the part of a finding a case pins.
@@ -42,26 +45,26 @@ func TestRender(t *testing.T) {
 		values  string
 		want    []want
 	}{
-		{name: "clean render", chart: "basic", values: "replicas: 2"},
-		{name: "fail on a value names template and line", chart: "basic", values: "fail: true",
+		{name: "clean render", chart: basicChart, values: "replicas: 2"},
+		{name: "fail on a value names template and line", chart: basicChart, values: "fail: true",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
-				template: "basic/templates/configmap.yaml", line: failLine, contains: "fail is set"}}},
+				template: basicChart + "/templates/configmap.yaml", line: failLine, contains: "fail is set"}}},
 		{name: "template parse error", chart: "parseerror",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
 				template: "parseerror/templates/configmap.yaml", line: parseLine}}},
-		{name: "malformed manifest has a template but no line", chart: "basic", values: "malformed: true",
+		{name: "malformed manifest has a template but no line", chart: basicChart, values: "malformed: true",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
-				template: "basic/templates/malformed.yaml"}}},
+				template: basicChart + "/templates/malformed.yaml"}}},
 		{name: "missing dependency warns and skips", chart: "missingdep",
 			want: []want{{rule: RuleDependenciesMissing, severity: model.SeverityWarning, layer: model.LayerRender,
 				contains: "helm dependency build"}}},
-		{name: "chart version differs from the bundle", chart: "basic", version: "9.9.9", values: "replicas: 2",
+		{name: "chart version differs from the bundle", chart: basicChart, version: "9.9.9", values: "replicas: 2",
 			want: []want{{rule: RuleChartVersion, severity: model.SeverityWarning, layer: model.LayerRender,
 				contains: "9.9.9"}}},
 		// The umbrella's own schema is L1's: only the template failure comes back.
-		{name: "umbrella schema is not checked", chart: "basic", values: "replicas: x\nfail: true",
+		{name: "umbrella schema is not checked", chart: basicChart, values: "replicas: x\nfail: true",
 			want: []want{{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
-				template: "basic/templates/configmap.yaml", line: failLine}}},
+				template: basicChart + "/templates/configmap.yaml", line: failLine}}},
 		{name: "vendored subchart schema", chart: "umbrella", values: "plain: {size: x}",
 			want: []want{{rule: RuleSubchartSchema, severity: model.SeverityError, layer: model.LayerSchema,
 				field: FieldPrefix + "plain", contains: "/size"}}},
@@ -96,7 +99,7 @@ func TestRender(t *testing.T) {
 			if version == "" {
 				version = fixtureVersion
 			}
-			got, err := Render(context.Background(), Options{ChartDir: filepath.Join("testdata", c.chart),
+			got, err := Render(context.Background(), Options{ChartDir: filepath.Join("testdata", c.chart), Chart: c.chart,
 				Release: testRelease, Namespace: testNamespace, BundleVersion: version}, []byte(c.values))
 			if err != nil {
 				t.Fatalf("Render: %v", err)
@@ -125,9 +128,9 @@ func assertFinding(t *testing.T, f check.Finding, w want) {
 func TestRenderRefusesUnreadableInput(t *testing.T) {
 	cases := []struct{ name, chart, release, values string }{
 		{name: "no chart", chart: "absent", release: testRelease},
-		{name: "values not YAML", chart: "basic", release: testRelease, values: "a: [b"},
-		{name: "no release name", chart: "basic"},
-		{name: "invalid release name", chart: "basic", release: "Not_Valid"},
+		{name: "values not YAML", chart: basicChart, release: testRelease, values: "a: [b"},
+		{name: "no release name", chart: basicChart},
+		{name: "invalid release name", chart: basicChart, release: "Not_Valid"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -139,10 +142,20 @@ func TestRenderRefusesUnreadableInput(t *testing.T) {
 	}
 }
 
+// A chart directory holding the other chart (a --chart-dir for the wrong target) does not render.
+func TestRenderRefusesWrongChart(t *testing.T) {
+	const otherChart = "trust-anchor"
+	_, err := Render(context.Background(), Options{ChartDir: filepath.Join("testdata", basicChart), Chart: otherChart,
+		Release: testRelease, Namespace: testNamespace}, nil)
+	if !errors.Is(err, ErrWrongChart) || !strings.Contains(err.Error(), otherChart) {
+		t.Fatalf("err %v, want ErrWrongChart naming %s", err, otherChart)
+	}
+}
+
 func TestRenderHonoursCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Render(ctx, Options{ChartDir: filepath.Join("testdata", "basic"), Release: testRelease},
+	if _, err := Render(ctx, Options{ChartDir: filepath.Join("testdata", basicChart), Release: testRelease},
 		nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v, want context.Canceled", err)
 	}
@@ -150,7 +163,7 @@ func TestRenderHonoursCancel(t *testing.T) {
 
 // A context that ends during the render is an error, never a render-failed finding.
 func TestInstallReportsContextEnd(t *testing.T) {
-	ch, err := loader.Load(filepath.Join("testdata", "basic"))
+	ch, err := loader.Load(filepath.Join("testdata", basicChart))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +181,7 @@ func TestSchemaPassFailureKeepsRender(t *testing.T) {
 	saved := schemaPass
 	t.Cleanup(func() { schemaPass = saved })
 	schemaPass = func(string, map[string]any) ([]check.Finding, error) { return nil, errors.New("boom") }
-	got, err := Render(context.Background(), Options{ChartDir: filepath.Join("testdata", "basic"),
+	got, err := Render(context.Background(), Options{ChartDir: filepath.Join("testdata", basicChart),
 		Release: testRelease, Namespace: testNamespace}, []byte("fail: true"))
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -176,7 +189,7 @@ func TestSchemaPassFailureKeepsRender(t *testing.T) {
 	wants := []want{
 		{rule: RuleSubchartSchema, severity: model.SeverityError, layer: model.LayerSchema, contains: "boom"},
 		{rule: RuleRenderFailed, severity: model.SeverityError, layer: model.LayerRender,
-			template: "basic/templates/configmap.yaml", line: failLine},
+			template: basicChart + "/templates/configmap.yaml", line: failLine},
 	}
 	if len(got) != len(wants) {
 		t.Fatalf("got %d findings %+v, want %d", len(got), got, len(wants))
