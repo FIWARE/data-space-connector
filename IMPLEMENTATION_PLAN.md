@@ -14,10 +14,11 @@ US-6.1 (#145) shipped the three validation layers and the single `check.Finding`
   - `check.Finding` gains `consequence` (JSON `consequence`).
 - **`field` is required on every rule kind.**
   - A kind whose finding always points at one field declares that field (the `when` and precondition kinds and `credentialType`, as today).
-  - A kind that computes the field per finding declares the field family as a prefix pattern ending in `*`. These kinds are `distinct`, `didWebHost`, `componentUnset`, `releaseCollision`, `needs`, `featureConsistency`, `clusterWideOwner*`, `serviceReference` and `valuePrefix`. Examples: `answers.host.*`, `infrastructure.postgres.host.*`, `target.*`, `infrastructure.*`, `features.*`, `overrides.<prefix>*`.
+  - A kind that computes the field per finding declares the field family as a prefix pattern ending in `*`. These kinds are `distinct`, `didWebHost`, `componentUnset`, `releaseCollision`, `needs`, `featureConsistency`, `clusterWideOwner*`, `serviceReference` and `valuePrefix`. Examples: `answers.host.*`, `infrastructure.postgres.host.*`, `target.*`, `infrastructure.*`, `features.*`, `overrides.*`.
     - `componentUnset` emits one field per components row (`check.go` `componentUnset`: `infrastructure.<dep>.<question>.<row>`), so its pattern is `infrastructure.<dep>.<question>.*`.
-    - `releaseCollision` emits `target.namespace` on a namespace collision and `target.releaseName` otherwise (`check/ownership.go` `collisionField`), so its pattern must cover both `releaseCollisionFields`, e.g. `target.*`. The finding's field stays computed as today.
-  - The loader refuses a pattern that cannot cover what the kind can emit. A test asserts that every emitted finding's field matches its rule's `field`.
+    - `releaseCollision` emits `target.namespace` on a namespace collision and `target.releaseName` otherwise (`check/ownership.go` `collisionField`), so its pattern must cover both `releaseCollisionFields`, e.g. `target.*`. `collisionField` returns `r.Field` today for the release-name case, which after the migration would emit the literal `target.*`; it must return `model.FieldTargetReleaseName` explicitly. No other kind echoes `r.Field` once its rule field becomes a pattern (the `when`/precondition kinds and `credentialType` keep exact fields).
+    - `valuePrefix` emits `overrides.` + each `paths[].path` (`check/values.go`); its `prefix` is a value template, not a values path. Its pattern must cover `overrides.<path>` for every listed path. The one shipped rule, `keycloak-keystore-path`, checks `elsi.storePath` and `keycloak.signingKey.storePath`, which share no path prefix, so it declares `overrides.*`.
+  - The loader refuses a pattern that cannot cover what the kind can emit. A test asserts that every emitted finding's field matches its rule's `field` and contains no `*`.
   - Where `field` is a pattern, the stage check is anchored on what the kind names, not on `field`: the dependency's stage for `componentUnset`/`needs`/`clusterWideOwner*` (`addressable("infrastructure.<dep>")`), Target for `releaseCollision`, Features for `featureConsistency`, the matched foundations' stage for `distinct`/`didWebHost`/`serviceReference` (as today), Review for `valuePrefix`.
   - The checks that refuse a `field` on those kinds today (`internal/model/checkrules.go` ~:445, ~:476, ~:572) are inverted.
 - **Findings that come from no rule get their consequence and doc from a Go table.**
@@ -29,12 +30,12 @@ US-6.1 (#145) shipped the three validation layers and the single `check.Finding`
 - **New `Path` and `PathLine` on `check.Finding`.**
   - `Path` is the raw values path, shown as the detail. `PathLine` is that path's line in the composed file, which the Expert editor uses for focus.
   - `Line` and `Template` keep their US-6.1 meaning. `Line` is the template line for L3 and the composed-file line for L1.
-  - An L1 message no longer has the path prefixed to it (`overrides/findings.go` `keyPrefix`); the path moves to `Path`.
-- **One attribution function serves L1, L3 and `valuePrefix`.** It maps a values path to a field in this order:
+  - An L1 message no longer has the path prefixed to it (`overrides/findings.go` `keyPrefix`) nor the ` (line N)` suffix (`lineSuffix`); the path moves to `Path`, the line stays in `Line`/`PathLine`. Front ends print the line next to the path, so it is never shown twice.
+- **One attribution function serves L1 and L3.** It maps a values path to a field in this order:
   1. the answer that alone wrote it (`render.Tree.Owner`) gives `answers.<id>` or `infrastructure.*` on that foundation's stage;
   2. anything else gives `overrides.<path>`, which is an Expert-editor key on Review.
   - L3 first walks the path Helm named up to its longest prefix present in the composed values and attributes that prefix (Step 3); `Path` keeps the raw path.
-  - `valuePrefix` sets only `Path` inside `check` (no import of `overrides`); `overrides.Locate` fills `PathLine` in the gate and in `/api/render` (Step 2).
+  - `valuePrefix` is not attributed: its field stays `overrides.<path>` (it checks a chart key, which matches its declared `overrides.*` pattern). It sets only `Path` inside `check` (no import of `overrides`); `overrides.Locate` fills `PathLine` in the gate and in `/api/render` (Step 2).
 - **UI navigation reuses the open-question mechanism** (`focusField` in `ui/src/state/reducer.ts`, `fieldElementId`, the per-stage focus `useEffect`).
   - `isFieldId` accepts `features.<id>`, and Stage 5 `Features.tsx` gains the focus effect.
   - `overrides.<path>` dispatches `openExpert` with `{path, line}`, and the Expert editor puts the cursor on that line.
@@ -48,15 +49,16 @@ Make it impossible to add a rule that does not say where the problem is and what
   - In `checkCheckRule`, refuse a rule whose `consequence` is missing, and one whose consequence contains a template action (`{{`), since it is fixed text.
   - Require `field` on every kind. For the computed kinds listed in the Decisions:
     - accept an exact field id or a `*`-terminated prefix pattern;
-    - check it against what the kind can emit: for `distinct`, the `FieldOf` of every `DistinctIDs` foundation; `didWebHost` → `answers.<did>`; `componentUnset` → `FieldOf(InfraComponentQuestionID(dep, q, row))` for every components row of the dependency that asks the question; `releaseCollision` → both `releaseCollisionFields`; `needs`/`clusterWideOwner*` → `infrastructure.`; `featureConsistency` → `features.`; `serviceReference` → `answers.`; `valuePrefix` → `overrides.<prefix>`;
+    - check it against what the kind can emit: for `distinct`, the `FieldOf` of every `DistinctIDs` foundation; `didWebHost` → `answers.<did>`; `componentUnset` → `FieldOf(InfraComponentQuestionID(dep, q, row))` for every components row of the dependency that asks the question; `releaseCollision` → both `releaseCollisionFields`; `needs`/`clusterWideOwner*` → `infrastructure.`; `featureConsistency` → `features.`; `serviceReference` → `answers.`; `valuePrefix` → `overrides.<path>` for every `paths[].path`;
     - check the stage: an exact field against its own stage (existing `addressable`/`ruleFieldStage`); a pattern against the anchor named in the Decisions. `componentUnset` today runs through `checkWhenRule`, which takes the stage from `r.Field`; it gets the dependency's stage instead, and its `when` fields are still checked as before.
   - Add an exported `FieldMatches(pattern, field string) bool`.
+- **`internal/check/ownership.go`:** `collisionField` returns `model.FieldTargetReleaseName` instead of `r.Field` for every collision other than `CollisionNamespaceTaken`.
   - Remove the "field is for when only" and "takes no field" refusals, and update the `CheckRule` GoDoc.
 - **`internal/check/check.go`:** add `Consequence` to `Finding`, and have `finding()` copy `r.Consequence`.
 - **Bundles:**
   - Migrate every rule in `config-tool/model/10.16.0/bundle.yaml` (38 rules, `rules:` ~line 788) and `config-tool/model/1.3.6/bundle.yaml` (7 rules, ~line 596).
   - Add the `field` (or pattern) to the 13 rules that lack one: `host-collision` ×2, `did-web-host`, `distinct-db-users`, `keycloak-keystore-path`, `feature-needs-dependency`, `feature-dependency-excluded`, `feature-unsatisfied`, `route-service-unregistered`, and `cluster-wide-owner` and `cluster-wide-owner-unverified` in each bundle.
-  - Change the `field` of the rules whose kind now takes a pattern but declare an exact id today: `postgres-host-unresolved` (10.16.0 `infrastructure.postgres.server`, 1.3.6 `infrastructure.postgres` → `infrastructure.postgres.host.*`), every other `componentUnset` rule likewise, and each `releaseCollision` rule (`target.releaseName` → `target.*`).
+  - Change the `field` of the rules whose kind now takes a pattern but declare an exact id today: `postgres-host-unresolved` (10.16.0 `infrastructure.postgres.server`, 1.3.6 `infrastructure.postgres` → `infrastructure.postgres.host.*`), every other `componentUnset` rule likewise, each `releaseCollision` rule (`target.releaseName` → `target.*`), and `keycloak-keystore-path` gets `overrides.*`.
   - Split each `message` into `message` (what is wrong, what to change) and `consequence` (what breaks).
   - Cut any explanation the linked doc already gives.
   - Bump `revision` (10.16.0: 45→46, 1.3.6: 11→12).
@@ -65,7 +67,7 @@ Make it impossible to add a rule that does not say where the problem is and what
     - A table-driven test over **every shipped bundle** (`model.Versions(bundles.FS)`) asserts each rule has a known stage, a non-empty field, a consequence and a doc. Extend `TestEmbeddedCheckRuleDocs` so the doc's `#anchor`, when present, matches a heading slug of the Markdown file.
     - Add table cases for the new load errors: missing consequence, missing field per kind, a pattern that cannot match, and a template in consequence.
     - Fix the existing fixtures under `internal/model/testdata` and the test bundles in `internal/check` tests that lack these keys.
-  - `internal/check`: a test runs `Evaluate` over the existing fixtures that fire every computed kind and asserts `model.FieldMatches(rule.Field, finding.Field)` and a non-empty `Consequence` for every finding.
+  - `internal/check`: a test runs `Evaluate` over the existing fixtures that fire every computed kind and asserts `model.FieldMatches(rule.Field, finding.Field)`, that `finding.Field` contains no `*`, and a non-empty `Consequence` for every finding. A `releaseCollision` row with a release-name collision asserts the field `target.releaseName`.
 - **Docs:** write `doc/adr/0050-config-tool-actionable-findings.md` with the Decisions above, and add it to `doc/adr/README.md`.
 - **Acceptance:** loading a bundle with a rule lacking any of stage/field/consequence/doc fails. `go test ./...` and `make lint` pass.
 
@@ -78,7 +80,7 @@ Make it impossible to add a rule that does not say where the problem is and what
 - **`internal/overrides/findings.go`:**
   - Replace `origin` with an exported `Attribute(path string, tree render.Tree, b model.Bundle, composed roundtrip.Document) (stage, field, pathLine)`.
   - Set `Path` and `PathLine` on every schema finding.
-  - Drop the `keyPrefix` message prefix.
+  - Drop the `keyPrefix` message prefix and the `lineSuffix` message suffix (the line is in `Line`/`PathLine`).
   - Call `check.Explain`.
   - `overrides.Check` passes the composed document it already builds.
 - **`internal/check/values.go` (`valuePrefix`):** set `Path` only; keep the field `overrides.<path>`. `check` cannot call `overrides.Attribute` (`internal/overrides` imports `internal/check`, so that is a cycle), and `check.Evaluate` has only `render.Values`, not the composed document a line needs.
@@ -148,18 +150,20 @@ Make it impossible to add a rule that does not say where the problem is and what
 ### Step 5: UI — consequence-first finding rows and click-to-field for every layer
 - **`ui/src/api/render.ts` (`Finding` type):** add `consequence`, `path?` and `pathLine?`.
 - **`ui/src/stages/Findings.tsx` (`FindingRow`):**
-  - Show the stage, the field label, the **consequence** as the lead text, then the message, then the raw `path` (and `template:line`) as a `<code>` detail, then `ReadMore`.
+  - Show the stage, the field label, the **consequence** as the lead text, then the message, then the raw `path` with `(line <pathLine>)` (and `template:line`) as a `<code>` detail; the message no longer carries the line, then `ReadMore`.
   - The `GoTo` button covers every navigable field.
   - Put new copy in the existing text constants module; no inline strings.
 - **`ui/src/state/openQuestions.ts`:**
   - `isFieldId`/`fieldStage`/`fieldLabel` accept `features.<id>`. The stage is Features; the label is the feature title from state.
   - Add an `isOverridesField`/`overridesPath` helper for `overrides.<path>`.
+- **`ui/src/stages/expertMarks.ts`:** `findingMessage` keys the message by `f.path` (falling back to `schemaPath(f.field)` only when `path` is empty), so an attributed L1 finding (field `answers.x`) still shows its values path among Expert's unplaced findings (`Expert.tsx:215`). Add a row for it to `expertMarks.test.ts`.
 - **`ui/src/state/reducer.ts`:** `openExpert` takes an optional `{path, line}` and stores `expertFocus`. `focusField` on a `features.*` id goes to the Features stage. The Stage-6 path (`configurationPage`) stays as it is.
 - **`ui/src/stages/Features.tsx`:** give each feature toggle the `fieldElementId('features.<id>')` id and add the same focus `useEffect` as `Foundations.tsx:288` (scrollIntoView, focus, `focusDone`).
 - **`ui/src/stages/Expert.tsx` + `YamlEditor.tsx`:** on `expertFocus`, place the CodeMirror cursor on `line` (or on the path's line), scroll it into view, focus the editor, then clear the focus.
 - **Tests** (vitest + Testing Library; one table-driven test in `ReviewValidation.test.tsx` and `Review.test.tsx`). Clicking each finding lands on the right focused element:
   - L1 attributed → Foundations field;
   - L1 unattributed → Expert, editor focused at `pathLine` (mock `YamlEditor` if CodeMirror cannot run in jsdom, asserting the line it receives);
+  - L1 attributed, shown among Expert's unplaced findings → keyed by its `path`, not its `answers.*` field;
   - L2 `when` rule → Stage 4 field;
   - L2 Stage-6 feature question (`answers.<feature>.<q>`) → Configuration page of that feature, field focused;
   - L2 `features.*` → Features toggle focused;
