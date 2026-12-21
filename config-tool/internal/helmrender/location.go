@@ -58,7 +58,9 @@ func locate(msg string) location {
 }
 
 // valuesPath is the values path of the innermost frame whose action reads .Values, prefixed with the subchart
-// aliases of that frame's template; empty when no frame reads one.
+// aliases of the outermost frame's template, the one being rendered: a helper's .Values is its caller's context,
+// whichever chart defines it. A helper called with another dict, or via `template`, which leaves no outer frame,
+// is a known limit. Empty when no frame reads .Values.
 func valuesPath(msg string) string {
 	frames := executing.FindAllStringSubmatch(msg, -1)
 	for i := len(frames) - 1; i >= 0; i-- {
@@ -66,7 +68,7 @@ func valuesPath(msg string) string {
 		if m == nil {
 			continue
 		}
-		return strings.Join(append(subcharts(frames[i][1]), strings.TrimPrefix(m[1], pathSep)), pathSep)
+		return strings.Join(append(subcharts(frames[0][1]), strings.TrimPrefix(m[1], pathSep)), pathSep)
 	}
 	return ""
 }

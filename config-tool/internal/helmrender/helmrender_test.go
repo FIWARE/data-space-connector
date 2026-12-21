@@ -264,10 +264,20 @@ func TestLocations(t *testing.T) {
 			location{template: "c/templates/a.yaml", line: 11, path: "a.b"}},
 		{"c/charts/s/charts/n/templates/a.yaml:2:1\n  executing \"x\" at <quote $.Values.a_1.b>:\n    boom",
 			location{template: "c/charts/s/charts/n/templates/a.yaml", line: 2, path: "s.n.a_1.b"}},
-		// An include's frame comes first; the innermost frame reading .Values names the path, under its own template.
+		// An include's frame comes first; the innermost frame reading .Values names the path, and the rendered
+		// template's chart owns it, since the helper reads its caller's context, not the defining chart's.
 		{"c/templates/a.yaml:3:4\n  executing \"c/templates/a.yaml\" at <include \"h\" .>:\n    error calling include\n" +
 			"c/charts/s/templates/_h.tpl:5:6\n  executing \"h\" at <.Values.x.y>:\n    nil pointer",
-			location{template: "c/templates/a.yaml", line: 3, path: "s.x.y"}},
+			location{template: "c/templates/a.yaml", line: 3, path: "x.y"}},
+		// A subchart's template calling its library chart's helper reads the subchart's values.
+		{"c/charts/s/templates/a.yaml:3:4\n  executing \"c/charts/s/templates/a.yaml\" at <include \"common.h\" .>:\n" +
+			"    error calling include\n" +
+			"c/charts/s/charts/common/templates/_h.tpl:2:10\n  executing \"common.h\" at <.Values.x>:\n    nil pointer",
+			location{template: "c/charts/s/templates/a.yaml", line: 3, path: "s.x"}},
+		// The same in text/template's plain form, where the include wraps the helper's error.
+		{"template: c/charts/s/templates/a.yaml:3:4: executing \"c/charts/s/templates/a.yaml\" at <include \"common.h\" .>: " +
+			"error calling include: template: c/charts/s/charts/common/templates/_h.tpl:2:10: executing \"common.h\" " +
+			"at <.Values.x>: nil pointer", location{template: "c/charts/s/templates/a.yaml", line: 3, path: "s.x"}},
 		{"YAML parse error on c/templates/a.yaml: error converting YAML", location{template: "c/templates/a.yaml"}},
 		{"something else", location{}},
 	}

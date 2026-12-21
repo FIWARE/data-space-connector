@@ -648,7 +648,8 @@ Core package `internal/gate` runs three layers independently ([ADR 0049](../doc/
 L1 the schema (`internal/validate`, plus a `subchart-schema` pass per enabled subchart), L2 the rules above, and L3 a
 `helm template` through the Helm v4 SDK (`internal/helmrender`, client-only, never a `helm` binary, never a download).
 Every finding carries a `layer` (`schema`, `rules`, `render`), and an L3 finding carries its `template` and `line`.
-When the failing action reads `.Values`, its `path` is that values path (a subchart's under its alias), and the finding
+When the failing action reads `.Values`, its `path` is that values path (under the alias of the subchart whose template
+is rendered, since a helper reads its caller's values), and the finding
 points at whoever wrote the longest prefix of it present in the composed values: the answer, else the Expert key
 `overrides.<prefix>`. A prefix that is a mapping lacking the next segment counts as no key, so a value no key
 produced (a chart default) leaves it on Review with its template.
