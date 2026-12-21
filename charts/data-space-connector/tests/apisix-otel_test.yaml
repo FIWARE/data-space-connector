@@ -1,0 +1,61 @@
+# APISIX opentelemetry plugin: the hook Job must register Plugin Metadata (the only place APISIX
+# reads collector settings from) and a global rule that carries a sampler.
+suite: apisix otel plugin metadata
+templates:
+  - templates/apisix-otel-global-rule-job.yaml
+release:
+  name: dsc
+set:
+  tracing.enabled: true
+  decentralizedIam.enabled: true
+tests:
+  - it: should PUT plugin metadata pointing to the collector OTLP/HTTP port
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'plugin_metadata/opentelemetry'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '"address":"dsc-opentelemetry-collector:4318"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '"service.name":"apisix"'
+
+  - it: should send a sampler in the global rule
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '"sampler":\{"name":"parent_base"'
+
+  - it: should honour collector, sampler and resource overrides
+    set:
+      tracing.resourceAttributes:
+        deployment.environment: prod
+      tracing.apisix:
+        collector:
+          address: otel.example.org:4318
+        traceIdSource: x-request-id
+        sampler:
+          name: trace_id_ratio
+          options:
+            fraction: 0.1
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '"address":"otel.example.org:4318"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '"trace_id_source":"x-request-id"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '"deployment.environment":"prod"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '"name":"trace_id_ratio"'
+
+  - it: should render nothing when tracing is off
+    set:
+      tracing.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
