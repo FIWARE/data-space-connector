@@ -222,7 +222,7 @@ func printFindings(w io.Writer, in gate.Input, r gate.Result) {
 	}
 }
 
-// Parts of a printed finding (README § Validating): a heading, then one indented line per non-empty part.
+// Parts of a printed finding (README § Printed findings): a heading, then one indented line per non-empty part.
 const (
 	// severityWidth pads the severity to the longest one, so the layers line up.
 	severityWidth  = len(model.SeverityWarning)
@@ -279,6 +279,13 @@ func fieldName(b, cat model.Bundle, field string) string {
 	return field
 }
 
+// targetOnlyFieldLabels label the Target fields that are no answer id (AnswerLabel knows target.release, not
+// target.releaseName), worded as ui/src/stages/Target.tsx shows them.
+var targetOnlyFieldLabels = map[string]string{
+	model.FieldTargetReleaseName:  "Release name",
+	model.FieldTargetChartVersion: "Chart version",
+}
+
 // fieldLabel is the wizard's label of field: a foundation's label (Target fields and synthetic Stage 4 answers
 // included), a dependency's title for its mode, or a feature's title; "" when none names it.
 func fieldLabel(b, cat model.Bundle, field string) string {
@@ -290,6 +297,9 @@ func fieldLabel(b, cat model.Bundle, field string) string {
 		id = field
 	}
 	if label, _, ok := b.AnswerLabel(id); ok {
+		return label
+	}
+	if label, ok := targetOnlyFieldLabels[field]; ok {
 		return label
 	}
 	if id, ok := strings.CutPrefix(field, model.FeatureFieldPrefix); ok {

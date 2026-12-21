@@ -74,7 +74,7 @@ func TestValidate(t *testing.T) {
 		{name: "clean file passes", values: cleanDSC, want: []string{renderSkippedPrefix}},
 		{name: "a chart version warning does not fail", values: cleanDSC,
 			flags: []string{"--" + flagChartDir, validateFixtureChart},
-			want:  []string{"warning [render] Stage 1 Target › " + model.FieldTargetChartVersion + "\n"}},
+			want:  []string{"warning [render] Stage 1 Target › Chart version (" + model.FieldTargetChartVersion + ")\n"}},
 		{name: "template failure names template and line", values: failValues, wantErr: errBlockingValidate,
 			flags: []string{"--" + flagChartDir, validateFixtureChart},
 			want:  []string{"error   [render] Stage 7 Review\n", "  Template: data-space-connector/templates/configmap.yaml:8\n"}},
