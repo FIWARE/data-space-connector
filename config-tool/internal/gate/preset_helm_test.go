@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,11 @@ const (
 	// chartDirEnvPrefix plus the chart name in upper snake case names the chart directory to render, e.g. the
 	// pinned chart CI pulls; without it the chart of the checkout renders.
 	chartDirEnvPrefix = "DSC_CONFIG_CHART_DIR_"
+	// presetOutEnv names a directory TestPresetsRender writes each preset's composed values to, as <role>.yaml, so
+	// CI can run dsc-config validate on one.
+	presetOutEnv = "DSC_CONFIG_PRESET_OUT"
+	// presetFileMode is the mode of a written preset values file.
+	presetFileMode = 0o644
 	// removedTemplate fails on a value the chart no longer reads under an open subchart key, so the schema passes it.
 	removedTemplate = "templates/removed-values.yaml"
 	// removedValues sets that value; removedFail is the text of the fail it trips, which locates its line.
@@ -74,6 +80,7 @@ func helmChartDir(t *testing.T, chart string) string {
 
 // TestPresetsRender renders every role preset with Target and presetAnswers through all three layers against the
 // chart (ADR 0049): a preset with an error finding is a bundle bug. Under requireHelmEnv the chart must be the pinned one.
+// With presetOutEnv set it writes each preset's composed values there.
 func TestPresetsRender(t *testing.T) {
 	for _, role := range model.KnownRoles {
 		t.Run(role, func(t *testing.T) {
@@ -83,6 +90,11 @@ func TestPresetsRender(t *testing.T) {
 			for _, f := range got.Findings {
 				if f.Severity == model.SeverityError {
 					t.Errorf("error finding %+v", f)
+				}
+			}
+			if dir := os.Getenv(presetOutEnv); dir != "" {
+				if err := os.WriteFile(filepath.Join(dir, role+".yaml"), got.Values, presetFileMode); err != nil {
+					t.Fatal(err)
 				}
 			}
 		})
