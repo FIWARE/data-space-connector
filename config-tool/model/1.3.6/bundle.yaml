@@ -642,7 +642,7 @@ rules:
     message: >-
       {{ .component }} has no database host. Answer the component's {{ .field }}.
     consequence: >-
-      It connects to the chart's in-cluster server, which this mode does not deploy.
+      The component connects to the chart's in-cluster server, which this mode does not deploy.
     doc: doc/deployment-integration/roles/operator/README.md#database-sql
   # As in the DSC bundle (ADR 0041): only a refusal the scan verifies blocks.
   - id: cluster-wide-owner

@@ -990,7 +990,7 @@ rules:
     message: >-
       A self-signed issuer in production. Use Let's Encrypt or an existing issuer.
     consequence: >-
-      Browsers and other participants do not trust its certificates.
+      Browsers and other participants do not trust the certificates a self-signed issuer signs.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#cert-manager
   - id: postgis-for-scorpio-cluster
     severity: error
@@ -1044,7 +1044,7 @@ rules:
     message: >-
       {{ .component }} has no database host. Answer the server or the component's {{ .field }}.
     consequence: >-
-      It connects to the chart's in-cluster server, which this mode does not deploy.
+      The component connects to the chart's in-cluster server, which this mode does not deploy.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#databases
   - id: postgres-shared-database-unset
     severity: error
@@ -1140,7 +1140,7 @@ rules:
     message: >-
       The marketplace has no MongoDB host. Enter the server.
     consequence: >-
-      It connects to the chart's in-cluster server, which this mode does not deploy.
+      The component connects to the chart's in-cluster server, which this mode does not deploy.
     doc: doc/deployment-integration/roles/provider/LOCAL_MARKETPLACE.md#using-an-existing-mongodb
   # An external mode removes the in-cluster component, but keys the tool does not own may still name it. The except
   # keeps an existing Keycloak at the derived host.keycloak from warning on every correct reference.
@@ -1198,7 +1198,7 @@ rules:
     message: >-
       The connector has no Vault address. Enter the existing Vault's address.
     consequence: >-
-      It connects to the chart's in-cluster Vault, which this mode does not deploy.
+      The connector connects to the chart's in-cluster Vault, which this mode does not deploy.
     doc: doc/deployment-integration/production/VAULT.md
   - id: vault-secret-unset
     severity: error
@@ -1251,7 +1251,7 @@ rules:
     message: >-
       The existing Keycloak has no base URL. Enter it.
     consequence: >-
-      Its issuer and endpoints cannot be derived.
+      The existing Keycloak's issuer and endpoints cannot be derived.
     doc: doc/deployment-integration/roles/KEYCLOAK.md
   - id: keycloak-realm-unset
     severity: warning
@@ -1263,7 +1263,7 @@ rules:
     message: >-
       The existing Keycloak has no realm. Enter it.
     consequence: >-
-      Its issuer and endpoints cannot be derived.
+      The existing Keycloak's issuer and endpoints cannot be derived.
     doc: doc/deployment-integration/roles/KEYCLOAK.md
   # templates/otel-restart-job.yaml waits for <release>-opentelemetry-operator-webhook in the release namespace,
   # which only the in-release operator creates.
@@ -1280,8 +1280,8 @@ rules:
       installs the operator, choose *Install the OpenTelemetry operator with the connector*. Tracing works without
       auto-instrumentation.
     consequence: >-
-      Its post-install hook waits for an operator webhook that never appears, so every install and upgrade fails at the
-      Helm timeout.
+      The connector's post-install hook waits for an operator webhook that never appears, so every install and
+      upgrade fails at the Helm timeout.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   # Only a refusal the scan verifies blocks: the release that installed an operator must never be told to drop it.
   - id: cluster-wide-owner

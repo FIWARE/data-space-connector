@@ -66,8 +66,8 @@ prefix present in the composed values. `valuePrefix` findings are not attributed
 
 ### 6. Navigation reuses the open-question focus
 
-The UI's `focusField` accepts `features.<id>` (Stage 5 toggle, or the Stage 6 page) and `overrides.<path>`, which
-opens the Expert editor at `pathLine`.
+The UI's `focusField` accepts `features.<id>`, which focuses the Stage 5 toggle, and `overrides.<path>`, which opens
+the Expert editor at `pathLine`. A feature question's `answers.<feature>.<q>` keeps reaching its Stage 6 page as before.
 
 ## Consequences
 
