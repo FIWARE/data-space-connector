@@ -43,6 +43,8 @@ const (
 
 	reasonNoChart     = "no chart directory: pass --chart-dir or run inside a checkout of the chart"
 	reasonNotComposed = "the values did not compose"
+	// reasonNoProfile says why ValidateFile does not run L2.
+	reasonNoProfile = "the rules need a profile"
 	// reasonValueRules says L2 ran without its rules over the composed values.
 	reasonValueRules = "rules over the composed values skipped: " + reasonNotComposed
 	// whatCoalesce prefixes the error of values that composed but could not be merged over the chart defaults.
@@ -86,6 +88,17 @@ type Result struct {
 // Validate runs L1, L2 and L3 over in. A layer that fails internally reports an error finding; the others still run.
 // Only ctx ending stops L3 early, as a warning.
 func Validate(ctx context.Context, in Input) Result {
+	return run(ctx, in, true)
+}
+
+// ValidateFile runs L1 and L3 over a values file without a profile (dsc-config validate): in.Tree is empty and in.Layer
+// the loaded file. L2 needs a profile, so its status says it did not run (TECH_STACK.md#decision).
+func ValidateFile(ctx context.Context, in Input) Result {
+	return run(ctx, in, false)
+}
+
+// run is Validate, with L2 only when rules is set.
+func run(ctx context.Context, in Input, rules bool) Result {
 	var res Result
 	composed, schema, err := overrides.Check(in.Layer, in.Tree, in.Bundle, in.Chart)
 	composedOK := err == nil
@@ -100,7 +113,11 @@ func Validate(ctx context.Context, in Input) Result {
 	} else {
 		res.fail(model.LayerSchema, "schema not checked", err)
 	}
-	res.rules(in, composedOK, coalesced, coalesceErr)
+	if rules {
+		res.rules(in, composedOK, coalesced, coalesceErr)
+	} else {
+		res.Layers = append(res.Layers, LayerStatus{Layer: model.LayerRules, Reason: reasonNoProfile})
+	}
 	if composedOK {
 		res.render(ctx, in, composed.Bytes)
 	} else {
