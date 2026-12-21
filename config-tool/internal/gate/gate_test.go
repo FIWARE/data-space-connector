@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/helmrender"
@@ -16,6 +17,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/validate"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
 )
 
@@ -29,6 +31,8 @@ const (
 	schemaError = "identityhub:\n  autoscaling:\n    maxReplicas: many\n"
 	// failValue is not a DSC key, so L1 refuses it, and makes the fixture chart's template fail.
 	failValue = "fail: \"yes\"\n"
+	// undecodable is a values.yaml no YAML decoder accepts.
+	undecodable = "a: [\n"
 	// conflictKey is where unencodable writes a value roundtrip cannot encode, so the values do not compose.
 	conflictKey = "contract-management"
 	// brokenPath is a string leaf brokenValueRule checks; brokenValues sets it under an open subchart key.
@@ -64,6 +68,10 @@ type gateCase struct {
 	unencodable bool
 	// brokenRule adds brokenValueRule to the bundle.
 	brokenRule bool
+	// brokenDefaults replaces the embedded chart copy with one whose values.yaml does not decode.
+	brokenDefaults bool
+	// extraRule is added to the bundle when set.
+	extraRule *model.CheckRule
 	// rules are the rules that must be reported, each exactly once with its layer.
 	rules        map[string]model.Layer
 	wantBlocking bool
@@ -102,6 +110,11 @@ func TestValidate(t *testing.T) {
 			rules: map[string]model.Layer{RuleRenderNotRun: model.LayerRender}, ran: [3]bool{true, true, false}},
 		{name: "failing value rules keep L2 ran with its findings", environment: profile.EnvProduction,
 			answers: didKey, values: brokenValues, brokenRule: true, wantBlocking: true,
+			rules:  map[string]model.Layer{RuleLayerFailed: model.LayerRules, didKeyRule: model.LayerRules},
+			ran:    [3]bool{true, true, false},
+			reason: [3]bool{false, true, false}},
+		{name: "values that do not coalesce block in L2", environment: profile.EnvProduction,
+			answers: didKey, brokenDefaults: true, wantBlocking: true,
 			rules:  map[string]model.Layer{RuleLayerFailed: model.LayerRules, didKeyRule: model.LayerRules},
 			ran:    [3]bool{true, true, false},
 			reason: [3]bool{false, true, false}},
@@ -176,35 +189,65 @@ func TestRedactsRenderFailure(t *testing.T) {
 	}
 }
 
-// TestSecretValues pins which leaves of the coalesced values the shipped guard picks out for redaction.
+// TestKeepsChartDefaultSecrets pins that a secret only the chart's values.yaml sets is public and stays readable: a
+// finding quoting the shipped Vault dev token is not redacted.
+func TestKeepsChartDefaultSecrets(t *testing.T) {
+	b, _ := dscBundle(t)
+	chart, err := model.ChartCopy(bundles.FS, b.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaults, err := validate.Coalesced(chart, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := secretValues(b.Guard(), defaults)
+	if len(public) == 0 {
+		t.Fatal("the shipped chart defaults hold no secret; the test needs one")
+	}
+	quote := model.CheckRule{ID: "quote-default", Severity: model.SeverityWarning, Stage: model.StageReview,
+		ValuePrefix: &model.RuleValuePrefix{Prefix: "/elsewhere/", Paths: []model.RulePrefixPath{{Path: brokenPath}}},
+		Message:     "default " + public[0]}
+	got := Validate(context.Background(), input(t, gateCase{environment: profile.EnvDevelopment,
+		answers: map[string]any{"domain.base": testDomain}, values: brokenValues, extraRule: &quote}))
+	i := slices.IndexFunc(got.Findings, func(f check.Finding) bool { return f.Rule == quote.ID })
+	if i < 0 {
+		t.Fatalf("no %s finding in %+v", quote.ID, got.Findings)
+	}
+	if m := got.Findings[i].Message; m != quote.Message {
+		t.Errorf("message = %q, want %q unredacted", m, quote.Message)
+	}
+}
+
+// TestSecretValues pins which leaves of the supplied values the shipped guard picks out for redaction.
 func TestSecretValues(t *testing.T) {
 	const secret = "the-secret"
 	cases := []struct {
-		name      string
-		coalesced any
-		want      []string
+		name   string
+		values any
+		want   []string
 	}{
 		{name: "a refused secretPaths scalar",
-			coalesced: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": secret}}},
-			want:      []string{secret}},
+			values: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": secret}}},
+			want:   []string{secret}},
 		{name: "a refused key pattern",
-			coalesced: map[string]any{"keycloak": map[string]any{"auth": map[string]any{"adminPassword": secret}}},
-			want:      []string{secret}},
+			values: map[string]any{"keycloak": map[string]any{"auth": map[string]any{"adminPassword": secret}}},
+			want:   []string{secret}},
 		{name: "an env-style element whose name is guarded",
-			coalesced: map[string]any{"rainbow": map[string]any{"env": []any{
+			values: map[string]any{"rainbow": map[string]any{"env": []any{
 				map[string]any{"name": "DB_PASSWORD", "value": secret},
 				map[string]any{"name": "LOG_LEVEL", "value": "debug"}}}},
 			want: []string{secret}},
 		{name: "a map-style env key whose name is guarded",
-			coalesced: map[string]any{"rainbow": map[string]any{"env": map[string]any{"API_TOKEN": secret, "MODE": "x"}}},
-			want:      []string{secret}},
+			values: map[string]any{"rainbow": map[string]any{"env": map[string]any{"API_TOKEN": secret, "MODE": "x"}}},
+			want:   []string{secret}},
 		{name: "a reference key and a plain leaf are not secret",
-			coalesced: map[string]any{"keycloak": map[string]any{"auth": map[string]any{"existingSecret": "kc-admin"},
+			values: map[string]any{"keycloak": map[string]any{"auth": map[string]any{"existingSecret": "kc-admin"},
 				"realm": map[string]any{"name": "test-realm"}}}},
 		{name: "an empty secret is not listed",
-			coalesced: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": ""}}}},
+			values: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": ""}}}},
 		{name: "a value under two secret paths is listed once",
-			coalesced: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": secret}},
+			values: map[string]any{"identityhub": map[string]any{"superuser": map[string]any{"key": secret}},
 				"vault": map[string]any{"token": secret}},
 			want: []string{secret}},
 	}
@@ -212,7 +255,7 @@ func TestSecretValues(t *testing.T) {
 	guard := b.Guard()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := secretValues(guard, c.coalesced); !slices.Equal(got, c.want) {
+			if got := secretValues(guard, c.values); !slices.Equal(got, c.want) {
 				t.Errorf("secretValues = %q, want %q", got, c.want)
 			}
 		})
@@ -240,9 +283,16 @@ func input(t *testing.T, c gateCase) Input {
 	if c.brokenRule {
 		b.Checks = append(slices.Clone(b.Checks), brokenValueRule)
 	}
+	if c.extraRule != nil {
+		b.Checks = append(slices.Clone(b.Checks), *c.extraRule)
+	}
 	chart, err := model.ChartCopy(bundles.FS, b.Version)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.brokenDefaults {
+		chart = fstest.MapFS{model.ChartVersionFile: {Data: []byte(b.Version)},
+			model.ChartValuesFile: {Data: []byte(undecodable)}}
 	}
 	p := profile.Profile{
 		Format: profile.FormatVersion,
