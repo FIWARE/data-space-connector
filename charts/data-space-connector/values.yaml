@@ -3961,6 +3961,50 @@ tracing:
       # It also carries the updated semantic conventions (the Operator published no 0.79/0.80 image).
       # Revisit when the proxy moves to Node >= 20.
       image: "ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-nodejs:0.81.2"
+  # -- APISIX `opentelemetry` plugin settings. APISIX reads them from Plugin Metadata (not from
+  # `pluginAttrs`), so the `apisix-otel-rule` hook Job PUTs them to the Admin API and registers
+  # the global rule with the sampler. Only used when `decentralizedIam.enabled` is true.
+  apisix:
+    collector:
+      # -- OTLP/HTTP collector address as `host:port`. The plugin cannot export gRPC, so this
+      # must be the 4318 receiver. Defaults to `<release>-opentelemetry-collector:4318`; set it
+      # when `tracing.exporter.otlp.endpoint` points to an external collector.
+      address: ""
+      # -- export request timeout in seconds
+      requestTimeout: 3
+    # -- how the trace id is generated: `random` or `x-request-id`
+    traceIdSource: "random"
+    # -- resource attributes added on top of `service.name: apisix` and `tracing.resourceAttributes`
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    resource: {}
+    # -- batch span processor settings, sent as `batch_span_processor`; empty uses the plugin defaults
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    batchSpanProcessor:
+      max_queue_size: 1024
+      batch_timeout: 2
+      inactive_timeout: 1
+      max_export_batch_size: 16
+    # -- sampler sent in the global rule, in APISIX's format (`name` plus `options`). The plugin
+    # default is `always_off`, which samples nothing. This keeps the caller's decision and
+    # samples every new trace; use `{name: trace_id_ratio, options: {fraction: 0.1}}` to sample a share.
+    # @schema
+    # type: object
+    # additionalProperties: true
+    # properties: {}
+    # @schema
+    sampler:
+      name: parent_base
+      options:
+        root:
+          name: always_on
   # -- priority class to be assigned to the pods
   # ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
   priorityClassName: ""

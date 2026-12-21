@@ -2489,6 +2489,62 @@
       "additionalProperties": false,
       "description": "global distributed-tracing configuration used by every component that\nsupports OpenTelemetry. The values under this block are fed into the\n`dsc.otel.env` template helper and rendered as the standard `OTEL_*`\nenvironment variables on each workload. Flipping `tracing.enabled` off\ndisables tracing everywhere; per-component toggles live under each\nsubchart's `tracing:` key and default to the global value.",
       "properties": {
+        "apisix": {
+          "additionalProperties": false,
+          "description": "APISIX `opentelemetry` plugin settings. APISIX reads them from Plugin Metadata (not from\n`pluginAttrs`), so the `apisix-otel-rule` hook Job PUTs them to the Admin API and registers\nthe global rule with the sampler. Only used when `decentralizedIam.enabled` is true.",
+          "properties": {
+            "batchSpanProcessor": {
+              "additionalProperties": true,
+              "description": "batch span processor settings, sent as `batch_span_processor`; empty uses the plugin defaults",
+              "required": [],
+              "title": "batchSpanProcessor",
+              "type": "object"
+            },
+            "collector": {
+              "additionalProperties": false,
+              "properties": {
+                "address": {
+                  "default": "",
+                  "description": "OTLP/HTTP collector address as `host:port`. The plugin cannot export gRPC, so this\nmust be the 4318 receiver. Defaults to `\u003crelease\u003e-opentelemetry-collector:4318`; set it\nwhen `tracing.exporter.otlp.endpoint` points to an external collector.",
+                  "title": "address",
+                  "type": "string"
+                },
+                "requestTimeout": {
+                  "default": 3,
+                  "description": "export request timeout in seconds",
+                  "title": "requestTimeout",
+                  "type": "integer"
+                }
+              },
+              "required": [],
+              "title": "collector",
+              "type": "object"
+            },
+            "resource": {
+              "additionalProperties": true,
+              "description": "resource attributes added on top of `service.name: apisix` and `tracing.resourceAttributes`",
+              "required": [],
+              "title": "resource",
+              "type": "object"
+            },
+            "sampler": {
+              "additionalProperties": true,
+              "description": "sampler sent in the global rule, in APISIX's format (`name` plus `options`). The plugin\ndefault is `always_off`, which samples nothing. This keeps the caller's decision and\nsamples every new trace; use `{name: trace_id_ratio, options: {fraction: 0.1}}` to sample a share.",
+              "required": [],
+              "title": "sampler",
+              "type": "object"
+            },
+            "traceIdSource": {
+              "default": "random",
+              "description": "how the trace id is generated: `random` or `x-request-id`",
+              "title": "traceIdSource",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "apisix",
+          "type": "object"
+        },
         "autoInstrumentation": {
           "additionalProperties": false,
           "description": "auto-instrumentation via the OpenTelemetry Operator. When enabled,\nrenders an `Instrumentation` CR that the Operator's mutating webhook\nuses to inject language-specific agents into annotated pods. Requires\n`opentelemetry-operator.enabled: true` and cert-manager.",
