@@ -87,6 +87,25 @@ func Locate(start, chartName string) (string, error) {
 	}
 }
 
+// Finder is the chart directory L3 renders for a chart name: dir when set, else Locate from the working directory,
+// and "" (L3 skipped) when there is none.
+func Finder(dir string) func(chartName string) string {
+	return func(chartName string) string {
+		if dir != "" {
+			return dir
+		}
+		wd, err := os.Getwd()
+		if err != nil {
+			return ""
+		}
+		found, err := Locate(wd, chartName)
+		if err != nil {
+			return ""
+		}
+		return found
+	}
+}
+
 // Render renders values against the chart in o and returns the L3 findings, sorted as check.Sort does. Missing
 // subcharts skip the render with a warning. A template failure is a finding; the error is for a chart or values
 // that cannot be read at all, an invalid o.Release, or ctx ending (the layer did not run).

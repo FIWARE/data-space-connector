@@ -84,6 +84,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dataspace/check", s.handleDataspaceCheck)
 	mux.HandleFunc("POST /api/dataspace/import", s.handleDataspaceImport)
 	mux.HandleFunc("POST /api/validate", s.handleValidate)
+	mux.HandleFunc("POST /api/validate/layers", s.handleValidateLayers)
 	mux.HandleFunc("POST /api/advanced", s.handleAdvanced)
 	mux.HandleFunc("GET /api/overrides", s.handleListOverrides)
 	mux.HandleFunc("POST /api/overrides", s.handleSetOverride)

@@ -1,0 +1,187 @@
+package gate
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/helmrender"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
+)
+
+const (
+	dscChart   = "data-space-connector"
+	valuesName = "values.yaml"
+	testDomain = "example.org"
+	// didKeyRule warns about a did:key in production; it is the L2 warning the cases use.
+	didKeyRule = "did-key-in-production"
+	// schemaError is a hand value the DSC schema refuses: maxReplicas is an integer.
+	schemaError = "identityhub:\n  autoscaling:\n    maxReplicas: many\n"
+	// failValue is not a DSC key, so L1 refuses it, and makes the fixture chart's template fail.
+	failValue = "fail: \"yes\"\n"
+	// conflictKey is where unencodable writes a value roundtrip cannot encode, so the values do not compose.
+	conflictKey = "contract-management"
+)
+
+// unencodable is a leaf value no YAML node encodes.
+var unencodable = uint8(1)
+
+// fixtureChart is helmrender's fixture chart whose template fails when the value fail is set.
+var fixtureChart = filepath.Join("..", "helmrender", "testdata", "basic")
+
+// gateCase is one profile and values file and what the gate must report for them.
+type gateCase struct {
+	name        string
+	environment profile.Environment
+	answers     map[string]any
+	values      string
+	chartDir    string
+	// unencodable adds a leaf to the render that does not compose.
+	unencodable bool
+	// rules are the rules that must be reported, each exactly once with its layer.
+	rules        map[string]model.Layer
+	wantBlocking bool
+	// ran is whether each layer ran, in schema, rules, render order.
+	ran [3]bool
+}
+
+func TestValidate(t *testing.T) {
+	didKey := map[string]any{"domain.base": testDomain, "did.method": "did:key",
+		"did.value": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}
+	cases := []gateCase{
+		{name: "no chart skips L3 with an info finding", environment: profile.EnvDevelopment,
+			answers: map[string]any{"domain.base": testDomain},
+			rules:   map[string]model.Layer{RuleRenderSkipped: model.LayerRender}, ran: [3]bool{true, true, false}},
+		{name: "a warning alone does not block", environment: profile.EnvProduction, answers: didKey,
+			rules: map[string]model.Layer{didKeyRule: model.LayerRules, RuleRenderSkipped: model.LayerRender},
+			ran:   [3]bool{true, true, false}},
+		{name: "an L1 error blocks and does not hide L2", environment: profile.EnvProduction, answers: didKey,
+			values: schemaError, wantBlocking: true,
+			rules: map[string]model.Layer{overrides.RuleSchema: model.LayerSchema, didKeyRule: model.LayerRules},
+			ran:   [3]bool{true, true, false}},
+		{name: "a compose failure still runs L2", environment: profile.EnvProduction, answers: didKey,
+			unencodable: true, wantBlocking: true,
+			rules: map[string]model.Layer{RuleLayerFailed: model.LayerSchema, didKeyRule: model.LayerRules},
+			ran:   [3]bool{false, true, false}},
+		{name: "an L1 error and a template failure both come back", environment: profile.EnvDevelopment,
+			answers: map[string]any{"domain.base": testDomain}, values: failValue, chartDir: fixtureChart,
+			wantBlocking: true,
+			rules: map[string]model.Layer{overrides.RuleSchema: model.LayerSchema,
+				helmrender.RuleRenderFailed: model.LayerRender},
+			ran: [3]bool{true, true, true}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Validate(context.Background(), input(t, c))
+			if got.Blocking != c.wantBlocking {
+				t.Errorf("blocking = %v, want %v; findings %+v", got.Blocking, c.wantBlocking, got.Findings)
+			}
+			for rule, layer := range c.rules {
+				var n int
+				for _, f := range got.Findings {
+					if f.Rule == rule && f.Layer == layer {
+						n++
+					}
+				}
+				if n != 1 {
+					t.Errorf("%d findings of %s in layer %s, want 1; findings %+v", n, rule, layer, got.Findings)
+				}
+			}
+			for i, layer := range []model.Layer{model.LayerSchema, model.LayerRules, model.LayerRender} {
+				j := slices.IndexFunc(got.Layers, func(s LayerStatus) bool { return s.Layer == layer })
+				if j < 0 || got.Layers[j].Ran != c.ran[i] || !c.ran[i] && got.Layers[j].Reason == "" {
+					t.Errorf("layer %s: status %+v, want ran %v with a reason when it did not", layer, got.Layers, c.ran[i])
+				}
+			}
+		})
+	}
+}
+
+// TestRenderFailureNamesTemplate pins that an L3 failure carries the template and its line.
+func TestRenderFailureNamesTemplate(t *testing.T) {
+	got := Validate(context.Background(), input(t, gateCase{environment: profile.EnvDevelopment,
+		answers: map[string]any{"domain.base": testDomain}, values: failValue, chartDir: fixtureChart}))
+	i := slices.IndexFunc(got.Findings, func(f check.Finding) bool { return f.Rule == helmrender.RuleRenderFailed })
+	if i < 0 {
+		t.Fatalf("no %s finding in %+v", helmrender.RuleRenderFailed, got.Findings)
+	}
+	if f := got.Findings[i]; !strings.HasSuffix(f.Template, "templates/configmap.yaml") || f.Line == 0 {
+		t.Errorf("finding %+v, want the template and its line", f)
+	}
+}
+
+// TestRedact pins that a secret value a finding quotes is replaced, and a value containing another goes whole.
+func TestRedact(t *testing.T) {
+	const short, long = "s3cret", "s3cret-and-more"
+	r := Result{
+		Findings: []check.Finding{{Message: "refused " + long + " and " + short}},
+		Layers:   []LayerStatus{{Reason: "saw " + short}},
+	}
+	r.redact([]string{short, long})
+	if want := "refused " + redacted + " and " + redacted; r.Findings[0].Message != want {
+		t.Errorf("message = %q, want %q", r.Findings[0].Message, want)
+	}
+	if want := "saw " + redacted; r.Layers[0].Reason != want {
+		t.Errorf("reason = %q, want %q", r.Layers[0].Reason, want)
+	}
+}
+
+// input renders c's profile over its values file against the shipped DSC bundle.
+func input(t *testing.T, c gateCase) Input {
+	t.Helper()
+	shipped, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(shipped, func(b model.Bundle) bool { return b.Chart == dscChart })
+	if i < 0 {
+		t.Fatal("no DSC bundle")
+	}
+	b := shipped[i]
+	chart, err := model.ChartCopy(bundles.FS, b.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := profile.Profile{
+		Format: profile.FormatVersion,
+		Model:  profile.ModelRef{Chart: b.Chart, Version: b.Version, Revision: b.Revision},
+		Target: profile.Target{Type: profile.TargetFile, Namespace: "provider", ReleaseName: "provider",
+			Chart: b.Chart, ChartVersion: b.Version, Environment: c.environment},
+		Answers: c.answers,
+	}
+	cat, err := p.FeatureCatalogue(shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer := overrides.Empty(b.Guard())
+	var res *load.Result
+	if c.values != "" {
+		root := roundtrip.Path{}
+		if res, err = load.Load([]byte(c.values), valuesName, []model.Bundle{b}, load.Options{Root: &root, Bundle: &b}); err != nil {
+			t.Fatal(err)
+		}
+		if layer, err = overrides.FromLoad(res, b.Guard()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts := render.Options{Overrides: res, Catalogue: cat}
+	p = ownership.Settle(b, p, res)
+	tree, err := render.Render(b, p, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.unencodable {
+		tree.Leaves = append(tree.Leaves, render.Leaf{Path: roundtrip.Path{roundtrip.Key(conflictKey), roundtrip.Key(valuesName)}, Value: unencodable})
+	}
+	return Input{Bundle: b, Profile: p, Options: opts, Tree: tree, Layer: layer, Chart: chart, ChartDir: c.chartDir}
+}
