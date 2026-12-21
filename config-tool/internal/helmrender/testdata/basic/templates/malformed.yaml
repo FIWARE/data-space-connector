@@ -1,0 +1,7 @@
+{{- if .Values.malformed }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: broken
+data: [unclosed
+{{- end }}

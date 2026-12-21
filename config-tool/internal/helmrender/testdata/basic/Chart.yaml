@@ -1,0 +1,3 @@
+apiVersion: v2
+name: basic
+version: 1.0.0
