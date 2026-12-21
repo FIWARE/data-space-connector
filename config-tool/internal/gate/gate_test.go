@@ -66,6 +66,8 @@ type gateCase struct {
 	wantBlocking bool
 	// ran is whether each layer ran, in schema, rules, render order.
 	ran [3]bool
+	// reason marks the layers that must give a reason although they ran.
+	reason [3]bool
 }
 
 func TestValidate(t *testing.T) {
@@ -92,6 +94,14 @@ func TestValidate(t *testing.T) {
 			rules: map[string]model.Layer{overrides.RuleSchema: model.LayerSchema,
 				helmrender.RuleRenderFailed: model.LayerRender},
 			ran: [3]bool{true, true, true}},
+		{name: "a chart directory of another chart does not render", environment: profile.EnvDevelopment,
+			answers: map[string]any{"domain.base": testDomain}, chartDir: otherChart,
+			rules: map[string]model.Layer{RuleRenderNotRun: model.LayerRender}, ran: [3]bool{true, true, false}},
+		{name: "failing value rules keep L2 ran with its findings", environment: profile.EnvProduction,
+			answers: didKey, values: brokenValues, brokenRule: true, wantBlocking: true,
+			rules:  map[string]model.Layer{RuleLayerFailed: model.LayerRules, didKeyRule: model.LayerRules},
+			ran:    [3]bool{true, true, false},
+			reason: [3]bool{false, true, false}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -112,8 +122,9 @@ func TestValidate(t *testing.T) {
 			}
 			for i, layer := range []model.Layer{model.LayerSchema, model.LayerRules, model.LayerRender} {
 				j := slices.IndexFunc(got.Layers, func(s LayerStatus) bool { return s.Layer == layer })
-				if j < 0 || got.Layers[j].Ran != c.ran[i] || !c.ran[i] && got.Layers[j].Reason == "" {
-					t.Errorf("layer %s: status %+v, want ran %v with a reason when it did not", layer, got.Layers, c.ran[i])
+				wantReason := !c.ran[i] || c.reason[i]
+				if j < 0 || got.Layers[j].Ran != c.ran[i] || wantReason && got.Layers[j].Reason == "" {
+					t.Errorf("layer %s: status %+v, want ran %v, a reason %v", layer, got.Layers, c.ran[i], wantReason)
 				}
 			}
 		})
