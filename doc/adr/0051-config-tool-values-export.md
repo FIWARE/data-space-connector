@@ -8,8 +8,8 @@
 (scope terminator, const-only marker ids), [ADR 0025](0025-config-tool-profile.md) (`generate` and existing output
 files, `source.generated`), [ADR 0044](0044-config-tool-feature-configuration.md) (writer contract),
 [ADR 0047](0047-config-tool-overrides.md) (retirement in `Compose`),
-[FEATURE_MODEL § Round-trip and provenance](../config-tool/FEATURE_MODEL.md#round-trip-and-provenance) step 5 (edited
-owned keys are overwritten and reported until US-9.4, § 9)
+[FEATURE_MODEL § Round-trip and provenance](../config-tool/FEATURE_MODEL.md#round-trip-and-provenance) step 4 (marker
+and header format, § 3/§ 4) and step 5 (edited owned keys are overwritten and reported until US-9.4, § 9)
 
 ## Context
 
@@ -136,6 +136,11 @@ them. `roundtrip` gains `SetMarker`/`DeleteMarker` and `SetScopeEnd`/`DeleteScop
 [ADR 0023](0023-config-tool-roundtrip-byte-patches.md).
 
 Markers on sequence items stay unsupported (the ADR 0044 alternative): a list unit is marked on its key.
+
+**What "grouped" means.** The story asks for keys grouped by feature and foundation with a short comment per group. A
+key's place is fixed by its chart path, so a values file cannot be reordered by feature: one feature's keys sit under
+several top-level subcharts. A *group* is therefore one labelled marker per run of adjacent rendered units with the
+same ids, and its label line is the group's comment.
 
 ```yaml
 decentralizedIam:
@@ -310,6 +315,10 @@ only (see *Alternatives*); it does not decide US-9.4's design.
   and come back with no notice.
 - **Retiring every owned leaf the render no longer writes.** Rejected: it deletes keys the user added or edited below
   a generated block.
+- **Regrouping keys physically by feature** (one block per feature, each repeating the chart paths it needs).
+  Rejected: YAML refuses a duplicate key, so two features under one subchart cannot each have a block, and moving keys
+  would rewrite the user's file order and break the byte-faithful round-trip of
+  [ADR 0023](0023-config-tool-roundtrip-byte-patches.md).
 - **The chart's `values.yaml` key order.** Rejected: `Merge` already sorts, the Expert view shows that order, and a
   second order would make the preview and the file differ.
 - **Recording cleared answers in the profile (a tombstone list).** Rejected: a new profile field for what the run
