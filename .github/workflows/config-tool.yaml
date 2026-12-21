@@ -126,7 +126,9 @@ jobs:
           go test ./internal/gate -run 'TestPreset' -v
 
       # Any render line means L3 skipped or rendered another chart than the pinned one.
+      # `shell: bash` adds pipefail, so validate's own non-zero exit is not hidden by tee.
       - name: dsc-config validate smoke
+        shell: bash
         run: |
           go run ./cmd/dsc-config validate -f "$RUNNER_TEMP/presets/provider.yaml" \
             --chart-dir "$RUNNER_TEMP/pinned/data-space-connector" | tee "$RUNNER_TEMP/validate.out"
