@@ -437,6 +437,10 @@ precedence *owned* > *recognized* > *unknown* that loading applies.
    was hand-edited between sessions. The tool does not overwrite it; it shows both values and
    asks, per key, *keep mine* or *take the file's* (which converts it into an override).
 
+   *Update (#149):* until US-9.4 ships, generate overwrites such a key with the profile's value and reports it as
+   the warning `overwrite-edited`; US-9.4 adds the per-key choice and holds the write until it is made
+   ([ADR 0051 §9](../adr/0051-config-tool-values-export.md#9-edited-rendered-units-are-overwritten-until-us-94-and-reported)).
+
 A file with no markers — someone else's `values.yaml` — loads as *recognized + unknown*: the
 tool understands the toggles and the cross-cutting values, and carries the rest untouched.
 

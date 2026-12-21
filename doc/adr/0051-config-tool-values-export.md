@@ -7,7 +7,9 @@
 **Amends:** [ADR 0023](0023-config-tool-roundtrip-byte-patches.md) (marker writes), [ADR 0024](0024-config-tool-load-classification.md)
 (scope terminator, const-only marker ids), [ADR 0025](0025-config-tool-profile.md) (`generate` and existing output
 files, `source.generated`), [ADR 0044](0044-config-tool-feature-configuration.md) (writer contract),
-[ADR 0047](0047-config-tool-overrides.md) (retirement in `Compose`)
+[ADR 0047](0047-config-tool-overrides.md) (retirement in `Compose`),
+[FEATURE_MODEL § Round-trip and provenance](../config-tool/FEATURE_MODEL.md#round-trip-and-provenance) step 5 (edited
+owned keys are overwritten and reported until US-9.4, § 9)
 
 ## Context
 
@@ -78,7 +80,7 @@ retired. A leaf that would have been is kept and reported as the non-blocking wa
 doc from `internal/check/explain.go`, [ADR 0050](0050-config-tool-actionable-findings.md)), and Review's existing
 *Remove* deletes it. Records are per run, not per leaf, to keep the profile small; the cost is that one edited leaf
 keeps its whole run, which the warning lists. Back-derivation alone cannot tell an edit from the tool's value, because
-it reads the edited leaf. Resolving such edits stays US-9.4.
+it reads the edited leaf. An edited unit the render still writes is overwritten and reported (§ 9).
 
 **Kept runs.** A run that keeps such a leaf is a *kept run*, and it stays recognisable until the user resolves it: the
 writer keeps its marker on the same key with the kept leaf's id listed (§ 3) and copies its old `source.generated`
@@ -219,8 +221,8 @@ because only the GUI seeds. The rule:
   a generated file (its records are in another profile). `POST /api/load` of a values file without a profile has no
   records and seeds as today.
 - An editor edit to a leaf of a recorded run is not adopted as an answer. A rendered unit is overwritten by the
-  profile's value, as for a given answer, and the Review diff shows it. That overwrite can make the run match its
-  record again (§ 2). A unit the render no longer writes is kept (§ 2). Resolving such edits stays US-9.4.
+  profile's value and reported as `overwrite-edited` (§ 9). That overwrite can make the run match its record again
+  (§ 2). A unit the render no longer writes is kept (§ 2).
 - One core helper, `render.OpenAnswers(b, p, res)` next to `DerivedAnswers` in `internal/render/seed.go`, applies the
   rule and the existing derived-default removal. The server's open-profile handler and the CLI's `prepare` both call
   it, so the CLI now seeds exactly as an open does. The run check is one function, `render.RecordedRuns(res,
@@ -243,12 +245,41 @@ run. The name avoids the existing `render.Held` (written table elements). The GU
 CLI prints one stderr line, each saying that the key stays in the file until Review's *Remove* (or the editor) deletes
 it. Every generate also reports it as `retire-kept`.
 
+### 9. Edited rendered units are overwritten until US-9.4, and reported
+
+FEATURE_MODEL's round-trip step 5 and US-9.4 say an owned key edited between sessions is not overwritten before the
+user resolves the conflict. This story does not ship that resolution. Until US-9.4 does, generate **overwrites** a
+rendered unit edited in an editor with the profile's value, in both front ends. This amends step 5 for the interim, and
+FEATURE_MODEL carries an *Update (#149)* note saying so.
+
+The overwrite is never silent. `Compose` returns each rendered unit that sits in an unverified recorded run (§ 8) and
+whose bytes in the layer differ from the bytes it writes in `Composed.Overwritten`. `overrides.Findings` reports each
+one as the non-blocking warning `overwrite-edited` (consequence and doc from `internal/check/explain.go`, like
+`retire-kept`). The CLI prints it with the other findings, and Review lists it next to the diff. Only recorded runs
+are checked, because only a record proves the tool wrote the value. A unit with no record (a hand-written file, a
+first load) is overwritten by a given answer as today, without the warning.
+
+The warning is per run, like retirement. In a run that was edited, every unit this generate rewrites is listed, so a
+unit rewritten because its answer changed in this session is listed too when a neighbour in its run was edited. In a
+kept run, whose old record is carried forward (§ 2), a unit rewritten after an answer change is listed even without an
+edit. Both are part of § 8's accepted cost.
+
+**What US-9.4 needs from this.** US-9.4 asks for per-key detection: an owned key whose value differs from the render,
+resolved per key before anything is overwritten. A per-run hash cannot tell an edited key from one whose answer
+changed since the record (§ 8). So US-9.4 has to extend the records: each `source.generated` entry gains optional
+per-unit hashes (`units: [{path, sha256}]`, `omitempty`, still `format: 1`), taken by the same generate from the same
+canonical JSON. A unit whose file bytes differ from its own hash was edited; one that matches but differs from the
+render changed through its answer. The run hash stays the retirement test. US-9.4 then turns `overwrite-edited` into
+its per-key conflicts and holds the write until each is resolved. This ADR rejects per-leaf records for retirement
+only (see *Alternatives*); it does not decide US-9.4's design.
+
 ## Consequences
 
 - `dsc-config generate -p <profile> -o <file>` and Review's *Generate* write byte-identical files for the same profile
   and layer, and `POST /api/render` returns those bytes as the preview. An agreement test pins it.
-- A file the tool wrote can be edited by hand and generated over: unknown keys, comments and order survive, and an
-  edited owned run is kept and reported instead of being deleted.
+- A file the tool wrote can be edited by hand and generated over: unknown keys, comments and order survive. An
+  edited owned leaf the render no longer writes is kept and reported as `retire-kept`. One it still writes is
+  overwritten with the profile's value and reported as `overwrite-edited` (§ 9); US-9.4 adds conflict handling.
 - The profile grows by one `{path, sha256}` per marker run. It still holds hashes only, never values, so
   [ADR 0025](0025-config-tool-profile.md#2-overrides-are-referenced-not-copied) holds, and `format` stays 1.
 - A cleared answer stops emitting its key only in a run whose record still matches. One edited leaf keeps its whole
@@ -269,8 +300,12 @@ it. Every generate also reports it as `retire-kept`.
   regenerated in place, and hand overrides persist only through it ([ADR 0047](0047-config-tool-overrides.md#10-persistence)).
 - **A whole-file `source.sha256` check before retiring.** Rejected: a profile save re-stamps it, so an editor edit
   would pass as the tool's own, and any edit to an unknown key would stop all retirement.
-- **Per-leaf records.** Rejected: they grow the profile with one entry per leaf, for a case the per-run warning
-  already reports.
+- **Per-leaf records for retirement.** Rejected for this story: they grow the profile with one entry per leaf, for a
+  case the per-run warning already reports. US-9.4 needs them for per-key conflicts and adds them as an optional
+  field of each run record (§ 9).
+- **Blocking the write on an edited rendered unit now.** Rejected: without US-9.4's per-key choice (*keep mine* or
+  *take the profile's*) the only way out would be deleting the leaf, which loses the edit too. The warning says what
+  is overwritten; US-9.4 adds the choice.
 - **Dropping the record of a kept run.** Rejected: its cleared answers would then seed as if from a hand-written file
   and come back with no notice.
 - **Retiring every owned leaf the render no longer writes.** Rejected: it deletes keys the user added or edited below
