@@ -1,0 +1,7 @@
+apiVersion: v2
+name: missingdep
+version: 1.0.0
+dependencies:
+  - name: absent
+    version: 1.0.0
+    repository: https://charts.example.invalid
