@@ -412,7 +412,7 @@ func (s *Server) handleExpert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.loadMu.Unlock()
-	c, findings, err := overrides.Check(ss.layer, ss.tree, ss.chart)
+	c, findings, err := overrides.Check(ss.layer, ss.tree, ss.b, ss.chart)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
@@ -454,7 +454,7 @@ func (s *Server) handleSaveExpert(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	nc, findings, err := overrides.Check(next, ss.tree, ss.chart)
+	nc, findings, err := overrides.Check(next, ss.tree, ss.b, ss.chart)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return

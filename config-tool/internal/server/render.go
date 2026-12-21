@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"slices"
 
@@ -180,70 +181,45 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid scan: "+err.Error(), "")
 		return
 	}
-	bundles, err := model.Versions(s.models)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "")
-		return
-	}
-	p := req.Profile
-	res, ok := s.prepareProfile(w, bundles, &p, req.SourceSHA256)
+	pr, ok := s.prepareRender(w, req)
 	if !ok {
 		return
 	}
-	// prepareProfile validated p, so its bundle is shipped.
-	b := findBundle(bundles, p.Model.Chart, p.Model.Version)
 	// Held across the render, so a concurrent load cannot reset lastRender to a tree it did not pin.
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
-	// Read again under the lock, so the render sees the layer a concurrent edit left.
-	res, _, err = s.slotLocked(req.SourceSHA256)
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+	st, ok := s.settleLocked(w, req.SourceSHA256, pr)
+	if !ok {
 		return
 	}
-	cat, err := p.FeatureCatalogue(bundles)
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
-		return
-	}
-	opts := render.Options{Overrides: overridesFor(res, b.Chart), Catalogue: cat}
-	p = ownership.Settle(*b, p, opts.Overrides)
-	tree, err := render.Render(*b, p, opts)
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
-		return
-	}
+	b, cat, p, tree, layer, chart := st.b, st.cat, st.p, st.tree, st.layer, st.chart
 	pins, err := render.Pins(*b, p, tree, cat)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	findings, err := check.Evaluate(*b, p, opts, ownership.Env{Scan: scan, Reconfigure: req.Reconfigure})
+	findings, err := check.Evaluate(*b, p, st.opts, ownership.Env{Scan: scan, Reconfigure: req.Reconfigure})
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	layer, err := s.layerLocked(req.SourceSHA256, *b)
-	if err != nil {
-		// slotLocked accepted the sha, so the file is of another chart, which the render ignored too.
-		layer = overrides.Empty(b.Guard())
-	}
-	chart, err := model.ChartCopy(s.models, b.Version)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "")
-		return
-	}
-	composed, schema, err := overrides.Check(layer, tree, chart)
+	composed, schema, err := overrides.Check(layer, tree, *b, chart)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
-	findings = append(findings, schema...)
 	values, err := validate.Coalesced(chart, composed.Bytes, layer.Root())
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
+	valueFindings, err := check.Values(*b, cat, p, values)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
+	findings = append(append(findings, schema...), valueFindings...)
+	check.Sort(findings)
 	secrets, err := requirements.Secrets(*b, cat, p, values)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
@@ -266,6 +242,74 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	s.lastRender, s.lastRenderSHA, s.lastProfile = tree, req.SourceSHA256, p
 	writeJSON(w, renderResponse{Tree: tree, Diff: diff, Derived: newAnswerDiffBody(*b, derived), Pins: newPinBodies(*b, pins),
 		Findings: findings, Secrets: secrets})
+}
+
+// preparedRender is a render request's profile, prepared as a save prepares it, and its bundles.
+type preparedRender struct {
+	bundles []model.Bundle
+	p       profile.Profile
+	// b is the bundle p names; prepareProfile validated p, so it is shipped.
+	b *model.Bundle
+}
+
+// prepareRender prepares req's profile; false after writing the refusal. It takes loadMu itself.
+func (s *Server) prepareRender(w http.ResponseWriter, req renderRequest) (preparedRender, bool) {
+	bundles, err := model.Versions(s.models)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error(), "")
+		return preparedRender{}, false
+	}
+	p := req.Profile
+	if _, ok := s.prepareProfile(w, bundles, &p, req.SourceSHA256); !ok {
+		return preparedRender{}, false
+	}
+	return preparedRender{bundles: bundles, p: p, b: findBundle(bundles, p.Model.Chart, p.Model.Version)}, true
+}
+
+// settledRender is a prepared profile settled and rendered over the overrides layer sha names.
+type settledRender struct {
+	b     *model.Bundle
+	cat   model.Bundle
+	p     profile.Profile
+	opts  render.Options
+	tree  render.Tree
+	layer overrides.Layer
+	// chart is b's embedded chart copy, which L1 validates against.
+	chart fs.FS
+}
+
+// settleLocked settles and renders pr over the layer sha names; false after writing the refusal. The caller holds
+// loadMu, so the render sees the layer a concurrent edit left.
+func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRender) (settledRender, bool) {
+	res, _, err := s.slotLocked(sha)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return settledRender{}, false
+	}
+	b, p := pr.b, pr.p
+	cat, err := p.FeatureCatalogue(pr.bundles)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return settledRender{}, false
+	}
+	opts := render.Options{Overrides: overridesFor(res, b.Chart), Catalogue: cat}
+	p = ownership.Settle(*b, p, opts.Overrides)
+	tree, err := render.Render(*b, p, opts)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return settledRender{}, false
+	}
+	layer, err := s.layerLocked(sha, *b)
+	if err != nil {
+		// slotLocked accepted the sha, so the file is of another chart, which the render ignored too.
+		layer = overrides.Empty(b.Guard())
+	}
+	chart, err := model.ChartCopy(s.models, b.Version)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error(), "")
+		return settledRender{}, false
+	}
+	return settledRender{b: b, cat: cat, p: p, opts: opts, tree: tree, layer: layer, chart: chart}, true
 }
 
 // overridesFor is the loaded slot when it holds values of chart; paths of another chart would pin nonsense.

@@ -120,10 +120,11 @@ describe('Review', () => {
     expect(screen.getByLabelText(new RegExp(`^${input}`))).toHaveFocus()
   })
 
-  it('keeps the Epic 6 placeholder without a loaded file', () => {
+  it('names only Epic 7 as still to come without a loaded file', () => {
     renderReview()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Review — not available yet')
-    expect(screen.getByText(/Epic 6/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Review$/)
+    expect(screen.getByText(/Epic 7/)).toBeInTheDocument()
+    expect(screen.queryByText(/Epic 6/)).not.toBeInTheDocument()
   })
 
   it('heads the report with what was understood and carried over', () => {

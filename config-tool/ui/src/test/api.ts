@@ -17,6 +17,7 @@ import type { ProgressEvent } from '../api/client'
 import type { AdvancedResult } from '../api/advanced'
 import type { ExpertSave, ExpertText, ValidateResult } from '../api/expert'
 import type { OverrideList } from '../api/overrides'
+import type { ValidationResult } from '../api/validate'
 import { PageStatus, type FeatureQuestions, type Page, type PagesResult, type QuestionList } from '../api/configuration'
 import { currentPage, needsConfiguration } from '../state/configuration'
 import { StageId } from '../state/stageIds'
@@ -535,6 +536,19 @@ export interface FoundationFakes {
   saveExpert?: (body: ExpertSaveBody) => FoundationAnswer<ExpertSave> | Refused
   /** POST /api/validate with the posted text and its query. */
   validate?: (text: string, params: URLSearchParams) => FoundationAnswer<ValidateResult>
+  /** POST /api/validate/layers; a promise holds the answer back. */
+  validateLayers?: (body: RenderBody) => FoundationAnswer<ValidationResult> | Promise<FoundationAnswer<ValidationResult>>
+}
+
+/** A gate run where every layer ran and nothing was found. */
+export const VALIDATION_PASSED: ValidationResult = {
+  findings: [],
+  blocking: false,
+  layers: [
+    { layer: 'schema', ran: true },
+    { layer: 'rules', ran: true },
+    { layer: 'render', ran: true },
+  ],
 }
 
 /** The body of PUT /api/expert. */
@@ -670,6 +684,7 @@ export function derivedOf(prev: Profile | undefined, next: Profile): AnswerDiff 
 export const DOMAIN_WARNING: Finding = {
   rule: 'domain-warning',
   severity: 'warning',
+  layer: 'rules',
   stage: 'foundations',
   field: 'answers.domain.base',
   message: 'A domain other participants may not resolve.',
@@ -720,6 +735,7 @@ function foundationDefaults(): Required<FoundationFakes> {
     expert: () => EMPTY_EXPERT,
     saveExpert: () => ({ ...EMPTY_EXPERT, hand: [], removed: [], rerendered: [] }),
     validate: () => ({ schemaVersion: '10.24.6', errors: [] }),
+    validateLayers: () => VALIDATION_PASSED,
     render: (body) => {
       const leaves = renderLeaves(body.profile)
       const groups = diffLeaves(last, leaves)
@@ -1374,6 +1390,9 @@ export function mockApi(
     if (url.pathname === '/api/expert' && init?.method === 'PUT') {
       const answer = foundationFakes.saveExpert(JSON.parse(String(init.body)) as ExpertSaveBody)
       return typeof answer === 'object' && 'status' in answer ? json(answer.body, answer.status) : foundationAnswer(answer)
+    }
+    if (url.pathname === '/api/validate/layers' && init?.method === 'POST') {
+      return foundationAnswer(await foundationFakes.validateLayers(JSON.parse(String(init.body)) as RenderBody))
     }
     if (url.pathname === '/api/validate' && init?.method === 'POST') {
       return foundationAnswer(foundationFakes.validate(String(init.body), url.searchParams))

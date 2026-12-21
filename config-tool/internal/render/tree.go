@@ -80,6 +80,22 @@ func (t Tree) Nested() map[string]any {
 	return root
 }
 
+// Owner is the one answer that alone wrote every leaf at or below path. ok is false when no leaf lies there, or when
+// one is pinned, kept from a base or loaded element, a const or written from several answers, or two answers differ.
+func (t Tree) Owner(path roundtrip.Path) (answer string, ok bool) {
+	for _, l := range t.Leaves {
+		if len(l.Path) < len(path) || comparePaths(l.Path[:len(path)], path) != 0 {
+			continue
+		}
+		pv := l.Provenance
+		if pv.Pinned || pv.Origin != "" || len(pv.Answers) != 1 || (ok && pv.Answers[0] != answer) {
+			return "", false
+		}
+		answer, ok = pv.Answers[0], true
+	}
+	return answer, ok
+}
+
 // insert sets p below node to v, creating the maps and slices on the way.
 func insert(node any, p roundtrip.Path, v any) any {
 	if len(p) == 0 {

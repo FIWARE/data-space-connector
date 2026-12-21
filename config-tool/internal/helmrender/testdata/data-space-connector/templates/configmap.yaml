@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-basic
+data:
+  replicas: {{ .Values.replicas | quote }}
+{{- if .Values.fail }}
+  {{- fail "fail is set" }}
+{{- end }}

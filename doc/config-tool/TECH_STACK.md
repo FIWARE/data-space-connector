@@ -32,7 +32,7 @@ architecture and the libraries.
 | 9 | Maintained alongside a chart that releases often | The question model is data, shipped with the chart; the binary is thin |
 
 Requirements 3 and 4 do most of the deciding: **Helm is a Go library**
-(`helm.sh/helm/v3/pkg/action`, `…/chartutil`, `…/engine`) and has no equivalent anywhere else.
+(`helm.sh/helm/v4/pkg/action`, `…/chart/loader`, `…/engine`) and has no equivalent anywhere else.
 Any other language reaches Helm through the `helm` binary — which means parsing its output,
 depending on the user having the right version, and losing the structured errors that make
 good validation messages.
@@ -106,7 +106,8 @@ Why this and not something else:
 │    POST /api/render         profile → values tree (+ diff)                       │
 │    GET  /api/foundations    stage 3 answers and the keys they fan out to         │
 │    GET  /api/infrastructure stage 4 dependencies, modes and their questions      │
-│    POST /api/validate       L1 schema · L2 rules · L3 helm template              │
+│    POST /api/validate       one uploaded file against the chart schema (L1)      │
+│    POST /api/validate/layers L1 schema · L2 rules · L3 helm template (gate)      │
 │    POST /api/load           values.yaml → profile + overrides + conflicts        │
 │    GET  /api/cluster/scan   detection for stage 4, incl. sealed-secrets and ESO
 │    POST /api/prerequisites  stage 4: missing operators and their install command │
@@ -137,7 +138,7 @@ keeps `dsc-config generate` honest and makes the core testable without a browser
 
 | Concern | Choice | Note |
 |---|---|---|
-| Helm | `helm.sh/helm/v3/pkg/{action,chart,chartutil,engine,downloader}` | Render, schema validation, dependency update, install/upgrade |
+| Helm | `helm.sh/helm/v4/pkg/{action,chart,chart/loader,engine,downloader}` (v4, [ADR 0049](../adr/0049-config-tool-layered-validation.md#3-helm-sdk-v4)) | Render (client-only: `DryRunStrategy = action.DryRunClient`), schema validation, dependency update, install/upgrade |
 | Kubernetes | `k8s.io/client-go`, `k8s.io/apimachinery` | Discovery for detection; apply for install |
 | YAML round-trip | `gopkg.in/yaml.v3` node API | The parse index only: edits are byte patches over the source, never a re-encode ([ADR 0023](../adr/0023-config-tool-roundtrip-byte-patches.md)); `sigs.k8s.io/yaml` for the schema path, since Helm uses it |
 | Versions | `github.com/Masterminds/semver/v3` | Orders the model bundles; the library Helm compares chart versions with |

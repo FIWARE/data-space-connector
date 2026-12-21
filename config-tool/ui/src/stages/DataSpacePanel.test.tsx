@@ -45,6 +45,7 @@ const EMPTY_MESSAGE = 'This data space does not publish a TIR address, credentia
 const TIR_REQUIRED: Finding = {
   rule: 'tir-address-for-verification',
   severity: 'error',
+  layer: 'rules',
   stage: 'foundations',
   field: `answers.${TIR_ADDRESS_ID}`,
   message: 'The verifier cannot check issuers without the data space’s Trust Anchor.',

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/cluster"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/helmrender"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/recent"
@@ -55,8 +56,10 @@ type Server struct {
 	outbound http.RoundTripper
 	// clusterClients reaches the cluster of a scan, read-only; tests swap it for the client-go fakes.
 	clusterClients clusterClientsFunc
-	progress       *Progress
-	http           *http.Server
+	// chartDir is the chart directory L3 renders for a chart name; "" skips L3. Tests swap it.
+	chartDir func(chart string) string
+	progress *Progress
+	http     *http.Server
 	// shutdown is cancelled when the server shuts down, which ends open WebSockets.
 	shutdown context.Context
 	cancel   context.CancelFunc
@@ -90,7 +93,7 @@ type Server struct {
 }
 
 // New listens on 127.0.0.1 with a random port and serves ui (the root of the built SPA).
-func New(ui fs.FS) (*Server, error) {
+func New(ui fs.FS, opts ...Option) (*Server, error) {
 	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", listenAddr, err)
@@ -114,6 +117,7 @@ func New(ui fs.FS) (*Server, error) {
 		trial:          trialdata.FS,
 		outbound:       newOutbound(),
 		clusterClients: cluster.Connect,
+		chartDir:       helmrender.Finder(""),
 		progress:       NewProgress(),
 		now:            time.Now,
 		sessions:       map[string]struct{}{},
@@ -121,6 +125,9 @@ func New(ui fs.FS) (*Server, error) {
 	}
 	if dir, err := recent.DefaultDir(); err == nil {
 		s.recent = &recent.Store{Dir: dir}
+	}
+	for _, o := range opts {
+		o(s)
 	}
 	s.shutdown, s.cancel = context.WithCancel(context.Background())
 	s.http = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: readHeaderTimeout}

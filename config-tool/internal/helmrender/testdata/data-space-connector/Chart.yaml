@@ -1,0 +1,3 @@
+apiVersion: v2
+name: data-space-connector
+version: 1.0.0

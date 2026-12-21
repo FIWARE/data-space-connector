@@ -9,10 +9,14 @@
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
-- name: severity unknown
-  err: 'severity "info" is unknown'
+- name: severity info is the gate's
+  err: 'severity "info" is not error or warning'
   rules:
     - {id: r, severity: info, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+- name: severity unknown
+  err: 'severity "fatal" is not error or warning'
+  rules:
+    - {id: r, severity: fatal, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
 - name: stage unknown
   err: 'stage "nowhere" is unknown'
   rules:
@@ -73,10 +77,10 @@
   err: "field equal not found"
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.did.method, equal: "did:key"}], message: M, doc: doc/a.md}
-- name: field is a feature
-  err: 'field: "features.access.verification" is neither'
+- name: field feature not in the catalogue
+  err: 'field: "features.access.typo" names no feature of the catalogue'
   rules:
-    - {id: r, severity: warning, stage: features, field: features.access.verification, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
+    - {id: r, severity: warning, stage: features, field: features.access.typo, when: [{field: answers.did.method, equals: "did:key"}], message: M, doc: doc/a.md}
 - name: when feature not in the catalogue
   err: 'when[0]: "features.access.typo" names no feature of the catalogue'
   rules:
@@ -125,3 +129,51 @@
   err: "answers.nope"
   rules:
     - {id: r, severity: warning, stage: foundations, field: answers.did.method, when: [{field: answers.nope, equals: x}], memoryLimit: {components: [keycloak]}, message: M, doc: doc/a.md}
+- name: valuePrefix outside review
+  err: "valuePrefix: stage foundations is not review"
+  rules:
+    - {id: r, severity: error, stage: foundations, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+- name: valuePrefix with a field
+  err: "valuePrefix combines with when only and takes no field"
+  rules:
+    - {id: r, severity: error, stage: review, field: answers.did.method, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+- name: valuePrefix without prefix
+  err: "valuePrefix: prefix is missing"
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+- name: valuePrefix prefix outside the chart
+  err: 'valuePrefix: prefix: "nope.name": root is not in topLevelKeys'
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/{{ .nope.name }}/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+- name: valuePrefix without paths
+  err: "valuePrefix: paths is empty"
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/"}, message: M, doc: doc/a.md}
+- name: valuePrefix path outside the chart
+  err: 'valuePrefix: paths[0]: path: "nope.p": root is not in topLevelKeys'
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: nope.p}]}, message: M, doc: doc/a.md}
+- name: valuePrefix per-path when outside the chart
+  err: 'valuePrefix: paths[0]: when: path: "nope.on": root is not in topLevelKeys'
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: nope.on, equals: "true"}}]}, message: M, doc: doc/a.md}
+- name: valuePrefix per-path when with equals and notEquals
+  err: "valuePrefix: paths[0]: when: keycloak.on has not exactly one of equals and notEquals"
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on, equals: "true", notEquals: "false"}}]}, message: M, doc: doc/a.md}
+- name: valuePrefix per-path when with neither
+  err: "valuePrefix: paths[0]: when: keycloak.on has not exactly one of equals and notEquals"
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on}}]}, message: M, doc: doc/a.md}
+- name: valuePrefix per-path when with an unknown key
+  err: "field equal not found"
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p, when: {path: keycloak.on, equal: "true"}}]}, message: M, doc: doc/a.md}
+- name: valuePrefix bad rule-level when
+  err: 'when[0]: "features.access.typo" names no feature of the catalogue'
+  rules:
+    - {id: r, severity: error, stage: review, when: [{field: features.access.typo, equals: "on"}], valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: M, doc: doc/a.md}
+- name: valuePrefix message key unknown
+  err: "nope"
+  rules:
+    - {id: r, severity: error, stage: review, valuePrefix: {prefix: "/a/", paths: [{path: keycloak.p}]}, message: "{{ .nope }}", doc: doc/a.md}

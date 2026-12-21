@@ -17,6 +17,7 @@ import (
 type Finding struct {
 	Rule     string         `json:"rule"`
 	Severity model.Severity `json:"severity"`
+	Layer    model.Layer    `json:"layer"`
 	Stage    model.Stage    `json:"stage"`
 	Field    string         `json:"field"`
 	Message  string         `json:"message"`
@@ -25,6 +26,8 @@ type Finding struct {
 	Related string `json:"related,omitempty"`
 	// Line is the composed file's line of a schema finding (overrides.Findings); 0 when it has none.
 	Line int `json:"line,omitempty"`
+	// Template is the chart template a render finding points at; empty for the other layers.
+	Template string `json:"template,omitempty"`
 }
 
 const (
@@ -38,7 +41,7 @@ const (
 	idSeparator = "."
 )
 
-// Evaluate returns the findings of b's rules over p, sorted by severity, stage and rule id; a rule's own
+// Evaluate returns the findings of b's rules over p, layer rules, sorted as Sort does; a rule's own
 // findings keep foundation order. Rules read resolved answers, so a derived default counts, and read features only
 // through a when on features.<id>, in componentUnset, which skips the rows Stage 4 hides, and in needs and
 // featureConsistency (ADR 0043). The precondition kinds
@@ -61,6 +64,8 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 	for _, r := range b.CheckRules() {
 		var fs []Finding
 		switch {
+		// Values evaluates it over the composed values, which Evaluate does not have.
+		case r.ValuePrefix != nil:
 		case r.Distinct != nil:
 			if allHold(b, cat, r.When, p, answers) {
 				fs, err = distinct(b, r, p, answers, dropped)
@@ -112,14 +117,20 @@ func Evaluate(b model.Bundle, p profile.Profile, opts render.Options, env owners
 		}
 		findings = append(findings, slices.DeleteFunc(fs, func(f Finding) bool { return dropped(answerID(b, f.Field)) })...)
 	}
+	Sort(findings)
+	return findings, nil
+}
+
+// Sort orders findings by severity, layer, stage and rule id, in place; equal ones keep their order.
+func Sort(findings []Finding) {
 	slices.SortStableFunc(findings, func(a, b Finding) int {
 		return cmp.Or(
 			cmp.Compare(a.Severity.Rank(), b.Severity.Rank()),
+			cmp.Compare(a.Layer.Rank(), b.Layer.Rank()),
 			cmp.Compare(a.Stage.Rank(), b.Stage.Rank()),
 			strings.Compare(a.Rule, b.Rule),
 		)
 	})
-	return findings, nil
 }
 
 // droppedFoundations reports per foundation id whether the rules ignore it: it configures a component a chosen mode
@@ -143,7 +154,7 @@ func Blocking(findings []Finding) bool {
 
 func finding(r model.CheckRule, field, related, message string) Finding {
 	return Finding{
-		Rule: r.ID, Severity: r.Severity, Stage: r.Stage, Field: field, Related: related, Message: message, Doc: r.Doc,
+		Rule: r.ID, Severity: r.Severity, Layer: model.LayerRules, Stage: r.Stage, Field: field, Related: related, Message: message, Doc: r.Doc,
 	}
 }
 
@@ -180,7 +191,7 @@ func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[
 			if given(p, first) && !given(p, second) {
 				field, related = first, second
 			}
-			out = append(out, finding(r, fieldOf(field), fieldOf(related), msg))
+			out = append(out, finding(r, FieldOf(field), FieldOf(related), msg))
 		}
 	}
 	return out, nil
@@ -207,7 +218,7 @@ func componentUnset(b, cat model.Bundle, r model.CheckRule, p profile.Profile, a
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, finding(r, fieldOf(id), "", msg))
+		out = append(out, finding(r, FieldOf(id), "", msg))
 	}
 	return out, nil
 }
@@ -283,8 +294,8 @@ func label(b model.Bundle, id string) string {
 	return id
 }
 
-// fieldOf is the open-field id of answer id: its infrastructure field for a synthetic answer, else answers.<id>.
-func fieldOf(id string) string {
+// FieldOf is the open-field id of answer id: its infrastructure field for a synthetic answer, else answers.<id>.
+func FieldOf(id string) string {
 	if field, ok := model.InfraAnswerField(id); ok {
 		return field
 	}

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Severity says whether an L2 finding blocks generate (ADR 0031).
+// Severity says whether a finding blocks generate (ADR 0031); Rank orders error, warning, info.
 type Severity string
 
 // Severities, most severe first.
@@ -18,6 +18,23 @@ const (
 	SeverityError Severity = "error"
 	// SeverityWarning is shown but never blocks.
 	SeverityWarning Severity = "warning"
+	// SeverityInfo never blocks; only the gate and L3 emit it, a bundle rule may not use it (ADR 0049).
+	SeverityInfo Severity = "info"
+)
+
+// Layer is the validation layer a finding comes from (ADR 0049); Rank orders them schema, rules, render, cluster.
+type Layer string
+
+// Layers, in the order they are reported.
+const (
+	// LayerSchema is L1: the composed values against the chart's values.schema.json.
+	LayerSchema Layer = "schema"
+	// LayerRules is L2: the bundle's check rules.
+	LayerRules Layer = "rules"
+	// LayerRender is L3: an offline helm template of the composed values.
+	LayerRender Layer = "render"
+	// LayerCluster is L4, reserved for US-6.4.
+	LayerCluster Layer = "cluster"
 )
 
 // Field ids a check rule may address; they are the open-field ids the UI links to.
@@ -29,7 +46,8 @@ const (
 	FieldTargetReleaseName = "target.releaseName"
 	// AnswerFieldPrefix starts the field id of a foundation answer: answers.<foundation id>.
 	AnswerFieldPrefix = "answers."
-	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; only a when addresses it.
+	// FeatureFieldPrefix starts the field id of a catalogue feature, features.<feature id>; a when, or a when rule's
+	// field, addresses it.
 	FeatureFieldPrefix = "features."
 	// InfrastructureFieldPrefix starts the field id of a Stage 4 answer: infrastructure.<dependency> is its mode,
 	// infrastructure.<dependency>.<question> a question (ADR 0036).
@@ -151,7 +169,10 @@ var (
 )
 
 var (
-	knownSeverities = []Severity{SeverityError, SeverityWarning}
+	// severityOrder ranks every severity; ruleSeverities are the ones a bundle rule may declare.
+	severityOrder  = []Severity{SeverityError, SeverityWarning, SeverityInfo}
+	ruleSeverities = []Severity{SeverityError, SeverityWarning}
+	knownLayers    = []Layer{LayerSchema, LayerRules, LayerRender, LayerCluster}
 	// targetFields are the Target fields a check rule may address, with the values each takes. They mirror
 	// profile.Target and profile.Environments, which import this package; internal/check's test keeps them equal.
 	targetFields = map[string]struct {
@@ -166,7 +187,12 @@ var (
 
 // Rank orders severities most severe first.
 func (s Severity) Rank() int {
-	return slices.Index(knownSeverities, s)
+	return slices.Index(severityOrder, s)
+}
+
+// Rank orders layers schema, rules, render, cluster.
+func (l Layer) Rank() int {
+	return slices.Index(knownLayers, l)
 }
 
 // Rank orders stages in wizard order.
@@ -208,8 +234,10 @@ type CheckRule struct {
 	CredentialType *RuleCredentialType `yaml:"credentialType"`
 	// ServiceReference finds an openid-connect route of the output whose verifier service is not registered.
 	ServiceReference *RuleServiceReference `yaml:"serviceReference"`
+	// ValuePrefix finds composed values paths outside a prefix; When is its precondition (ADR 0049).
+	ValuePrefix *RuleValuePrefix `yaml:"valuePrefix"`
 	// Message is fixed text, except for a distinct, memoryLimit, caCoverage, noProxyCoverage, componentUnset,
-	// inClusterReference or standalone rule, where it is a template over the keys its kind documents.
+	// inClusterReference, valuePrefix or standalone rule, where it is a template over the keys its kind documents.
 	Message string `yaml:"message"`
 	// Doc is a repo-relative documentation path, optionally with an anchor.
 	Doc string `yaml:"doc"`
@@ -299,7 +327,7 @@ func (b Bundle) DistinctIDs(r CheckRule) []string {
 // RenderMessage returns r's message, with data filled in for a rule whose kind makes it a template.
 func (r CheckRule) RenderMessage(data map[string]string) (string, error) {
 	if r.Distinct == nil && r.MemoryLimit == nil && r.CACoverage == nil && r.NoProxyCoverage == nil && r.ComponentUnset == nil &&
-		r.InClusterReference == nil && r.standaloneKind() == "" {
+		r.InClusterReference == nil && r.ValuePrefix == nil && r.standaloneKind() == "" {
 		return r.Message, nil
 	}
 	return RenderTemplate(r.ID, r.Message, data)
@@ -404,8 +432,8 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	switch {
 	case r.ID == "":
 		return errors.New("id is missing")
-	case !slices.Contains(knownSeverities, r.Severity):
-		return fmt.Errorf("severity %q is unknown", r.Severity)
+	case !slices.Contains(ruleSeverities, r.Severity):
+		return fmt.Errorf("severity %q is not error or warning", r.Severity)
 	case !slices.Contains(knownStages, r.Stage):
 		return fmt.Errorf("stage %q is unknown", r.Stage)
 	case r.Message == "":
@@ -413,6 +441,15 @@ func checkCheckRule(r CheckRule, c ruleContext) error {
 	}
 	// A precondition kind's when is its precondition, not a kind of its own.
 	pre := r.preconditionKind()
+	if r.ValuePrefix != nil {
+		if pre != "" || r.standaloneKind() != "" || r.Distinct != nil || r.DIDWebHost != nil || r.Field != "" {
+			return errors.New("valuePrefix combines with when only and takes no field; the finding names its path")
+		}
+		if err := checkValuePrefix(r, c); err != nil {
+			return err
+		}
+		return checkDoc(r.Doc)
+	}
 	if own := r.standaloneKind(); own != "" {
 		return checkStandaloneRule(r, own, pre, c.fs)
 	}
@@ -587,7 +624,7 @@ func kindIf(has bool, kind string) string {
 }
 
 func checkWhenRule(r CheckRule, fs []CompiledFoundation, features []Feature) error {
-	stage, _, err := addressable(r.Field, fs)
+	stage, err := ruleFieldStage(r.Field, fs, features)
 	if err != nil {
 		return fmt.Errorf("field: %w", err)
 	}
@@ -601,6 +638,20 @@ func checkWhenRule(r CheckRule, fs []CompiledFoundation, features []Feature) err
 		}
 	}
 	return nil
+}
+
+// ruleFieldStage is the stage showing a when rule's field: a catalogue feature's is Stage 5, any other field's the
+// one addressable returns.
+func ruleFieldStage(field string, fs []CompiledFoundation, features []Feature) (Stage, error) {
+	id, ok := strings.CutPrefix(field, FeatureFieldPrefix)
+	if !ok {
+		stage, _, err := addressable(field, fs)
+		return stage, err
+	}
+	if !slices.ContainsFunc(features, func(f Feature) bool { return f.ID == id }) {
+		return "", fmt.Errorf("%q names no feature of the catalogue", field)
+	}
+	return StageFeatures, nil
 }
 
 // checkDistinct refuses a prefix that is not a dotted segment or matches fewer than two foundations, matched

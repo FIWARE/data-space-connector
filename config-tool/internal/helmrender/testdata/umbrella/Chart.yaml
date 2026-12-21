@@ -1,0 +1,12 @@
+apiVersion: v2
+name: umbrella
+version: 1.0.0
+dependencies:
+  - name: plain
+    version: 0.1.0
+  - name: source
+    alias: renamed
+    version: 0.1.0
+  - name: gated
+    version: 0.1.0
+    condition: gated.enabled

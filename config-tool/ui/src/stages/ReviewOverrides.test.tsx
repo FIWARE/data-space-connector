@@ -24,6 +24,7 @@ const SCHEMA_PATH = 'identityhub.port'
 const SCHEMA_ERROR: Finding = {
   rule: 'schema',
   severity: 'error',
+  layer: 'schema',
   stage: 'review',
   field: `${SCHEMA_FIELD_PREFIX}${SCHEMA_PATH}`,
   message: 'expected integer, but got string',
