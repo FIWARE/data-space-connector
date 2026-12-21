@@ -233,7 +233,7 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return
 	}
-	composed, schema, err := overrides.Check(layer, tree, chart)
+	composed, schema, err := overrides.Check(layer, tree, *b, chart)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return

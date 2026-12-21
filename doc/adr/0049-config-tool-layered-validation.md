@@ -31,6 +31,9 @@ What the tool had before this story:
 for L4, US-6.4) and `template` (the chart template of an L3 finding, empty otherwise). `line` stays: the composed
 file's line for L1, the template's line for L3. `check.Evaluate` stamps `rules` and `overrides.Findings` stamps
 `schema`. Merged findings sort by severity, layer, stage and rule id (`check.Sort`).
+An L1 error below keys that one answer alone wrote (`render.Tree.Owner`: every leaf owned, unpinned and from that
+single answer) names `answers.<id>` (or the infrastructure field) and that answer's stage; any other stays
+`overrides.<path>` on Review.
 
 ### 2. Packages
 

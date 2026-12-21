@@ -189,7 +189,7 @@ func distinct(b model.Bundle, r model.CheckRule, p profile.Profile, answers map[
 			if given(p, first) && !given(p, second) {
 				field, related = first, second
 			}
-			out = append(out, finding(r, fieldOf(field), fieldOf(related), msg))
+			out = append(out, finding(r, FieldOf(field), FieldOf(related), msg))
 		}
 	}
 	return out, nil
@@ -216,7 +216,7 @@ func componentUnset(b, cat model.Bundle, r model.CheckRule, p profile.Profile, a
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, finding(r, fieldOf(id), "", msg))
+		out = append(out, finding(r, FieldOf(id), "", msg))
 	}
 	return out, nil
 }
@@ -292,8 +292,8 @@ func label(b model.Bundle, id string) string {
 	return id
 }
 
-// fieldOf is the open-field id of answer id: its infrastructure field for a synthetic answer, else answers.<id>.
-func fieldOf(id string) string {
+// FieldOf is the open-field id of answer id: its infrastructure field for a synthetic answer, else answers.<id>.
+func FieldOf(id string) string {
 	if field, ok := model.InfraAnswerField(id); ok {
 		return field
 	}
