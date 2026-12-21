@@ -16,6 +16,8 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/gate"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/helmrender"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
@@ -39,6 +41,7 @@ const (
 	flagNoBrowser = "no-browser"
 	flagTrial     = "trial"
 	flagOutputDir = "output-dir"
+	flagChartDir  = "chart-dir"
 	// quickStartURL is the Quick Start guide that installs the trial releases.
 	quickStartURL = "https://github.com/FIWARE/data-space-connector/blob/main/doc/deployment-integration/local-deployment/LOCAL.MD"
 	warningPrefix = "warning: "
@@ -60,9 +63,14 @@ var (
 type GUIOptions struct {
 	// NoBrowser only prints the URL instead of also opening a browser.
 	NoBrowser bool
-	Stdout    io.Writer
-	Stderr    io.Writer
+	// ChartDir is --chart-dir: the chart L3 renders; empty looks for charts/<chart> above the working directory.
+	ChartDir string
+	Stdout   io.Writer
+	Stderr   io.Writer
 }
+
+// chartFinder resolves --chart-dir to the chart L3 renders for a chart name; tests swap it.
+var chartFinder = helmrender.Finder
 
 // GUIRunner starts the GUI and blocks until it is closed or ctx is cancelled.
 type GUIRunner func(ctx context.Context, opts GUIOptions) error
@@ -70,6 +78,7 @@ type GUIRunner func(ctx context.Context, opts GUIOptions) error
 // NewRootCommand builds the dsc-config command tree; runGUI runs when no subcommand is given.
 func NewRootCommand(runGUI GUIRunner) *cobra.Command {
 	var noBrowser bool
+	var chartDir string
 	root := &cobra.Command{
 		Use:   binaryName,
 		Short: "Guided configuration of the FIWARE Data Space Connector charts",
@@ -81,16 +90,18 @@ func NewRootCommand(runGUI GUIRunner) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runGUI(cmd.Context(), GUIOptions{NoBrowser: noBrowser, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()})
+			return runGUI(cmd.Context(), GUIOptions{NoBrowser: noBrowser, ChartDir: chartDir, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()})
 		},
 	}
 	root.Flags().BoolVar(&noBrowser, flagNoBrowser, false, "only print the URL of the GUI, do not open a browser")
+	root.PersistentFlags().StringVar(&chartDir, flagChartDir, "",
+		"chart directory the template render (L3) uses; default: charts/<chart> in a checkout above the working directory")
 	root.SetVersionTemplate(binaryName + " {{.Version}}\n")
-	root.AddCommand(newGenerateCommand())
+	root.AddCommand(newGenerateCommand(&chartDir))
 	return root
 }
 
-func newGenerateCommand() *cobra.Command {
+func newGenerateCommand(chartDir *string) *cobra.Command {
 	var profilePath, outputPath, outputDir string
 	var withTrial bool
 	cmd := &cobra.Command{
@@ -101,7 +112,7 @@ func newGenerateCommand() *cobra.Command {
 			if withTrial {
 				return generateTrial(cmd.OutOrStdout(), cmd.ErrOrStderr(), outputDir)
 			}
-			if err := renderProfile(cmd.ErrOrStderr(), profilePath, bundles.FS); err != nil {
+			if err := renderProfile(cmd.Context(), cmd.ErrOrStderr(), profilePath, bundles.FS, chartFinder(*chartDir)); err != nil {
 				return fmt.Errorf("generate: %w", err)
 			}
 			return fmt.Errorf("generate: %w", errGeneratePending)
@@ -178,21 +189,44 @@ func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, []mo
 	return profile.Profile{}, model.Bundle{}, nil, fmt.Errorf("%s: %w", path, &invalidProfileError{msgs})
 }
 
-// renderProfile renders the profile at path against the bundle it names, so bundle and profile
-// errors surface before anything is written. Every L2 finding goes to stderr; only an error one fails.
-func renderProfile(stderr io.Writer, path string, models fs.FS) error {
-	out, err := renderOutput(stderr, path, models)
+// renderProfile runs the gate (ADR 0049) over the profile at path, so bundle and profile errors surface before
+// anything is written. Every finding goes to stderr; an error of any layer fails, a warning never does.
+func renderProfile(ctx context.Context, stderr io.Writer, path string, models fs.FS, chartDir func(string) string) error {
+	in, err := prepare(stderr, path, models)
 	if err != nil {
 		return err
 	}
-	for _, f := range out.findings {
-		fmt.Fprintf(stderr, "%s: Stage %d %s, %s: %s (%s)\n",
-			f.Severity, f.Stage.Rank()+firstStageNumber, stageLabel(f.Stage), f.Field, f.Message, f.Doc)
+	in.ChartDir = chartDir(in.Bundle.Chart)
+	res := gate.Validate(ctx, in)
+	for _, f := range res.Findings {
+		fmt.Fprintln(stderr, findingLine(f))
 	}
-	if check.Blocking(out.findings) {
+	if res.Blocking {
 		return fmt.Errorf("%s: %w", path, errBlockingFindings)
 	}
 	return nil
+}
+
+// findingLine is a finding as generate prints it: severity, layer (with template:line for L3), stage, field, message
+// and doc; empty parts are left out.
+func findingLine(f check.Finding) string {
+	where := string(f.Layer)
+	if f.Template != "" {
+		where += " " + f.Template
+		// A YAML parse error names the template but has no line.
+		if f.Line > 0 {
+			where += fmt.Sprintf(":%d", f.Line)
+		}
+	}
+	line := fmt.Sprintf("%s [%s]: Stage %d %s, ", f.Severity, where, f.Stage.Rank()+firstStageNumber, stageLabel(f.Stage))
+	if f.Field != "" {
+		line += f.Field + ": "
+	}
+	line += f.Message
+	if f.Doc != "" {
+		line += " (" + f.Doc + ")"
+	}
+	return line
 }
 
 // rendering is what the CLI computes for a profile; POST /api/render computes the same for the same profile and file.
@@ -207,60 +241,70 @@ type rendering struct {
 	catalogue model.Bundle
 }
 
-// renderOutput renders the profile at path over its source file, whose evidence the profile carries (ADR 0046).
-func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error) {
+// prepare loads the profile at path, settles it and renders it over its source file's overrides layer (ADR 0046):
+// the gate's input without a chart directory or a scan, which the CLI never has.
+func prepare(stderr io.Writer, path string, models fs.FS) (gate.Input, error) {
 	p, b, shipped, err := loadProfile(path, models)
 	if err != nil {
-		return rendering{}, err
+		return gate.Input{}, err
 	}
 	cat, err := p.FeatureCatalogue(shipped)
 	if err != nil {
-		return rendering{}, fmt.Errorf("%s: %w", path, err)
+		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
 	}
 	res := loadSource(stderr, path, p, b)
 	opts := render.Options{Overrides: res, Catalogue: cat}
 	p = ownership.Settle(b, p, res)
 	tree, err := render.Render(b, p, opts)
 	if err != nil {
-		return rendering{}, fmt.Errorf("%s: %w", path, err)
+		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
+	}
+	layer := overrides.Empty(b.Guard())
+	if res != nil {
+		if layer, err = overrides.FromLoad(res, b.Guard()); err != nil {
+			return gate.Input{}, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	chart, err := model.ChartCopy(models, b.Version)
+	if err != nil {
+		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return gate.Input{Bundle: b, Profile: p, Options: opts, Tree: tree, Layer: layer, Chart: chart}, nil
+}
+
+// renderOutput is L1 and L2 of the profile at path, as POST /api/render reports them.
+func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error) {
+	in, err := prepare(stderr, path, models)
+	if err != nil {
+		return rendering{}, err
 	}
 	// The CLI never scans, so only the declared shared cluster refuses, and only as a warning.
-	findings, err := check.Evaluate(b, p, opts, ownership.Env{})
+	findings, err := check.Evaluate(in.Bundle, in.Profile, in.Options, in.Env)
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	values, composed, err := compose(models, b, cat, p, res, tree)
+	values, composed, err := compose(in)
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
 	findings = append(findings, composed...)
 	check.Sort(findings)
-	return rendering{tree: tree, values: values, findings: findings, profile: p, bundle: b, catalogue: cat}, nil
+	return rendering{tree: in.Tree, values: values, findings: findings, profile: in.Profile, bundle: in.Bundle,
+		catalogue: in.Options.Catalogue}, nil
 }
 
-// compose composes tree over the overrides layer of res (empty without one) and validates the result against
-// b's embedded chart copy and the rules over composed values, as POST /api/render does (ADR 0047, Decision 7).
-func compose(models fs.FS, b, cat model.Bundle, p profile.Profile, res *load.Result, tree render.Tree) ([]byte, []check.Finding, error) {
-	layer := overrides.Empty(b.Guard())
-	if res != nil {
-		var err error
-		if layer, err = overrides.FromLoad(res, b.Guard()); err != nil {
-			return nil, nil, err
-		}
-	}
-	chart, err := model.ChartCopy(models, b.Version)
+// compose composes in's tree over its overrides layer and validates the result against the embedded chart copy and
+// the rules over composed values, as POST /api/render does (ADR 0047, Decision 7).
+func compose(in gate.Input) ([]byte, []check.Finding, error) {
+	composed, findings, err := overrides.Check(in.Layer, in.Tree, in.Bundle, in.Chart)
 	if err != nil {
 		return nil, nil, err
 	}
-	composed, findings, err := overrides.Check(layer, tree, b, chart)
+	values, err := validate.Coalesced(in.Chart, composed.Bytes, in.Layer.Root())
 	if err != nil {
 		return nil, nil, err
 	}
-	values, err := validate.Coalesced(chart, composed.Bytes, layer.Root())
-	if err != nil {
-		return nil, nil, err
-	}
-	valueFindings, err := check.Values(b, cat, p, values)
+	valueFindings, err := check.Values(in.Bundle, in.Options.Catalogue, in.Profile, values)
 	if err != nil {
 		return nil, nil, err
 	}

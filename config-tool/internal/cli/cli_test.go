@@ -16,6 +16,8 @@ import (
 	"testing/fstest"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/trial"
@@ -191,8 +193,26 @@ func TestGenerateRequiresProfile(t *testing.T) {
 	}
 }
 
-// executeSplit runs the command tree like execute but keeps stdout and stderr apart.
+// executeSplit runs args like executeRaw, without the info line of the L3 a test without --chart-dir skips.
 func executeSplit(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	stdout, stderr, err = executeRaw(t, args...)
+	return stdout, dropSkipped(stderr), err
+}
+
+// dropSkipped is stderr without the render-skipped info line.
+func dropSkipped(stderr string) string {
+	var kept []string
+	for _, line := range strings.SplitAfter(stderr, "\n") {
+		if !strings.HasPrefix(line, renderSkippedPrefix) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "")
+}
+
+// executeRaw runs the command tree like execute but keeps stdout and stderr apart.
+func executeRaw(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	root := NewRootCommand(fakeGUI)
 	var out, errOut bytes.Buffer
@@ -214,7 +234,7 @@ func TestGenerateReportsFindings(t *testing.T) {
 		{
 			name: "a warning goes to stderr and does not block",
 			path: productionDIDKey,
-			wantStderr: "warning: Stage 3 Foundations, answers.did.method: A did:key in production: other participants " +
+			wantStderr: "warning [rules]: Stage 3 Foundations, answers.did.method: A did:key in production: other participants " +
 				"cannot resolve it over the web, and its key cannot be rotated without a new identity. Production data " +
 				"spaces usually expect did:web. (doc/deployment-integration/roles/provider/README.md#did-and-key-management)\n",
 		},
@@ -245,11 +265,11 @@ rules:
 	models := fstest.MapFS{"1.0.0/bundle.yaml": {Data: []byte(bundle)}}
 	path := writeProfile(t, strings.ReplaceAll(validProfile, "10.16.0", "1.0.0"))
 	var stderr bytes.Buffer
-	err := renderProfile(&stderr, path, models)
+	err := renderProfile(context.Background(), &stderr, path, models, noChart)
 	if !errors.Is(err, errBlockingFindings) {
 		t.Fatalf("error = %v, want %v", err, errBlockingFindings)
 	}
-	if want := "error: Stage 1 Target, target.environment: Not here. (doc/e.md)\n"; stderr.String() != want {
+	if want := "error [rules]: Stage 1 Target, target.environment: Not here. (doc/e.md)\n"; dropSkipped(stderr.String()) != want {
 		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 }
@@ -267,7 +287,7 @@ func TestGenerateTIRAddressForVerification(t *testing.T) {
 	}{
 		{name: "seeded answer", path: "testdata/tir-address-seeded.dscprofile.yaml", wantErr: errGeneratePending},
 		{name: "answer missing", path: "testdata/tir-address-missing.dscprofile.yaml", wantErr: errBlockingFindings,
-			wantStderr: "error: Stage 3 Foundations, " + tirField + ": The verifier cannot check issuers"},
+			wantStderr: "error [rules]: Stage 3 Foundations, " + tirField + ": The verifier cannot check issuers"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -284,7 +304,7 @@ func TestGenerateTIRAddressForVerification(t *testing.T) {
 
 // TestGenerateJavaMemoryLimit pins that the java-memory-limit warning reaches stderr and does not block generate.
 func TestGenerateJavaMemoryLimit(t *testing.T) {
-	const want = "warning: Stage 3 Foundations, answers.resources.profile: Without a memory limit, the JVM sizes its heap " +
+	const want = "warning [rules]: Stage 3 Foundations, answers.resources.profile: Without a memory limit, the JVM sizes its heap " +
 		"from the node: Scorpio, TMForum API, Trusted Issuers List, contract-management."
 	_, stderr, err := executeSplit(t, "generate", "-p", "testdata/java-memory-limit.dscprofile.yaml")
 	if !errors.Is(err, errGeneratePending) {
@@ -332,7 +352,7 @@ func TestGenerateFeatureSwitches(t *testing.T) {
 
 // TestGenerateHostCollision pins that host-collision blocks generate whatever the profile's role and features.
 func TestGenerateHostCollision(t *testing.T) {
-	const want = "error: Stage 3 Foundations, answers.host.marketplace: Keycloak host and Marketplace host both resolve to keycloak.example.org."
+	const want = "error [rules]: Stage 3 Foundations, answers.host.marketplace: Keycloak host and Marketplace host both resolve to keycloak.example.org."
 	tests := []struct {
 		name string
 		path string
@@ -687,10 +707,10 @@ func TestReplaceOutput(t *testing.T) {
 // TestGenerateCertManagerModes pins that generate validates and checks a profile's Stage 4 cert-manager choice.
 func TestGenerateCertManagerModes(t *testing.T) {
 	const (
-		acmeEmailRule    = "error: Stage 4 Infrastructure, infrastructure.certManager.acmeEmail:"
-		ingressClassRule = "error: Stage 4 Infrastructure, infrastructure.certManager.ingressClass:"
+		acmeEmailRule    = "error [rules]: Stage 4 Infrastructure, infrastructure.certManager.acmeEmail:"
+		ingressClassRule = "error [rules]: Stage 4 Infrastructure, infrastructure.certManager.ingressClass:"
 		// selfsignedRule warns because validProfile targets production and the type defaults to selfsigned.
-		selfsignedRule = "warning: Stage 4 Infrastructure, infrastructure.certManager.type:"
+		selfsignedRule = "warning [rules]: Stage 4 Infrastructure, infrastructure.certManager.type:"
 	)
 	tests := []struct {
 		name string
@@ -735,7 +755,7 @@ func TestGenerateCertManagerModes(t *testing.T) {
 // refuses, so a bundled operator, stored, defaulted by the chart or loaded, only ever warns.
 func TestGenerateClusterWideOwner(t *testing.T) {
 	const (
-		unverified = "warning: Stage 4 Infrastructure, infrastructure.%s: "
+		unverified = "warning [rules]: Stage 4 Infrastructure, infrastructure.%s: "
 		// operatorsFile is the k3s release that owns the operators; its unset choices are loaded bundled ones.
 		operatorsFile = "../../../k3s/operators.yaml"
 		shared        = "  sharedCluster: true\n"
@@ -852,6 +872,83 @@ func TestGenerateBlocksOnSchemaError(t *testing.T) {
 			}
 			if !strings.Contains(stderr, tc.want) {
 				t.Errorf("stderr = %q, want an error at %s", stderr, tc.want)
+			}
+		})
+	}
+}
+
+// TestGenerateLayers pins that generate runs the gate (ADR 0049): an error of any layer blocks, a warning does not,
+// and each line names its layer, an L3 one also its template and line.
+func TestGenerateLayers(t *testing.T) {
+	const (
+		schemaValues = "identityhub:\n  autoscaling:\n    maxReplicas: many\n"
+		// failValues makes the fixture chart's template fail; the DSC schema refuses the key too.
+		failValues = "fail: \"yes\"\n"
+	)
+	fixtureChart := filepath.Join("..", "helmrender", "testdata", "data-space-connector")
+	tests := []struct {
+		name, values, chartDir string
+		wantErr                error
+		want                   []string
+	}{
+		{name: "no chart skips L3 with an info line", wantErr: errGeneratePending, want: []string{renderSkippedPrefix}},
+		{name: "a schema error blocks", values: schemaValues, wantErr: errBlockingFindings,
+			want: []string{"error [schema]: Stage 7 Review, overrides.identityhub.autoscaling.maxReplicas: "}},
+		{name: "a template failure blocks with template and line", values: failValues, chartDir: fixtureChart,
+			wantErr: errBlockingFindings,
+			want:    []string{"error [render data-space-connector/templates/configmap.yaml:8]: Stage 7 Review, ", "error [schema]: "}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := validProfile
+			if tc.values != "" {
+				sum := sha256.Sum256([]byte(tc.values))
+				profile = strings.TrimRight(validProfile, "\n") +
+					"\nsource: {file: values.yaml, root: \"\", sha256: " + hex.EncodeToString(sum[:]) + "}\n"
+			}
+			path := writeProfile(t, profile)
+			if tc.values != "" {
+				if err := os.WriteFile(filepath.Join(filepath.Dir(path), "values.yaml"), []byte(tc.values), roundtrip.ValuesFileMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"generate", "-p", path}
+			if tc.chartDir != "" {
+				args = append(args, "--"+flagChartDir, tc.chartDir)
+			}
+			_, stderr, err := executeRaw(t, args...)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v; stderr %q", err, tc.wantErr, stderr)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(stderr, w) {
+					t.Errorf("stderr = %q, want %q", stderr, w)
+				}
+			}
+		})
+	}
+}
+
+// TestFindingLineLocation pins the layer and location prefix of a printed finding; a template without a line (a YAML
+// parse error) prints no ":0".
+func TestFindingLineLocation(t *testing.T) {
+	const template = "c/templates/a.yaml"
+	tests := []struct {
+		name string
+		f    check.Finding
+		want string
+	}{
+		{name: "no template", f: check.Finding{Layer: model.LayerSchema}, want: "[schema]: "},
+		{name: "template and line", f: check.Finding{Layer: model.LayerRender, Template: template, Line: 8},
+			want: "[render " + template + ":8]: "},
+		{name: "template without a line", f: check.Finding{Layer: model.LayerRender, Template: template},
+			want: "[render " + template + "]: "},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.f.Severity, tc.f.Stage = model.SeverityError, model.StageReview
+			if got := findingLine(tc.f); !strings.HasPrefix(got, string(model.SeverityError)+" "+tc.want) {
+				t.Errorf("findingLine = %q, want prefix %q", got, tc.want)
 			}
 		})
 	}

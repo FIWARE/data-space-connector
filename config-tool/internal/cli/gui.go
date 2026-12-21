@@ -20,7 +20,7 @@ var (
 // URL goes to stdout as the fallback for a failed or consumed launch; a browser or window only
 // ever gets a launch code.
 func runGUI(ctx context.Context, opts GUIOptions) error {
-	srv, err := server.New(ui.Dist())
+	srv, err := server.New(ui.Dist(), server.WithChartDir(opts.ChartDir))
 	if err != nil {
 		return err
 	}

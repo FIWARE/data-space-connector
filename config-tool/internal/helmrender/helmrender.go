@@ -54,10 +54,15 @@ var schemaPass = subchartSchemas
 // ErrNoChart means Locate found no charts/<chart>/Chart.yaml in the start directory or above it.
 var ErrNoChart = errors.New("helmrender: chart not found")
 
+// ErrWrongChart means the chart directory holds another chart than Options.Chart, e.g. a --chart-dir for the other one.
+var ErrWrongChart = errors.New("wrong chart")
+
 // Options names the chart to render and the release it renders as.
 type Options struct {
 	// ChartDir is a chart directory or packaged chart.
 	ChartDir string
+	// Chart is the chart name the values are for; ChartDir must hold it. Empty skips the check.
+	Chart string
 	// Release and Namespace come from the target; Release must be a valid release name.
 	Release   string
 	Namespace string
@@ -87,9 +92,29 @@ func Locate(start, chartName string) (string, error) {
 	}
 }
 
+// Finder is the chart directory L3 renders for a chart name: dir when set, else Locate from the working directory,
+// and "" (L3 skipped) when there is none.
+func Finder(dir string) func(chartName string) string {
+	return func(chartName string) string {
+		if dir != "" {
+			return dir
+		}
+		wd, err := os.Getwd()
+		if err != nil {
+			return ""
+		}
+		found, err := Locate(wd, chartName)
+		if err != nil {
+			return ""
+		}
+		return found
+	}
+}
+
 // Render renders values against the chart in o and returns the L3 findings, sorted as check.Sort does. Missing
 // subcharts skip the render with a warning. A template failure is a finding; the error is for a chart or values
-// that cannot be read at all, an invalid o.Release, or ctx ending (the layer did not run).
+// that cannot be read at all, a chart other than o.Chart (ErrWrongChart), an invalid o.Release, or ctx ending (the
+// layer did not run).
 func Render(ctx context.Context, o Options, values []byte) ([]check.Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -104,6 +129,9 @@ func Render(ctx context.Context, o Options, values []byte) ([]check.Finding, err
 	ch, err := loader.Load(o.ChartDir)
 	if err != nil {
 		return nil, fmt.Errorf("helmrender: load %s: %w", o.ChartDir, err)
+	}
+	if o.Chart != "" && ch.Name() != o.Chart {
+		return nil, fmt.Errorf("%w: %s holds chart %s, the profile targets %s", ErrWrongChart, o.ChartDir, ch.Name(), o.Chart)
 	}
 	findings := []check.Finding{}
 	if o.BundleVersion != "" && ch.Metadata.Version != o.BundleVersion {
