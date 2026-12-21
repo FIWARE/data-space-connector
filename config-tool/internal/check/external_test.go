@@ -114,7 +114,7 @@ func TestExternalReferences(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			findings, err := Evaluate(b, tc.p, loadedOptions(t, readCorpus(t, tc.file, tc.edits...)), ownership.Env{})
+			findings, err := evaluate(t, b, tc.p, loadedOptions(t, readCorpus(t, tc.file, tc.edits...)), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +179,7 @@ func TestExternalCoverage(t *testing.T) {
 				given[noProxyAnswer] = noCollector
 			}
 			p := externalProfile(tc.dep, tc.mode, nil, given)
-			findings, err := Evaluate(b, p, loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -240,7 +240,7 @@ func TestExternalUnset(t *testing.T) {
 			if tc.feature != "" {
 				p.Features = map[string]profile.FeatureState{tc.feature: {Enabled: true}}
 			}
-			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			findings, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -90,7 +90,7 @@ func TestDIDKeyInProduction(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Evaluate(b, profileOf(tc.env, tc.answers), render.Options{}, ownership.Env{})
+			got, err := evaluate(t, b, profileOf(tc.env, tc.answers), render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,7 +187,7 @@ func TestTIRAddressForVerification(t *testing.T) {
 					p.Answers = seeded
 				}
 			}
-			got, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			got, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -228,7 +228,7 @@ func TestEvaluateOrderAndBlocking(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Evaluate(b, tc.p, render.Options{}, ownership.Env{})
+			got, err := evaluate(t, b, tc.p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -243,12 +243,12 @@ func TestEvaluateOrderAndBlocking(t *testing.T) {
 }
 
 func TestEvaluateCopiesTheRule(t *testing.T) {
-	got, err := Evaluate(fixture(t), profileOf(profile.EnvProduction, map[string]any{didMethod: didKey}), render.Options{}, ownership.Env{})
+	got, err := evaluate(t, fixture(t), profileOf(profile.EnvProduction, map[string]any{didMethod: didKey}), render.Options{}, ownership.Env{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Finding{Rule: "d-error", Severity: model.SeverityError, Layer: model.LayerRules, Stage: model.StageTarget,
-		Field: model.FieldTargetEnvironment, Message: "D", Doc: "doc/d.md#x"}
+		Field: model.FieldTargetEnvironment, Message: "D", Consequence: "C", Doc: "doc/d.md#x"}
 	if len(got) == 0 || got[0] != want {
 		t.Errorf("first finding = %+v, want %+v", got, want)
 	}
@@ -298,7 +298,7 @@ func TestSort(t *testing.T) {
 }
 
 func TestEvaluateRefusesUnresolvedAnswers(t *testing.T) {
-	if _, err := Evaluate(fixture(t), profileOf(profile.EnvProduction, map[string]any{"undeclared": "x"}), render.Options{}, ownership.Env{}); err == nil {
+	if _, err := evaluate(t, fixture(t), profileOf(profile.EnvProduction, map[string]any{"undeclared": "x"}), render.Options{}, ownership.Env{}); err == nil {
 		t.Error("Evaluate with an undeclared answer = nil error, want one")
 	}
 }
@@ -321,12 +321,12 @@ func TestTargetFields(t *testing.T) {
 		t.Run(string(env), func(t *testing.T) {
 			src := "chart: c\nversion: 1.0.0\nrevision: 1\nrules:\n" +
 				"  - {id: r, severity: warning, stage: target, field: target.environment, when: [{field: target.environment, equals: " +
-				string(env) + "}], message: M, doc: doc/a.md}\n"
+				string(env) + "}], message: M, consequence: C, doc: doc/a.md}\n"
 			all, err := model.Versions(fstest.MapFS{"1.0.0/bundle.yaml": {Data: []byte(src)}})
 			if err != nil {
 				t.Fatalf("a rule on environment %s: %v", env, err)
 			}
-			got, err := Evaluate(all[0], profileOf(env, nil), render.Options{}, ownership.Env{})
+			got, err := evaluate(t, all[0], profileOf(env, nil), render.Options{}, ownership.Env{})
 			if err != nil || len(got) != 1 {
 				t.Errorf("Evaluate on environment %s = %+v, %v, want one finding", env, got, err)
 			}
@@ -402,7 +402,7 @@ func TestHostCollision(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profileOf(profile.EnvDevelopment, tc.answers)
 			p.Role, p.Features = tc.role, tc.features
-			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			findings, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -449,7 +449,7 @@ func TestDIDWebHost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profileOf(profile.EnvDevelopment, tc.answers)
 			p.Features = tc.features
-			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			findings, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

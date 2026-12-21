@@ -60,7 +60,7 @@ func TestMongoRules(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			findings, err := Evaluate(b, tc.p, render.Options{}, ownership.Env{})
+			findings, err := evaluate(t, b, tc.p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,7 +162,7 @@ func TestNeeds(t *testing.T) {
 	rules := []string{needsOff, needsExcluded, unsatisfied}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			findings, err := Evaluate(b, tc.p, loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, tc.p, loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

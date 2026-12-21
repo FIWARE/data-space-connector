@@ -122,12 +122,12 @@ func refusalReleases(ref ownership.Refusal) []string {
 }
 
 // collisionField is the field a collision points at: the namespace when the namespace is what is taken, else the
-// rule's own field.
-func collisionField(r model.CheckRule, kind ownership.Collision) string {
+// release name. The rule's field is a pattern over both, so it is never echoed.
+func collisionField(kind ownership.Collision) string {
 	if kind == ownership.CollisionNamespaceTaken {
 		return model.FieldTargetNamespace
 	}
-	return r.Field
+	return model.FieldTargetReleaseName
 }
 
 // releaseCollision returns one finding per scanned release that collides with the target, except the same release
@@ -145,7 +145,7 @@ func releaseCollision(b model.Bundle, r model.CheckRule, p profile.Profile, env 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, finding(r, collisionField(r, c.Kind), "", msg))
+		out = append(out, finding(r, collisionField(c.Kind), "", msg))
 	}
 	return out, nil
 }

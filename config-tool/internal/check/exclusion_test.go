@@ -50,7 +50,7 @@ func TestExclusionDropsFindings(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Evaluate(b, tc.p, render.Options{}, ownership.Env{})
+			got, err := evaluate(t, b, tc.p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +103,7 @@ func TestFeatureGateDropsFindings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := targetProfile(map[string]any{hostScorpio: sharedHost, hostMarket: sharedHost})
 			p.Role, p.Features = tc.role, tc.features
-			got, err := Evaluate(b, p, render.Options{Catalogue: b}, ownership.Env{})
+			got, err := evaluate(t, b, p, render.Options{Catalogue: b}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

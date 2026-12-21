@@ -385,6 +385,7 @@ func compileBundle(b *Bundle, bodies bool) error {
 	}
 	return checkCheckRules(b.Checks, ruleContext{
 		fs: b.foundations, deps: b.Infrastructure, features: b.Features, order: b.order, table: b.Resources, topLevelKeys: b.TopLevelKeys,
+		services: b.services,
 	})
 }
 

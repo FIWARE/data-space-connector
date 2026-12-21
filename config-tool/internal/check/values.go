@@ -11,7 +11,7 @@ import (
 
 // overridesFieldPrefix starts the field of a finding on a composed values path; overrides.FieldPrefix, which this
 // package cannot import, is the same (the test keeps them equal).
-const overridesFieldPrefix = "overrides."
+const overridesFieldPrefix = model.OverridesFieldPrefix
 
 // Values returns the findings of b's rules that read the composed values (valuePrefix), sorted as Sort does.
 // coalesced is validate.Coalesced's result, so a chart default counts. It errors when the answers do not resolve.

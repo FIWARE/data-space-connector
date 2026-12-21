@@ -4,7 +4,7 @@
 # a chart switch (ADR 0030) and the public hosts of the trust anchor.
 chart: trust-anchor
 version: 1.3.6
-revision: 11
+revision: 12
 topLevelKeys: [nameOverride, postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`
@@ -603,15 +603,19 @@ rules:
       - {field: target.environment, equals: production}
     memoryLimit: {components: [til, consentManager, consentFacade]}
     message: >-
-      Without a memory limit, the JVM sizes its heap from the node: {{ .components }}.
+      No memory limit is set for {{ .components }}. Choose a resources profile that sets one, or set it yourself.
+    consequence: >-
+      The JVM sizes its heap from the node instead of the container.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#set-memory-limits-on-the-java-components
   - id: host-collision
     severity: error
     stage: foundations
+    field: answers.host.*
     distinct: {prefix: host.}
     message: >-
-      {{ .first }} and {{ .second }} both resolve to {{ .host }}. The chart routes by host, so one of them stops
-      being reachable. Give one of them another host.
+      {{ .first }} and {{ .second }} both resolve to {{ .host }}. Give one of them another host.
+    consequence: >-
+      The chart routes by host, so one of the two stops being reachable.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster
   # The setup Job reads the consent-manager's password from the Zalando Secret, and the chart requires
   # managedPostgres for the consent-manager (charts/trust-anchor/values.yaml).
@@ -623,47 +627,57 @@ rules:
       - {field: features.consent.authority, equals: "on"}
       - {field: infrastructure.postgres, equals: external}
     message: >-
-      The consent-manager needs the PostgreSQL operator: its database and password come from the cluster the operator
-      creates. Run the operator with the trust anchor or use the one in the cluster.
+      The consent-manager needs the PostgreSQL operator. Run the operator with the trust anchor or use the one in the
+      cluster.
+    consequence: >-
+      The consent-manager has no database: its database and password come from the cluster the operator creates.
     doc: doc/deployment-integration/roles/operator/README.md#database-sql
   # As in the DSC bundle: a TIL without a host keeps the chart's in-cluster postgres, which external switches off.
   - id: postgres-host-unresolved
     severity: error
     stage: infrastructure
-    field: infrastructure.postgres
+    field: infrastructure.postgres.host.*
     when: [{field: infrastructure.postgres, equals: external}]
     componentUnset: {dependency: postgres, question: host}
     message: >-
-      {{ .component }} has no database host, so it would connect to the chart's in-cluster server, which this mode
-      does not deploy. Answer the component's {{ .field }}.
+      {{ .component }} has no database host. Answer the component's {{ .field }}.
+    consequence: >-
+      It connects to the chart's in-cluster server, which this mode does not deploy.
     doc: doc/deployment-integration/roles/operator/README.md#database-sql
   # As in the DSC bundle (ADR 0041): only a refusal the scan verifies blocks.
   - id: cluster-wide-owner
     severity: error
     stage: infrastructure
+    field: infrastructure.*
     clusterWideOwner: {}
     message: >-
-      {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }}
-      ({{ .releases }}). Choose *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode:
-      cluster in the profile. Installing a second copy with the trust anchor fails on the objects the other release
-      already owns.
+      {{ .dependency }} runs once per cluster, and the scan shows that this release does not run it: {{ .reasons }} ({{
+      .releases }}). Choose *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode: cluster
+      in the profile.
+    consequence: >-
+      Installing a second copy with the trust anchor fails on the objects the other release already owns.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: cluster-wide-owner-unverified
     severity: warning
     stage: infrastructure
+    field: infrastructure.*
     clusterWideOwnerUnverified: {}
     message: >-
-      {{ .dependency }} runs once per cluster, and the tool cannot tell whether this release installed it
-      ({{ .reasons }}). If this release installed it, keep it: nothing needs to change. Otherwise choose
-      *{{ .clusterLabel }}* on its card, or set infrastructure.{{ .dependencyId }}.mode: cluster in the profile. On the
-      release that did install it, that switch uninstalls the operator on the next upgrade.
+      {{ .dependency }} runs once per cluster, and the tool cannot tell whether this release installed it ({{ .reasons
+      }}). If this release installed it, keep it: nothing needs to change. Otherwise choose *{{ .clusterLabel }}* on its
+      card, or set infrastructure.{{ .dependencyId }}.mode: cluster in the profile.
+    consequence: >-
+      A second copy fails on the objects another release owns. On the release that did install it, the switch uninstalls
+      the operator on the next upgrade.
     doc: doc/deployment-integration/roles/PREREQUISITES.md#installing-the-operators-once
   - id: release-collision
     severity: error
     stage: target
-    field: target.releaseName
+    field: target.*
     releaseCollision: {}
     message: >-
-      The release {{ .release }} ({{ .chart }}) in namespace {{ .namespace }} collides with this one:
-      {{ .collision }}. Use the suggested free namespace and release name on Stage 1.
+      The release {{ .release }} ({{ .chart }}) in namespace {{ .namespace }} collides with this one: {{ .collision }}.
+      Use the suggested free namespace and release name on Stage 1.
+    consequence: >-
+      Helm refuses the install, or the two releases overwrite each other's objects.
     doc: config-tool/README.md#cluster-wide-ownership

@@ -66,7 +66,7 @@ func TestConsentAuthorityExternalPostgres(t *testing.T) {
 					Features:       map[string]profile.FeatureState{consentAuthority: {Enabled: on}},
 					Infrastructure: map[string]profile.InfraChoice{postgresDep: {Mode: mode}},
 				}
-				findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+				findings, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -114,7 +114,7 @@ func TestTrustAnchorPostgresHostUnresolved(t *testing.T) {
 				Features:       map[string]profile.FeatureState{taRegistry: {Enabled: tc.registry, Source: profile.SourceUser}},
 				Infrastructure: map[string]profile.InfraChoice{postgresDep: {Mode: tc.mode, Answers: tc.answers}},
 			}
-			findings, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			findings, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

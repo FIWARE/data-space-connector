@@ -95,24 +95,28 @@ rules:
     when:
       - {field: infrastructure.db, equals: external}
       - {field: infrastructure.db.layout, equals: shared}
+    field: infrastructure.db.user.*
     distinct: {prefix: infra.db.user.}
     message: "{{ .first }} and {{ .second }} share the user {{ .value }}."
+    consequence: C
     doc: doc/a.md
   - id: db-host-unresolved
     severity: error
     stage: infrastructure
-    field: infrastructure.db.server
+    field: infrastructure.db.host.*
     when: [{field: infrastructure.db, equals: external}]
     componentUnset: {dependency: db, question: host}
     message: "{{ .component }} has no host: answer {{ .field }}."
+    consequence: C
     doc: doc/a.md
   - id: db-schema-unset
     severity: error
     stage: infrastructure
-    field: infrastructure.db.layout
+    field: infrastructure.db.schema.*
     when: [{field: infrastructure.db, equals: external}]
     componentUnset: {dependency: db, question: schema}
     message: "{{ .component }} has no schema: answer {{ .field }}."
+    consequence: C
     doc: doc/a.md
   - id: postgis-for-broker
     severity: error
@@ -123,4 +127,5 @@ rules:
       - {field: infrastructure.db, equals: external}
       - {field: infrastructure.db.postgis, notEquals: "yes"}
     message: Confirm that PostGIS is installed.
+    consequence: C
     doc: doc/a.md

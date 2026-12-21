@@ -494,7 +494,9 @@ each enabled subchart's values against that subchart's own schema, which the umb
 The L2 rules live in the bundle's `rules:` list (`model/<version>/bundle.yaml`), not in a separate
 `rules.yaml`: each is a warning or an error on one open field, raised while all of its `field equals value`
 conditions hold over the resolved answers. Only errors block `generate`
-([ADR 0031](../adr/0031-config-tool-l2-rules.md)).
+([ADR 0031](../adr/0031-config-tool-l2-rules.md)). Every rule must name its `stage`, its `field` (exact, or a prefix
+pattern such as `answers.host.*` for a kind that computes the field per finding), a fixed `consequence` (what breaks)
+and a `doc`; `message` says what to change ([ADR 0050](../adr/0050-config-tool-actionable-findings.md)).
 
 The secret-specific rules are listed in full in
 [Secret handling](SECRETS.md#validation).

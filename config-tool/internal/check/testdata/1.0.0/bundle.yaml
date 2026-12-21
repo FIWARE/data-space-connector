@@ -17,10 +17,10 @@ foundations:
     label: Base domain
 rules:
   - {id: a-warning, severity: warning, stage: foundations, field: answers.did.method,
-     when: [{field: target.environment, equals: production}], message: A, doc: doc/a.md}
+     when: [{field: target.environment, equals: production}], message: A, consequence: C, doc: doc/a.md}
   - {id: b-warning, severity: warning, stage: target, field: target.environment,
-     when: [{field: target.environment, equals: production}], message: B, doc: doc/b.md}
+     when: [{field: target.environment, equals: production}], message: B, consequence: C, doc: doc/b.md}
   - {id: c-error, severity: error, stage: foundations, field: answers.did.method,
-     when: [{field: answers.did.method, equals: "did:key"}], message: C, doc: doc/c.md}
+     when: [{field: answers.did.method, equals: "did:key"}], message: C, consequence: C, doc: doc/c.md}
   - {id: d-error, severity: error, stage: target, field: target.environment,
-     when: [{field: target.environment, equals: production}, {field: answers.did.method, equals: "did:key"}], message: D, doc: doc/d.md#x}
+     when: [{field: target.environment, equals: production}, {field: answers.did.method, equals: "did:key"}], message: D, consequence: C, doc: doc/d.md#x}

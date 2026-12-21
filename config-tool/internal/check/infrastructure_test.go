@@ -35,12 +35,12 @@ infrastructure:
         label: Cluster
         questions: [{id: issuer, type: hostname, label: ClusterIssuer}]
 rules:
-  - {id: mode-set, severity: warning, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, set: true}], message: M, doc: doc/a.md}
-  - {id: mode-unset, severity: warning, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, unset: true}], message: M, doc: doc/a.md}
-  - {id: mode-cluster, severity: warning, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, equals: cluster}], message: M, doc: doc/a.md}
-  - {id: type-prod, severity: warning, stage: infrastructure, field: infrastructure.certManager.type, when: [{field: infrastructure.certManager.type, equals: prod}], message: M, doc: doc/a.md}
-  - {id: email-set, severity: warning, stage: infrastructure, field: infrastructure.certManager.acmeEmail, when: [{field: infrastructure.certManager.acmeEmail, set: true}], message: M, doc: doc/a.md}
-  - {id: email-unset, severity: error, stage: infrastructure, field: infrastructure.certManager.acmeEmail, when: [{field: infrastructure.certManager, equals: bundled}, {field: infrastructure.certManager.acmeEmail, unset: true}], message: M, doc: doc/a.md}
+  - {id: mode-set, severity: warning, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, set: true}], message: M, consequence: C, doc: doc/a.md}
+  - {id: mode-unset, severity: warning, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, unset: true}], message: M, consequence: C, doc: doc/a.md}
+  - {id: mode-cluster, severity: warning, stage: infrastructure, field: infrastructure.certManager, when: [{field: infrastructure.certManager, equals: cluster}], message: M, consequence: C, doc: doc/a.md}
+  - {id: type-prod, severity: warning, stage: infrastructure, field: infrastructure.certManager.type, when: [{field: infrastructure.certManager.type, equals: prod}], message: M, consequence: C, doc: doc/a.md}
+  - {id: email-set, severity: warning, stage: infrastructure, field: infrastructure.certManager.acmeEmail, when: [{field: infrastructure.certManager.acmeEmail, set: true}], message: M, consequence: C, doc: doc/a.md}
+  - {id: email-unset, severity: error, stage: infrastructure, field: infrastructure.certManager.acmeEmail, when: [{field: infrastructure.certManager, equals: bundled}, {field: infrastructure.certManager.acmeEmail, unset: true}], message: M, consequence: C, doc: doc/a.md}
 `
 
 const (
@@ -73,7 +73,7 @@ func TestInfrastructureFields(t *testing.T) {
 			if tc.choice != nil {
 				p.Infrastructure = map[string]profile.InfraChoice{certManager: *tc.choice}
 			}
-			got, err := Evaluate(b, p, render.Options{}, ownership.Env{})
+			got, err := evaluate(t, b, p, render.Options{}, ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}

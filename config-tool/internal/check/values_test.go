@@ -114,6 +114,7 @@ func TestKeycloakKeystorePath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			check.AssertContract(t, b, findings)
 			got := []string{}
 			for _, f := range ruleFindings(findings, keystoreRule) {
 				if f.Severity != model.SeverityError || f.Stage != model.StageReview || f.Message == "" || f.Doc == "" {
@@ -171,6 +172,7 @@ func TestFeatureAndInfrastructureWarnings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			check.AssertContract(t, b, findings)
 			got := ruleFindings(findings, tc.rule)
 			if tc.wantField == "" {
 				if len(got) != 0 {

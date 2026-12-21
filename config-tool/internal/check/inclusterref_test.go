@@ -20,11 +20,13 @@ const (
       except: ["{{ .proxy.http }}", "{{ .ca.privateSecret }}"]
       skip: [keycloak]
     message: "{{ .path }} names {{ .host }}"
+    consequence: C
 `
 	valueSetKind = `valueSet: {path: keycloak.proxy.spiProxyMappings}
     message: >-
-      The loaded file sets keycloak.proxy.spiProxyMappings, so Keycloak ignores the proxy settings and follows only
-      those mappings. Add the proxy to the mappings, or remove them.
+      The loaded file sets keycloak.proxy.spiProxyMappings. Add the proxy to the mappings, or remove them.
+    consequence: >-
+      Keycloak ignores the proxy settings and follows only those mappings.
 `
 	shippedFile = shippedVersion + "/bundle.yaml"
 	inCluster   = "provider-keycloak"
@@ -102,7 +104,7 @@ func TestInClusterReference(t *testing.T) {
 			for k, v := range tc.answers {
 				answers[k] = v
 			}
-			findings, err := Evaluate(b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
+			findings, err := evaluate(t, b, targetProfile(answers), loadedOptions(t, tc.loaded), ownership.Env{})
 			if err != nil {
 				t.Fatal(err)
 			}
