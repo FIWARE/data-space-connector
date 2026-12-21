@@ -101,7 +101,7 @@ Decisions to record:
    - `ChartVersion` = bundle version;
    - `Profile` = the profile's base name, never a path, so the output does not depend on the platform;
    - `ProfileHash` = `sha256:` + the first `profile.HashLen` (16) hex digits of the SHA-256 of `profile.Marshal` of
-     the profile with `Source` cleared, so recording the write does not change the hash.
+     the profile as rendered (§6) with `Source` cleared, so recording the write does not change the hash.
 5. **Determinism.** No timestamps. Keys follow `Merge`'s sorted order, the same order the Expert view shows.
    Choosing the chart's values.yaml order instead is recorded as a rejected alternative. Marker ids are sorted, and
    no map iteration reaches the output.
@@ -114,8 +114,12 @@ Decisions to record:
      profile untouched, so `-o out.yaml` never silently changes which file the next GUI session opens as its layer.
      The CLI prints one stderr line naming the source that stays. `source.generated` belongs to the source file
      only, so generating onto another file retires nothing there and reports `retire-kept` instead.
-   - When `source` is updated, the CLI rewrites the profile atomically and the GUI saves it through the existing
-     profile save.
+   - When `source` is updated, the profile written is **the profile as rendered**, answers seeded on open (§8)
+     included, never the file as read plus a new `source`. Otherwise the seeded answers would be lost while their
+     leaves become verified runs, so the next open would not seed them and §2 would retire them. The CLI rewrites
+     the profile atomically and the GUI saves it through the existing profile save. The header's `ProfileHash` (§4)
+     is computed from that same profile, so `profile.Hash` of the written profile file equals the header hash.
+     When the profile is not written (another output, stdout), nothing is recorded, so no seeded answer can be lost.
 7. **Unanswered questions emit no key of their own.** Precisely: a question with no given answer and no active
    default writes no key, and every emitted leaf's provenance is one of a given answer, an active derived default
    (`resources.profile` from `target.environment` (ADR 0034), `infra.*` mode and per-component defaults (ADR
@@ -138,6 +142,14 @@ Decisions to record:
      both call it, so the CLI now seeds exactly as an open does. The run check is one function,
      `render.VerifiedRuns(res, p.Source.Generated)`, which Compose's retirement (§2) uses too;
    - `POST /api/load` of a values file without a profile has no records and seeds as today.
+   - **Accepted cost: seeding is decided per run.** An editor edit to one leaf of a run makes the run unverified, so
+     every answer derived from it seeds again, including one the user cleared and saved: X and Y share a run, Y is
+     edited in an editor, X is cleared in the GUI, and the next open seeds X back. This is the same per-run
+     trade-off as §2, chosen for the same reason (per-leaf records grow the profile, and back-derivation cannot tell
+     an edited leaf from the tool's value). It is not silent: `OpenAnswers` also returns the ids it seeded from a
+     run that has a record whose hash differs (`Reseeded`). The GUI shows them as a notice on open and the CLI
+     prints one stderr line, each saying that Review's *Remove* of the leaf (or the editor) makes the clear stick.
+     A test pins this behaviour (Step 3).
 
    Rejected: recording cleared answers in the profile (a tombstone list). It is a new profile field for what the
    run records already prove, and it would have to be pruned by hand. Also rejected: never seeding from owned
@@ -195,9 +207,11 @@ source file, else none.
   seeding (ADR 0051 §8) both call it.
 - `render.OpenAnswers(b, p, res)` replaces the inline seeding in the server's open-profile handler
   (`load.SeedAnswers` minus `DerivedAnswers`). It also skips a derived answer whose `Paths` all lie in verified runs
-  (ADR 0051 §8). Table-driven tests: an answer derived only from a verified run is not seeded; the same run with
-  an edited leaf is seeded with the edited value; a file without records seeds as today; an answer with one path
-  in a verified run and one outside it is seeded.
+  (ADR 0051 §8), and returns `Reseeded`: the ids it seeded from a run whose record does not match. Table-driven
+  tests: an answer derived only from a verified run is not seeded; the same run with an edited leaf is seeded with
+  the edited value; a file without records seeds as today and reports no `Reseeded`; an answer with one path in a
+  verified run and one outside it is seeded. The accepted cost is pinned: X and Y share a recorded run, Y's leaf is
+  edited and X is absent from the profile, so X is seeded back and `Reseeded` lists X.
 - A bundle method (e.g. `model.Bundle.WritablePaths`, built from the compiled targets, feature `renders` and the
   `lists:` table) answers whether a path is at or below a key the bundle can write.
 - Before the merge, `Delete` each path that meets every condition of ADR 0051 §2: in an old marker's scope, not a
@@ -277,15 +291,17 @@ Files: `config-tool/internal/cli/cli.go` (+ `cli_test.go`, testdata), possibly a
 - `prepare` seeds the profile through `render.OpenAnswers` (ADR 0051 §8), exactly as the server's open does. Today
   it does not seed at all, so this also makes `render`/`check` agree with an opened GUI session for a hand-written
   profile that points at a source. Update the `cli_test.go` cases whose expected output changes because of that.
+  A non-empty `Reseeded` prints one stderr line naming the ids (ADR 0051 §8).
 - Replace `errGeneratePending`. `generate` runs the gate (`renderProfile`/`gateProfile`); on `Blocking` it writes
   nothing.
 - When `-o` exists (symlinks resolved and refused, as today), the CLI loads it as the layer and re-renders over it
   (`prepare` takes the layer source). Otherwise it uses the profile's `source` or the empty layer.
 - It calls `export.Generate` and writes stdout (`-`) or the file. A replacement goes through `internal/atomicfile`
   and keeps the existing mode; a new file is created with `roundtrip.ValuesFileMode`.
-- The CLI writes the updated `source` back into the profile atomically only under ADR 0051 §6: the output is the
-  profile's current source, or the profile has none, and it sits in the profile's directory. It prints one stderr line
-  saying so. For any other output it leaves the profile untouched and prints one stderr line naming the source that
+- The CLI writes the profile back atomically only under ADR 0051 §6: the output is the profile's current source,
+  or the profile has none, and it sits in the profile's directory. What it writes is the profile as rendered, the
+  seeded answers included, with the updated `source`; the header hash is computed from that same profile. It prints
+  one stderr line saying so. For any other output it leaves the profile untouched and prints one stderr line naming the source that
   stays. It never touches the profile for stdout.
 - Remove `outputExistsError` and its "arrives with the render epic" text.
 
@@ -295,15 +311,18 @@ cases:
 - an existing generated file (idempotent);
 - an existing hand-written file (unknown keys kept);
 - blocking findings write nothing;
-- the profile `source` is updated with `written` and `generated`, and the profile hash in the header is unchanged
-  after that update;
+- the profile `source` is updated with `written` and `generated`, and `profile.Hash` of the profile file as
+  written equals the hash in the header;
+- a profile without answers pointing at a hand-written source in its directory, generated twice: the written
+  profile holds the seeded answers, the second output is byte-identical to the first, and it retires nothing;
 - `-o` another file in the profile's directory while the profile has a different source: the file is written, the
   profile is byte-unchanged, and stderr names the source that stays;
 - stdout output equals file output.
 
 ### Step 6: Server — generated bytes in `POST /api/render`, new `POST /api/generate`
 Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (route), `profile.go`
-(`prepareProfile` carries `source.generated`; the open-profile handler calls `render.OpenAnswers`), tests; extend
+(`prepareProfile` carries `source.generated`; the open-profile handler calls `render.OpenAnswers` and returns
+`reseeded`), tests; extend
 `config-tool/internal/cli/agreement_test.go`.
 - `renderResponse` gains `values` (the `export.Generate` bytes as a string), `valuesDiff` (`export.Diff` against
   the loaded source bytes, all lines added for a new file) and `owned` line ranges. Both front ends build
@@ -312,8 +331,8 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
   1. Run the gate; 422 with the findings on `Blocking`.
   2. Refuse (409) an `output` that exists and is not the loaded source, and a loaded source whose on-disk sha256
      differs from `sourceSha256` (changed on disk).
-  3. Write values atomically, then the profile with the updated `source` (paths only, profile suffix enforced as on
-     save).
+  3. Write values atomically, then the profile as rendered (seeded answers included, ADR 0051 §6) with the updated
+     `source` (paths only, profile suffix enforced as on save).
   4. Replace the loaded slot with a load of the written bytes, and keep the new `source.generated` as session state
      that `prepareProfile` carries over unchanged on later saves and presets (opening a profile restores it from the
      profile; loading a different file drops it).
@@ -337,6 +356,8 @@ Files: `config-tool/internal/server/render.go`, new `generate.go`, `api.go` (rou
 ### Step 7: UI — Review *Generate* and the YAML pane
 Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `ReviewYaml.tsx`, `validationText.ts`
 (UI copy), the API client and types, plus vitest tests. Wording comes from `doc/config-tool/MOCKUPS.md#s7--review-and-generate`.
+- The open-profile response carries `reseeded`; a non-empty list shows a notice (UI copy) that names the answers
+  and says Review's *Remove* makes a clear stick (ADR 0051 §8).
 - Wire `onGenerate`. The output path defaults to the loaded source, else `values.yaml` next to the profile. An
   unsaved profile is saved first (existing save dialog).
 - Overwriting the loaded source asks for confirmation (`chrome/ConfirmDialog.tsx`). Success shows the written path
@@ -344,8 +365,8 @@ Files: `config-tool/ui/src/stages/Review.tsx`, `ReviewValidation.tsx`, new `Revi
   existing file.
 - YAML pane: the `values` text with owned ranges highlighted and the `valuesDiff` against what was loaded. Each
   component carries a one-line JSDoc.
-- Tests: Generate enabled and disabled (blocking, stale, unsaved), success path, 409 path, the diff render. `npm
-  test`, `make lint` (eslint/tsc) green.
+- Tests: Generate enabled and disabled (blocking, stale, unsaved), success path, 409 path, the diff render, the
+  reseeded notice. `npm test`, `make lint` (eslint/tsc) green.
 
 ### Step 8: Documentation and context
 - `config-tool/README.md`: a new section *Generating a values.yaml*, with the doctoc/anchor links. It covers:
