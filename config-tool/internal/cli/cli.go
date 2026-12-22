@@ -16,6 +16,7 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/export"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/gate"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/helmrender"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
@@ -50,13 +51,19 @@ const (
 	// sourceNotLoaded and sourceChanged word the GUI's notes on reopening a profile (README § Profiles).
 	sourceNotLoaded = "overrides not loaded: %s cannot be loaded (%v); rendering the answers alone"
 	sourceChanged   = "overrides loaded from %s, which has changed since the profile was saved"
+	// heldAnswers names the answers ADR 0051 § 8 holds: cleared, but their keys sit in an edited generated run.
+	heldAnswers = "%s keeps the keys of answers the profile no longer holds (%s) until Review's Remove or an editor deletes them"
+	// notSource warns that an existing output other than the profile's source is only the merge target (ADR 0051 § 1).
+	notSource = "%s is not the profile's source %s: generating over it without the source's records, so it retires nothing"
+	// profileUpdated, sourceStays and noSourceStays report ADR 0051 § 6's repoint rule after a file was written.
+	profileUpdated = "%s updated: its source is now %s"
+	sourceStays    = "%s not updated: its source stays %s"
+	noSourceStays  = "%s not updated: it keeps no source, as %s is not in its directory"
 	// firstStageNumber is the number the wizard shows for the first stage of model's stage order.
 	firstStageNumber = 1
 )
 
 var (
-	// errGeneratePending answers a profile that renders until writing the values file is wired in.
-	errGeneratePending = errors.New("writing values.yaml lands with US-7.1")
 	// errBlockingFindings refuses a profile with an error finding; warnings never block.
 	errBlockingFindings = errors.New("error findings block generate")
 )
@@ -108,16 +115,18 @@ func newGenerateCommand(chartDir *string) *cobra.Command {
 	var withTrial bool
 	cmd := &cobra.Command{
 		Use:   "generate",
-		Short: "Render a values.yaml from a profile, or the local trial's three, without the GUI",
+		Short: "Write the values.yaml of a profile, or the local trial's three, without the GUI",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if withTrial {
 				return generateTrial(cmd.OutOrStdout(), cmd.ErrOrStderr(), outputDir)
 			}
-			if err := renderProfile(cmd.Context(), cmd.ErrOrStderr(), profilePath, bundles.FS, chartFinder(*chartDir)); err != nil {
+			err := generateProfile(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), profilePath, outputPath, bundles.FS,
+				chartFinder(*chartDir))
+			if err != nil {
 				return fmt.Errorf("generate: %w", err)
 			}
-			return fmt.Errorf("generate: %w", errGeneratePending)
+			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&profilePath, flagProfile, "p", "", "profile (.dscprofile.yaml) holding the answers")
@@ -191,10 +200,22 @@ func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, []mo
 	return profile.Profile{}, model.Bundle{}, nil, fmt.Errorf("%s: %w", path, &invalidProfileError{msgs})
 }
 
-// renderProfile runs the gate (ADR 0049) over the profile at path, so bundle and profile errors surface before
-// anything is written. Every finding goes to stderr; an error of any layer fails, a warning never does.
-func renderProfile(ctx context.Context, stderr io.Writer, path string, models fs.FS, chartDir func(string) string) error {
-	in, res, err := gateProfile(ctx, stderr, path, models, chartDir)
+// generateProfile writes the values file of the profile at path to output (stdoutPath for stdout) through the gate
+// (ADR 0049) and export.Generate (ADR 0051). Every finding goes to stderr; an error of any layer writes nothing. An
+// existing output is the layer it composes over. A file output repoints the profile's source under ADR 0051 § 6.
+func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output string, models fs.FS,
+	chartDir func(string) string) error {
+	var layerPath string
+	if output != stdoutPath {
+		exists, err := existingOutput(output)
+		if err != nil {
+			return err
+		}
+		if exists {
+			layerPath = output
+		}
+	}
+	in, res, err := gateProfile(ctx, stderr, path, layerPath, models, chartDir)
 	if err != nil {
 		return err
 	}
@@ -202,12 +223,78 @@ func renderProfile(ctx context.Context, stderr io.Writer, path string, models fs
 	if res.Blocking {
 		return fmt.Errorf("%s: %w", path, errBlockingFindings)
 	}
+	out, err := export.Generate(export.Input{Bundle: in.Bundle, Catalogue: in.Options.Catalogue, Profile: in.Profile,
+		ProfileName: filepath.Base(path), Tree: in.Tree, Layer: in.Layer, ToolVersion: version.Version})
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := writeOutput(stdout, output, out.Bytes, layerPath != ""); err != nil {
+		return err
+	}
+	if output == stdoutPath {
+		return nil
+	}
+	return recordWrite(stderr, path, in.Profile, output, out.Source)
+}
+
+// existingOutput reports whether the output file exists; a symlink or a non-regular file is refused untouched.
+func existingOutput(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, err
+	case info.Mode()&fs.ModeSymlink != 0:
+		return false, fmt.Errorf("%s: %w", path, atomicfile.ErrSymlink)
+	case !info.Mode().IsRegular():
+		return false, fmt.Errorf("%s: %w", path, atomicfile.ErrNotRegular)
+	}
+	return true, nil
+}
+
+// recordWrite points the profile at path, p as rendered, at src, the evidence of writing output, but only when output
+// is p's source, or p has none and output sits in the profile's directory (ADR 0051 § 6). Either way one stderr line
+// says what happened to the profile.
+func recordWrite(stderr io.Writer, path string, p profile.Profile, output string, src profile.Source) error {
+	switch {
+	case isSource(path, p, output) || p.Source == nil && sameFile(filepath.Dir(path), filepath.Dir(output)):
+		src.File = filepath.Base(output)
+		p.Source = &src
+		if err := profile.WriteFile(path, p, true); err != nil {
+			return err
+		}
+		fmt.Fprintf(stderr, profileUpdated+"\n", path, src.File)
+	case p.Source != nil:
+		fmt.Fprintf(stderr, sourceStays+"\n", path, p.Source.File)
+	default:
+		fmt.Fprintf(stderr, noSourceStays+"\n", path, output)
+	}
 	return nil
 }
 
-// gateProfile runs every layer of the gate over the profile at path; prepare's warnings go to stderr.
-func gateProfile(ctx context.Context, stderr io.Writer, path string, models fs.FS, chartDir func(string) string) (gate.Input, gate.Result, error) {
-	in, err := prepare(stderr, path, models)
+// isSource reports whether file is the source of p, the profile at path.
+func isSource(path string, p profile.Profile, file string) bool {
+	return p.Source != nil && sameFile(filepath.Join(filepath.Dir(path), p.Source.File), file)
+}
+
+// sameFile reports whether a and b name one file: the same file when both exist, else the same absolute path.
+func sameFile(a, b string) bool {
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	if errA == nil && errB == nil {
+		return os.SameFile(fa, fb)
+	}
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && absA == absB
+}
+
+// gateProfile runs every layer of the gate over the profile at path, composed over layerPath when it is not "" (see
+// prepare); prepare's warnings go to stderr.
+func gateProfile(ctx context.Context, stderr io.Writer, path, layerPath string, models fs.FS,
+	chartDir func(string) string) (gate.Input, gate.Result, error) {
+	in, err := prepare(stderr, path, layerPath, models)
 	if err != nil {
 		return gate.Input{}, gate.Result{}, err
 	}
@@ -314,7 +401,7 @@ func fieldLabel(b, cat model.Bundle, field string) string {
 
 // rendering is what the CLI computes for a profile; POST /api/render computes the same for the same profile and file.
 // It keeps the settled profile, bundle and catalogue so a caller that reports pins can compute them; generate does not.
-// values is the tree composed over the source file's overrides layer, the bytes generate will write (US-7.1).
+// values is the tree composed over the source file's overrides layer, the content generate writes before its trivia.
 type rendering struct {
 	tree      render.Tree
 	values    []byte
@@ -324,9 +411,11 @@ type rendering struct {
 	catalogue model.Bundle
 }
 
-// prepare loads the profile at path, settles it and renders it over its source file's overrides layer (ADR 0046):
-// the gate's input without a chart directory or a scan, which the CLI never has.
-func prepare(stderr io.Writer, path string, models fs.FS) (gate.Input, error) {
+// prepare loads the profile at path, seeds its answers from its source as an open does (ADR 0051 § 8), settles it
+// and renders it over its overrides layer: the existing file layerPath when not "", else the source, else an empty
+// layer (ADR 0051 § 1). The source's run records apply only when the layer is the source. The gate's input has no
+// chart directory or scan, which the CLI never has.
+func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (gate.Input, error) {
 	p, b, shipped, err := loadProfile(path, models)
 	if err != nil {
 		return gate.Input{}, err
@@ -336,19 +425,42 @@ func prepare(stderr io.Writer, path string, models fs.FS) (gate.Input, error) {
 		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
 	}
 	res := loadSource(stderr, path, p, b)
-	opts := render.Options{Overrides: res, Catalogue: cat}
-	p = ownership.Settle(b, p, res)
+	opened := render.OpenAnswers(b, p, res)
+	p.Answers = opened.Answers
+	if len(opened.HeldAnswers) > 0 {
+		fmt.Fprintf(stderr, warningPrefix+heldAnswers+"\n", p.Source.File, strings.Join(opened.HeldAnswers, ", "))
+	}
+	layerRes, recorded := res, res != nil
+	if layerPath != "" && !(recorded && isSource(path, p, layerPath)) {
+		var root string
+		if p.Source != nil {
+			root = p.Source.Root
+			if !isSource(path, p, layerPath) {
+				fmt.Fprintf(stderr, warningPrefix+notSource+"\n", layerPath, p.Source.File)
+			}
+		}
+		if layerRes, err = readSource(layerPath, root, b); err != nil {
+			return gate.Input{}, fmt.Errorf("%s: %w", layerPath, err)
+		}
+		recorded = false
+	}
+	opts := render.Options{Overrides: layerRes, Catalogue: cat}
+	p = ownership.Settle(b, p, layerRes)
 	tree, err := render.Render(b, p, opts)
 	if err != nil {
 		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
 	}
 	layer := overrides.Empty(b.Guard())
-	if res != nil {
-		if layer, err = overrides.FromLoad(res, b.Guard()); err != nil {
+	if layerRes != nil {
+		if layer, err = overrides.FromLoad(layerRes, b.Guard()); err != nil {
 			return gate.Input{}, fmt.Errorf("%s: %w", path, err)
 		}
-		// res is the load of the profile's own source, so its run records apply (ADR 0051 § 2).
-		layer = layer.Retiring(b, p.Source.Generated, p.Source.Written)
+		var runs []profile.GeneratedRun
+		var written []profile.WrittenElement
+		if recorded {
+			runs, written = p.Source.Generated, p.Source.Written
+		}
+		layer = layer.Retiring(b, runs, written)
 	}
 	chart, err := model.ChartCopy(models, b.Version)
 	if err != nil {
@@ -359,7 +471,7 @@ func prepare(stderr io.Writer, path string, models fs.FS) (gate.Input, error) {
 
 // renderOutput is L1 and L2 of the profile at path, as POST /api/render reports them.
 func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error) {
-	in, err := prepare(stderr, path, models)
+	in, err := prepare(stderr, path, "", models)
 	if err != nil {
 		return rendering{}, err
 	}
@@ -445,41 +557,14 @@ func (e *invalidProfileError) Error() string {
 	return "invalid profile: " + strings.Join(e.msgs, "; ")
 }
 
-// outputExistsError refuses an existing output file; it matches fs.ErrExist.
-type outputExistsError struct {
-	path string
-}
-
-func (e *outputExistsError) Error() string {
-	return e.path + " exists; merging into an existing values file arrives with the render epic"
-}
-
-func (e *outputExistsError) Unwrap() error { return fs.ErrExist }
-
-// writeOutput writes data to stdout or to a new file at path; an existing path, symlinks
-// included, is refused and left untouched, and a failed write removes the file it created.
-func writeOutput(stdout io.Writer, path string, data []byte) error {
+// writeOutput writes data to stdout or atomically to the file at path: a new file gets roundtrip.ValuesFileMode, and
+// with replace an existing one keeps its own mode. A symlink is refused, and a failed write leaves path as it was.
+func writeOutput(stdout io.Writer, path string, data []byte, replace bool) error {
 	if path == stdoutPath {
 		_, err := stdout.Write(data)
 		return err
 	}
-	// The bytes come from overrides.Compose, which merges the render under the overrides layer so the overrides win
-	// (ADR 0047); replacing an existing file lands with US-7.1.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, roundtrip.ValuesFileMode)
-	if errors.Is(err, fs.ErrExist) {
-		return &outputExistsError{path}
-	}
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		os.Remove(path)
-	}
-	return err
+	return atomicfile.Write(path, data, roundtrip.ValuesFileMode, replace)
 }
 
 // replaceOutput applies edit to the existing values file at path and replaces it atomically,

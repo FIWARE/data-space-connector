@@ -87,19 +87,18 @@ func TestCommands(t *testing.T) {
 			wantOutput: []string{"-p, --profile", "-o, --output", "--" + flagTrial, "--" + flagOutputDir},
 		},
 		{
-			name:    "generate renders, then stops before writing",
-			args:    []string{"generate", "-p", writeProfile(t, validProfile), "-o", filepath.Join(t.TempDir(), "values.yaml")},
-			wantErr: errGeneratePending,
+			name: "generate writes the values file",
+			args: []string{"generate", "-p", writeProfile(t, validProfile), "-o", filepath.Join(t.TempDir(), "values.yaml")},
 		},
 		{
-			name:    "generate renders foundation answers, then stops before writing",
-			args:    []string{"generate", "-p", writeProfile(t, strings.Replace(validProfile, "answers: {}", "answers: {domain.base: example.org}", 1))},
-			wantErr: errGeneratePending,
+			name:       "generate renders foundation answers to stdout",
+			args:       []string{"generate", "-p", writeProfile(t, strings.Replace(validProfile, "answers: {}", "answers: {domain.base: example.org}", 1))},
+			wantOutput: []string{"example.org"},
 		},
 		{
-			name:    "generate takes a trust-anchor profile's chart and version from the profile",
-			args:    []string{"generate", "-p", "testdata/trust-anchor.dscprofile.yaml"},
-			wantErr: errGeneratePending,
+			name:       "generate takes a trust-anchor profile's chart and version from the profile",
+			args:       []string{"generate", "-p", "testdata/trust-anchor.dscprofile.yaml"},
+			wantOutput: []string{"for chart 1.3.6 from trust-anchor.dscprofile.yaml"},
 		},
 		{
 			name:       "help names no single chart",
@@ -171,9 +170,6 @@ func TestGenerateRefusesProfile(t *testing.T) {
 			_, err := execute(t, fakeGUI, "generate", "-p", path)
 			if err == nil {
 				t.Fatal("generate succeeded, want an error")
-			}
-			if errors.Is(err, errGeneratePending) {
-				t.Fatalf("error = %v, want the profile refused before rendering", err)
 			}
 			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
 				t.Errorf("error = %v, want %v", err, tc.wantErr)
@@ -260,8 +256,8 @@ func TestGenerateReportsFindings(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, stderr, err := executeSplit(t, "generate", "-p", tc.path)
-			if !errors.Is(err, errGeneratePending) {
-				t.Fatalf("error = %v, want only %v", err, errGeneratePending)
+			if err != nil {
+				t.Fatal(err)
 			}
 			if stderr != tc.wantStderr {
 				t.Errorf("stderr = %q, want %q", stderr, tc.wantStderr)
@@ -282,8 +278,11 @@ rules:
 `
 	models := fstest.MapFS{"1.0.0/bundle.yaml": {Data: []byte(bundle)}}
 	path := writeProfile(t, strings.ReplaceAll(validProfile, "10.16.0", "1.0.0"))
-	var stderr bytes.Buffer
-	err := renderProfile(context.Background(), &stderr, path, models, noChart)
+	var stdout, stderr bytes.Buffer
+	err := generateProfile(context.Background(), &stdout, &stderr, path, stdoutPath, models, noChart)
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing written", stdout.String())
+	}
 	if !errors.Is(err, errBlockingFindings) {
 		t.Fatalf("error = %v, want %v", err, errBlockingFindings)
 	}
@@ -304,7 +303,7 @@ func TestGenerateTIRAddressForVerification(t *testing.T) {
 		// wantStderr is a fragment of stderr; "" wants it empty.
 		wantStderr string
 	}{
-		{name: "seeded answer", path: "testdata/tir-address-seeded.dscprofile.yaml", wantErr: errGeneratePending},
+		{name: "seeded answer", path: "testdata/tir-address-seeded.dscprofile.yaml"},
 		{name: "answer missing", path: "testdata/tir-address-missing.dscprofile.yaml", wantErr: errBlockingFindings,
 			wantStderr: "error   [rules] Stage 3 Foundations › Trust Anchor TIR address (" + tirField + ")\n" +
 				"  Credential verification is on, but the TIR address is not set."},
@@ -327,8 +326,8 @@ func TestGenerateJavaMemoryLimit(t *testing.T) {
 	const want = "warning [rules] Stage 3 Foundations › Resource profile (answers.resources.profile)\n  No memory limit is set for " +
 		"Scorpio, TMForum API, Trusted Issuers List, contract-management. Choose a resources profile that sets one, or set it yourself."
 	_, stderr, err := executeSplit(t, "generate", "-p", "testdata/java-memory-limit.dscprofile.yaml")
-	if !errors.Is(err, errGeneratePending) {
-		t.Fatalf("error = %v, want %v", err, errGeneratePending)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want it to contain %q", stderr, want)
@@ -360,8 +359,8 @@ func TestGenerateFeatureSwitches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, stderr, err := executeSplit(t, "generate", "-p", writeProfile(t, string(base)+tc.extra))
-			if !errors.Is(err, errGeneratePending) {
-				t.Fatalf("error = %v, want %v", err, errGeneratePending)
+			if err != nil {
+				t.Fatal(err)
 			}
 			if got := strings.Contains(stderr, scorpio); got != tc.wantScorpio {
 				t.Errorf("stderr names %s = %t, want %t: %q", scorpio, got, tc.wantScorpio, stderr)
@@ -569,12 +568,13 @@ func TestRunGUIPrintsLoopbackURL(t *testing.T) {
 
 func TestRunReportsErrors(t *testing.T) {
 	var stderr bytes.Buffer
-	code := run(context.Background(), NewRootCommand(fakeGUI), []string{"generate", "-p", writeProfile(t, validProfile)}, &stderr)
+	missing := filepath.Join(t.TempDir(), "absent.dscprofile.yaml")
+	code := run(context.Background(), NewRootCommand(fakeGUI), []string{"generate", "-p", missing}, &stderr)
 	if code == 0 {
 		t.Fatal("exit code = 0, want non-zero")
 	}
-	if !strings.Contains(stderr.String(), errGeneratePending.Error()) {
-		t.Errorf("stderr = %q, want the render error", stderr.String())
+	if !strings.Contains(stderr.String(), "generate: ") || !strings.Contains(stderr.String(), missing) {
+		t.Errorf("stderr = %q, want the generate error naming the profile", stderr.String())
 	}
 }
 
@@ -602,26 +602,28 @@ func TestWriteOutput(t *testing.T) {
 			}
 		}
 	}
-	// An empty wantFile means nothing may be readable at the path afterwards.
+	// An empty wantFile means nothing may be readable at the path afterwards; wantMode 0 skips the mode check.
 	tests := []struct {
 		name     string
 		setup    func(t *testing.T, path string)
 		sub      string
+		replace  bool
 		wantErr  error
 		wantFile string
+		wantMode os.FileMode
 	}{
-		{"new file", func(*testing.T, string) {}, "", nil, content},
-		{"existing file is kept", writeExisting(roundtrip.ValuesFileMode), "", fs.ErrExist, existing},
-		{"read-only file is kept", writeExisting(readOnly), "", fs.ErrExist, existing},
-		{"symlink is kept", symlink(true), "", fs.ErrExist, existing},
-		{"dangling symlink is kept", symlink(false), "", fs.ErrExist, ""},
-		{"missing directory", func(*testing.T, string) {}, "absent", fs.ErrNotExist, ""},
+		{"new file", func(*testing.T, string) {}, "", false, nil, content, roundtrip.ValuesFileMode},
+		{"existing file is replaced keeping its mode", writeExisting(readOnly), "", true, nil, content, readOnly},
+		{"existing file is kept without replace", writeExisting(roundtrip.ValuesFileMode), "", false, atomicfile.ErrExists, existing, 0},
+		{"symlink is kept", symlink(true), "", true, atomicfile.ErrSymlink, existing, 0},
+		{"dangling symlink is kept", symlink(false), "", true, atomicfile.ErrSymlink, "", 0},
+		{"missing directory", func(*testing.T, string) {}, "absent", false, fs.ErrNotExist, "", 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), tc.sub, "values.yaml")
 			tc.setup(t, path)
-			err := writeOutput(&bytes.Buffer{}, path, []byte(content))
+			err := writeOutput(&bytes.Buffer{}, path, []byte(content), tc.replace)
 			if (tc.wantErr == nil) != (err == nil) || !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tc.wantErr)
 			}
@@ -638,13 +640,23 @@ func TestWriteOutput(t *testing.T) {
 			if string(got) != tc.wantFile {
 				t.Errorf("file = %q, want %q", got, tc.wantFile)
 			}
+			if tc.wantMode == 0 {
+				return
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != tc.wantMode {
+				t.Errorf("mode = %v, want %v", info.Mode().Perm(), tc.wantMode)
+			}
 		})
 	}
 }
 
 func TestWriteOutputStdout(t *testing.T) {
 	var out bytes.Buffer
-	if err := writeOutput(&out, stdoutPath, []byte("a: 1\n")); err != nil {
+	if err := writeOutput(&out, stdoutPath, []byte("a: 1\n"), false); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != "a: 1\n" {
@@ -741,11 +753,11 @@ func TestGenerateCertManagerModes(t *testing.T) {
 		// wantMsg is a fragment of the error, wantStderr of stderr; wantAbsent must not be in stderr.
 		wantMsg, wantStderr, wantAbsent string
 	}{
-		{name: "bundled", infrastructure: "{certManager: {mode: bundled}}", wantErr: errGeneratePending, wantStderr: selfsignedRule},
-		{name: "bundled prod answered", wantErr: errGeneratePending,
+		{name: "bundled", infrastructure: "{certManager: {mode: bundled}}", wantStderr: selfsignedRule},
+		{name: "bundled prod answered",
 			infrastructure: "{certManager: {mode: bundled, answers: {type: prod, acmeEmail: ops@fiware.org, ingressClass: traefik}}}"},
-		{name: "cluster", infrastructure: "{certManager: {mode: cluster, answers: {issuer: letsencrypt}}}", wantErr: errGeneratePending},
-		{name: "external", infrastructure: "{certManager: {mode: external, answers: {secret.keycloak: kc-tls}}}", wantErr: errGeneratePending},
+		{name: "cluster", infrastructure: "{certManager: {mode: cluster, answers: {issuer: letsencrypt}}}"},
+		{name: "external", infrastructure: "{certManager: {mode: external, answers: {secret.keycloak: kc-tls}}}"},
 		{name: "invalid mode", infrastructure: "{certManager: {mode: operator}}", wantMsg: "infrastructure.certManager: "},
 		{name: "prod without ACME email", wantErr: errBlockingFindings, wantStderr: acmeEmailRule, wantAbsent: ingressClassRule,
 			infrastructure: "{certManager: {mode: bundled, answers: {type: prod, ingressClass: traefik}}}"},
@@ -756,10 +768,10 @@ func TestGenerateCertManagerModes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeProfile(t, validProfile+"infrastructure: "+tc.infrastructure+"\n")
 			_, stderr, err := executeSplit(t, "generate", "-p", path)
-			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+			if tc.wantMsg == "" && !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v; stderr %q", err, tc.wantErr, stderr)
 			}
-			if tc.wantMsg != "" && (err == nil || !strings.Contains(err.Error(), tc.wantMsg) || errors.Is(err, errGeneratePending)) {
+			if tc.wantMsg != "" && (err == nil || !strings.Contains(err.Error(), tc.wantMsg)) {
 				t.Fatalf("error = %v, want the profile refused naming %q", err, tc.wantMsg)
 			}
 			if !strings.Contains(stderr, tc.wantStderr) || tc.wantStderr == "" && stderr != "" {
@@ -815,8 +827,8 @@ func TestGenerateClusterWideOwner(t *testing.T) {
 				}
 			}
 			_, stderr, err := executeSplit(t, "generate", "-p", path)
-			if !errors.Is(err, errGeneratePending) {
-				t.Fatalf("error = %v, want only %v; stderr %q", err, errGeneratePending, stderr)
+			if err != nil {
+				t.Fatalf("error = %v; stderr %q", err, stderr)
 			}
 			if got := len(findingBlocks(stderr)); got != len(tc.wantDeps) {
 				t.Errorf("stderr = %q, want %d warnings", stderr, len(tc.wantDeps))
@@ -855,8 +867,8 @@ func TestGenerateWarnsOnSource(t *testing.T) {
 				}
 			}
 			_, stderr, err := executeSplit(t, "generate", "-p", path)
-			if !errors.Is(err, errGeneratePending) {
-				t.Fatalf("error = %v, want only %v; stderr %q", err, errGeneratePending, stderr)
+			if err != nil {
+				t.Fatalf("error = %v; stderr %q", err, stderr)
 			}
 			if !strings.Contains(stderr, warningPrefix+tc.want) {
 				t.Errorf("stderr = %q, want the warning %q", stderr, tc.want)
@@ -913,7 +925,7 @@ func TestGenerateLayers(t *testing.T) {
 		wantErr                error
 		want                   []string
 	}{
-		{name: "no chart skips L3 with an info line", wantErr: errGeneratePending, want: []string{renderSkippedPrefix}},
+		{name: "no chart skips L3 with an info line", want: []string{renderSkippedPrefix}},
 		{name: "a schema error blocks", values: schemaValues, wantErr: errBlockingFindings,
 			want: []string{"error   [schema] Stage 7 Review › overrides.identityhub.autoscaling.maxReplicas\n"}},
 		{name: "a template failure blocks with template and line", values: failValues, chartDir: fixtureChart,
