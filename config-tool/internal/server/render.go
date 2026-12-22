@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/export"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
@@ -26,6 +27,8 @@ type renderRequest struct {
 	SourceSHA256 string          `json:"sourceSha256"`
 	Scan         json.RawMessage `json:"scan,omitempty"`
 	Reconfigure  bool            `json:"reconfigure,omitempty"`
+	// ProfilePath is where the profile is saved, "" while unsaved; the generated header names its base name.
+	ProfilePath string `json:"profilePath,omitempty"`
 }
 
 // renderResponse is the tree of POST /api/render, its change against the previous render, the pins (ADR 0045),
@@ -38,6 +41,11 @@ type renderResponse struct {
 	Pins     []pinBody             `json:"pins"`
 	Findings []check.Finding       `json:"findings"`
 	Secrets  []requirements.Secret `json:"secrets"`
+	// Values is the file POST /api/generate writes to a new output or the loaded source (ADR 0051); ValuesDiff is
+	// its diff against the loaded file, every line inserted without one, and Owned its marker-run lines.
+	Values     string             `json:"values"`
+	ValuesDiff []export.DiffLine  `json:"valuesDiff"`
+	Owned      []export.LineRange `json:"owned"`
 }
 
 // answerLabel names an answer id for the UI with its bundle label and stage; Label is "" for an id the bundle
@@ -228,6 +236,11 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	if secrets == nil {
 		secrets = []requirements.Secret{}
 	}
+	out, err := st.generate(req.ProfilePath)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+		return
+	}
 	// A render of another source (e.g. a new configuration after a load) or of another chart or version (a
 	// Stage 1 switch keeps the source) starts a new baseline.
 	if s.lastRenderSHA != req.SourceSHA256 || s.lastProfile.Model != p.Model {
@@ -241,7 +254,8 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	diff := render.Diff(*b, s.lastRender, tree)
 	s.lastRender, s.lastRenderSHA, s.lastProfile = tree, req.SourceSHA256, p
 	writeJSON(w, renderResponse{Tree: tree, Diff: diff, Derived: newAnswerDiffBody(*b, derived), Pins: newPinBodies(*b, pins),
-		Findings: findings, Secrets: secrets})
+		Findings: findings, Secrets: secrets, Values: string(out.Bytes),
+		ValuesDiff: nonNil(export.Diff(layer.Loaded(), out.Bytes)), Owned: nonNil(export.OwnedRanges(out.Bytes))})
 }
 
 // preparedRender is a render request's profile, prepared as a save prepares it, and its bundles.
@@ -268,12 +282,16 @@ func (s *Server) prepareRender(w http.ResponseWriter, req renderRequest) (prepar
 
 // settledRender is a prepared profile settled and rendered over the overrides layer sha names.
 type settledRender struct {
-	b     *model.Bundle
-	cat   model.Bundle
-	p     profile.Profile
+	b   *model.Bundle
+	cat model.Bundle
+	p   profile.Profile
+	// saved is p as a save stores it: prepared, not settled, so the header hashes the profile file (ADR 0051 § 6).
+	saved profile.Profile
 	opts  render.Options
 	tree  render.Tree
 	layer overrides.Layer
+	// foreignLayer is set when the loaded file is of another chart, so layer is empty rather than that file.
+	foreignLayer bool
 	// chart is b's embedded chart copy, which L1 validates against.
 	chart fs.FS
 }
@@ -300,7 +318,8 @@ func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRend
 		return settledRender{}, false
 	}
 	layer, err := s.layerLocked(sha, *b)
-	if err != nil {
+	foreign := err != nil
+	if foreign {
 		// slotLocked accepted the sha, so the file is of another chart, which the render ignored too.
 		layer = overrides.Empty(b.Guard())
 	}
@@ -309,7 +328,13 @@ func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRend
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return settledRender{}, false
 	}
-	return settledRender{b: b, cat: cat, p: p, opts: opts, tree: tree, layer: layer, chart: chart}, true
+	return settledRender{b: b, cat: cat, p: p, saved: pr.p, opts: opts, tree: tree, layer: layer,
+		foreignLayer: foreign, chart: chart}, true
+}
+
+// generate is the file st writes for the profile saved at profilePath ("" while unsaved), as the CLI generates it.
+func (st settledRender) generate(profilePath string) (export.Output, error) {
+	return export.Generate(export.NewInput(*st.b, st.cat, st.saved, profilePath, st.tree, st.layer))
 }
 
 // overridesFor is the loaded slot when it holds values of chart; paths of another chart would pin nonsense.

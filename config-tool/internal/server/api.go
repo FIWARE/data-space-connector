@@ -75,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/trial", s.handleTrial)
 	mux.HandleFunc("POST /api/trial/write", s.handleTrialWrite)
 	mux.HandleFunc("POST /api/render", s.handleRender)
+	mux.HandleFunc("POST /api/generate", s.handleGenerate)
 	mux.HandleFunc("GET /api/foundations", s.handleFoundations)
 	mux.HandleFunc("GET /api/configuration", s.handleQuestions)
 	mux.HandleFunc("POST /api/configuration", s.handlePages)

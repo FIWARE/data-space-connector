@@ -166,6 +166,27 @@ func splitLines(src []byte) []string {
 	return out
 }
 
+// LineRange is a run of 1-based file lines, both ends included.
+type LineRange struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// OwnedRanges are the line ranges of src that lie in a marker run, as Diff marks them Owned; nil without any.
+func OwnedRanges(src []byte) []LineRange {
+	var out []LineRange
+	for i, owned := range ownedLines(src, len(splitLines(src))) {
+		switch {
+		case !owned:
+		case len(out) > 0 && out[len(out)-1].End == i:
+			out[len(out)-1].End = i + 1
+		default:
+			out = append(out, LineRange{Start: i + 1, End: i + 1})
+		}
+	}
+	return out
+}
+
 // ownedLines marks, per 0-based line of src (n lines), whether it lies in a marker run: from the tool lines above the
 // marker through the end of the last scope pair. All false when src does not parse or has no header.
 func ownedLines(src []byte, n int) []bool {

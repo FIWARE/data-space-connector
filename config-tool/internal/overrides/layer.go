@@ -109,6 +109,15 @@ func (l Layer) Bytes() []byte {
 	return bytes.Clone(l.src)
 }
 
+// Loaded returns the file bytes as loaded, before any edit; nil for a layer built with Empty.
+func (l Layer) Loaded() []byte {
+	if l.original == nil {
+		return nil
+	}
+	src, _ := l.original.Write()
+	return src
+}
+
 // Root is where the chart's values sit in the layer's file.
 func (l Layer) Root() roundtrip.Path {
 	return slices.Clone(l.root)
