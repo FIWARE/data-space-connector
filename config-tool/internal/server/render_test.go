@@ -12,6 +12,7 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/dataspace"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/export"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
@@ -77,10 +78,13 @@ type renderBody struct {
 			} `json:"changes"`
 		} `json:"groups"`
 	} `json:"diff"`
-	Derived  answerDiffBody        `json:"derived"`
-	Pins     []pinBody             `json:"pins"`
-	Findings []check.Finding       `json:"findings"`
-	Secrets  []requirements.Secret `json:"secrets"`
+	Derived    answerDiffBody        `json:"derived"`
+	Pins       []pinBody             `json:"pins"`
+	Findings   []check.Finding       `json:"findings"`
+	Secrets    []requirements.Secret `json:"secrets"`
+	Values     string                `json:"values"`
+	ValuesDiff []export.DiffLine     `json:"valuesDiff"`
+	Owned      []export.LineRange    `json:"owned"`
 }
 
 // changes counts the diff's changes per status.

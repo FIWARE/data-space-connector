@@ -282,9 +282,9 @@ func (s *Server) prepareRender(w http.ResponseWriter, req renderRequest) (prepar
 
 // settledRender is a prepared profile settled and rendered over the overrides layer sha names.
 type settledRender struct {
-	b     *model.Bundle
-	cat   model.Bundle
-	p     profile.Profile
+	b   *model.Bundle
+	cat model.Bundle
+	p   profile.Profile
 	// saved is p as a save stores it: prepared, not settled, so the header hashes the profile file (ADR 0051 § 6).
 	saved profile.Profile
 	opts  render.Options
