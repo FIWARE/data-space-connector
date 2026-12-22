@@ -47,6 +47,10 @@ type classifier struct {
 	elementOwned map[string]bool
 	// elementPinned are the loaded elements, by path string, a leaf of which is not their target's rendering.
 	elementPinned map[string]bool
+	// keyedLists are the lists element targets write; a marker on such a list's key never owns its elements.
+	keyedLists []roundtrip.Path
+	// features are the bundle's feature ids.
+	features []string
 }
 
 func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtrip.Path, elements []elementRule) *classifier {
@@ -66,7 +70,25 @@ func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtr
 	for _, r := range rules {
 		c.rules[r.Path.String()] = r
 	}
+	for _, f := range b.Features {
+		c.features = append(c.features, f.ID)
+	}
+	for _, f := range b.CompiledFoundations() {
+		for _, t := range f.Targets {
+			if l := slices.Concat(root, t.Path); t.Element != nil && !slices.ContainsFunc(c.keyedLists, func(q roundtrip.Path) bool { return slices.Equal(q, l) }) {
+				c.keyedLists = append(c.keyedLists, l)
+			}
+		}
+	}
 	return c
+}
+
+// inKeyedList reports whether p lies in an element of a list element targets write: the element rules alone classify
+// it, since the writer marks a list on its key (ADR 0051 § 3) and a foreign element stays the user's.
+func (c *classifier) inKeyedList(p roundtrip.Path) bool {
+	return slices.ContainsFunc(c.keyedLists, func(l roundtrip.Path) bool {
+		return len(p) > len(l) && slices.Equal(p[:len(l)], l)
+	})
 }
 
 func (c *classifier) owned(p roundtrip.Path) bool {
@@ -88,7 +110,7 @@ func (c *classifier) ownedPass(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 		c.deriveElement(p, r, sub, n)
 		return roundtrip.ClassOwned
 	}
-	if !c.owned(p) {
+	if !c.owned(p) || c.inKeyedList(p) {
 		return roundtrip.ClassUnknown
 	}
 	c.derive(p, n, FromOwned)
@@ -98,11 +120,13 @@ func (c *classifier) ownedPass(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 // classify is the final classifier; owned leaves already derived their answers in ownedPass.
 func (c *classifier) classify(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 	switch {
-	case c.owned(p), c.elementOwned[p.String()]:
+	case c.elementOwned[p.String()]:
 		return roundtrip.ClassOwned
-	case c.inElement(p):
-		// It disagrees with its target, so it is a hand edit the render pins.
+	case c.inElement(p), c.inKeyedList(p):
+		// It disagrees with its target or no target writes its element, so it is the user's.
 		return roundtrip.ClassUnknown
+	case c.owned(p):
+		return roundtrip.ClassOwned
 	case c.derive(p, n, FromRecognized):
 		return roundtrip.ClassRecognized
 	}
@@ -165,7 +189,8 @@ func (c *classifier) markerList() []Marker {
 	for _, m := range c.markers {
 		underived := []string{}
 		for _, id := range m.AnswerIDs {
-			if c.constOnly(id) {
+			// A feature switch lists its feature id, which is no answer; features reload from their renders.
+			if slices.Contains(c.features, id) || c.constOnly(id) {
 				continue
 			}
 			if a, ok := c.answers[id]; (!ok || a.From != FromOwned) && !slices.Contains(underived, id) {
