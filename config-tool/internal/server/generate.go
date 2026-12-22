@@ -26,12 +26,15 @@ const (
 	noteSourceStays   = "%s not updated: its source stays %s"
 	noteNoSourceStays = "%s not updated: it keeps no source, as %s is not in its directory"
 	noteUnsavedOutput = "the profile is not saved, so nothing records %s as its source"
+	// noteProfileFailed follows a write whose values landed but whose profile repoint failed: the loaded slot is stale.
+	noteProfileFailed = "%s was written, but %s could not be updated (%v); load %s again before the next generate"
 )
 
 var (
 	errOutputNotAbsolute = errors.New("output path must be absolute")
 	errOutputIsProfile   = errors.New("output is a profile, not a values file")
 	errOutputExists      = errors.New("output exists and is not the loaded values file; choose another path or load it first")
+	errUnsavedExisting   = errors.New("output exists; save the profile before writing onto an existing file")
 	errSourceChanged     = errors.New("the loaded values file changed on disk since it was loaded; load it again")
 	errBlocking          = errors.New("the configuration has errors; nothing was written")
 )
@@ -122,8 +125,9 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	saved := st.saved
 	switch {
 	case profilePath != "" && export.Repoints(profilePath, saved, output):
-		if !s.repointLocked(w, pr.bundles, *st.b, profilePath, saved, output, out, &resp) {
-			return
+		if err := s.repointLocked(pr.bundles, *st.b, profilePath, saved, output, out, &resp); err != nil {
+			resp.Note = fmt.Sprintf(noteProfileFailed, filepath.Base(output), filepath.Base(profilePath), err,
+				filepath.Base(output))
 		}
 	case profilePath == "":
 		resp.Note = fmt.Sprintf(noteUnsavedOutput, filepath.Base(output))
@@ -163,7 +167,11 @@ func checkOutput(w http.ResponseWriter, output, profilePath string, saved profil
 	if !exists {
 		return false, true
 	}
-	if profilePath == "" || !export.IsSource(profilePath, saved, output) {
+	if profilePath == "" {
+		writeError(w, http.StatusConflict, fmt.Sprintf("%s: %v", output, errUnsavedExisting), "")
+		return false, false
+	}
+	if !export.IsSource(profilePath, saved, output) {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s: %v", output, errOutputExists), "")
 		return false, false
 	}
@@ -198,36 +206,32 @@ func writeValues(w http.ResponseWriter, output string, data []byte, exists bool)
 }
 
 // repointLocked writes saved at profilePath with its source pointed at output, as out records the write, and makes
-// the written file the loaded slot with its run records and table evidence; false after writing the refusal. The
-// caller holds loadMu.
-func (s *Server) repointLocked(w http.ResponseWriter, bundles []model.Bundle, b model.Bundle, profilePath string,
-	saved profile.Profile, output string, out export.Output, resp *generateResponse) bool {
+// the written file the loaded slot with its run records and table evidence. On error the values file is already
+// written but the profile and the loaded slot are untouched, so the caller reports it as a note. The caller holds loadMu.
+func (s *Server) repointLocked(bundles []model.Bundle, b model.Bundle, profilePath string, saved profile.Profile,
+	output string, out export.Output, resp *generateResponse) error {
 	src := out.Source
 	src.File = filepath.Base(output)
 	root, err := roundtrip.ParsePath(src.Root)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "")
-		return false
+		return err
 	}
 	res, err := load.Load(out.Bytes, src.File, bundles, load.Options{Root: &root, Bundle: &b})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "")
-		return false
+		return err
 	}
 	layer, err := loadedLayer(bundles, res, src.Generated, src.Written)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "")
-		return false
+		return err
 	}
 	p := saved
 	p.Source = &src
 	normalize(&p)
 	if err := profile.WriteFile(profilePath, p, true); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "")
-		return false
+		return err
 	}
 	s.layer, s.written, s.generated = layer, src.Written, src.Generated
 	s.resetRender()
 	resp.ProfileUpdated, resp.SourceSHA256, resp.Profile = true, res.Report.SHA256, &p
-	return true
+	return nil
 }

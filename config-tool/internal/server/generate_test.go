@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/check"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/export"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
@@ -276,8 +278,14 @@ func TestGenerateRefusals(t *testing.T) {
 		p            profile.Profile
 		want         int
 		before       func()
+		// unsaved sends no profile path, as the GUI does before the first save.
+		unsaved bool
+		// wantError is a part of the refusal's message, when the case pins it.
+		wantError string
 	}{
 		{name: "a relative output", output: valuesName, p: saved, want: http.StatusUnprocessableEntity},
+		{name: "an unsaved profile onto its loaded file", output: filepath.Join(dir, valuesName), p: p,
+			want: http.StatusConflict, unsaved: true, wantError: errUnsavedExisting.Error()},
 		{name: "a profile as output", output: filepath.Join(dir, "x"+profile.FileSuffix), p: saved,
 			want: http.StatusUnprocessableEntity},
 		{name: "an existing file that is not the source", output: other, p: saved, want: http.StatusConflict},
@@ -291,7 +299,14 @@ func TestGenerateRefusals(t *testing.T) {
 				tc.before()
 			}
 			before := readBytes(t, path)
-			ps.generate(tc.p, report.SHA256, path, tc.output, tc.want, nil)
+			profilePath := path
+			if tc.unsaved {
+				profilePath = ""
+			}
+			body := ps.generate(tc.p, report.SHA256, profilePath, tc.output, tc.want, nil)
+			if !strings.Contains(body, tc.wantError) {
+				t.Errorf("refusal = %s, want it to say %q", body, tc.wantError)
+			}
 			if _, err := os.Stat(filepath.Join(dir, "new.yaml")); err == nil {
 				t.Error("a refused generate wrote new.yaml")
 			}
@@ -348,6 +363,43 @@ func TestGenerateOtherOutput(t *testing.T) {
 			t.Errorf("its own directory did not repoint the profile: %+v", got)
 		}
 	})
+}
+
+// TestGenerateUnsavedNote pins that a generate of an unsaved profile writes a new file and says nothing records it.
+func TestGenerateUnsavedNote(t *testing.T) {
+	ps := newProfileSession(t)
+	output := filepath.Join(t.TempDir(), valuesName)
+	got := ps.mustGenerate(tracingProfile(t), "", "", output)
+	if got.ProfileUpdated || got.Note != fmt.Sprintf(noteUnsavedOutput, valuesName) {
+		t.Errorf("response = %+v, want no repoint and the unsaved note", got)
+	}
+	if !strings.Contains(string(readBytes(t, output)), samplerLine) {
+		t.Errorf("output lacks the sampler:\n%s", readBytes(t, output))
+	}
+}
+
+// TestGenerateProfileWriteFails pins that a repoint whose profile write fails still reports the written values file,
+// with profileUpdated false and a note, and leaves the loaded slot alone.
+func TestGenerateProfileWriteFails(t *testing.T) {
+	ps := newProfileSession(t)
+	dir := t.TempDir()
+	// A directory at the profile path makes the profile write fail after the values file is written.
+	path := filepath.Join(dir, profileName)
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dir, valuesName)
+	got := ps.mustGenerate(tracingProfile(t), "", path, output)
+	if got.Path != output || got.ProfileUpdated || got.Profile != nil || got.SourceSHA256 != "" {
+		t.Errorf("response = %+v, want the written path and no repoint", got)
+	}
+	if !strings.Contains(got.Note, profileName) || !strings.Contains(got.Note, valuesName) ||
+		!strings.Contains(got.Note, atomicfile.ErrNotRegular.Error()) {
+		t.Errorf("note = %q, want it to name %s and %s", got.Note, profileName, valuesName)
+	}
+	if !strings.Contains(string(readBytes(t, output)), samplerLine) {
+		t.Errorf("values file not written:\n%s", readBytes(t, output))
+	}
 }
 
 // TestGenerateClearAndReopen pins ADR 0051 § 8: an answer cleared and saved is not seeded back by a reopen, so the next

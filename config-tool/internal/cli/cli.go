@@ -558,14 +558,13 @@ func (e *invalidProfileError) Error() string {
 	return "invalid profile: " + strings.Join(e.msgs, "; ")
 }
 
-// writeOutput writes data to stdout or atomically to the file at path: a new file gets roundtrip.ValuesFileMode, and
-// with replace an existing one keeps its own mode. A symlink is refused, and a failed write leaves path as it was.
+// writeOutput writes data to stdout, or to the file at path through export.Write, the server's write.
 func writeOutput(stdout io.Writer, path string, data []byte, replace bool) error {
 	if path == stdoutPath {
 		_, err := stdout.Write(data)
 		return err
 	}
-	return atomicfile.Write(path, data, roundtrip.ValuesFileMode, replace)
+	return export.Write(path, data, replace)
 }
 
 // replaceOutput applies edit to the existing values file at path and replaces it atomically,
