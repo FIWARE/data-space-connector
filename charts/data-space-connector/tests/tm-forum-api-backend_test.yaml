@@ -1,0 +1,217 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/helm-unittest/helm-unittest/main/schema/helm-testsuite.json
+#
+# ---------------------------------------------------------------------------
+# Helm-unittest suite for the tm-forum-api storage backend guard.
+#
+# Since the subchart's 0.21.0 the backend and its database are values
+# (`defaultConfig.storageBackend`, `defaultConfig.postgresql`), so the guard
+# catches a 3.x image with no backend named and an env list that sets what the
+# subchart renders from those values. Only the guard is targeted: CI builds no
+# dependencies.
+# ---------------------------------------------------------------------------
+suite: tm-forum-api - storage backend guard
+templates:
+  - templates/tm-forum-api-validation.yaml
+tests:
+  - it: renders nothing with the default values (2.2.1 pin, scorpio backend)
+    asserts: &passes
+      - hasDocuments:
+          count: 0
+
+  - it: passes a 3.x all-in-one tag, the backend being named by default
+    set:
+      tm-forum-api:
+        allInOne:
+          enabled: true
+          image:
+            tag: "3.1.1"
+    asserts: *passes
+
+  - it: fails on a 3.x all-in-one tag with the backend cleared
+    set:
+      tm-forum-api:
+        allInOne:
+          enabled: true
+          image:
+            tag: "3.1.1"
+        defaultConfig:
+          storageBackend: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tm-forum-api.allInOne: tmforum-api 3.1.1 defaults to PostgreSQL.*Set tm-forum-api.defaultConfig.storageBackend to one of postgresql\|scorpio\|orion-ld'
+
+  - it: fails on a 3.x defaultConfig tag with the backend cleared
+    set:
+      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.storageBackend: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tm-forum-api.apis "party-catalog": tmforum-api 3.1.1 defaults to PostgreSQL'
+
+  - it: fails on an empty tag with no backend, which resolves to the dependency's appVersion
+    set:
+      tm-forum-api.defaultConfig.image.tag: ""
+      tm-forum-api.defaultConfig.storageBackend: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tmforum-api 3.1.1 defaults to PostgreSQL'
+
+  - it: fails on a per-API 3.x repository/tag whose own backend is cleared
+    set:
+      tm-forum-api.defaultConfig.storageBackend: ""
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+          storageBackend: scorpio
+        - name: product-catalog
+          image: tmforum-product-catalog
+          repository: quay.io/fiware
+          tag: "3.1.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tm-forum-api.apis "product-catalog": tmforum-api 3.1.1 defaults to PostgreSQL'
+
+  - it: passes a per-API backend set while the default one is cleared
+    set:
+      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.storageBackend: ""
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+          storageBackend: postgresql
+    asserts: *passes
+
+  - it: passes a per-API repository without a tag, which the subchart renders verbatim
+    set:
+      tm-forum-api.defaultConfig.storageBackend: ""
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+          repository: quay.io/fiware
+    asserts: *passes
+
+  - it: fails on an env list that sets MICRONAUT_ENVIRONMENTS, which the subchart renders
+    set:
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: MICRONAUT_ENVIRONMENTS
+          value: in-memory,postgresql
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not set MICRONAUT_ENVIRONMENTS \(set tm-forum-api.defaultConfig.storageBackend instead\)'
+
+  - it: fails on an env list that sets GENERAL_REPLACE_ON_UPDATE, which the subchart renders
+    set:
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: GENERAL_REPLACE_ON_UPDATE
+          value: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not set GENERAL_REPLACE_ON_UPDATE \(set tm-forum-api.defaultConfig.replaceOnUpdate instead\)'
+
+  - it: fails on a backend named in JAVA_TOOL_OPTIONS, the mechanism before the subchart had a key
+    set:
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: JAVA_TOOL_OPTIONS
+          value: "-Dmicronaut.environments=postgresql"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not set JAVA_TOOL_OPTIONS-Dmicronaut.environments= \(set tm-forum-api.defaultConfig.storageBackend instead\)'
+
+  - it: passes JAVA_TOOL_OPTIONS carrying other JVM flags
+    set:
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: JAVA_TOOL_OPTIONS
+          value: "-Xmx512m -XX:+UseG1GC"
+    asserts: *passes
+
+  - it: fails on POSTGRES_ entries while the backend is postgresql
+    set:
+      tm-forum-api.defaultConfig.storageBackend: postgresql
+      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: POSTGRES_HOST
+          value: postgres
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not set POSTGRES_HOST \(set tm-forum-api.defaultConfig.postgresql instead\)'
+
+  - it: fails on a TMFORUM_OUTBOX_ entry while the backend is postgresql
+    set:
+      tm-forum-api.defaultConfig.storageBackend: postgresql
+      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: TMFORUM_OUTBOX_LEASE
+          value: 20m
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not set TMFORUM_OUTBOX_LEASE \(set tm-forum-api.defaultConfig.postgresql instead\)'
+
+  - it: passes a POSTGRES_ entry on a broker backend, where the subchart renders none
+    set:
+      tm-forum-api.defaultConfig.additionalEnvVars:
+        - name: POSTGRES_HOST
+          value: postgres
+    asserts: *passes
+
+  - it: reports every misconfigured workload in one render
+    set:
+      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.storageBackend: ""
+      tm-forum-api.apis:
+        - name: party-catalog
+          image: tmforum-party-catalog
+        - name: product-catalog
+          image: tmforum-product-catalog
+          storageBackend: scorpio
+          additionalEnvVars:
+            - name: MICRONAUT_ENVIRONMENTS
+              value: postgresql
+    asserts:
+      # Only the first line of a `fail` reaches helm-unittest, so the summary
+      # line is what pins that both workloads were collected.
+      - failedTemplate:
+          errorPattern: '2 tm-forum-api values are misconfigured: tm-forum-api.defaultConfig.additionalEnvVars, tm-forum-api.apis\[product-catalog\].additionalEnvVars$'
+
+  - it: points the error at the published guide
+    set:
+      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.storageBackend: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'see https://github\.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE\.md#render-time-guard$'
+
+  - it: passes a non-semver tag with no backend
+    set:
+      tm-forum-api.defaultConfig.image.tag: latest
+      tm-forum-api.defaultConfig.storageBackend: ""
+    asserts: *passes
+
+  - it: passes when tm-forum-api is disabled
+    set:
+      tm-forum-api:
+        enabled: false
+        defaultConfig:
+          image:
+            tag: "3.1.1"
+          storageBackend: ""
+    asserts: *passes
+
+  - it: passes the shipped k3s overlay on the per-API path
+    values:
+      - ../../../k3s/tmf-postgres.yaml
+    asserts: *passes
+
+  - it: passes the shipped k3s overlays on the all-in-one path, as the profiles deploy them
+    values:
+      - ../../../k3s/tmf-postgres.yaml
+      - ../../../k3s/tmf-postgres-consumer.yaml
+    set:
+      tm-forum-api.allInOne.enabled: true
+    asserts: *passes
+
+  - it: passes the shipped access-policy overlay
+    values:
+      - ../../../k3s/access-policy-provider.yaml
+    set:
+      tm-forum-api.allInOne.enabled: true
+    asserts: *passes

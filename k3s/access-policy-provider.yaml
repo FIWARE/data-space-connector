@@ -20,16 +20,10 @@ tm-forum-api:
       # deployment opts into it rather than being moved by a chart bump.
       tag: "3.1.1"
   defaultConfig:
-    # -- 3.x picks its storage backend from the micronaut environments and defaults to PostgreSQL,
-    # which it refuses to do while broker settings are configured. The chart appends these after
-    # the cache environment it selects itself, so the api runs on `in-memory,scorpio` and keeps
-    # reading and writing the broker this connector deploys. `in-memory` carries the three caches
-    # the filter needs (`decisions`, `cursor-memo`, `policy-compositions`), which are eager beans.
-    environments:
-      - scorpio
-    # -- naming the broker loads the api's `application-scorpio.yaml`, which turns this on. Scorpio
-    # below 6.0.0 - the connector runs java-4.1.10 - does not create attributes that way.
-    replaceOnUpdate: false
+    ## the backend is not named here: the chart's values already set `storageBackend: scorpio` and
+    ## `replaceOnUpdate: false`, so the api runs on `in-memory,scorpio` and keeps reading and
+    ## writing the broker this connector deploys. `in-memory` carries the three caches the filter
+    ## needs (`decisions`, `cursor-memo`, `policy-compositions`), which are eager beans.
     # -- the name of the header Scorpio reports the total match count in. The filter refills a
     # filtered page and derives X-Total-Count and the Link relations from that count, so without
     # it every offering and category of a catalog is denied (see access-policy/README.md). The

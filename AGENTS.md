@@ -282,7 +282,7 @@ Scenario profile; no chart template changes, and the only default-value change i
   decides reads of `ProductOffering`, `ProductSpecification`, `ServiceSpecification`, `Catalog`,
   `Category` against the entity's top-level `accessPolicy`, asking the ODRL-PAP at `POST /validate`
   with action `read` or `use`.
-- The `tm-forum-api` dependency is 0.20.2 (appVersion 3.1.1), but
+- The `tm-forum-api` dependency is 0.21.0 (appVersion 3.1.1), but
   `charts/data-space-connector/values.yaml` pins `allInOne.image.tag` and `defaultConfig.image.tag`
   to `2.2.1`: a dependency bump must not move every deployment onto the api's 3.x line. The
   scenario restates `tm-forum-api.allInOne.image.tag: 3.1.1`; it is the only image override left.
@@ -302,11 +302,10 @@ Scenario profile; no chart template changes, and the only default-value change i
   only on a denial) and tmforum-api reads `allow` since 3.1.0 (2026-12-21). Builds before it read a
   `permitted` field the PAP never sent, which made every decision `PDP_UNAVAILABLE` (404 on get,
   503 on list) -- the symptom to expect if the image tag is ever moved back.
-- tmforum-api 3.x needs a storage backend named: `defaultConfig.environments: [scorpio]` renders
-  `MICRONAUT_ENVIRONMENTS=in-memory,scorpio`. `in-memory` must stay (the chart puts it there): it
-  declares the three caches the filter needs as eager beans. Naming the broker loads
-  `application-scorpio.yaml`, which turns `replaceOnUpdate` on -- hence `replaceOnUpdate: false`
-  for Scorpio < 6.0.0.
+- tmforum-api 3.x needs a storage backend named, which the umbrella's defaults now do
+  (`storageBackend: scorpio` + `replaceOnUpdate: false`, see the storage section), so the scenario
+  only restates the image tag. `in-memory` must stay in `MICRONAUT_ENVIRONMENTS` (the chart puts it
+  there): it declares the three caches the filter needs as eager beans.
 - `AccessPolicyConfigurationGuard` fails the startup on an enabled filter without
   `jwt.jwks-uri`/`issuer`/`audience`, and on a plain-http jwks uri whose host is not loopback. In
   k3s the key set is therefore fetched from the verifier's ingress through the squid proxy with
@@ -346,17 +345,44 @@ Scenario profile; no chart template changes, and the only default-value change i
   `<did>-sts-client-secret` is reused. DSP: `/api/dsp/<ctx>/<profile>/...`;
   management: `.../v5beta/participants/<ctx>/...` with an OAuth2 JWT
   (`edc.iam.oauth2.issuer`/`jwks.url`, scopes `management-api:*`).
-- Plan and full fact list: `IMPLEMENTATION_PLAN.md`; upstream reference:
-  SEAMWARE/fdsc-edc `docs/multi-dataspace.md`.
+- Upstream reference: SEAMWARE/fdsc-edc `docs/multi-dataspace.md`.
+
+## TMForum storage backend (ticket-208)
+- Default: image 2.x on Scorpio. Opt-in: 3.x on PostgreSQL, values only; the
+  subchart grew the keys for it in 0.21.0 (taiga #220), so no workaround here.
+- `tm-forum-api.defaultConfig.storageBackend` (`scorpio`|`postgresql`|`orion-ld`)
+  is rendered into the `MICRONAUT_ENVIRONMENTS` the subchart owns, after the
+  cache env (`in-memory`|`redis`) and before `defaultConfig.environments`.
+  **No backend named = PostgreSQL**, and broker settings without a named broker
+  abort startup -- that is what `templates/tm-forum-api-validation.yaml` guards,
+  together with `additionalEnvVars` entries that repeat a rendered var
+  (`MICRONAUT_ENVIRONMENTS`, `GENERAL_REPLACE_ON_UPDATE`, a `JAVA_TOOL_OPTIONS`
+  naming an environment, `POSTGRES_*`/`TMFORUM_OUTBOX_*` on postgres). The guard
+  hard-codes the dependency's appVersion (`3.1.1`): bump both together.
+- The umbrella sets `storageBackend: scorpio` **and `replaceOnUpdate: false`**:
+  naming scorpio activates `application-scorpio.yaml`, present in the 2.x images
+  too, which turns replace-on-update on -- wrong for Scorpio 2.x.
+- `defaultConfig.postgresql`: `host`, `port`, `database`, `user`,
+  `existingSecret` + `userKey`/`passwordKey`, `pool.*`, `statementTimeout`,
+  `outboxLease`. Rendered only on the postgres backend; Flyway creates schema
+  `tmforum` (user must own the DB). The broker env stays rendered and the app
+  logs that it ignores it. Image tags: `allInOne.image.tag` (k3s) and
+  `defaultConfig.image.tag`, both pinned to `2.2.1`.
+- `additionalEnvVars` is a list: overlays replace it whole, so restate the OTEL
+  entries; `[4]` is `OTEL_SDK_DISABLED` and is referenced by index in docs. No
+  storage setting belongs in it any more.
+- Scenario: `k3s/tmf-postgres.yaml` (+ `-consumer.yaml`), profiles
+  `tmf-postgres`/`tmf-postgres-central`, guide `doc/TMFORUM_STORAGE.md`, ADR
+  `doc/adr/0019`.
 
 ## Important Files
 - `charts/data-space-connector/Chart.yaml` -- dependency graph (current
-  version 10.24.0).
+  version 10.24.6).
 
 - `charts/data-space-connector/values.yaml` -- ~4190-line config surface;
   top-level sections start at these approximate line numbers:
-  `decentralizedIam` (26), `scorpio` (291), `keycloak` (420),
-  `tm-forum-api` (1441), `rainbow` (1820), `contract-management` (1911),
+  `decentralizedIam` (26), `scorpio` (268), `keycloak` (410),
+  `tm-forum-api` (1427), `rainbow` (1820), `contract-management` (1911),
   `dataSpaceConfig` (2079), `managedMongo` (2133), `marketplace` (2152),
   `fdsc-edc` (2362), `identityhub` (2973), `tracing` (3752),
   `opentelemetry-collector` (3878), `consent-facade` (4134),

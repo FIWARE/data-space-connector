@@ -1,0 +1,114 @@
+{{- /*
+Refuses tm-forum-api values that the subchart would render into a container the api cannot start
+from. Renders nothing; it only `fail`s. Since chart 0.21.0 the backend and its database are values
+of their own (`defaultConfig.storageBackend`, `defaultConfig.postgresql`), so what is left to catch
+is an env list that sets the same things a second time, and a 3.x image with no backend named:
+3.x then defaults to PostgreSQL and aborts on the broker settings this chart sets (ngsiLd.url,
+GENERAL_NGSILD*). Each workload is resolved the way the subchart resolves it, and every offending
+env block is collected so one render reports them all. Workloads on 2.x or on a non-semver tag are
+not checked for the backend, so 2.x values keep working in a minor release.
+*/ -}}
+{{- $tmf := index .Values "tm-forum-api" | default dict }}
+{{- $enabled := dig "enabled" true $tmf }}
+{{- /* Helm ignores a non-bool dependency condition and deploys the subchart. */ -}}
+{{- if not (and (kindIs "bool" $enabled) (not $enabled)) }}
+{{- /* appVersion of the tm-forum-api dependency pinned in Chart.yaml; bump the two together. */ -}}
+{{- $chartAppVersion := "3.1.1" }}
+{{- $checkedVersions := ">= 3.0.0-0" }}
+{{- /* Masterminds/semver's loose pattern: anything else would make semverCompare error out. */ -}}
+{{- $semverPattern := `^v?[0-9]+(\.[0-9]+)?(\.[0-9]+)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` }}
+{{- $backends := list "postgresql" "scorpio" "orion-ld" }}
+{{- /* Rendered by the subchart from values of its own; a second entry of the same name has no
+       defined precedence, is refused by server-side apply and can be collapsed by `helm upgrade`. */ -}}
+{{- $chartRendered := dict
+      "MICRONAUT_ENVIRONMENTS" "tm-forum-api.defaultConfig.storageBackend"
+      "GENERAL_REPLACE_ON_UPDATE" "tm-forum-api.defaultConfig.replaceOnUpdate" }}
+{{- $postgresRendered := "tm-forum-api.defaultConfig.postgresql" }}
+{{- $postgresPrefixes := list "POSTGRES_" "TMFORUM_OUTBOX_" }}
+{{- /* Not rendered by the subchart, but an environment named here is a second backend next to the
+       one MICRONAUT_ENVIRONMENTS carries, which the api refuses. Other JVM flags are none of our
+       business. */ -}}
+{{- $javaToolOptions := "JAVA_TOOL_OPTIONS" }}
+{{- $environmentsFlag := "-Dmicronaut.environments=" }}
+{{- /* Published URL: the user hitting this usually installed from a registry and has no checkout. */ -}}
+{{- $doc := "https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md#render-time-guard" }}
+{{- $defaultConfig := index $tmf "defaultConfig" | default dict }}
+{{- $defaultEnvKey := "tm-forum-api.defaultConfig.additionalEnvVars" }}
+{{- $defaultEnv := index $defaultConfig "additionalEnvVars" | default list }}
+{{- $defaultBackend := dig "storageBackend" "scorpio" $defaultConfig | toString }}
+{{- $workloads := list }}
+{{- if dig "allInOne" "enabled" false $tmf }}
+{{- $tag := dig "allInOne" "image" "tag" "" $tmf | default $chartAppVersion }}
+{{- $workloads = append $workloads (dict "where" "tm-forum-api.allInOne" "tag" $tag "env" $defaultEnv "envKey" $defaultEnvKey "backend" $defaultBackend) }}
+{{- else }}
+{{- range $api := index $tmf "apis" | default list }}
+{{- if kindIs "map" $api }}
+{{- /* The subchart defaults an empty defaultConfig tag to its appVersion, but renders a per-API
+       `repository` with that API's tag verbatim, empty tag included. An empty tag there is left
+       unchecked: it is not a version this guard can judge, and the subchart renders it as it is. */ -}}
+{{- $tag := dig "image" "tag" "" $defaultConfig | default $chartAppVersion }}
+{{- if index $api "repository" }}{{ $tag = index $api "tag" | default "" }}{{ end }}
+{{- $env := $defaultEnv }}
+{{- $envKey := $defaultEnvKey }}
+{{- if index $api "additionalEnvVars" }}
+{{- $env = index $api "additionalEnvVars" }}
+{{- $envKey = printf "tm-forum-api.apis[%s].additionalEnvVars" (toString (index $api "name")) }}
+{{- end }}
+{{- $backend := dig "storageBackend" $defaultBackend $api | toString }}
+{{- $workloads = append $workloads (dict "where" (printf "tm-forum-api.apis %q" (toString (index $api "name"))) "tag" $tag "env" $env "envKey" $envKey "backend" $backend) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $violations := list }}
+{{- $flagged := list }}
+{{- $seen := list }}
+{{- range $w := $workloads }}
+{{- $tag := toString $w.tag }}
+{{- $threeX := and (regexMatch $semverPattern $tag) (semverCompare $checkedVersions $tag) }}
+{{- $clashes := list }}
+{{- range $e := $w.env }}
+{{- if kindIs "map" $e }}
+{{- $name := toString (index $e "name") }}
+{{- $value := index $e "value" }}
+{{- if hasKey $chartRendered $name }}
+{{- $clashes = append $clashes (printf "%s (set %s instead)" $name (index $chartRendered $name)) }}
+{{- end }}
+{{- if and (eq $name $javaToolOptions) (kindIs "string" $value) }}
+{{- range $flag := regexSplit `\s+` $value -1 }}
+{{- if hasPrefix $environmentsFlag $flag }}
+{{- $clashes = append $clashes (printf "%s%s (set %s instead)" $javaToolOptions $environmentsFlag "tm-forum-api.defaultConfig.storageBackend") }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if eq $w.backend "postgresql" }}
+{{- range $prefix := $postgresPrefixes }}
+{{- if hasPrefix $prefix $name }}
+{{- $clashes = append $clashes (printf "%s (set %s instead)" $name $postgresRendered) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $clashes = uniq $clashes }}
+{{- /* One line per offending env block, named after the key that has to be fixed: all APIs share
+       defaultConfig.additionalEnvVars, and 14 copies of one message help nobody. */ -}}
+{{- $unnamed := and $threeX (not $w.backend) }}
+{{- $key := printf "%s %s %v %v" $w.envKey $tag $clashes $unnamed }}
+{{- if and (or $clashes $unnamed) (not (has $key $seen)) }}
+{{- $seen = append $seen $key }}
+{{- $flagged = append $flagged $w.envKey }}
+{{- if $clashes }}
+{{- $violations = append $violations (printf "%s: %s must not set %s; the subchart renders the storage settings from values of its own, and a duplicate env name is refused by server-side apply, see %s" $w.where $w.envKey (join ", " $clashes) $doc) }}
+{{- else }}
+{{- $violations = append $violations (printf "%s: tmforum-api %s defaults to PostgreSQL and aborts on the broker settings unless a backend is named. Set tm-forum-api.defaultConfig.storageBackend to one of %s, see %s" $w.where $tag (join "|" $backends) $doc) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /* helm-unittest matches only the first line of a `fail`, so when several blocks are wrong
+       that line counts and names them and the details follow one per line underneath. */ -}}
+{{- if gt (len $violations) 1 }}
+{{- fail (printf "%d tm-forum-api values are misconfigured: %s\n%s" (len $violations) (join ", " (uniq $flagged)) (join "\n" $violations)) }}
+{{- else if $violations }}
+{{- fail (first $violations) }}
+{{- end }}
+{{- end }}

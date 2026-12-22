@@ -1432,10 +1432,10 @@ tm-forum-api:
     enabled: false
     image:
       # -- pinned to the last 2.x release, so a bump of the `tm-forum-api` dependency cannot move
-      # a deployment to tmforum-api 3.x unnoticed. 3.x picks its storage backend from the micronaut
-      # environments, which the subchart renders itself, and aborts startup when none is named next
-      # to the broker settings this chart sets. The access-policy filter needs 3.x and is opted into
-      # through values, see doc/ACCESS_POLICIES.md.
+      # a deployment to tmforum-api 3.x unnoticed: 3.x is a major step for the api itself, with
+      # selectable storage backends and reworked pagination. Both scenarios that need it opt in by
+      # restating this tag - doc/TMFORUM_STORAGE.md (PostgreSQL) and doc/ACCESS_POLICIES.md
+      # (access policies).
       tag: "2.2.1"
 
   # -- distributed-tracing configuration for the tm-forum-api subchart.
@@ -1469,6 +1469,15 @@ tm-forum-api:
     ngsiLd:
       # -- address of the broker
       url: http://data-service-scorpio:9090
+    # -- storage backend of the apis, `scorpio` (the broker above), `orion-ld` or `postgresql`.
+    # The subchart renders it as a micronaut environment and the api stores its entities there.
+    # `postgresql` needs an image of 3.x and the database settings of the subchart's
+    # `defaultConfig.postgresql`, see doc/TMFORUM_STORAGE.md.
+    storageBackend: scorpio
+    # -- naming `scorpio` activates the api's profile for it, which turns replace-on-update on;
+    # this chart deploys Scorpio 2.x, where an update appends rather than replaces, so it is
+    # turned back off here. A deployment on Scorpio 6 or newer sets it to `true`.
+    replaceOnUpdate: false
     contextUrl: https://raw.githubusercontent.com/SEAMWARE/fdsc-edc/refs/heads/main/schemas/odrl-context.jsonld
     ## access-policy filter of tmforum-api 3.1+: the api decides every read of a governed TMForum
     ## entity (ProductOffering, ProductSpecification, ServiceSpecification, Catalog, Category)

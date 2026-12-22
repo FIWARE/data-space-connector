@@ -581,12 +581,14 @@ set and nothing at all while `enabled` is false. The settings that matter:
 | `accessPolicy.jwt.identityClaim` | `verifiableCredential.issuer` | the verifier includes the presented credential whole, so this is the issuing participant's DID |
 | `accessPolicy.audit.enabled` / `.listDetail` | `true` + `denied` | the lines of [Flow 6](#flow-6---what-the-audit-log-shows) |
 
-Three settings are there because the API's 3.x line changed, not because of access policies:
-`defaultConfig.environments: [scorpio]` names the storage backend (3.x defaults to PostgreSQL and
-refuses to start on broker settings without one; the chart appends it after the cache environment it
-renders itself, giving `in-memory,scorpio`), `replaceOnUpdate: false` keeps attribute updates working
-on Scorpio below 6.0.0, where naming the broker would otherwise turn them into replaces, and
-`countHeader` names the header Scorpio reports the total match count in, which the page refill needs.
+One setting is there because the API's 3.x line changed, not because of access policies:
+`countHeader` names the header Scorpio reports the total match count in, which the page refill
+needs. The backend itself is not restated - the chart's values already carry
+`defaultConfig.storageBackend: scorpio` (3.x defaults to PostgreSQL and refuses to start on broker
+settings without a backend named; the subchart renders it after the cache environment, giving
+`in-memory,scorpio`) and `replaceOnUpdate: false`, which keeps attribute updates working on Scorpio
+below 6.0.0, where naming the broker would otherwise turn them into replaces. See
+[TMFORUM_STORAGE.md](./TMFORUM_STORAGE.md).
 
 Three more are there because of k3s alone. `verifier.mp-operations.org` resolves to `127.0.0.1`
 inside a pod and its ingress certificate is signed by the cluster CA, so the key-set fetch goes
@@ -656,7 +658,8 @@ The scenario file is the template. In your own values:
 1. Point `tm-forum-api.allInOne.image.tag` (or `defaultConfig.image.tag`, if the APIs are deployed
    separately) at a build that carries the feature, `3.1.0` or newer. Both keys are pinned to
    `2.2.1` in the chart's values, so this step is needed even on a chart whose appVersion already
-   carries it. On 3.x also name your storage backend in `defaultConfig.environments`.
+   carries it. The storage backend is already named by the chart's values
+   (`defaultConfig.storageBackend`); change it only if yours is not Scorpio.
 2. Set `tm-forum-api.defaultConfig.accessPolicy.enabled: true` and the rest of that block. Nothing
    has to be restated: the keys are the subchart's own, and `additionalEnvVars` keeps whatever the
    umbrella set there - in particular `API_EXTENSION_ENABLED`, without which an entity cannot carry
