@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
 const (
@@ -38,8 +39,10 @@ const (
 	FieldSourceFile    = "source.file"
 	FieldSourceSHA256  = "source.sha256"
 	FieldSourceWritten = "source.written"
-	answersFieldPrefix = "answers."
-	secretsFieldPrefix = "secrets."
+	// FieldSourceGenerated is the field id of the marker run records generate writes (ADR 0051).
+	FieldSourceGenerated = "source.generated"
+	answersFieldPrefix   = "answers."
+	secretsFieldPrefix   = "secrets."
 )
 
 // sha256Hex is a SHA-256 digest as written to source.sha256.
@@ -95,6 +98,15 @@ type Source struct {
 	SHA256 string `json:"sha256" yaml:"sha256"`
 	// Written are the table elements of the file the tool regards as its own (ADR 0046): hashes, never values.
 	Written []WrittenElement `json:"written,omitempty" yaml:"written,omitempty"`
+	// Generated are the marker runs generate laid in the file (ADR 0051 § 2): hashes, never values.
+	Generated []GeneratedRun `json:"generated,omitempty" yaml:"generated,omitempty"`
+}
+
+// GeneratedRun is one marker run generate wrote: its marker key path and the SHA-256 of the canonical JSON of the
+// run's scope as written, the hash a WrittenElement uses.
+type GeneratedRun struct {
+	Path   string `json:"path" yaml:"path"`
+	SHA256 string `json:"sha256" yaml:"sha256"`
 }
 
 // The lists a WrittenElement names: the APISIX routes and the verifier's registration services.
@@ -292,7 +304,27 @@ func (s *Source) validate() []FieldError {
 			errs = append(errs, FieldError{field, "repeats an earlier list and key"})
 		}
 	}
+	for i, g := range s.Generated {
+		field := fmt.Sprintf("%s[%d]", FieldSourceGenerated, i)
+		switch {
+		case !isMarkerPath(g.Path):
+			errs = append(errs, FieldError{field, "path must name a mapping key"})
+		case !sha256Hex.MatchString(g.SHA256):
+			errs = append(errs, FieldError{field, "sha256 must be 64 lowercase hex digits"})
+		case slices.ContainsFunc(s.Generated[:i], func(o GeneratedRun) bool { return o.Path == g.Path }):
+			errs = append(errs, FieldError{field, "repeats an earlier path"})
+		}
+	}
 	return errs
+}
+
+// isMarkerPath reports whether s is a canonical path of mapping keys only, the kind a marker sits on.
+func isMarkerPath(s string) bool {
+	p, err := roundtrip.ParsePath(s)
+	if err != nil || len(p) == 0 || p.String() != s {
+		return false
+	}
+	return !slices.ContainsFunc(p, func(seg roundtrip.Segment) bool { _, ok := seg.Key(); return !ok })
 }
 
 // isBaseName reports whether f names a file in the current directory on every OS; ':' is refused

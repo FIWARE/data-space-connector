@@ -40,6 +40,10 @@ var (
 	ErrFlowContext = errors.New("roundtrip: multi-line text inside a flow collection")
 	// ErrInvalidValue refuses value text that is not exactly one YAML node.
 	ErrInvalidValue = errors.New("roundtrip: value text is not one YAML node")
+	// ErrMarkerPosition refuses a marker edit at a key that OwnedMarkers would not read a marker from.
+	ErrMarkerPosition = errors.New("roundtrip: key cannot carry a marker")
+	// ErrInvalidMarker refuses a marker label or answer id that does not fit on its comment line.
+	ErrInvalidMarker = errors.New("roundtrip: invalid marker label or id")
 )
 
 const (
