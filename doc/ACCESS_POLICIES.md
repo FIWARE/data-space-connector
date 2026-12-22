@@ -213,6 +213,16 @@ Switzerland may see and order.
 expressible - the PAP has no dedicated `country` operand. One policy, two permissions: visibility
 and ordering are separate decisions, and a permission for one does not grant the other.
 
+The two permissions are not written the same way, and that is not a stylistic choice: **a claim path
+cannot decide an order**. The API refuses, without asking the PAP, any `use` rule it cannot prove
+decides on the caller alone, and it proves that from the left operand's IRI - `vc:*`,
+`dspace:membershipType`, `dspace:scope`. `ovc:leftOperand` carries a JSON path instead of an IRI,
+so it is never provably subject-side and such a rule is refused for *every* caller, the one the
+policy means to admit included. The `use` permission therefore constrains the credential's type,
+which is an IRI-valued operand; [Flow 4](#flow-4---visible-but-not-orderable) builds on that and
+[Writing policies that this PAP understands](#writing-policies-that-this-pap-understands) has the
+detail.
+
 ```shell
 export DACH_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffering \
   -H 'Content-Type: application/json' \
@@ -246,9 +256,9 @@ export DACH_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOfferi
           \"odrl:action\": { \"@id\": \"odrl:use\" },
           \"odrl:constraint\": {
             \"@type\": \"odrl:Constraint\",
-            \"ovc:leftOperand\": \"\$.credentialSubject.country\",
-            \"odrl:operator\": { \"@id\": \"odrl:isAnyOf\" },
-            \"odrl:rightOperand\": [ \"DE\", \"AT\", \"CH\" ]
+            \"odrl:leftOperand\": { \"@id\": \"vc:type\" },
+            \"odrl:operator\": { \"@id\": \"odrl:hasPart\" },
+            \"odrl:rightOperand\": \"LegalPersonCredential\"
           }
         }
       ]
@@ -318,13 +328,13 @@ is where the provider sees it ([Flow 6](#flow-6---what-the-audit-log-shows)).
 
 ### Flow 4 - visible, but not orderable
 
-An offering the whole data space may browse, but only an organisation that proves where it is
-established may order. The `read` permission admits `vc:any` - the PAP's "any requesting party" -
-and the `use` permission carries the region rule, tightened: the country has to come from a
-`LegalPersonCredential`, not from whatever credential the caller happens to hold.
+An offering the whole data space may browse, but only an organisation that presents a credential of
+the right kind may order. The `read` permission admits `vc:any` - the PAP's "any requesting party" -
+and the `use` permission requires a `LegalPersonCredential`, which is a statement about the caller
+and nothing else.
 
-That is what `odrl:and` is for. `vc:type` reads the credential's type array, `ovc:leftOperand` its
-claim, and both have to hold:
+`vc:type` reads the credential's type array, and `odrl:hasPart` asks whether the array contains the
+value:
 
 ```shell
 export BROWSE_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffering \
@@ -338,8 +348,8 @@ export BROWSE_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffe
         \"odrl\": \"http://www.w3.org/ns/odrl/2/\",
         \"ovc\": \"https://w3id.org/gaia-x/ovc/1/\"
       },
-      \"@id\": \"https://mp-operation.org/policy/offering/browse-dach\",
-      \"odrl:uid\": \"https://mp-operation.org/policy/offering/browse-dach\",
+      \"@id\": \"https://mp-operation.org/policy/offering/browse-legal-person\",
+      \"odrl:uid\": \"https://mp-operation.org/policy/offering/browse-legal-person\",
       \"@type\": \"odrl:Policy\",
       \"odrl:permission\": [
         { \"odrl:assigner\": { \"@id\": \"did:web:mp-operations.org\" },
@@ -349,17 +359,10 @@ export BROWSE_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffe
           \"odrl:assignee\": { \"@id\": \"vc:any\" },
           \"odrl:action\": { \"@id\": \"odrl:use\" },
           \"odrl:constraint\": {
-            \"@type\": \"odrl:LogicalConstraint\",
-            \"odrl:and\": { \"@list\": [
-              { \"@type\": \"odrl:Constraint\",
-                \"odrl:leftOperand\": { \"@id\": \"vc:type\" },
-                \"odrl:operator\": { \"@id\": \"odrl:hasPart\" },
-                \"odrl:rightOperand\": \"LegalPersonCredential\" },
-              { \"@type\": \"odrl:Constraint\",
-                \"ovc:leftOperand\": \"\$.credentialSubject.country\",
-                \"odrl:operator\": { \"@id\": \"odrl:isAnyOf\" },
-                \"odrl:rightOperand\": [ \"DE\", \"AT\", \"CH\" ] }
-            ] }
+            \"@type\": \"odrl:Constraint\",
+            \"odrl:leftOperand\": { \"@id\": \"vc:type\" },
+            \"odrl:operator\": { \"@id\": \"odrl:hasPart\" },
+            \"odrl:rightOperand\": \"LegalPersonCredential\"
           } }
       ]
     }
@@ -393,11 +396,11 @@ PARTNER  order 403
 The refused order names the policy that refused it:
 
 ```
-{"code":"FORBIDDEN","reason":"Forbidden","message":"The requested operation is not permitted - urn:ngsi-ld:product-offering:4a00… may not be ordered: its access policy https://mp-operation.org/policy/offering/browse-dach does not grant use to this caller. Present a credential that this policy accepts, or ask the offering's provider which one it requires.","status":"FORBIDDEN"}
+{"code":"FORBIDDEN","reason":"Forbidden","message":"The requested operation is not permitted - urn:ngsi-ld:product-offering:4a00… may not be ordered: its access policy https://mp-operation.org/policy/offering/browse-legal-person does not grant use to this caller. Present a credential that this policy accepts, or ask the offering's provider which one it requires.","status":"FORBIDDEN"}
 ```
 
 Which is exactly the right message here: the caller *can* satisfy the policy, by coming back with
-the credential that asserts where it is established. Two rules of thumb follow from this flow:
+the credential it requires. Three rules of thumb follow from this flow:
 
 * **Restate the restriction on the `use` permission.** A policy with `read` rules only leaves the
   offering unorderable by anyone, and a `use` permission without the restriction makes the
@@ -405,6 +408,14 @@ the credential that asserts where it is established. Two rules of thumb follow f
 * **A `use` rule must decide on the caller alone.** At `use` the resource is the order the caller
   wrote, so a rule that reads a resource field would let the caller decide about itself. The API
   refuses such a policy for every order without asking the PAP.
+* **At `use`, constrain the credential, not its claims.** The proof that a rule decides on the
+  caller alone is read off the left operand's IRI, and only `vc:*`, `dspace:membershipType` and
+  `dspace:scope` carry it. A `ovc:leftOperand` claim path has no IRI, so a `use` rule carrying one
+  is refused for everybody - the order answers `403` with *"its access policy ... cannot be
+  evaluated for use"*, where a denial by the PAP says *"does not grant use to this caller"*, and the
+  API logs a `WARN` naming the policy. That is why the region rule of
+  [Flow 2](#flow-2---an-offering-restricted-to-a-region) decides reads and the credential type
+  decides orders. See [Writing policies that this PAP understands](#writing-policies-that-this-pap-understands).
 
 ### Flow 5 - a private catalog hides what it lists
 
@@ -520,7 +531,7 @@ These are the forms used above, all of them evaluated by the ODRL-PAP in its JSO
 | `odrl:assignee: { "@id": "did:web:…" }` | the caller's identity, the issuer of the credential in its token |
 | `odrl:assignee: { "@id": "vc:any" }` | any caller, an anonymous one included |
 | `odrl:action: { "@id": "odrl:read" }` / `odrl:use` | which of the two decisions the rule answers |
-| `ovc:leftOperand: "$.credentialSubject.<path>"` | **any claim** of the presented credential, addressed by JSON path - `country`, `region`, `city`, `zipcode`, whatever the issuer maps |
+| `ovc:leftOperand: "$.credentialSubject.<path>"` | **any claim** of the presented credential, addressed by JSON path - `country`, `region`, `city`, `zipcode`, whatever the issuer maps. `read` rules only, see below |
 | `odrl:leftOperand: { "@id": "vc:type" }` | the credential's type array; use with `odrl:hasPart` |
 | `odrl:leftOperand: { "@id": "vc:role" }` | the roles the credential asserts for the organization running this PAP (`GENERAL_ORGANIZATION_DID`); use with `odrl:hasPart` |
 | `odrl:leftOperand: { "@id": "vc:currentParty" }` | the credential's issuer, i.e. the caller's identity as a left operand - the form to use with `odrl:isNoneOf` for an exclusion list |
@@ -532,9 +543,19 @@ These are the forms used above, all of them evaluated by the ODRL-PAP in its JSO
 Operators: `odrl:eq`, `odrl:neq`, `odrl:isAnyOf` / `odrl:anyOf`, `odrl:isNoneOf`, `odrl:isAllOf`,
 `odrl:isPartOf`, `odrl:hasPart`, `odrl:regex`, `odrl:lt` / `lteq` / `gt` / `gteq`. Several
 constraints combine under `odrl:and`, `odrl:or` or `odrl:xone` in an
-`odrl:LogicalConstraint`, whose members go in an `@list` ([Flow 4](#flow-4---visible-but-not-orderable)).
+`odrl:LogicalConstraint`, whose members go in an `@list`.
 
-Three limits are worth knowing before writing a claim-based rule:
+Four limits are worth knowing before writing a claim-based rule:
+
+* **A claim path decides reads, never orders.** The API proves a `use` rule subject-only from the
+  left operand's IRI and refuses, without asking the PAP, anything it cannot prove - and
+  `ovc:leftOperand` carries a JSON path, not an IRI, so no value of
+  `access-policy.resource-constraints.subject-side-operands` can admit it either. A `use` rule with
+  a claim path is refused for every caller. The operands that do decide an order are `vc:type`,
+  `vc:role`, `vc:currentParty`, `dspace:membershipType` and `dspace:scope`. Ordering by a claim of
+  the credential (the region rule of [Flow 2](#flow-2---an-offering-restricted-to-a-region) at
+  `use`) therefore has no form today; it needs tmforum-api to read an `ovc:leftOperand` path as
+  what it is, a statement about the presented credential.
 
 * **`ovc:leftOperand` and the `vc:` operands read the first presented credential only.** A caller
   that presents several gets a decision on credential one. `dspace:membershipType` is the exception:
@@ -632,6 +653,15 @@ upstream in `access-policy/README.md`.
   user's session. Under `enforce` they get `404` for restricted entities. Give them a token the
   policies admit, or write policies that admit anonymous reads of what they need. This is why the
   marketplace is off in this scenario.
+* **An order cannot be decided on a credential's claims.** The `use` check refuses any rule it
+  cannot prove decides on the caller alone, and it reads that proof off the left operand's IRI. The
+  PAP's generic claim operand, `ovc:leftOperand`, is a JSON path and has no IRI, so a `use` rule
+  carrying one is refused for every caller, before the PAP is asked and whatever
+  `access-policy.resource-constraints.*` says. Orders can therefore be restricted by the
+  credential's type, roles, issuer or `dspace` membership, but not by an arbitrary claim such as a
+  country - a gap in tmforum-api, which could read such a path as the statement about the presented
+  credential that it is. Reads are unaffected.
+
 * **Who may write a catalog or category is not decided here.** A catalog passes its policy to
   everything it lists, whoever owns that entity, and the API does not authorize writes. Restrict
   `POST`/`PATCH` on `/catalog` and `/category` at the gateway, as the provider's `mp-tmf-api` route
