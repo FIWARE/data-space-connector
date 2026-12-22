@@ -13,11 +13,28 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
-// KeptRun is a marker run of the layer's file that holds a Kept leaf. Record is its old source.generated entry, nil
-// without one; the writer keeps the marker and carries the record forward unchanged (ADR 0051 § 2).
+// KeepReason says why a run keeps the owned leaves the render no longer writes.
+type KeepReason string
+
+const (
+	// KeepAnchored: a leaf lies at or below an anchor the file defines, which deleting it would break.
+	KeepAnchored KeepReason = "anchored"
+	// KeepComment: deleting a leaf would take a comment line dsc-config did not write with it.
+	KeepComment KeepReason = "comment"
+	// KeepNoRecord: the profile holds no record of the run, so nothing proves dsc-config wrote it as it stands.
+	KeepNoRecord KeepReason = "no-record"
+	// KeepChanged: the run differs from what the last generate wrote.
+	KeepChanged KeepReason = "changed"
+)
+
+// KeptRun is a marker run of the layer's file that holds Kept leaves, Leaves in file order. Record is its old
+// source.generated entry, nil without one; the writer keeps the marker and carries the record forward unchanged
+// (ADR 0051 § 2).
 type KeptRun struct {
 	Marker roundtrip.OwnedMarker
 	Record *profile.GeneratedRun
+	Reason KeepReason
+	Leaves []roundtrip.Path
 }
 
 // retirement is what Compose deletes and keeps; all paths are file paths.
@@ -38,16 +55,18 @@ func (l Layer) retire(d *roundtrip.Document, units []RenderedUnit, tree render.T
 	pinned := l.pinnedPaths(tree)
 	for _, m := range l.original.OwnedMarkers() {
 		var cands []roundtrip.Path
-		fixed := false
+		anchored, commented := false, false
 		for _, s := range m.Scope {
 			n, err := d.Lookup(s)
 			if err != nil {
 				continue
 			}
-			leaves(n, s, false, func(p roundtrip.Path, anchored bool) {
+			leaves(n, s, false, func(p roundtrip.Path, a bool) {
 				if l.retirable(p, units, pinned) {
 					cands = append(cands, p)
-					fixed = fixed || anchored
+					anchored = anchored || a
+					c, err := d.DeletesComments(p)
+					commented = commented || c || err != nil
 				}
 			})
 		}
@@ -55,11 +74,20 @@ func (l Layer) retire(d *roundtrip.Document, units []RenderedUnit, tree render.T
 			continue
 		}
 		i := slices.IndexFunc(recorded, func(r render.RecordedRun) bool { return slices.Equal(r.Marker.Path, m.Path) })
-		if i >= 0 && recorded[i].Verified && !fixed {
+		run := KeptRun{Marker: m, Leaves: cands}
+		switch {
+		case anchored:
+			run.Reason = KeepAnchored
+		case commented:
+			run.Reason = KeepComment
+		case i < 0:
+			run.Reason = KeepNoRecord
+		case !recorded[i].Verified:
+			run.Reason = KeepChanged
+		default:
 			out.retired = append(out.retired, cands...)
 			continue
 		}
-		run := KeptRun{Marker: m}
 		if i >= 0 {
 			rec := recorded[i].Record
 			run.Record = &rec
@@ -101,17 +129,23 @@ func (l Layer) pinnedPaths(tree render.Tree) []roundtrip.Path {
 }
 
 // deleteOwned deletes p from d, then each parent below the root the deletion left empty: the tool created it, as it
-// held only retired keys.
+// held only retired keys. A parent that defines an anchor or carries a comment dsc-config did not write is the user's
+// too, so it stays as `{}`.
 func (l Layer) deleteOwned(d *roundtrip.Document, p roundtrip.Path) error {
 	if err := d.Delete(p); err != nil && !errors.Is(err, roundtrip.ErrNotFound) {
 		return err
 	}
 	for q := p[:len(p)-1]; len(q) > len(l.root); q = q[:len(q)-1] {
 		n, err := d.Lookup(q)
-		if err != nil || n.Kind != yaml.MappingNode || len(n.Content) > 0 {
+		if err != nil || n.Kind != yaml.MappingNode || len(n.Content) > 0 || n.Anchor != "" {
 			return nil
 		}
-		if err := d.Delete(q); err != nil {
+		if c, err := d.DeletesComments(q); err != nil || c {
+			return nil
+		}
+		if err := d.Delete(q); errors.Is(err, roundtrip.ErrAnchorInUse) {
+			return nil
+		} else if err != nil {
 			return err
 		}
 	}

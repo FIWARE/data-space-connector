@@ -303,9 +303,6 @@ func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRend
 	if err != nil {
 		// slotLocked accepted the sha, so the file is of another chart, which the render ignored too.
 		layer = overrides.Empty(b.Guard())
-	} else if p.Source != nil {
-		// prepareProfile made the loaded file p's source, so its run records apply (ADR 0051 § 2).
-		layer = layer.Retiring(*b, p.Source.Generated)
 	}
 	chart, err := model.ChartCopy(s.models, b.Version)
 	if err != nil {

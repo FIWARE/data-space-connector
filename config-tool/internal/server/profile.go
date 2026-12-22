@@ -179,7 +179,7 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 			notes = append(notes, note)
 		}
 	}
-	layer, err := loadedLayer(bundles, res)
+	layer, err := loadedLayer(bundles, res, generated)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return
@@ -332,18 +332,23 @@ func (s *Server) loadedSHA() string {
 	return s.layer.Report().SHA256
 }
 
-// loadedLayer is the overrides layer of res, guarded by its bundle's override guard; nil for a nil res.
-func loadedLayer(bundles []model.Bundle, res *load.Result) (*overrides.Layer, error) {
+// loadedLayer is the overrides layer of res, guarded by its bundle's override guard; nil for a nil res. It retires
+// under generated, the file's run records, so every session path (render, Expert, Review's list) composes alike.
+func loadedLayer(bundles []model.Bundle, res *load.Result, generated []profile.GeneratedRun) (*overrides.Layer, error) {
 	if res == nil {
 		return nil, nil
 	}
+	b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion)
 	var guard model.Guard
-	if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
+	if b != nil {
 		guard = b.Guard()
 	}
 	l, err := overrides.FromLoad(res, guard)
 	if err != nil {
 		return nil, err
+	}
+	if b != nil {
+		l = l.Retiring(*b, generated)
 	}
 	return &l, nil
 }

@@ -27,6 +27,8 @@ const (
 	OriginLoaded Origin = "loaded"
 	// OriginHand is a value set in this session.
 	OriginHand Origin = "hand"
+	// OriginKept is an owned leaf the render no longer writes that its run keeps (ADR 0051 § 2); Remove deletes it.
+	OriginKept Origin = "kept"
 )
 
 const (
@@ -285,8 +287,8 @@ func (l Layer) Result() *load.Result {
 	return &load.Result{Doc: doc, Root: slices.Clone(l.root), Report: rep, Hand: slices.Clone(l.hand)}
 }
 
-// List returns every override of the layer in file order. Conflict marks a hand path that overlaps a leaf of tree,
-// which the render owns (US-9.4 resolves it).
+// List returns every override of the layer in file order, the leaves a Retiring layer keeps over tree included.
+// Conflict marks a hand path that overlaps a leaf of tree, which the render owns (US-9.4 resolves it).
 func (l Layer) List(tree render.Tree) []Override {
 	var out []Override
 	for _, e := range l.liveEntries(l.report.Unknown) {
@@ -324,7 +326,25 @@ func (l Layer) List(tree render.Tree) []Override {
 		o.Conflict = slices.ContainsFunc(owned, func(leaf string) bool { return overlaps(leaf, h) })
 		out = append(out, o)
 	}
+	out = append(out, l.keptOverrides(tree)...)
 	slices.SortStableFunc(out, func(a, b Override) int { return cmp.Compare(a.Line, b.Line) })
+	return out
+}
+
+// keptOverrides are the Kept leaves of composing tree over l; a compose that fails lists none, as Compose reports it.
+func (l Layer) keptOverrides(tree render.Tree) []Override {
+	c, err := Compose(l, tree)
+	if err != nil {
+		return nil
+	}
+	out := make([]Override, 0, len(c.Kept))
+	for _, p := range c.Kept {
+		o := Override{Path: p.String(), Origin: OriginKept, Line: l.doc.KeyLine(p)}
+		if n, err := l.doc.Lookup(p); err == nil {
+			o.Value = load.Preview(n)
+		}
+		out = append(out, o)
+	}
 	return out
 }
 

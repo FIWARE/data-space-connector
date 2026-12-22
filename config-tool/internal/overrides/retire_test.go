@@ -40,6 +40,31 @@ a:
   # dsc-config:owned x
   x: 1
 `
+	// userNote is a comment the user wrote above a generated block.
+	userNote = "# keep in sync with ops"
+	// commentedRun is generated with userNote directly above the run x,y's marker.
+	commentedRun = header + `a:
+  ` + userNote + `
+  # dsc-config:owned x,y
+  x: 1
+  y: 2
+b:
+  # dsc-config:owned z
+  z: 3
+`
+	// anchoredParent is a file whose only key under the anchored a is a generated run; b aliases a.
+	anchoredParent = header + `a: &base
+  # dsc-config:owned x
+  x: 1
+b: *base
+`
+	// commentedParent is generatedAlone with a user comment on a.
+	commentedParent = header + `top: keep
+# my section
+a:
+  # dsc-config:owned x
+  x: 1
+`
 	// editedX and editedY are generated with x's or y's leaf changed in an editor.
 	editedX = "  x: 9\n"
 	editedY = "  y: 7\n"
@@ -121,6 +146,7 @@ func TestComposeRetires(t *testing.T) {
 		deleted           []string
 		retired, kept     []string
 		keptRuns          []string
+		reasons           []KeepReason
 		wantSub, wantNone []string
 	}{
 		{
@@ -159,6 +185,26 @@ func TestComposeRetires(t *testing.T) {
 			tree: map[string]any{"a.y": 2, "b.z": 3},
 			want: strings.Replace(generated, "  y: 2\n", "  y: 2\n  mine: 5\n", 1),
 			kept: []string{"a.x"}, keptRuns: []string{"a.x"},
+		},
+		{
+			name: "a user comment above the marker keeps a run whose first key would retire",
+			src:  commentedRun, runs: records(t, commentedRun), tree: map[string]any{"a.y": 2, "b.z": 3},
+			want: commentedRun, kept: []string{"a.x"}, keptRuns: []string{"a.x"}, reasons: []KeepReason{KeepComment},
+		},
+		{
+			name: "a user comment above the marker survives retiring a later key of the run",
+			src:  commentedRun, runs: records(t, commentedRun), tree: map[string]any{"a.x": 1, "b.z": 3},
+			deleted: []string{"a.y"}, retired: []string{"a.y"}, wantSub: []string{userNote},
+		},
+		{
+			name: "an emptied parent that defines an aliased anchor stays as an empty mapping",
+			src:  anchoredParent, runs: records(t, anchoredParent), tree: map[string]any{},
+			retired: []string{"a.x"}, wantSub: []string{"a: &base", "b: *base"}, wantNone: []string{"x: 1"},
+		},
+		{
+			name: "an emptied parent under a user comment stays as an empty mapping",
+			src:  commentedParent, runs: records(t, commentedParent), tree: map[string]any{},
+			retired: []string{"a.x"}, wantSub: []string{"# my section\na:"}, wantNone: []string{"x: 1"},
 		},
 		{
 			name: "a file without a header has no markers and retires nothing",
@@ -207,6 +253,15 @@ func TestComposeRetires(t *testing.T) {
 			} {
 				if want := append([]string{}, got.want...); !slices.Equal(got.got, want) {
 					t.Errorf("%s %v, want %v", got.what, got.got, want)
+				}
+			}
+			if tc.reasons != nil {
+				var got []KeepReason
+				for _, r := range c.KeptRuns {
+					got = append(got, r.Reason)
+				}
+				if !slices.Equal(got, tc.reasons) {
+					t.Errorf("kept reasons %v, want %v", got, tc.reasons)
 				}
 			}
 		})
@@ -290,6 +345,49 @@ func TestKeptRunAcrossComposes(t *testing.T) {
 					t.Errorf("compose %d kept runs %v, want none", i+1, keptRuns(c.KeptRuns))
 				}
 				src = string(c.Bytes)
+			}
+		})
+	}
+}
+
+// TestKeptListedAndRemovable pins that a kept leaf is a Review override (origin kept) that Remove deletes, and that
+// its retire-kept message gives the run's own reason.
+func TestKeptListedAndRemovable(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		runs   []profile.GeneratedRun
+		reason KeepReason
+	}{
+		{name: "edited run", src: edit(t, generated, editedX), runs: records(t, generated), reason: KeepChanged},
+		{name: "run without a record", src: generated, reason: KeepNoRecord},
+		{name: "user comment on the run", src: commentedRun, runs: records(t, commentedRun), reason: KeepComment},
+	}
+	tr := tree(t, map[string]any{"a.y": 2, "b.z": 3})
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			l := retiringFixture(t, tc.src, writableAll, tc.runs)
+			o := find(t, l.List(tr), "a.x")
+			if o.Origin != OriginKept || o.Line != l.doc.KeyLine(path(t, "a.x")) || o.Value == "" {
+				t.Errorf("override %+v, want a.x kept at its line", o)
+			}
+			c, err := Compose(l, tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fs := KeptFindings(c, tr, model.Bundle{})
+			if len(fs) != 1 || !strings.Contains(fs[0].Message, keptBecause[tc.reason]) {
+				t.Errorf("findings %+v, want one naming %q", fs, keptBecause[tc.reason])
+			}
+			removed, err := l.Remove(path(t, "a.x"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c, err := Compose(removed, tr); err != nil || len(c.Kept) != 0 || bytes.Contains(c.Bytes, []byte("\n  x: ")) {
+				t.Errorf("after Remove: kept %v, err %v\n%s", paths(c.Kept), err, c.Bytes)
+			}
+			if slices.ContainsFunc(removed.List(tr), func(o Override) bool { return o.Origin == OriginKept }) {
+				t.Errorf("after Remove a kept override is still listed")
 			}
 		})
 	}

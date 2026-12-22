@@ -22,10 +22,18 @@ const (
 	FieldPrefix = model.OverridesFieldPrefix
 	// otherBundleNote says why a schema error only warns (ADR 0047, Decision 7).
 	otherBundleNote = "; validated against chart %s (bundle %s); this file names bundle %s"
-	// retireKeptMessage says what to change about a kept leaf.
-	retireKeptMessage = "%s is no longer written by any answer but stays, because its generated block was edited " +
-		"since the last generate; remove it on Review if the chart default should apply"
+	// retireKeptMessage says what to change about a kept leaf: its path, why it stays (keptBecause) and the remedy.
+	retireKeptMessage = "%s is no longer written by any answer but stays, because %s; remove it under Review's " +
+		"overrides if the chart default should apply"
 )
+
+// keptBecause words each KeepReason for retireKeptMessage.
+var keptBecause = map[KeepReason]string{
+	KeepAnchored: "its generated block defines an anchor",
+	KeepComment:  "a comment dsc-config did not write sits on its generated block",
+	KeepNoRecord: "this profile has no record of generating its block in this file",
+	KeepChanged:  "its generated block was changed since the last generate",
+}
 
 // Findings turns schema errors into findings. They block unless the loaded file names another bundle than the one it
 // was loaded with, as then this chart's schema is not the file's own; rep is nil without a loaded file. Each points
@@ -96,17 +104,19 @@ func Check(l Layer, tree render.Tree, b model.Bundle, chart fs.FS) (Composed, []
 	return c, append(kept, Findings(res, l.Report(), tree, b)...), nil
 }
 
-// KeptFindings are the non-blocking retire-kept warnings of c, one per Kept leaf in file order, each pointing at the
-// override Review's Remove deletes.
+// KeptFindings are the non-blocking retire-kept warnings of c, one per Kept leaf in file order, each saying why its run
+// keeps it and pointing at the kept override Review's Remove deletes (Layer.List).
 func KeptFindings(c Composed, tree render.Tree, b model.Bundle) []check.Finding {
 	out := make([]check.Finding, 0, len(c.Kept))
-	for _, p := range c.Kept {
-		path := roundtrip.Path(p[len(c.root):]).String()
-		stage, field, line := Attribute(path, tree, b, c)
-		out = append(out, check.Explain(check.Finding{
-			Rule: RuleRetireKept, Severity: model.SeverityWarning, Layer: model.LayerSchema, Stage: stage, Field: field,
-			Message: fmt.Sprintf(retireKeptMessage, path), Line: line, Path: path, PathLine: line,
-		}))
+	for _, run := range c.KeptRuns {
+		for _, p := range run.Leaves {
+			path := roundtrip.Path(p[len(c.root):]).String()
+			stage, field, line := Attribute(path, tree, b, c)
+			out = append(out, check.Explain(check.Finding{
+				Rule: RuleRetireKept, Severity: model.SeverityWarning, Layer: model.LayerSchema, Stage: stage, Field: field,
+				Message: fmt.Sprintf(retireKeptMessage, path, keptBecause[run.Reason]), Line: line, Path: path, PathLine: line,
+			}))
+		}
 	}
 	return out
 }

@@ -154,3 +154,33 @@ func TestDeleteOverridesInherited(t *testing.T) {
 		t.Errorf("Write = %q, want %q", got, want)
 	}
 }
+
+// TestDeletesComments pins which comment lines count as the user's when a key is about to be deleted.
+func TestDeletesComments(t *testing.T) {
+	tests := []struct {
+		name, src, path string
+		want            bool
+	}{
+		{name: "no comment", src: "a:\n  x: 1\n  y: 2\n", path: "a.x"},
+		{name: "tool lines only", src: "a:\n  " + MarkerEndPrefix + "\n  " + MarkerLabelPrefix + "X\n  " + MarkerPrefix + "x\n  x: 1\n", path: "a.x"},
+		{name: "user line above the tool lines", src: "a:\n  # keep in sync with ops\n  " + MarkerLabelPrefix + "X\n  " + MarkerPrefix + "x\n  x: 1\n", path: "a.x", want: true},
+		{name: "a comment after a blank line is not the key's", src: "a:\n  # far away\n\n  x: 1\n", path: "a.x"},
+		{name: "line comment", src: "a:\n  x: 1 # why\n", path: "a.x", want: true},
+		{name: "line comment in a list", src: "a:\n  x:\n    - 1 # why\n", path: "a.x", want: true},
+		{name: "comment line below the value, indented past the key", src: "a:\n  x:\n    - 1\n    # more\n  y: 2\n", path: "a.x", want: true},
+		{name: "the next key's head comment is not the key's", src: "a:\n  x: 1\n  # about y\n  y: 2\n", path: "a.x"},
+		{name: "a block scalar's hash line is content", src: "a:\n  x: |\n    # not a comment\n  y: 2\n", path: "a.x"},
+		{name: "parent head comment", src: "# my section\na:\n  x: 1\n", path: "a", want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := mustParse(t, []byte(tt.src)).DeletesComments(mustPath(t, tt.path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("DeletesComments(%s) = %t, want %t", tt.path, got, tt.want)
+			}
+		})
+	}
+}
