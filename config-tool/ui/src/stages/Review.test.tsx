@@ -12,7 +12,7 @@ import { featureFieldId, fieldElementId, type FieldId } from '../state/openQuest
 import { initialState, type AppliedRoleChange, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { catalogueFeature, CERT_MANAGER, DOMAIN_WARNING, FOUNDATIONS, labelOf, lateLoad, mockApi, recordToggle, refusedRole, REPORT, refusedUpload, renderWithFindings } from '../test/api'
+import { catalogueFeature, CERT_MANAGER, DOMAIN_WARNING, FOUNDATIONS, labelOf, lateLoad, mockApi, NO_VALUES, recordToggle, refusedRole, REPORT, refusedUpload, renderWithFindings } from '../test/api'
 import { repositoryDocUrl } from '../links'
 import { FINDINGS_HEADING, FINDINGS_HINT, READ_MORE, stageName } from './findingsText'
 import { DELIBERATE_HEADING } from './DeliberateChoices'
@@ -122,11 +122,10 @@ describe('Review', () => {
     expect(screen.getByLabelText(new RegExp(`^${input}`))).toHaveFocus()
   })
 
-  it('names only Epic 7 as still to come without a loaded file', () => {
+  it('names no epic as still to come without a loaded file', () => {
     renderReview()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Review$/)
-    expect(screen.getByText(/Epic 7/)).toBeInTheDocument()
-    expect(screen.queryByText(/Epic 6/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Epic \d/)).not.toBeInTheDocument()
   })
 
   it('heads the report with what was understood and carried over', () => {
@@ -361,7 +360,7 @@ describe('Review', () => {
       label: 'Resource profile',
       stage: StageId.Foundations,
     }
-    const pinsRender = (pins: Pin[]) => (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins, findings: [], secrets: [] })
+    const pinsRender = (pins: Pin[]) => (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins, findings: [], secrets: [], ...NO_VALUES })
     const renderPins = (pins: Pin[]) => {
       mockApi(undefined, undefined, undefined, {}, {}, {}, { render: pinsRender(pins) })
       renderReview(undefined, undefined, withValues({ 'domain.base': BASE }))
@@ -542,7 +541,7 @@ describe('Review', () => {
       answers: { infrastructure: {}, values: { 'domain.base': 'acme.org' }, role: PICKED, features: {}, target: ANSWERED },
       foundations: FOUNDATIONS.foundations,
     }
-    const withSecrets = (secrets: RequiredSecret[]) => (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets })
+    const withSecrets = (secrets: RequiredSecret[]) => (): RenderResult => ({ tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets, ...NO_VALUES })
 
     it('badges a chart-created Secret apart from one the user creates', async () => {
       mockApi(undefined, undefined, undefined, {}, {}, {}, { render: withSecrets([env, signing]) })

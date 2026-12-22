@@ -28,6 +28,16 @@ describe('api/render', () => {
     expect(JSON.parse(String(init.body))).toEqual<RenderBody>({ profile: PROFILE, sourceSha256: sha })
   })
 
+  it.each<[string, string | undefined]>([
+    ['a saved profile', '/home/me/connector.dscprofile.yaml'],
+    ['an unsaved profile', undefined],
+  ])('sends the path of %s, which the header of the generated values names', async (_, profilePath) => {
+    const fetchMock = mockApi()
+    await fetchRender(PROFILE, undefined, undefined, { profilePath })
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect((JSON.parse(String(init.body)) as RenderBody).profilePath).toBe(profilePath)
+  })
+
   it('returns the tree and the diff against the previous render', async () => {
     mockApi()
     const first = await fetchRender(PROFILE)

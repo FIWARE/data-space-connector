@@ -169,6 +169,25 @@ export interface RequiredSecret {
   rotation?: string
 }
 
+/** What a line of the values diff does, mirroring `export.DiffOp`. */
+export type DiffOp = 'equal' | 'delete' | 'insert'
+
+/** One line of the loaded-to-generated diff, mirroring `export.DiffLine`; line numbers are 1-based, 0 in the file
+ *  that lacks the line, and `owned` marks a line of a marker run. */
+export interface DiffLine {
+  op: DiffOp
+  text: string
+  oldLine: number
+  newLine: number
+  owned: boolean
+}
+
+/** A run of 1-based lines, both ends included, mirroring `export.LineRange`. */
+export interface LineRange {
+  start: number
+  end: number
+}
+
 /** Answer of POST /api/render; the groups are in bundle order and the first render diffs against an empty tree.
  *  Findings come with every render, also an unchanged one, and never fail it. */
 export interface RenderResult {
@@ -178,6 +197,12 @@ export interface RenderResult {
   pins: Pin[]
   findings: Finding[]
   secrets: RequiredSecret[]
+  /** The file POST /api/generate writes onto the loaded source or a new path (ADR 0051). */
+  values: string
+  /** `values` against the loaded file; every line is inserted when nothing was loaded. */
+  valuesDiff: DiffLine[]
+  /** The lines of `values` that lie in a marker run. */
+  owned: LineRange[]
 }
 
 /** The session's cluster view a render checks the cluster rules against (ADR 0041); both parts are optional. */
@@ -187,14 +212,19 @@ export interface RenderCluster {
   reconfigure?: boolean
 }
 
+/** A render's cluster view plus where the profile is saved; `values` names that file in its header, as Generate does. */
+export interface RenderOptions extends RenderCluster {
+  profilePath?: string
+}
+
 /** POST /api/render. `sourceSha256` names the held load as on save; without it nothing is pinned.
  *  422 (invalid profile, stale load) arrives as ApiError. */
 export function fetchRender(
   profile: Profile,
   sourceSha256?: string,
   signal?: AbortSignal,
-  cluster: RenderCluster = {},
+  { scan, reconfigure, profilePath }: RenderOptions = {},
 ): Promise<RenderResult> {
-  const body = { profile, sourceSha256, scan: clusterResult(cluster.scan), reconfigure: cluster.reconfigure || undefined }
+  const body = { profile, sourceSha256, profilePath: profilePath || undefined, scan: clusterResult(scan), reconfigure: reconfigure || undefined }
   return api<RenderResult>('/render', { method: 'POST', body: JSON.stringify(body), signal })
 }

@@ -12,7 +12,7 @@ import { answerFieldId, fieldElementId, type FieldId } from '../state/openQuesti
 import { StageId, stageNumber } from '../state/stageIds'
 import { MSG_DOMAIN, MSG_HOSTNAME, MSG_PLAIN_LINE } from '../state/foundations'
 import { StoreProvider } from '../state/store'
-import { DID_FOUNDATIONS, DID_METHOD, DID_VALUE, DOMAIN_WARNING, FOUNDATIONS, INFRASTRUCTURE, KEYCLOAK, mockApi, VAULT, renderWithFindings, type FoundationFakes, type RenderBody } from '../test/api'
+import { DID_FOUNDATIONS, DID_METHOD, DID_VALUE, DOMAIN_WARNING, FOUNDATIONS, INFRASTRUCTURE, KEYCLOAK, mockApi, NO_VALUES, VAULT, renderWithFindings, type FoundationFakes, type RenderBody } from '../test/api'
 import { READ_MORE } from './findingsText'
 import { usedByText } from './foundationText'
 import { RESET_LABEL } from './AnswerField'
@@ -194,8 +194,9 @@ describe('Foundations', () => {
       pins: [],
       findings: [],
       secrets: [],
+      ...NO_VALUES,
     }
-    renderFoundations(ON_FOUNDATIONS, { render: (body) => (body.profile.answers?.['domain.base'] ? pinned : { tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets: [] }) })
+    renderFoundations(ON_FOUNDATIONS, { render: (body) => (body.profile.answers?.['domain.base'] ? pinned : { tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets: [], ...NO_VALUES }) })
     await userEvent.type(await domainInput(), BASE)
     const item = (await screen.findByText(PINNED_LABEL)).closest('li')
     expect(item).toHaveTextContent(FRONTEND_URL)
@@ -275,6 +276,7 @@ describe('Foundations', () => {
             pins: [],
             findings: [],
             secrets: [],
+            ...NO_VALUES,
           }
         }
       }

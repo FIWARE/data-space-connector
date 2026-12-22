@@ -129,6 +129,15 @@ table.entries code { word-break: break-all; }
 .gate { margin: 6px 0; font-weight: 600; }
 .gate.error { color: var(--err); }
 .gate.ready { color: var(--ok); }
+.yaml-pane { max-height: 480px; overflow: auto; margin: 6px 0; font: 12px var(--mono); }
+.yaml-line { display: flex; gap: 8px; white-space: pre; }
+.yaml-line .no { min-width: 4ch; text-align: right; color: var(--fg-dim); user-select: none; }
+.yaml-line .mark { user-select: none; }
+.yaml-line.owned { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.yaml-line.insert .text, .yaml-line.insert .mark { color: var(--ok); }
+.yaml-line.delete .text, .yaml-line.delete .mark { color: var(--err); }
+.tabs { display: flex; gap: 6px; }
+.tabs [aria-pressed='true'] { font-weight: 600; }
 .validation-group h4 { margin: 10px 0 4px; font-size: 13px; }
 .validation-layer h5 { margin: 4px 0; color: var(--fg-dim); font-size: 12px; }
 .role-change { max-height: 60vh; overflow-y: auto; }

@@ -7,7 +7,7 @@ import { Configuration } from './stages/Configuration'
 import { Features } from './stages/Features'
 import { Foundations } from './stages/Foundations'
 import { Infrastructure } from './stages/Infrastructure'
-import { REVIEW_COMING_IN, Review } from './stages/Review'
+import { Review } from './stages/Review'
 import { Role } from './stages/Role'
 import { Target } from './stages/Target'
 
@@ -28,7 +28,7 @@ export const STAGES: readonly StageDef[] = [
   { id: StageId.Infrastructure, label: STAGE_LABELS[StageId.Infrastructure], component: Infrastructure, selector: infrastructureIssues },
   { id: StageId.Features, label: STAGE_LABELS[StageId.Features], component: Features },
   { id: StageId.Configuration, label: STAGE_LABELS[StageId.Configuration], component: Configuration, selector: configurationIssues },
-  { id: StageId.Review, label: STAGE_LABELS[StageId.Review], component: Review, comingIn: REVIEW_COMING_IN },
+  { id: StageId.Review, label: STAGE_LABELS[StageId.Review], component: Review },
   { id: StageId.Install, label: STAGE_LABELS[StageId.Install], comingIn: 'Epic 10 — Installing into a cluster' },
 ]
 

@@ -55,6 +55,8 @@ var errTrailingData = errors.New("unexpected data after the JSON value")
 type errorBody struct {
 	Error  string `json:"error"`
 	Ticket string `json:"ticket,omitempty"`
+	// Reason is a stable code for a refusal the UI handles on its own, e.g. reasonOutputExists.
+	Reason string `json:"reason,omitempty"`
 	// Fields lists the structural errors of a refused profile.
 	Fields []profile.FieldError `json:"fields,omitempty"`
 }

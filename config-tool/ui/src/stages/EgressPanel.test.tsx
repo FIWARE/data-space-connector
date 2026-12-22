@@ -7,7 +7,7 @@ import type { AnswerValue } from '../state/answers'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { EGRESS_FOUNDATIONS, mockApi, type RenderBody } from '../test/api'
+import { EGRESS_FOUNDATIONS, mockApi, NO_VALUES, type RenderBody } from '../test/api'
 import {
   BAE_LOGIN,
   CA_KEY_NOTE,
@@ -103,6 +103,7 @@ function egressRender({ routes = false, pinnedRoute = false, withheld = [], find
       pins: [],
       findings,
       secrets: typeof a['ca.privateSecret'] === 'string' ? [CA_SECRET] : [],
+      ...NO_VALUES,
     }
   }
 }

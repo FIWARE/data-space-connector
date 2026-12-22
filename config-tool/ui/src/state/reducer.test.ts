@@ -196,6 +196,27 @@ describe('reducer: profiles', () => {
   })
 })
 
+describe('reducer: generate', () => {
+  const WRITTEN_SHA = 'b'.repeat(64)
+  const WRITTEN: Profile = { ...SAVED_PROFILE, source: { file: 'values.yaml', root: '', sha256: WRITTEN_SHA } }
+  const FRESH = { ...REPORT, source: 'values.yaml', sha256: WRITTEN_SHA }
+  const HELD = ['identity.did.enabled']
+  const loaded = { ...reducer(BUSY, { type: 'fileLoaded', report: REPORT, file: FILE }), profilePath: PROFILE_PATH, heldAnswers: HELD }
+  const generated = (report?: typeof REPORT, heldAnswers?: string[]) =>
+    reducer(loaded, { type: 'valuesGenerated', profile: WRITTEN, sourceSha256: WRITTEN_SHA, report, heldAnswers })
+
+  it.each<[string, AppState, AppState['loaded'], readonly string[] | undefined]>([
+    ['takes the reopened report and its held answers', generated(FRESH, []), FRESH, []],
+    ['takes newly held answers', generated(FRESH, HELD), FRESH, HELD],
+    ['points the held report at the written file and keeps the held answers without a reopen', generated(), { ...REPORT, source: 'values.yaml', sha256: WRITTEN_SHA }, HELD],
+  ])('%s', (_, next, wantLoaded, wantHeld) => {
+    expect(next.loaded).toEqual(wantLoaded)
+    expect(next.heldAnswers).toEqual(wantHeld)
+    expect(next).toMatchObject({ loadedFile: undefined, overridesRevision: loaded.overridesRevision + 1, profileModel: WRITTEN.model, profilePath: PROFILE_PATH })
+    expect(next.answers).toBe(loaded.answers)
+  })
+})
+
 describe('reducer: trial', () => {
   const loaded = reducer(BUSY, { type: 'fileLoaded', report: REPORT, file: FILE })
 
