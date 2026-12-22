@@ -207,7 +207,7 @@ func loadProfile(path string, models fs.FS) (profile.Profile, model.Bundle, []mo
 // existing output is the layer it composes over. A file output repoints the profile's source under ADR 0051 § 6.
 func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output string, models fs.FS,
 	chartDir func(string) string) error {
-	var layerPath string
+	var target outputFile
 	if output != stdoutPath {
 		if strings.HasSuffix(output, profile.FileSuffix) || sameFile(path, output) {
 			return fmt.Errorf("%s: %w", output, errOutputIsProfile)
@@ -216,11 +216,9 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 		if err != nil {
 			return err
 		}
-		if exists {
-			layerPath = output
-		}
+		target = outputFile{path: output, exists: exists}
 	}
-	in, res, err := gateProfile(ctx, stderr, path, layerPath, models, chartDir)
+	in, res, err := gateProfile(ctx, stderr, path, target, models, chartDir)
 	if err != nil {
 		return err
 	}
@@ -233,13 +231,13 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if err := writeOutput(stdout, output, out.Bytes, layerPath != ""); err != nil {
+	if err := writeOutput(stdout, output, out.Bytes, target.exists); err != nil {
 		return err
 	}
 	if output == stdoutPath {
 		return nil
 	}
-	return recordWrite(stderr, path, in.saved, output, out.Source)
+	return recordWrite(stderr, path, in, output, out.Source)
 }
 
 // existingOutput reports whether the output file exists; a symlink or a non-regular file is refused untouched.
@@ -258,12 +256,12 @@ func existingOutput(path string) (bool, error) {
 	return true, nil
 }
 
-// recordWrite points the profile at path, p as saved (see prepared), at src, the evidence of writing output, but only
-// when output is p's source, or p has none and output sits in the profile's directory (ADR 0051 § 6). Either way one
-// stderr line says what happened to the profile.
-func recordWrite(stderr io.Writer, path string, p profile.Profile, output string, src profile.Source) error {
+// recordWrite points the profile at path, as saved (see prepared), at src, the evidence of writing output, when
+// prepare decided the repoint (ADR 0051 § 6). Either way one stderr line says what happened to the profile.
+func recordWrite(stderr io.Writer, path string, in prepared, output string, src profile.Source) error {
+	p := in.saved
 	switch {
-	case isSource(path, p, output) || p.Source == nil && sameFile(filepath.Dir(path), filepath.Dir(output)):
+	case in.repoint:
 		src.File = filepath.Base(output)
 		p.Source = &src
 		if err := profile.WriteFile(path, p, true); err != nil {
@@ -276,6 +274,12 @@ func recordWrite(stderr io.Writer, path string, p profile.Profile, output string
 		fmt.Fprintf(stderr, noSourceStays+"\n", path, output)
 	}
 	return nil
+}
+
+// repoints reports whether writing output repoints p, the profile at path, at it: output is p's source, or p has
+// none and output sits in the profile's directory (ADR 0051 § 6).
+func repoints(path string, p profile.Profile, output string) bool {
+	return isSource(path, p, output) || p.Source == nil && sameFile(filepath.Dir(path), filepath.Dir(output))
 }
 
 // isSource reports whether file is the source of p, the profile at path.
@@ -295,11 +299,11 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && absA == absB
 }
 
-// gateProfile runs every layer of the gate over the profile at path, composed over layerPath when it is not "" (see
-// prepare); prepare's warnings go to stderr.
-func gateProfile(ctx context.Context, stderr io.Writer, path, layerPath string, models fs.FS,
+// gateProfile runs every layer of the gate over the profile at path, written to target (see prepare); prepare's
+// warnings go to stderr.
+func gateProfile(ctx context.Context, stderr io.Writer, path string, target outputFile, models fs.FS,
 	chartDir func(string) string) (prepared, gate.Result, error) {
-	in, err := prepare(stderr, path, layerPath, models)
+	in, err := prepare(stderr, path, target, models)
 	if err != nil {
 		return prepared{}, gate.Result{}, err
 	}
@@ -418,16 +422,25 @@ type rendering struct {
 
 // prepared is the gate's input of one profile plus that profile as saved: seeded on open but not settled, so a
 // stored tool suggestion that ownership.Settle drops for the render stays in the file, as a GUI save keeps it.
+// repoint says whether writing the output repoints the profile at it (ADR 0051 § 6).
 type prepared struct {
 	gate.Input
-	saved profile.Profile
+	saved   profile.Profile
+	repoint bool
+}
+
+// outputFile is the file generate writes; the zero value is no file (stdout, render, validate).
+type outputFile struct {
+	path   string
+	exists bool
 }
 
 // prepare loads the profile at path, seeds its answers from its source as an open does (ADR 0051 § 8), settles it
-// and renders it over its overrides layer: the existing file layerPath when not "", else the source, else an empty
-// layer (ADR 0051 § 1). The source's run records apply only when the layer is the source. The gate's input has no
-// chart directory or scan, which the CLI never has.
-func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (prepared, error) {
+// and renders it over its overrides layer: target when it exists, else the source, else an empty layer (ADR 0051
+// § 1). The source's run records apply only when the layer is the source. An existing target a source-less profile
+// adopts seeds it as opening that file would, so the next run renders the same. The gate's input has no chart
+// directory or scan, which the CLI never has.
+func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (prepared, error) {
 	p, b, shipped, err := loadProfile(path, models)
 	if err != nil {
 		return prepared{}, err
@@ -442,6 +455,11 @@ func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (prepared, 
 	if len(opened.HeldAnswers) > 0 {
 		fmt.Fprintf(stderr, warningPrefix+heldAnswers+"\n", p.Source.File, strings.Join(opened.HeldAnswers, ", "))
 	}
+	var layerPath string
+	if target.exists {
+		layerPath = target.path
+	}
+	repoint := target.path != "" && repoints(path, p, target.path)
 	layerRes, recorded := res, res != nil
 	if layerPath != "" && !(recorded && isSource(path, p, layerPath)) {
 		var root string
@@ -455,6 +473,10 @@ func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (prepared, 
 			return prepared{}, fmt.Errorf("%s: %w", layerPath, err)
 		}
 		recorded = false
+		if repoint && p.Source == nil {
+			// No source means no run records, so this seeds every derived answer and holds none.
+			p.Answers = render.OpenAnswers(b, p, layerRes).Answers
+		}
 	}
 	opts := render.Options{Overrides: layerRes, Catalogue: cat}
 	saved := p
@@ -480,12 +502,12 @@ func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (prepared, 
 		return prepared{}, fmt.Errorf("%s: %w", path, err)
 	}
 	in := gate.Input{Bundle: b, Profile: p, Options: opts, Tree: tree, Layer: layer, Chart: chart}
-	return prepared{Input: in, saved: saved}, nil
+	return prepared{Input: in, saved: saved, repoint: repoint}, nil
 }
 
 // renderOutput is L1 and L2 of the profile at path, as POST /api/render reports them.
 func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error) {
-	in, err := prepare(stderr, path, "", models)
+	in, err := prepare(stderr, path, outputFile{}, models)
 	if err != nil {
 		return rendering{}, err
 	}

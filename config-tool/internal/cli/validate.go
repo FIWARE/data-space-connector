@@ -83,7 +83,7 @@ func newValidateCommand(chartDir *string) *cobra.Command {
 // validateProfile runs L1, L2 and L3 (gate.Validate) over the profile at path as generate does and prints every
 // finding to stdout; it reports whether one is an error. Warnings about the profile's source file go to stderr.
 func validateProfile(cmd *cobra.Command, path string, models fs.FS, chartDir func(string) string) (bool, error) {
-	in, res, err := gateProfile(cmd.Context(), cmd.ErrOrStderr(), path, "", models, chartDir)
+	in, res, err := gateProfile(cmd.Context(), cmd.ErrOrStderr(), path, outputFile{}, models, chartDir)
 	if err != nil {
 		return false, err
 	}

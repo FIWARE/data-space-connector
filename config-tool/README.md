@@ -69,7 +69,9 @@ An existing `-o` file is the overrides layer the render is composed over, so its
 (ADR 0051); a symlink and any `.dscprofile.yaml` file, the profile itself included, are refused. A replaced file keeps its mode, and both are written atomically. Stdout gets the
 same bytes a file does. After writing a file, `generate` repoints the profile's `source` at it, with the evidence of
 the write, only when the file is the profile's source, or the profile has none and the file sits in its directory
-(ADR 0051 § 6); stderr says which. Any other output leaves the profile untouched, and stdout never changes it.
+(ADR 0051 § 6); stderr says which. An existing file a profile without a source adopts seeds the answers it holds,
+as opening it would, so the next run gives the same bytes. Any other output leaves the profile untouched, and stdout
+never changes it.
 
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
 [local trial](#try-it-locally).
