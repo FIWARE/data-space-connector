@@ -209,10 +209,10 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	chartDir func(string) string) error {
 	var target outputFile
 	if output != stdoutPath {
-		if strings.HasSuffix(output, profile.FileSuffix) || sameFile(path, output) {
+		if strings.HasSuffix(output, profile.FileSuffix) || export.SameFile(path, output) {
 			return fmt.Errorf("%s: %w", output, errOutputIsProfile)
 		}
-		exists, err := existingOutput(output)
+		exists, err := export.Existing(output)
 		if err != nil {
 			return err
 		}
@@ -226,8 +226,7 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	if res.Blocking {
 		return fmt.Errorf("%s: %w", path, errBlockingFindings)
 	}
-	out, err := export.Generate(export.Input{Bundle: in.Bundle, Catalogue: in.Options.Catalogue, Profile: in.saved,
-		ProfileName: filepath.Base(path), Tree: in.Tree, Layer: in.Layer, ToolVersion: version.Version})
+	out, err := export.Generate(export.NewInput(in.Bundle, in.Options.Catalogue, in.saved, path, in.Tree, in.Layer))
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -238,22 +237,6 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 		return nil
 	}
 	return recordWrite(stderr, path, in, output, out.Source)
-}
-
-// existingOutput reports whether the output file exists; a symlink or a non-regular file is refused untouched.
-func existingOutput(path string) (bool, error) {
-	info, err := os.Lstat(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	case err != nil:
-		return false, err
-	case info.Mode()&fs.ModeSymlink != 0:
-		return false, fmt.Errorf("%s: %w", path, atomicfile.ErrSymlink)
-	case !info.Mode().IsRegular():
-		return false, fmt.Errorf("%s: %w", path, atomicfile.ErrNotRegular)
-	}
-	return true, nil
 }
 
 // recordWrite points the profile at path, as saved (see prepared), at src, the evidence of writing output, when
@@ -274,29 +257,6 @@ func recordWrite(stderr io.Writer, path string, in prepared, output string, src 
 		fmt.Fprintf(stderr, noSourceStays+"\n", path, output)
 	}
 	return nil
-}
-
-// repoints reports whether writing output repoints p, the profile at path, at it: output is p's source, or p has
-// none and output sits in the profile's directory (ADR 0051 § 6).
-func repoints(path string, p profile.Profile, output string) bool {
-	return isSource(path, p, output) || p.Source == nil && sameFile(filepath.Dir(path), filepath.Dir(output))
-}
-
-// isSource reports whether file is the source of p, the profile at path.
-func isSource(path string, p profile.Profile, file string) bool {
-	return p.Source != nil && sameFile(filepath.Join(filepath.Dir(path), p.Source.File), file)
-}
-
-// sameFile reports whether a and b name one file: the same file when both exist, else the same absolute path.
-func sameFile(a, b string) bool {
-	fa, errA := os.Stat(a)
-	fb, errB := os.Stat(b)
-	if errA == nil && errB == nil {
-		return os.SameFile(fa, fb)
-	}
-	absA, errA := filepath.Abs(a)
-	absB, errB := filepath.Abs(b)
-	return errA == nil && errB == nil && absA == absB
 }
 
 // gateProfile runs every layer of the gate over the profile at path, written to target (see prepare); prepare's
@@ -459,12 +419,12 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 	if target.exists {
 		layerPath = target.path
 	}
-	repoint := target.path != "" && repoints(path, p, target.path)
+	repoint := target.path != "" && export.Repoints(path, p, target.path)
 	layerRes, recorded := res, res != nil
-	if layerPath != "" && !(recorded && isSource(path, p, layerPath)) {
+	if layerPath != "" && !(recorded && export.IsSource(path, p, layerPath)) {
 		// source.root describes the source only, so any other file's root is detected, as an open of it in the GUI does.
 		var root *string
-		if isSource(path, p, layerPath) {
+		if export.IsSource(path, p, layerPath) {
 			root = &p.Source.Root
 		} else if p.Source != nil {
 			fmt.Fprintf(stderr, warningPrefix+notSource+"\n", layerPath, p.Source.File)

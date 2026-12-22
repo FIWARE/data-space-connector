@@ -64,6 +64,8 @@ type profileResponse struct {
 	Profile profile.Profile `json:"profile"`
 	Report  *load.Report    `json:"report,omitempty"`
 	Notes   []string        `json:"notes"`
+	// HeldAnswers are the cleared answers open did not seed back, because an edited run keeps their keys (ADR 0051 § 8).
+	HeldAnswers []string `json:"heldAnswers,omitempty"`
 }
 
 type recentResponse struct {
@@ -168,10 +170,12 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 	var report *load.Report
 	var written []profile.WrittenElement
 	var generated []profile.GeneratedRun
+	var held []string
 	if res != nil {
 		report = &res.Report
 		generated = p.Source.Generated
-		p.Answers = render.OpenAnswers(*bundle, p, res).Answers
+		opened := render.OpenAnswers(*bundle, p, res)
+		p.Answers, held = opened.Answers, opened.HeldAnswers
 		var note string
 		written, note = attachWritten(bundles, &p, res)
 		p.Source.Written = written
@@ -188,7 +192,7 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 	s.layer, s.written, s.generated = layer, written, generated
 	s.resetRender()
 	s.loadMu.Unlock()
-	resp := profileResponse{Path: path, Profile: p, Report: report}
+	resp := profileResponse{Path: path, Profile: p, Report: report, HeldAnswers: held}
 	resp.Notes = append(notes, s.addRecent(path, p)...)
 	writeJSON(w, resp)
 }
