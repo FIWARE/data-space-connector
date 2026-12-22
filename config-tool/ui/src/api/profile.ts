@@ -58,6 +58,8 @@ export interface ProfileResponse {
   profile: Profile
   report?: LoadReport
   notes: string[]
+  /** Cleared answers open did not seed back, because an edited run keeps their keys (ADR 0051 § 8). */
+  heldAnswers?: string[]
 }
 
 /** One recent profile, newest first; `savedAt` is RFC 3339. */
@@ -150,6 +152,18 @@ export function joinPath(dir: string, name: string): string {
   if (dir === '') return name
   const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
   return dir.endsWith(sep) ? dir + name : dir + sep + name
+}
+
+/** A Windows drive with nothing after it, such as `C:`. */
+const DRIVE = /^[A-Za-z]:$/
+
+/** The directory of `path` without a trailing separator, the root itself (`/`, `C:\\`) for a file in it; '' for a
+ *  bare file name. */
+export function dirName(path: string): string {
+  const end = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  if (end < 0) return ''
+  const dir = path.slice(0, end)
+  return dir === '' || DRIVE.test(dir) ? path.slice(0, end + 1) : dir
 }
 
 /** Where a first save goes by default: `<dir>/<releaseName | connector>.dscprofile.yaml`. */

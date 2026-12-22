@@ -55,6 +55,7 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0048](0048-config-tool-operator-role.md) | The Operator role renders the trust-anchor chart through the connector's paths, with per-chart feature bodies | Accepted | |
 | [0049](0049-config-tool-layered-validation.md) | Validation runs in three independent layers (schema, rules, render) that report one finding shape | Accepted | |
 | [0050](0050-config-tool-actionable-findings.md) | Every finding names its field, what breaks and where the guide explains it | Accepted | |
+| [0051](0051-config-tool-values-export.md) | The generated values.yaml is the composed file plus a header and markers, and retires only runs the profile recorded | Accepted | |
 
 ADRs 0002 and 0003 constrain the consent-facade's own API, so they are **mirrored** in
 [consent-facade](https://github.com/SEAMWARE/consent-facade) under `doc/adr/` with the same numbers. This repository holds the
@@ -69,4 +70,4 @@ and 0014 belong to [`../eventing/participant-setup.md`](../eventing/participant-
 [`../eventing/specification.md`](../eventing/specification.md), ADRs 0012, 0017 and 0018 to
 [`../eventing/architecture.md`](../eventing/architecture.md) and ADR 0016 to
 [`../eventing/trust-anchor-setup.md`](../eventing/trust-anchor-setup.md).
-ADRs 0019 to 0050 belong to [`../config-tool/`](../config-tool/README.md).
+ADRs 0019 to 0051 belong to [`../config-tool/`](../config-tool/README.md).

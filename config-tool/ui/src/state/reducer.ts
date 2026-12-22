@@ -45,6 +45,8 @@ export interface AppState {
   profileCatalogue?: ModelRef
   /** Notes of the last open or save (source changed or missing, older revision); Review shows them. */
   profileNotes?: readonly string[]
+  /** Cleared answers the last open did not seed back; their keys stay in the file until Review's *Remove* (ADR 0051 § 8). */
+  heldAnswers?: readonly string[]
   /** The bundled local trial; set only by `trialStarted`, any other start over drops it. */
   trial?: Trial
   /** A role switched the chart and cleared its version; Stage 1 asks for it instead of preselecting latest. */
@@ -123,7 +125,9 @@ export type Action =
   | { type: 'focusField'; field: FocusId }
   | { type: 'focusDone' }
   | { type: 'overridesChanged' }
-  | { type: 'profileOpened'; path: string; profile: Profile; report?: LoadReport; notes: readonly string[] }
+  | { type: 'profileOpened'; path: string; profile: Profile; report?: LoadReport; notes: readonly string[]; heldAnswers?: readonly string[] }
+  // A generate that repointed the profile at the written file; `report` is that file's load, re-read by opening the profile.
+  | { type: 'valuesGenerated'; profile: Profile; sourceSha256: string; report?: LoadReport; heldAnswers?: readonly string[] }
   | { type: 'profileSaved'; path: string; profile: Profile; notes: readonly string[] }
   | { type: 'trialStarted'; trial: Trial }
   | { type: 'roleApplied'; profile: Profile; chartSwitch: ChartSwitch | null; change: RoleChange | null }
@@ -196,6 +200,7 @@ function startOver(state: AppState, stage: StageId, answers: Answers, loaded?: L
     profileModel: undefined,
     profileCatalogue: undefined,
     profileNotes: undefined,
+    heldAnswers: undefined,
     trial: undefined,
     versionOpen: false,
     chartSwitch: undefined,
@@ -231,7 +236,25 @@ function profileOpened(state: AppState, action: Extract<Action, { type: 'profile
     profileModel: action.profile.model,
     profileCatalogue: action.profile.catalogue,
     profileNotes: action.notes,
+    heldAnswers: action.heldAnswers,
     versionOpen: answers.role !== undefined && answers.target.chartVersion === '',
+  }
+}
+
+// The server's slot is now the written file, so the old upload can no longer be re-read and the layer's listings are stale.
+// Without a fresh report the held one is pointed at the written file, so the next request names the right load,
+// and the held answers stay as they were, since only the reopen that brings the report recomputes them.
+function valuesGenerated(state: AppState, { profile, sourceSha256, report, heldAnswers }: Extract<Action, { type: 'valuesGenerated' }>): AppState {
+  const source = profile.source
+  const patched = state.loaded && source && { ...state.loaded, source: source.file, root: source.root, sha256: sourceSha256 }
+  return {
+    ...state,
+    loaded: report ?? patched,
+    loadedFile: undefined,
+    profileModel: profile.model,
+    profileCatalogue: profile.catalogue,
+    heldAnswers: report ? heldAnswers : state.heldAnswers,
+    overridesRevision: state.overridesRevision + 1,
   }
 }
 
@@ -459,6 +482,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return startOver(state, StageId.Review, loadedAnswers(action.report), action.report, action.file)
     case 'profileOpened':
       return profileOpened(state, action)
+    case 'valuesGenerated':
+      return valuesGenerated(state, action)
     case 'trialStarted':
       return trialStarted(state, action.trial)
     case 'profileSaved':

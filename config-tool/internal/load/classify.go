@@ -47,9 +47,16 @@ type classifier struct {
 	elementOwned map[string]bool
 	// elementPinned are the loaded elements, by path string, a leaf of which is not their target's rendering.
 	elementPinned map[string]bool
+	// keyedLists are the lists element targets write; a marker on such a list's key never owns its elements.
+	keyedLists []roundtrip.Path
+	// features are the bundle's feature ids.
+	features []string
+	// bases are the elements of keyedLists, by path string, that equal their list's chart base element.
+	bases map[string]bool
 }
 
-func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtrip.Path, elements []elementRule) *classifier {
+func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtrip.Path, elements []elementRule,
+	bases map[string]bool) *classifier {
 	rules := b.Rules()
 	c := &classifier{
 		markers:       markers,
@@ -62,11 +69,44 @@ func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtr
 		elements:      elements,
 		elementOwned:  map[string]bool{},
 		elementPinned: map[string]bool{},
+		bases:         bases,
 	}
 	for _, r := range rules {
 		c.rules[r.Path.String()] = r
 	}
+	for _, f := range b.Features {
+		c.features = append(c.features, f.ID)
+	}
+	for _, f := range b.CompiledFoundations() {
+		for _, t := range f.Targets {
+			if l := slices.Concat(root, t.Path); t.Element != nil && !slices.ContainsFunc(c.keyedLists, func(q roundtrip.Path) bool { return slices.Equal(q, l) }) {
+				c.keyedLists = append(c.keyedLists, l)
+			}
+		}
+	}
 	return c
+}
+
+// markedBase reports whether p is a marker's leaf in a base element of a keyed list: the writer lays the chart's base
+// elements from the lists table, so they are the tool's, though no answer derives from them.
+func (c *classifier) markedBase(p roundtrip.Path) bool {
+	if !c.owned(p) {
+		return false
+	}
+	for k := len(p) - 1; k > 0; k-- {
+		if _, ok := p[k].Index(); ok && c.bases[p[:k+1].String()] {
+			return true
+		}
+	}
+	return false
+}
+
+// inKeyedList reports whether p lies in an element of a list element targets write: the element rules alone classify
+// it, since the writer marks a list on its key (ADR 0051 § 3) and a foreign element stays the user's.
+func (c *classifier) inKeyedList(p roundtrip.Path) bool {
+	return slices.ContainsFunc(c.keyedLists, func(l roundtrip.Path) bool {
+		return len(p) > len(l) && slices.Equal(p[:len(l)], l)
+	})
 }
 
 func (c *classifier) owned(p roundtrip.Path) bool {
@@ -88,7 +128,10 @@ func (c *classifier) ownedPass(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 		c.deriveElement(p, r, sub, n)
 		return roundtrip.ClassOwned
 	}
-	if !c.owned(p) {
+	if c.markedBase(p) {
+		return roundtrip.ClassOwned
+	}
+	if !c.owned(p) || c.inKeyedList(p) {
 		return roundtrip.ClassUnknown
 	}
 	c.derive(p, n, FromOwned)
@@ -98,11 +141,13 @@ func (c *classifier) ownedPass(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 // classify is the final classifier; owned leaves already derived their answers in ownedPass.
 func (c *classifier) classify(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 	switch {
-	case c.owned(p), c.elementOwned[p.String()]:
+	case c.elementOwned[p.String()], c.markedBase(p):
 		return roundtrip.ClassOwned
-	case c.inElement(p):
-		// It disagrees with its target, so it is a hand edit the render pins.
+	case c.inElement(p), c.inKeyedList(p):
+		// It disagrees with its target or no target writes its element, so it is the user's.
 		return roundtrip.ClassUnknown
+	case c.owned(p):
+		return roundtrip.ClassOwned
 	case c.derive(p, n, FromRecognized):
 		return roundtrip.ClassRecognized
 	}
@@ -158,12 +203,17 @@ func (c *classifier) answerList() []Answer {
 	return list
 }
 
-// markerList reports the owned markers; call it after ownedPass.
+// markerList reports the owned markers; call it after ownedPass. A const-only foundation has no
+// answer to derive, so it is never underived.
 func (c *classifier) markerList() []Marker {
 	list := []Marker{}
 	for _, m := range c.markers {
 		underived := []string{}
 		for _, id := range m.AnswerIDs {
+			// A feature switch lists its feature id, which is no answer; features reload from their renders.
+			if slices.Contains(c.features, id) || c.constOnly(id) {
+				continue
+			}
 			if a, ok := c.answers[id]; (!ok || a.From != FromOwned) && !slices.Contains(underived, id) {
 				underived = append(underived, id)
 			}
@@ -172,6 +222,14 @@ func (c *classifier) markerList() []Marker {
 			AnswerIDs: slices.Clone(m.AnswerIDs), Underived: underived})
 	}
 	return list
+}
+
+// constOnly reports whether id is a foundation whose targets all write a constant.
+func (c *classifier) constOnly(id string) bool {
+	f, ok := c.foundation(id)
+	return ok && len(f.Targets) > 0 && !slices.ContainsFunc(f.Targets, func(t model.CompiledTarget) bool {
+		return t.Fn != model.FnConst
+	})
 }
 
 // readValue derives rule's answer from n, or returns the note on why n does not answer it.

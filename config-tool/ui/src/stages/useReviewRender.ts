@@ -14,6 +14,8 @@ export function useReviewRender(delayMs = 0): { result?: RenderResult; error?: s
   const sha = state.loaded?.sha256
   // An override edit changes the render server-side, so it refetches too.
   const revision = state.overridesRevision
+  // The header of `values` names the saved profile, so a save under a new path refetches the preview.
+  const profilePath = state.profilePath
   const { scan, reconfigure } = renderCluster(state.answers, state.session, state.reconfigure)
   const latest = useRef(state)
   const [result, setResult] = useState<{ result?: RenderResult; error?: string }>({})
@@ -28,7 +30,7 @@ export function useReviewRender(delayMs = 0): { result?: RenderResult; error?: s
     const controller = new AbortController()
     const timer = setTimeout(
       () =>
-        fetchRender(toProfile(latest.current), sha, controller.signal, { scan, reconfigure }).then(
+        fetchRender(toProfile(latest.current), sha, controller.signal, { scan, reconfigure, profilePath }).then(
           (r) => setResult({ result: r }),
           (err: Error) => controller.signal.aborted || setResult({ error: err.message }),
         ),
@@ -38,6 +40,6 @@ export function useReviewRender(delayMs = 0): { result?: RenderResult; error?: s
       clearTimeout(timer)
       controller.abort()
     }
-  }, [values, sha, revision, scan, reconfigure, skip, delayMs])
+  }, [values, sha, revision, scan, reconfigure, profilePath, skip, delayMs])
   return skip ? {} : result
 }

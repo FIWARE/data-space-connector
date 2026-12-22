@@ -64,6 +64,8 @@ type profileResponse struct {
 	Profile profile.Profile `json:"profile"`
 	Report  *load.Report    `json:"report,omitempty"`
 	Notes   []string        `json:"notes"`
+	// HeldAnswers are the cleared answers open did not seed back, because an edited run keeps their keys (ADR 0051 § 8).
+	HeldAnswers []string `json:"heldAnswers,omitempty"`
 }
 
 type recentResponse struct {
@@ -167,14 +169,13 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	var report *load.Report
 	var written []profile.WrittenElement
+	var generated []profile.GeneratedRun
+	var held []string
 	if res != nil {
 		report = &res.Report
-		// A file value equal to its derived default would pin nothing; an unresolvable profile seeds it, and the render reports why.
-		derived, _ := render.DerivedAnswers(*bundle, p, res.Report)
-		p.Answers = load.SeedAnswers(res.Report, p.Answers)
-		for _, id := range derived {
-			delete(p.Answers, id)
-		}
+		generated = p.Source.Generated
+		opened := render.OpenAnswers(*bundle, p, res)
+		p.Answers, held = opened.Answers, opened.HeldAnswers
 		var note string
 		written, note = attachWritten(bundles, &p, res)
 		p.Source.Written = written
@@ -182,16 +183,16 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 			notes = append(notes, note)
 		}
 	}
-	layer, err := loadedLayer(bundles, res)
+	layer, err := loadedLayer(bundles, res, generated, written)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return
 	}
 	s.loadMu.Lock()
-	s.layer, s.written = layer, written
+	s.layer, s.written, s.generated = layer, written, generated
 	s.resetRender()
 	s.loadMu.Unlock()
-	resp := profileResponse{Path: path, Profile: p, Report: report}
+	resp := profileResponse{Path: path, Profile: p, Report: report, HeldAnswers: held}
 	resp.Notes = append(notes, s.addRecent(path, p)...)
 	writeJSON(w, resp)
 }
@@ -276,14 +277,16 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 	p.Model = saveModel(bundles, p.Target, p.Model)
 	p.Catalogue = saveCatalogue(bundles, p.Model, p.Role, p.Catalogue)
 	p.Secrets = map[string]profile.SecretRef{}
-	res, written, err := s.slot(sha)
+	sl, err := s.slot(sha)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return nil, false
 	}
+	res := sl.res
 	p.Source = nil
 	if res != nil && sha != "" {
-		p.Source = &profile.Source{File: res.Report.Source, Root: res.Root.String(), SHA256: sha, Written: written}
+		p.Source = &profile.Source{File: res.Report.Source, Root: res.Root.String(), SHA256: sha, Written: sl.written,
+			Generated: sl.generated}
 	}
 	normalize(p)
 	if errs := p.Validate(bundles); len(errs) > 0 {
@@ -293,27 +296,36 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 	return res, true
 }
 
-// slot returns the overrides a render reads and the loaded file's evidence when sha names the loaded file. An empty
-// sha names no file (ADR 0025 §2), so it returns the session's hand edits of a layer without one, or nothing.
-func (s *Server) slot(sha string) (*load.Result, []profile.WrittenElement, error) {
+// slotState is what slot returns: the overrides a render reads and, for the loaded file, its evidence and run records.
+type slotState struct {
+	res       *load.Result
+	written   []profile.WrittenElement
+	generated []profile.GeneratedRun
+}
+
+// slot returns the overrides a render reads and the loaded file's evidence and run records when sha names the loaded
+// file. An empty sha names no file (ADR 0025 §2), so it returns the session's hand edits of a layer without one, or
+// nothing.
+func (s *Server) slot(sha string) (slotState, error) {
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
 	return s.slotLocked(sha)
 }
 
 // slotLocked is slot for a caller that holds loadMu.
-func (s *Server) slotLocked(sha string) (*load.Result, []profile.WrittenElement, error) {
+func (s *Server) slotLocked(sha string) (slotState, error) {
 	switch {
 	case sha != "" && s.loadedSHA() != sha:
-		return nil, nil, errSourceMismatch
+		return slotState{}, errSourceMismatch
 	case sha != "":
-		return s.layer.Result(), slices.Clone(s.written), nil
+		return slotState{res: s.layer.Result(), written: slices.Clone(s.written),
+			generated: slices.Clone(s.generated)}, nil
 	case s.layer == nil || s.layer.Report() != nil || len(s.layer.Hand()) == 0:
-		return nil, nil, nil
+		return slotState{}, nil
 	}
 	res := s.layer.Result()
 	res.Report.Chart = s.handChart
-	return res, nil, nil
+	return slotState{res: res}, nil
 }
 
 // loadedSHA is the SHA-256 of the file the layer holds; "" without one. The caller holds loadMu.
@@ -324,18 +336,25 @@ func (s *Server) loadedSHA() string {
 	return s.layer.Report().SHA256
 }
 
-// loadedLayer is the overrides layer of res, guarded by its bundle's override guard; nil for a nil res.
-func loadedLayer(bundles []model.Bundle, res *load.Result) (*overrides.Layer, error) {
+// loadedLayer is the overrides layer of res, guarded by its bundle's override guard; nil for a nil res. It retires
+// under generated, the file's run records, and written, its table evidence, so every session path (render, Expert,
+// Review's list) composes alike.
+func loadedLayer(bundles []model.Bundle, res *load.Result, generated []profile.GeneratedRun,
+	written []profile.WrittenElement) (*overrides.Layer, error) {
 	if res == nil {
 		return nil, nil
 	}
+	b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion)
 	var guard model.Guard
-	if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
+	if b != nil {
 		guard = b.Guard()
 	}
 	l, err := overrides.FromLoad(res, guard)
 	if err != nil {
 		return nil, err
+	}
+	if b != nil {
+		l = l.Retiring(*b, generated, written)
 	}
 	return &l, nil
 }

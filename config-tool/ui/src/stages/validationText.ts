@@ -1,6 +1,8 @@
-/** UI copy of Review's validation pane (ADR 0049), apart from the component so fast refresh keeps working. */
+/** UI copy of Review's validation pane (ADR 0049), its Generate action and YAML pane (ADR 0051), apart from the component so fast refresh keeps working. */
 import type { Layer, Severity } from '../api/render'
 import type { LayerStatus, ValidationResult } from '../api/validate'
+
+const SINGLE = 1
 
 /** Heading of the pane. */
 export const VALIDATION_HEADING = 'Validation'
@@ -27,8 +29,65 @@ export const GENERATE_BLOCKED = 'Fix the errors first.'
 export const GENERATE_UNVALIDATED = 'Validate first.'
 /** Why Generate is disabled while the result is older than the answers. */
 export const GENERATE_STALE = 'Answers changed: validate again.'
-/** Why Generate is disabled while nothing writes the file. */
-export const GENERATE_COMING_IN = 'Writing values.yaml comes with Epic 7.'
+/** Why Generate is disabled while a write runs. */
+export const GENERATE_RUNNING = 'Writing values.yaml…'
+
+/** Label of the output path field. */
+export const OUTPUT_LABEL = 'Write values.yaml to'
+/** What the output path defaults to and what saving first means. */
+export const OUTPUT_HINT =
+  'Defaults to the loaded file, else values.yaml next to the profile. An unsaved profile is saved first, so the written file has a profile to belong to.'
+/** Title of the question before writing onto the loaded file. */
+export const OVERWRITE_TITLE = 'Overwrite the loaded file?'
+/** The button that writes onto the loaded file. */
+export const OVERWRITE_CONFIRM = 'Overwrite'
+/** The button that keeps the loaded file as it is. */
+export const OVERWRITE_CANCEL = 'Cancel'
+/** Prefix of a failed write. */
+export const GENERATE_FAILED = 'Nothing was written'
+/** Why a write onto another existing file is refused, and what Open does to the session saved at `profilePath`. */
+export function conflictText(profilePath: string): string {
+  return (
+    'That file exists and is not the values file you loaded. dsc-config writes only onto the file it read, so no key of it is lost: choose another path, or open the file. ' +
+    `Opening it starts a new session from that file; this configuration stays saved in ${profilePath}.`
+  )
+}
+/** The button that opens another existing values file. */
+export const OPEN_OTHER = 'Open…'
+/** Label of the file input behind OPEN_OTHER. */
+export const OPEN_OTHER_INPUT = 'Values file to open'
+/** Shown once the profile points at the written file. */
+export const PROFILE_REPOINTED = 'The profile now names it as its source.'
+/** Heading of the keys a write deleted. */
+export const RETIRED_HEADING = 'Removed, because no answer writes them any more'
+
+/** What writing onto the loaded file does to it. */
+export function overwriteText(path: string): string {
+  return `${path} is the file you loaded. Generating rewrites the keys dsc-config owns in it and keeps every other key and comment as it is.`
+}
+
+/** The success line of a write. */
+export function writtenText(path: string): string {
+  return `Wrote ${path}.`
+}
+
+/** Heading of the cleared answers an open kept in the file. */
+export const HELD_HEADING = 'Cleared answers kept in the file'
+/** The notice of cleared answers an open did not seed back (ADR 0051 § 8). */
+export function heldAnswersText(count: number): string {
+  return `${count === SINGLE ? 'An answer you cleared is' : 'Answers you cleared are'} still in the file, under a dsc-config:owned marker someone edited. Their keys stay until you remove them under Overrides with Remove:`
+}
+
+/** Heading of the YAML pane. */
+export const YAML_HEADING = 'values.yaml'
+/** The pane's views: the file generate writes, its diff against the loaded file, and the loaded file. */
+export const YAML_VIEWS = { generated: 'generated', diff: 'diff', loaded: 'as loaded' } as const
+/** What the highlighted lines are. */
+export const YAML_OWNED_HINT = 'Highlighted lines sit under a dsc-config:owned marker and are rewritten on every generate.'
+/** Shown before a render produced a file. */
+export const YAML_EMPTY = 'Nothing rendered yet: answer the questions first.'
+/** Shown when the generated file equals the loaded one. */
+export const YAML_UNCHANGED = 'Generating writes the loaded file back unchanged.'
 
 /** How the pane names a layer. */
 export const LAYER_LABELS: Record<Layer, string> = { schema: 'L1 schema', rules: 'L2 rules', render: 'L3 render', cluster: 'L4 cluster' }
@@ -39,7 +98,6 @@ export const SEVERITY_HEADINGS: Record<Severity, string> = { error: 'Errors', wa
 /** The order severity groups are shown in: errors first. */
 export const SEVERITY_ORDER: readonly Severity[] = ['error', 'warning', 'info']
 
-const SINGLE = 1
 
 function count(n: number, noun: string): string {
   return `${n} ${noun}${n === SINGLE ? '' : 's'}`

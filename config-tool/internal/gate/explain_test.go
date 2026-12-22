@@ -13,7 +13,7 @@ import (
 // added id fails here instead of losing its consequence and doc.
 func TestExplainedRules(t *testing.T) {
 	emitted := []string{
-		overrides.RuleSchema,
+		overrides.RuleSchema, overrides.RuleRetireKept, overrides.RuleOverwriteEdited,
 		helmrender.RuleSubchartSchema, helmrender.RuleRenderFailed, helmrender.RuleDependenciesMissing,
 		helmrender.RuleChartVersion,
 		RuleRenderSkipped, RuleRenderNotRun, RuleLayerFailed,

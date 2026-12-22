@@ -450,6 +450,9 @@ not silently overwrite it.
 - Each conflict is resolved individually: keep the file's value (becomes an override) or take
   the profile's.
 - Nothing is overwritten before the conflicts are resolved.
+- *Update (#149):* until this ships, generate overwrites an edited owned key and warns
+  (`overwrite-edited`); the run records need per-unit hashes for per-key detection
+  ([ADR 0051 §9](../adr/0051-config-tool-values-export.md#9-edited-rendered-units-are-overwritten-until-us-94-and-reported)).
 
 ## Epic 10 — Installing into a cluster
 

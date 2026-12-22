@@ -12,7 +12,7 @@ func SeedAnswers(r Report, answers map[string]any) map[string]any {
 	out := make(map[string]any, len(answers)+len(r.Answers))
 	maps.Copy(out, answers)
 	for _, a := range r.Answers {
-		if a.Stage != string(model.StageFoundations) && a.Stage != string(model.StageConfiguration) {
+		if !a.Seedable() {
 			continue
 		}
 		if _, given := out[a.ID]; !given {
@@ -20,4 +20,9 @@ func SeedAnswers(r Report, answers map[string]any) map[string]any {
 		}
 	}
 	return out
+}
+
+// Seedable reports whether an open seeds a: only foundations- and configuration-stage answers are.
+func (a Answer) Seedable() bool {
+	return a.Stage == string(model.StageFoundations) || a.Stage == string(model.StageConfiguration)
 }

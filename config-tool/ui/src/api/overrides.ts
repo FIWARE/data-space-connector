@@ -2,8 +2,8 @@
 import { ApiError, api } from './client'
 import type { Profile } from './profile'
 
-/** Where an override comes from: the loaded file, or set by hand in this session. */
-export type OverrideOrigin = 'loaded' | 'hand'
+/** Where an override comes from: the loaded file, set by hand in this session, or a generated key no answer writes any more that its block keeps (ADR 0051 § 2). */
+export type OverrideOrigin = 'loaded' | 'hand' | 'kept'
 
 /** Stable codes of a refused override edit, mirroring `overrides.Reason`. */
 export const RefusalReason = {

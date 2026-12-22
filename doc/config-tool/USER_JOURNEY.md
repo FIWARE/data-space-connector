@@ -381,7 +381,9 @@ Three panes ([mockup](MOCKUPS.md#s7--review-and-generate)):
 
 Generating writes three things:
 
-1. `values.yaml` — with a provenance header and `# dsc-config:` markers on owned blocks;
+1. `values.yaml` — with a provenance header and `# dsc-config:` markers on owned blocks, written onto a new file or
+   merged into the loaded one ([ADR 0051](../adr/0051-config-tool-values-export.md); shipped behaviour:
+   [Generating a values.yaml](../../config-tool/README.md#generating-a-valuesyaml));
 2. `.dscprofile.yaml` — the answer set, so the next session starts where this one ended;
 3. `NEXT_STEPS.md` — the manual steps the tool cannot do: the Secrets still to create and what
    they must contain, the DNS records, the registration to request from the Operator, and the

@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Rule ids of the findings no bundle rule raises (ADR 0050). They restate overrides.RuleSchema, helmrender.Rule* and
+// Rule ids of the findings no bundle rule raises (ADR 0050). They restate overrides.Rule*, helmrender.Rule* and
 // gate.Rule*, as those packages import this one; a gate test keeps both sides equal.
 const (
 	ruleSchema              = "schema"
@@ -16,12 +16,16 @@ const (
 	ruleRenderSkipped       = "render-skipped"
 	ruleRenderNotRun        = "render-not-run"
 	ruleLayerFailed         = "layer-failed"
+	ruleRetireKept          = "retire-kept"
+	ruleOverwriteEdited     = "overwrite-edited"
 )
 
 // Repo-relative docs the non-rule findings link to.
 const (
 	docChartValues = "README.md#helm-chart"
 	docValidation  = "config-tool/README.md#validating-before-generating"
+	docOverrides   = "config-tool/README.md#overrides-and-the-expert-escape-hatch"
+	docGenerating  = "config-tool/README.md#generating-a-valuesyaml"
 )
 
 // Consequences of the non-rule findings: fixed text saying what breaks while the finding stands.
@@ -32,6 +36,8 @@ const (
 	consequenceNotRendered    = "The templates were not rendered, so a template failure only shows at install."
 	consequenceChartVersion   = "The render used another chart version than the bundle's, so its result may not hold at install."
 	consequenceLayerFailed    = "A validation layer did not run to its end, so the problems it finds stay hidden."
+	consequenceRetireKept     = "The key keeps overriding the chart default, though no answer writes it any more."
+	consequenceOverwrite      = "The value this key had in the file is lost; the written file holds the profile's value."
 )
 
 // explanation is the consequence and doc of a finding no bundle rule raises.
@@ -49,6 +55,8 @@ var explanations = map[string]explanation{
 	ruleRenderSkipped:       {consequenceNotRendered, docValidation},
 	ruleRenderNotRun:        {consequenceNotRendered, docValidation},
 	ruleLayerFailed:         {consequenceLayerFailed, docValidation},
+	ruleRetireKept:          {consequenceRetireKept, docOverrides},
+	ruleOverwriteEdited:     {consequenceOverwrite, docGenerating},
 }
 
 // Explain is f with an empty Consequence or Doc filled from the table of non-rule findings; other findings are

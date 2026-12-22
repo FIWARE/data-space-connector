@@ -58,6 +58,12 @@ the layer's root, so the overrides win. It returns the bytes plus the *units* th
 whether the old layer had each one (`Prior`). This is "the generated file" the Expert editor shows, and the function
 US-7.1 writes to disk.
 
+*Update (#149):* `Compose` also retires owned leaves the render no longer writes, but only in a marker run whose
+`source.generated` record still matches; other such leaves are kept and reported as `retire-kept`
+([ADR 0051 §2](0051-config-tool-values-export.md#2-only-owned-keys-are-rewritten-or-retired)). A rendered unit edited in
+such a run is overwritten and reported as `overwrite-edited`
+([§9](0051-config-tool-values-export.md#9-edited-rendered-units-are-overwritten-until-us-94-and-reported)).
+
 ### 4. The editor's save is a replace
 
 A *unit* is the granularity at which `Merge` writes: a scalar leaf or a whole list (`Merge` sets non-map values whole,
@@ -205,6 +211,10 @@ Hand overrides live in the layer and persist through the written values file (US
 as `loaded` overrides, and an edited owned key comes back as a US-9.4 conflict. Until US-7.1 ships, saving a profile
 with hand overrides adds the note "N hand-made overrides live only in this session until the values file is written",
 and loading another file or opening another profile drops them after a confirmation.
+
+*Update (#149):* US-7.1 shipped: Review's *Generate* and `dsc-config generate -o` write `Compose`'s output
+([ADR 0051](0051-config-tool-values-export.md)), so hand overrides now persist through that file. The note above stays
+for a profile saved before the file is generated.
 
 ## Consequences
 

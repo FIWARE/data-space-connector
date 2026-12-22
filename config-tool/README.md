@@ -57,14 +57,24 @@ dev mode. The proxy authenticates nothing itself: any local process can send it 
 default browser. Ctrl+C stops it. If no browser opens, or the wrong one does, open the
 printed URL yourself. `dsc-config --no-browser` only prints the URL.
 
-`dsc-config generate -p <name>.dscprofile.yaml [-o values.yaml]` renders a saved
+`dsc-config generate -p <name>.dscprofile.yaml [-o values.yaml]` writes the values file of a saved
 [profile](#profiles) without the GUI (stdout by default). It refuses a profile with an unanswered or malformed Target field, naming the file and the field,
 because rendering needs a complete target. A profile with a `source` loads that values file from its own directory and
-renders over it like the GUI. As on reopening the profile in the GUI, a changed file is still loaded with a warning,
-and a missing or broken one gives a warning and renders the answers alone. It then renders the answers, so bundle and profile errors surface, and
-prints every [finding](#printed-findings) to stderr, fails
-on an error finding only, and otherwise stops with "writing values.yaml lands with US-7.1". An existing output file is refused until the render
-epic decides how rendered keys merge with overrides (ADR 0025).
+seeds its answers from it, exactly as reopening the profile in the GUI does. A changed file is still loaded with a
+warning, and a missing or broken one gives a warning and renders the answers alone; as `-o`, a broken existing file is
+refused rather than replaced. Answers the profile cleared but
+whose keys sit in an edited generated run stay in the file; one stderr line names them (ADR 0051 § 8). It prints every
+[finding](#printed-findings) to stderr and writes nothing on an error finding; a warning never blocks.
+
+An existing `-o` file is the overrides layer the render is composed over, so its unknown and hand-edited keys stay
+(ADR 0051); a symlink and any `.dscprofile.yaml` file, the profile itself included, are refused. A replaced file keeps its mode, and both are written atomically. Stdout gets the
+same bytes a file does. After writing a file, `generate` repoints the profile's `source` at it, with the evidence of
+the write, only when the file is the profile's source, or the profile has none and the file sits in its directory
+(ADR 0051 § 6); stderr says which. An existing file a profile without a source adopts is read under its detected
+root and seeds the answers it holds, as opening it would, so the next run gives the same bytes. Any existing file other
+than the source is read under its own detected root too, since `source.root` describes the source only. Any other
+output leaves the profile untouched, and stdout
+never changes it. [Generating a values.yaml](#generating-a-valuesyaml) describes the file it writes.
 
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
 [local trial](#try-it-locally).
@@ -289,6 +299,8 @@ source:             # the loaded values file: metadata only, never its content
   sha256: <hex>
   written:          # table elements of the file the tool wrote (ADR 0046): hashes only
     - {list: routes, key: <element key>, sha256: <hex>}
+  generated:        # marker runs generate laid (see Generating a values.yaml): hashes only
+    - {path: <marker key path>, sha256: <hex>}
 secrets: {}         # Epic 8; any entry is refused until then
 ```
 
@@ -1562,12 +1574,24 @@ Three ways edit the layer, always as byte patches, so comments and positions sur
   re-indented only.
 - **Expert** (⌘E). `Compose(layer, tree)` merges the render's `Nested()` over the layer with `roundtrip.Merge`, so the
   overrides win. The result is the file the editor shows, with the units the render wrote marked owned, and the file
-  US-7.1 will write. Saving runs `Replace(layer, text, composed)`: an unchanged text returns the layer byte for byte;
+  *Generate* writes ([Generating a values.yaml](#generating-a-valuesyaml)). Saving runs `Replace(layer, text, composed)`: an unchanged text returns the layer byte for byte;
   otherwise the new layer is built from the text, every rendered unit the user left alone (or deleted) is taken back,
   every changed or new unit becomes a hand path, and a key the text dropped leaves the layer. `TestCorpusEditorPath`
   runs the corpus through that path.
 - **Review**. The *Overrides* panel lists every override with its origin, line and conflict badge; *Remove*
   (`Layer.Remove`) asks first, then the answers or the chart default apply again.
+
+**Retiring owned keys** ([ADR 0051](../doc/adr/0051-config-tool-values-export.md) § 2). When the layer is the
+profile's own source, `Compose` deletes each leaf of an old `# dsc-config:owned` run that the render no longer writes,
+and drops a mapping only that deletion emptied (`Composed.Retired`). Only writable bundle paths go, never a hand path
+or a pinned leaf, and only in a run whose `source.generated` record still matches its hash (`render.RecordedRuns`). A
+run edited outside the tool, one without a record, one below or holding an anchor (an alias would change), one whose
+list holds an element neither a chart base element nor in `source.written` (ADR 0046), and one whose deletion would
+take a comment dsc-config did not write delete nothing: each leaf that would have gone is reported as the non-blocking
+warning `retire-kept` with that reason (`Composed.KeptRuns`), is listed in Review's *Overrides* with origin `kept` so
+*Remove* deletes it, and the run keeps its old record. An emptied parent that carries a user comment stays as `{}`.
+The render, the Expert view and Review's list all compose over the same retiring layer. Opening a profile does not
+seed answers whose leaves all sit in recorded runs (`render.OpenAnswers`).
 
 **Refusals.** Every refused edit is a `RefusalError{Path, Reason}`; the server answers 422 with
 `{path, reason, message}` and the UI shows one sentence per code: `alias-path`, `merge-key`, `duplicate-key`,
@@ -1602,11 +1626,108 @@ An edit that names no loaded file while the session holds one (or another chart'
 `replaces-layer` until it is sent again with `replaceLoaded: true`.
 
 **Persistence.** The profile never copies overrides (ADR 0025). Hand overrides persist through the written values file
-(US-7.1), and a reopened file brings them back as `loaded` overrides. Until then, saving a profile with hand overrides
-adds the note "N hand-made overrides live only in this session until the values file is written", and Start (or
+([Generating a values.yaml](#generating-a-valuesyaml)), and a reopened file brings them back as `loaded` overrides.
+Until it is generated, saving a profile with hand overrides adds the note "N hand-made overrides live only in this session until the values file is written", and Start (or
 Review's root picker) asks before a load or a profile open drops them.
 
 **Bundle.** Revision 41 adds `overrideGuard:`; revision 42 adds `secretEnvNames`' `*_PASS` and `secretEnvMaps`.
+
+## Generating a values.yaml
+
+The written file is `overrides.Compose(layer, tree)` plus a header, the owned markers and their group lines
+([ADR 0051](../doc/adr/0051-config-tool-values-export.md)). Core package `internal/export` lays them and writes
+through `internal/roundtrip`, so a new file and an existing one take the same path. Review's *Generate*,
+`dsc-config generate -o` and the preview of `POST /api/render` produce the same bytes for the same profile and layer,
+and `internal/cli/generate_agreement_test.go` pins it.
+
+```yaml
+# Generated by dsc-config dev for chart 10.16.0 from provider.dscprofile.yaml — profile hash sha256:999c4e4de05937df
+# Keys under a "dsc-config:owned" marker are re-rendered on every save.
+
+decentralizedIam:
+  vcAuthentication:
+    vcverifier:
+      deployment:
+        verifier:
+          # dsc-config:group Trust Anchor TIR address
+          # dsc-config:owned dataspace.tirAddress
+          tirAddress: https://tir.example.org/
+          # dsc-config:group Organization DID
+          # dsc-config:owned did.value
+          did: did:web:example.org
+          # dsc-config:end
+          supportedModes: ["byValue", "byReference"]
+```
+
+**Header.** Tool version (`dev` for a local build), the *bundle* version (the chart it was written for), the profile's base name, never a path,
+and the profile hash: `sha256:` plus the first 16 hex digits of the SHA-256 of the profile as rendered, with `source`
+cleared, so recording the write does not change it. No timestamp: equal input gives equal bytes, and generating onto
+the output again gives the same file.
+
+**Markers and groups.** A values file cannot be reordered by feature, because a key's place is its chart path. A
+*group* is one run of adjacent rendered sibling units with the same answer ids:
+
+- `# dsc-config:group <label>` is the group's comment: the bundle label of its first id, else the feature title,
+  else the id.
+- `# dsc-config:owned <ids>` lists every answer id rendered in the run, sorted (a `const` target lists its
+  foundation). It sits on the run's first key, never on a parent, and never on a list element.
+- `# dsc-config:end` closes a run whose next sibling the tool did not write, so that key reloads as *unknown*.
+
+The writer replaces only its own contiguous tool lines; a comment above them is never touched. Keys follow `Merge`'s
+sorted order, the order the Expert view shows.
+
+**An existing file.** The layer is the output file when it exists, else the profile's source, else an empty
+document. Rendered units are overwritten; a leaf the render no longer writes is retired as described in
+[Retiring owned keys](#overrides-and-the-expert-escape-hatch), only in a run whose `source.generated` record still
+matches, else it is kept and reported as `retire-kept`. In a recorded run edited in an editor, every unit generate
+rewrites with the profile's value is reported as the non-blocking warning `overwrite-edited`
+(`Composed.Overwritten`; the CLI prints it, Review lists it with the other findings) until US-9.4 adds the per-key
+choice. The warning is per run, so it also lists a unit of that run rewritten only because its answer changed. A unit outside every recorded run is overwritten by its answer without that warning. Unknown,
+recognized and hand-set keys, user comments, order, anchors, quoting, CRLF and the BOM are never touched. A question
+nobody answered writes no key, so the chart default stays in force.
+
+**Why a cleared answer stays cleared.** Opening a profile seeds an answer from the file only when one of its leaves lies
+outside every recorded run (`render.OpenAnswers`, ADR 0051 § 8). A recorded run was written together with the profile,
+so an answer the profile lacks was cleared on purpose and is not seeded back. Its leaf goes with the next generate, or,
+when the run was edited since, stays until Review's *Remove* deletes it: the open-profile response lists those ids as
+`heldAnswers`, Review shows them as a notice, and the CLI prints one stderr line. A first load, a hand-written file and
+a values file loaded without its profile seed as before.
+
+**The profile after a write.** `source` becomes the written file's base name, root and SHA-256, plus `written` (the
+table elements written, ADR 0046) and `generated`, one `{path, sha256}` per marker run:
+
+```yaml
+source:
+  file: values.yaml
+  root: ""
+  sha256: <hex>
+  generated:        # the marker runs generate laid: hashes, never values
+    - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress, sha256: <hex>}
+```
+
+Only generate writes `generated`; a save carries it over and a new load drops it. `source` is repointed only when the
+output is the profile's source, or the profile has none and the output sits in its directory. Any other output, and
+stdout, leave the profile alone with a note naming the source that stays. The profile written is the profile as
+rendered, seeded answers included, so its `profile.Hash` equals the header's.
+
+**CLI.** `dsc-config generate -p <profile> -o <file>` composes over an existing `-o` and warns when it is not the
+profile's source: its markers count, its records and answers do not, so it retires nothing. Details under
+[Running](#running).
+
+**GUI.** Review's *Generate values.yaml* is enabled once the gate ran on the current answers and nothing blocks. The
+path defaults to the loaded file, else `values.yaml` next to the profile; an unsaved profile is saved first, and
+overwriting the loaded file asks first. The *YAML* pane shows the file with owned lines highlighted and its diff
+against what was loaded.
+
+| Endpoint | Does |
+|---|---|
+| `POST /api/render` | also returns `values` (the bytes generate writes onto a new path or the loaded file), `valuesDiff` against the loaded file and the `owned` line ranges |
+| `POST /api/generate` | the render body plus an absolute `output` and `profilePath`; runs the gate and writes atomically |
+
+`POST /api/generate` answers `{path, retired, findings, profileUpdated, sourceSha256, profile, note}`; with
+`profileUpdated` the UI adopts the returned profile and load. A blocking gate gives 422 with the findings. 409 refuses
+an existing file that is not the loaded source (`reason: output-exists`, the UI offers *Open…*), any existing file
+while the profile is unsaved, a loaded file changed on disk, and a loaded file of another chart.
 
 ## Try it locally
 

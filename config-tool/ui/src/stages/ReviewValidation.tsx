@@ -13,7 +13,7 @@ import { findingKey } from './findingsText'
 import { useCatalogueFeatures } from './useRoles'
 import {
   GENERATE_BLOCKED,
-  GENERATE_COMING_IN,
+  GENERATE_RUNNING,
   GENERATE_LABEL,
   GENERATE_STALE,
   GENERATE_UNVALIDATED,
@@ -106,20 +106,20 @@ function SeverityGroup({ heading, findings, features }: { heading: string; findi
 }
 
 /** Why Generate is disabled, or undefined when it may run. */
-function generateBlockedBy(result: ValidationResult | undefined, running: boolean, stale: boolean, onGenerate?: () => void): string | undefined {
+function generateBlockedBy(result: ValidationResult | undefined, running: boolean, stale: boolean, generating: boolean): string | undefined {
+  if (generating) return GENERATE_RUNNING
   if (running || !result) return GENERATE_UNVALIDATED
   if (stale) return GENERATE_STALE
   if (result.blocking) return GENERATE_BLOCKED
-  if (!onGenerate) return GENERATE_COMING_IN
   return undefined
 }
 
-/** The pane and the Generate action; Generate is disabled while an error blocks or no `onGenerate` is wired (US-7.1). */
-export function ReviewValidation({ onGenerate }: { onGenerate?: () => void }) {
+/** The pane and the Generate action; Generate is disabled while unvalidated, stale, blocked or `generating` (US-7.1). */
+export function ReviewValidation({ onGenerate, generating = false }: { onGenerate: () => void; generating?: boolean }) {
   const { result, error, running, waiting, stale, again } = useValidation()
   const features = useCatalogueFeatures()
   const notes = (result?.layers ?? []).map(layerNote).filter((note): note is string => note !== undefined)
-  const blockedBy = generateBlockedBy(waiting ? undefined : result, running, stale, onGenerate)
+  const blockedBy = generateBlockedBy(waiting ? undefined : result, running, stale, generating)
   return (
     <div className="panel" aria-busy={running}>
       <h3>{VALIDATION_HEADING}</h3>
@@ -134,9 +134,7 @@ export function ReviewValidation({ onGenerate }: { onGenerate?: () => void }) {
       {result && !waiting && (
         <>
           <p className={`gate ${result.blocking ? 'error' : 'ready'}`}>{gateLine(result)}</p>
-          {stale && !running && (
-<p className="info">{VALIDATION_STALE}</p>
-          )}
+          {stale && !running && <p className="info">{VALIDATION_STALE}</p>}
           {notes.length > 0 && (
             <ul className="notes">
               {notes.map((note) => (

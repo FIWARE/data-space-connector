@@ -190,6 +190,16 @@ describe('ReviewValidation', () => {
     expect(within(item).getByRole('link', { name: READ_MORE })).toBeInTheDocument()
   })
 
+  it('lists an overwrite-edited warning with its path, and it does not block', async () => {
+    const overwrite: Finding = { ...ATTRIBUTED_SCHEMA, rule: 'overwrite-edited', severity: 'warning', message: `${VALUES_PATH} sits in a generated block that was changed in the file since the last generate` }
+    fakeGate(result([overwrite]))
+    renderReview()
+    const item = await (await pane()).findByRole('listitem')
+    expect(item).toHaveTextContent(overwrite.message)
+    expect(item.querySelector('code')?.textContent).toBe(`${VALUES_PATH} (line ${PATH_LINE})`)
+    expect(result([overwrite]).blocking).toBe(false)
+  })
+
   it('shows a render finding without a key at its template line, with no link to a field', async () => {
     fakeGate(result([RENDER_UNKEYED]))
     renderReview()

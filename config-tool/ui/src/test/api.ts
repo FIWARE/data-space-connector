@@ -18,6 +18,7 @@ import type { AdvancedResult } from '../api/advanced'
 import type { ExpertSave, ExpertText, ValidateResult } from '../api/expert'
 import type { OverrideList } from '../api/overrides'
 import type { ValidationResult } from '../api/validate'
+import type { GenerateResult } from '../api/generate'
 import { PageStatus, type FeatureQuestions, type Page, type PagesResult, type QuestionList } from '../api/configuration'
 import { currentPage, needsConfiguration } from '../state/configuration'
 import { StageId } from '../state/stageIds'
@@ -510,6 +511,7 @@ export const EGRESS_FOUNDATIONS: FoundationList = { foundations: [...FOUNDATIONS
 export interface RenderBody {
   profile: Profile
   sourceSha256?: string
+  profilePath?: string
   scan?: ClusterResult
   reconfigure?: boolean
 }
@@ -538,7 +540,17 @@ export interface FoundationFakes {
   validate?: (text: string, params: URLSearchParams) => FoundationAnswer<ValidateResult>
   /** POST /api/validate/layers; a promise holds the answer back. */
   validateLayers?: (body: RenderBody) => FoundationAnswer<ValidationResult> | Promise<FoundationAnswer<ValidationResult>>
+  /** POST /api/generate; by default it writes `output` and leaves the profile alone. */
+  generate?: (body: GenerateBody) => FoundationAnswer<GenerateResult> | Refused | Promise<FoundationAnswer<GenerateResult>>
 }
+
+/** The body POST /api/generate receives. */
+export interface GenerateBody extends RenderBody {
+  output: string
+}
+
+/** The note of a generate that left the profile alone. */
+export const GENERATE_NOTE = 'connector.dscprofile.yaml not updated: its source stays values.yaml'
 
 /** A gate run where every layer ran and nothing was found. */
 export const VALIDATION_PASSED: ValidationResult = {
@@ -692,6 +704,9 @@ export const DOMAIN_WARNING: Finding = {
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster',
 }
 
+/** The generated-file part of a render fake that loaded nothing and generates nothing. */
+export const NO_VALUES: Pick<RenderResult, 'values' | 'valuesDiff' | 'owned'> = { values: '', valuesDiff: [], owned: [] }
+
 /** A render fake that answers `findings` once the base domain is given, and no diff. */
 export function renderWithFindings(findings: Finding[]): (body: RenderBody) => RenderResult {
   return (body) => ({
@@ -701,6 +716,7 @@ export function renderWithFindings(findings: Finding[]): (body: RenderBody) => R
     pins: pinsOf(body.profile),
     findings: body.profile.answers?.['domain.base'] === undefined ? [] : findings,
     secrets: [],
+    ...NO_VALUES,
   })
 }
 
@@ -737,13 +753,14 @@ function foundationDefaults(): Required<FoundationFakes> {
     saveExpert: () => ({ ...EMPTY_EXPERT, hand: [], removed: [], rerendered: [] }),
     validate: () => ({ schemaVersion: '10.24.6', errors: [] }),
     validateLayers: () => VALIDATION_PASSED,
+    generate: (body) => ({ path: body.output, retired: [], findings: [], profileUpdated: false, note: GENERATE_NOTE }),
     render: (body) => {
       const leaves = renderLeaves(body.profile)
       const groups = diffLeaves(last, leaves)
       const derived = derivedOf(lastProfile, body.profile)
       last = leaves
       lastProfile = body.profile
-      return { tree: { leaves }, diff: { groups }, derived, pins: pinsOf(body.profile), findings: [], secrets: [] }
+      return { tree: { leaves }, diff: { groups }, derived, pins: pinsOf(body.profile), findings: [], secrets: [], ...NO_VALUES }
     },
   }
 }
@@ -1397,6 +1414,10 @@ export function mockApi(
     }
     if (url.pathname === '/api/validate' && init?.method === 'POST') {
       return foundationAnswer(foundationFakes.validate(String(init.body), url.searchParams))
+    }
+    if (url.pathname === '/api/generate' && init?.method === 'POST') {
+      const answer = await foundationFakes.generate(JSON.parse(String(init.body)) as GenerateBody)
+      return typeof answer === 'object' && 'status' in answer ? json(answer.body, answer.status) : foundationAnswer(answer)
     }
     if (url.pathname === '/api/render' && init?.method === 'POST') {
       return foundationAnswer(await foundationFakes.render(JSON.parse(String(init.body)) as RenderBody))

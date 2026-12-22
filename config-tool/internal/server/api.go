@@ -55,6 +55,8 @@ var errTrailingData = errors.New("unexpected data after the JSON value")
 type errorBody struct {
 	Error  string `json:"error"`
 	Ticket string `json:"ticket,omitempty"`
+	// Reason is a stable code for a refusal the UI handles on its own, e.g. reasonOutputExists.
+	Reason string `json:"reason,omitempty"`
 	// Fields lists the structural errors of a refused profile.
 	Fields []profile.FieldError `json:"fields,omitempty"`
 }
@@ -75,6 +77,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/trial", s.handleTrial)
 	mux.HandleFunc("POST /api/trial/write", s.handleTrialWrite)
 	mux.HandleFunc("POST /api/render", s.handleRender)
+	mux.HandleFunc("POST /api/generate", s.handleGenerate)
 	mux.HandleFunc("GET /api/foundations", s.handleFoundations)
 	mux.HandleFunc("GET /api/configuration", s.handleQuestions)
 	mux.HandleFunc("POST /api/configuration", s.handlePages)
@@ -188,18 +191,21 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 	default:
 		markDerived(bundles, &res.Report)
 		written, note := attachWritten(bundles, session, res)
-		layer, err := loadedLayer(bundles, res)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), "")
-			return
-		}
+		var generated []profile.GeneratedRun
 		s.loadMu.Lock()
 		if session == nil && r.URL.Query().Has(queryReread) && s.loadedSHA() == res.Report.SHA256 {
 			if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
 				written = render.Held(*b, res, s.written)
 			}
+			generated = s.generated
 		}
-		s.layer, s.written = layer, written
+		layer, err := loadedLayer(bundles, res, generated, written)
+		if err != nil {
+			s.loadMu.Unlock()
+			writeError(w, http.StatusInternalServerError, err.Error(), "")
+			return
+		}
+		s.layer, s.written, s.generated = layer, written, generated
 		s.resetRender()
 		s.loadMu.Unlock()
 		resp := loadResponse{Report: res.Report}

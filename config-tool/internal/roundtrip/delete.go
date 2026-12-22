@@ -1,8 +1,10 @@
 package roundtrip
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -41,6 +43,51 @@ func (d *Document) Delete(p Path) error {
 			}
 		}
 	})
+}
+
+// DeletesComments reports whether Delete(p) would take a comment line the marker writer does not own
+// with it: a user line of the key's head comment, a comment line below the value, or a line comment.
+// A comment line inside a nested block scalar counts too, so the answer errs towards true.
+// Errors: those of locating p, as Delete.
+func (d *Document) DeletesComments(p Path) (bool, error) {
+	ps, err := d.findPair(p)
+	if err != nil {
+		return false, err
+	}
+	if hasLineComment(ps.key) || hasLineComment(ps.value) {
+		return true, nil
+	}
+	if ps.ctx.flow {
+		return false, nil
+	}
+	_, head := d.headLines(ps)
+	if slices.ContainsFunc(head, func(t toolText) bool { return t.kind == notTool && isCommentLine(t.raw) }) {
+		return true, nil
+	}
+	if blockScalar(ps.value) {
+		return false, nil
+	}
+	end, err := d.subtreeEnd(ps.value, ps.ctx)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", p, err)
+	}
+	for off := lineAfter(d.body, ps.start); off < end; off = lineAfter(d.body, off) {
+		if isCommentLine(lineText(d.body, off)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// hasLineComment reports whether n or a node below it carries a line comment; aliases are not followed.
+func hasLineComment(n *yaml.Node) bool {
+	return n.LineComment != "" || slices.ContainsFunc(n.Content, hasLineComment)
+}
+
+// isCommentLine reports whether line holds only a comment.
+func isCommentLine(line []byte) bool {
+	t := bytes.TrimLeft(line, " \t")
+	return len(t) > 0 && t[0] == commentStart
 }
 
 // deletePair removes the one pair ps at p.
