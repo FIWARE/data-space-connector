@@ -42,8 +42,8 @@ type keptSession struct {
 	rec          profile.GeneratedRun
 }
 
-// newKeptSession writes the profile, generates and joins X and Y into one recorded run.
-func newKeptSession(t *testing.T) *keptSession {
+// keptProfile is a custom-role profile with tracing on and answers X and Y.
+func keptProfile(t *testing.T) profile.Profile {
 	t.Helper()
 	bs, err := model.Versions(bundles.FS)
 	if err != nil {
@@ -60,6 +60,13 @@ func newKeptSession(t *testing.T) *keptSession {
 		t.Fatal(err)
 	}
 	p.Answers = map[string]any{keptXID: "always_on", keptYID: "0.5"}
+	return p
+}
+
+// newKeptSession writes the profile, generates and joins X and Y into one recorded run.
+func newKeptSession(t *testing.T) *keptSession {
+	t.Helper()
+	p := keptProfile(t)
 	dir := t.TempDir()
 	ks := &keptSession{t: t, path: filepath.Join(dir, "provider.dscprofile.yaml"), values: filepath.Join(dir, "values.yaml")}
 	if err := profile.WriteFile(ks.path, p, false); err != nil {

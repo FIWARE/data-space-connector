@@ -405,6 +405,7 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 	if err != nil {
 		return prepared{}, err
 	}
+	p = p.ShippedRevisions(shipped)
 	cat, err := p.FeatureCatalogue(shipped)
 	if err != nil {
 		return prepared{}, fmt.Errorf("%s: %w", path, err)
