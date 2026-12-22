@@ -162,12 +162,18 @@ Two more shell variables keep the flows short:
 
 ```shell
 export TMF=https://tm-forum-api.127.0.0.1.nip.io/tmf-api/productCatalogManagement/v4
-export POLICY_SCHEMA=https://raw.githubusercontent.com/FIWARE/tmforum-api/refs/heads/access-policy/extension-schemas/tmf-access-policy.json
+export POLICY_SCHEMA=https://raw.githubusercontent.com/FIWARE/tmforum-api/refs/heads/main/extension-schemas/tmf-access-policy.json
 ```
 
 `accessPolicy` is a schema extension, so every entity carrying one has to name a `@schemaLocation`
 whose schema admits it - the one above - or the write answers `400` without naming the offending
-field.
+field. The API fetches that schema at every write of a policed entity and caches it, so the
+address has to resolve from inside the cluster: a `400` on the first `POST` that carries a policy
+is almost always an unreachable or moved schema, not a malformed policy. Check it with
+`curl -sI ${POLICY_SCHEMA}` before looking anywhere else. The schema lived on the api's
+`access-policy` development branch until the feature was released; that branch is gone, and the
+path above is where it lives now. `.../refs/tags/3.1.1/extension-schemas/tmf-access-policy.json`
+pins it to the release this scenario runs.
 
 ### Flow 1 - an entity without a policy stays public
 
