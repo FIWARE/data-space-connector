@@ -50,6 +50,9 @@ type Provenance struct {
 	// Origin is OriginBase or OriginLoaded on a leaf of an element the render keeps but does not own; Foundation
 	// is then the first foundation in bundle order whose element makes the list be written.
 	Origin string `json:"origin,omitempty"`
+	// InPlace is set on an each leaf written into a loaded element of a list the render does not otherwise write: a
+	// writer patches the element and never sets the list.
+	InPlace bool `json:"inPlace,omitempty"`
 	// Row is the id of the services-table row whose element holds the leaf (ADR 0046).
 	Row string `json:"row,omitempty"`
 	// Reason says why a pinned leaf the table no longer writes stays; set only on such a leaf.

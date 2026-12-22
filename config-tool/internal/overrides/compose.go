@@ -28,6 +28,8 @@ type Composed struct {
 	KeptRuns      []KeptRun
 	// merged is what was merged, wrapped under the root; Replace re-composes from it.
 	merged map[string]any
+	// elems are the in-place patches of loaded list elements, applied after merged.
+	elems []elemPatch
 	// doc is Bytes parsed and root the layer's values root, so a values path finds its line (PathLine).
 	doc  *roundtrip.Document
 	root roundtrip.Path
@@ -73,9 +75,12 @@ type RenderedUnit struct {
 }
 
 // Compose merges the unpinned leaves of tree, under the layer's root, over the layer. A pinned leaf is the layer's own
-// value, so it is not a rendered unit; tree.Nested() writes the same bytes. A Retiring layer first retires owned leaves.
+// value, so it is not a rendered unit; tree.Nested() writes the same bytes. A pinned leaf in a list the render writes
+// is merged with its kept value. An in-place leaf patches its loaded list element; its unit lies in a sequence item. A
+// Retiring layer first retires owned leaves.
 func Compose(l Layer, tree render.Tree) (Composed, error) {
-	merged, err := wrap(l.root, unpinned(tree).Nested())
+	written, patches := splitInPlace(tree)
+	merged, err := wrap(l.root, unpinned(written).Nested())
 	if err != nil {
 		return Composed{}, err
 	}
@@ -83,8 +88,9 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 	if err != nil {
 		return Composed{}, err
 	}
-	w := unitWalk{doc: d}
-	if err := w.walk(nil, merged, false); err != nil {
+	elems := inPlace(l.root, patches)
+	w, err := walkUnits(d, merged, elems)
+	if err != nil {
 		return Composed{}, err
 	}
 	ret, err := l.retire(d, w.units, tree)
@@ -93,12 +99,14 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 	}
 	if len(ret.retired) > 0 {
 		// A dropped mapping the render writes into again is created by the merge now.
-		w = unitWalk{doc: d}
-		if err := w.walk(nil, merged, false); err != nil {
+		if w, err = walkUnits(d, merged, elems); err != nil {
 			return Composed{}, err
 		}
 	}
 	if err := roundtrip.Merge(d, merged); err != nil {
+		return Composed{}, err
+	}
+	if err := applyPatches(d, elems); err != nil {
 		return Composed{}, err
 	}
 	out, err := d.Write()
@@ -113,14 +121,115 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 		w.units[i].Line = cd.KeyLine(w.units[i].Path)
 	}
 	return Composed{Bytes: out, Rendered: w.units, Created: w.created, Retired: ret.retired, Kept: ret.kept,
-		KeptRuns: ret.runs, merged: merged, doc: cd, root: l.root}, nil
+		KeptRuns: ret.runs, merged: merged, elems: elems, doc: cd, root: l.root}, nil
 }
 
-// unpinned is tree without its pinned leaves.
+// walkUnits lists the units of the merge and then of the element patches, in the order Compose writes them.
+func walkUnits(d *roundtrip.Document, merged map[string]any, elems []elemPatch) (unitWalk, error) {
+	w := unitWalk{doc: d}
+	if err := w.walk(nil, merged, false); err != nil {
+		return w, err
+	}
+	for _, e := range elems {
+		if err := w.walk(e.at, e.over, false); err != nil {
+			return w, err
+		}
+	}
+	return w, nil
+}
+
+// splitInPlace separates the unpinned in-place leaves of tree from the leaves the merge writes; a pinned in-place leaf
+// keeps its loaded value, so it is in neither. An in-place leaf in a list another unpinned leaf writes is merged with it.
+func splitInPlace(tree render.Tree) (written render.Tree, patches []render.Leaf) {
+	lists := map[string]bool{}
+	for _, l := range tree.Leaves {
+		if !l.Provenance.InPlace && !l.Provenance.Pinned {
+			for _, q := range listPaths(l.Path) {
+				lists[q] = true
+			}
+		}
+	}
+	for _, l := range tree.Leaves {
+		switch {
+		case !l.Provenance.InPlace || slices.ContainsFunc(listPaths(l.Path), func(q string) bool { return lists[q] }):
+			written.Leaves = append(written.Leaves, l)
+		case !l.Provenance.Pinned:
+			patches = append(patches, l)
+		}
+	}
+	return written, patches
+}
+
+// elemPatch is the in-place leaves of one loaded list element, nested below the element's file path.
+type elemPatch struct {
+	at   roundtrip.Path
+	over map[string]any
+}
+
+// inPlace groups the in-place leaves by their loaded list element below root, one patch per element, so a mapping the
+// first leaf creates holds its siblings too.
+func inPlace(root roundtrip.Path, leaves []render.Leaf) []elemPatch {
+	rel := map[string]*render.Tree{}
+	var elems []roundtrip.Path
+	for _, l := range leaves {
+		k := len(l.Path) - 1
+		for k >= 0 {
+			if _, ok := l.Path[k].Index(); ok {
+				break
+			}
+			k--
+		}
+		elem := slices.Concat(root, l.Path[:k+1])
+		t, ok := rel[elem.String()]
+		if !ok {
+			t = &render.Tree{}
+			rel[elem.String()] = t
+			elems = append(elems, elem)
+		}
+		t.Leaves = append(t.Leaves, render.Leaf{Path: l.Path[k+1:], Value: l.Value})
+	}
+	out := make([]elemPatch, 0, len(elems))
+	for _, e := range elems {
+		out = append(out, elemPatch{at: e, over: rel[e.String()].Nested()})
+	}
+	return out
+}
+
+// applyPatches merges each element patch into d, patching the element in place.
+func applyPatches(d *roundtrip.Document, ps []elemPatch) error {
+	for _, p := range ps {
+		if err := roundtrip.MergeAt(d, p.at, p.over); err != nil {
+			return fmt.Errorf("overrides: in-place leaves at %s: %w", p.at, err)
+		}
+	}
+	return nil
+}
+
+// unpinned is tree without its pinned leaves, except kept ones in a list an unpinned leaf also writes: the merge sets
+// a list whole, so dropping them would drop the loaded values they keep.
 func unpinned(tree render.Tree) render.Tree {
+	written := map[string]bool{}
+	for _, l := range tree.Leaves {
+		if !l.Provenance.Pinned {
+			for _, q := range listPaths(l.Path) {
+				written[q] = true
+			}
+		}
+	}
 	return render.Tree{Leaves: slices.DeleteFunc(slices.Clone(tree.Leaves), func(l render.Leaf) bool {
-		return l.Provenance.Pinned
+		return l.Provenance.Pinned && !(l.Provenance.Kept && slices.ContainsFunc(listPaths(l.Path), func(q string) bool { return written[q] }))
 	})}
+}
+
+// listPaths are the paths of the lists p lies in.
+func listPaths(p roundtrip.Path) []string {
+	var out []string
+	for k := range p {
+		if _, ok := p[k].Index(); ok {
+			out = append(out, p[:k].String())
+		}
+	}
+	return out
 }
 
 // wrap nests m under root; an empty m stays empty, so it creates no root mapping.
