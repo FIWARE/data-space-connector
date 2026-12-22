@@ -126,10 +126,12 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       const response = await saveProfile(state, path, overwrite)
       dispatch({ type: 'profileSaved', path: response.path, profile: response.profile, notes: response.notes })
       setWritten({ name: profileName(response.path), answers: state.answers, open: state.open, loaded: state.loaded })
+      // Notes keep the dialog open, so `then` waits for Done: it may open a dialog of its own.
+      if (inDialog && response.notes.length > 0) return { path: response.path, notes: response.notes }
       const then = after.current
       after.current = undefined
       then?.(response.path)
-      return inDialog && response.notes.length > 0 ? { path: response.path, notes: response.notes } : undefined
+      return undefined
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === HTTP_CONFLICT && !overwrite) return { path, confirmReplace: true }
       return { path, error: message(failure) }
@@ -202,8 +204,11 @@ export function SaveProvider({ children }: { children: ReactNode }) {
           onPath={(path) => setDialog({ path })}
           onSubmit={() => void run(dialog.path, dialog.confirmReplace ?? false, true)}
           onClose={() => {
+            // Done on the notes of a save runs what waited for it; closing the path form drops it.
+            const then = dialog.notes ? after.current : undefined
             after.current = undefined
             setDialog(undefined)
+            then?.(dialog.path)
           }}
         />
       )}

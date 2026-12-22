@@ -45,9 +45,13 @@ export const OVERWRITE_CONFIRM = 'Overwrite'
 export const OVERWRITE_CANCEL = 'Cancel'
 /** Prefix of a failed write. */
 export const GENERATE_FAILED = 'Nothing was written'
-/** Why a write onto another existing file is refused, and what to do instead. */
-export const GENERATE_CONFLICT =
-  'That file exists and is not the values file you loaded. dsc-config writes only onto the file it read, so no key of it is lost: open the file first, or choose another path.'
+/** Why a write onto another existing file is refused, and what Open does to the session saved at `profilePath`. */
+export function conflictText(profilePath: string): string {
+  return (
+    'That file exists and is not the values file you loaded. dsc-config writes only onto the file it read, so no key of it is lost: choose another path, or open the file. ' +
+    `Opening it starts a new session from that file; this configuration stays saved in ${profilePath}.`
+  )
+}
 /** The button that opens another existing values file. */
 export const OPEN_OTHER = 'Open…'
 /** Label of the file input behind OPEN_OTHER. */

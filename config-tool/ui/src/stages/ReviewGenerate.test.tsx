@@ -2,7 +2,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import type { GenerateResult } from '../api/generate'
+import { REASON_OUTPUT_EXISTS, type GenerateResult } from '../api/generate'
 import type { LoadReport } from '../api/load'
 import type { ProfileResponse } from '../api/profile'
 import { Chrome } from '../chrome/Chrome'
@@ -11,9 +11,9 @@ import { Environment, TargetType } from '../state/answers'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { DEFAULT_DIR, FOUNDATIONS, GENERATE_NOTE, mockApi, REPORT, type GenerateBody, type SaveBody } from '../test/api'
+import { DEFAULT_DIR, FOUNDATIONS, GENERATE_NOTE, mockApi, REPORT, type GenerateBody, type Refused, type SaveBody } from '../test/api'
 import {
-  GENERATE_CONFLICT,
+  conflictText,
   GENERATE_FAILED,
   GENERATE_LABEL,
   HELD_HEADING,
@@ -35,6 +35,9 @@ const LOADED_OUTPUT = '/srv/dsc/provider.yaml'
 const WRITTEN_SHA = 'c'.repeat(64)
 const RETIRED = 'did.enabled'
 const HELD = 'identity.did.enabled'
+const OTHER_EXISTS = '/srv/dsc/other.yaml: output exists and is not the loaded values file; choose another path or load it first'
+const SOURCE_CHANGED = '/srv/dsc/provider.yaml: the loaded values file changed on disk since it was loaded; load it again'
+const SAVE_NOTE = 'overrides will not be restored on reopen: provider.yaml is not next to the profile'
 
 /** A store whose answers are valid, so the gate passes and Generate is enabled. */
 const ANSWERED: Partial<AppState> = {
@@ -48,7 +51,7 @@ const ANSWERED: Partial<AppState> = {
   foundations: FOUNDATIONS.foundations,
 }
 
-type Generate = (body: GenerateBody) => GenerateResult | number
+type Generate = (body: GenerateBody) => GenerateResult | Refused
 
 /** A write that repoints the profile at the written file and retires one key. */
 const repointing: Generate = (body) => ({
@@ -60,7 +63,7 @@ const repointing: Generate = (body) => ({
   profile: { ...body.profile, source: { file: REPORT.source, root: '', sha256: WRITTEN_SHA } },
 })
 
-function renderGenerate(generate?: Generate, more: Partial<AppState> = {}, open?: (path: string) => ProfileResponse | number) {
+function renderGenerate(generate?: Generate, more: Partial<AppState> = {}, open?: (path: string) => ProfileResponse | number, notes: string[] = []) {
   const saves: SaveBody[] = []
   const writes: GenerateBody[] = []
   mockApi(
@@ -70,7 +73,7 @@ function renderGenerate(generate?: Generate, more: Partial<AppState> = {}, open?
     {
       save: (body) => {
         saves.push(body)
-        return { path: body.path, profile: body.profile, notes: [] }
+        return { path: body.path, profile: body.profile, notes }
       },
       ...(open && { open }),
     },
@@ -168,13 +171,28 @@ describe('ReviewGenerate', () => {
     expect(await within(rail()).findByRole('status')).toHaveTextContent('Saved provider')
   })
 
-  it('explains a 409 and offers to open the other file', async () => {
-    renderGenerate(() => HTTP_CONFLICT, { profilePath: PROFILE_PATH })
+  it.each<[string, Refused, boolean]>([
+    ['another existing file offers Open', { status: HTTP_CONFLICT, body: { error: OTHER_EXISTS, reason: REASON_OUTPUT_EXISTS } }, true],
+    ['a source changed on disk shows only the server message', { status: HTTP_CONFLICT, body: { error: SOURCE_CHANGED } }, false],
+  ])('on a 409, %s', async (_, refusal, offered) => {
+    renderGenerate(() => refusal, { profilePath: PROFILE_PATH })
     await clickGenerate()
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(GENERATE_FAILED)
-    expect(alert).toHaveTextContent(GENERATE_CONFLICT)
-    expect(within(alert).getByRole('button', { name: OPEN_OTHER })).toBeInTheDocument()
+    expect(alert).toHaveTextContent(`${GENERATE_FAILED}: ${String(refusal.body.error)}`)
+    expect(alert.textContent?.includes(conflictText(PROFILE_PATH))).toBe(offered)
+    expect(within(alert).queryByRole('button', { name: OPEN_OTHER }) !== null).toBe(offered)
+  })
+
+  it('writes only once the notes of the save are closed', async () => {
+    const { writes } = renderGenerate(undefined, {}, undefined, [SAVE_NOTE])
+    await clickGenerate()
+    const save = await screen.findByRole('dialog', { name: 'Save profile' })
+    await userEvent.click(within(save).getByRole('button', { name: 'Save' }))
+    await within(save).findByText(SAVE_NOTE)
+    expect(writes).toHaveLength(0)
+    await userEvent.click(within(save).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(screen.queryByRole('dialog', { name: 'Save profile' })).toBeNull()
   })
 
   it.each<[string, readonly string[] | undefined, boolean]>([

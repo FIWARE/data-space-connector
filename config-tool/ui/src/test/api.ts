@@ -541,7 +541,7 @@ export interface FoundationFakes {
   /** POST /api/validate/layers; a promise holds the answer back. */
   validateLayers?: (body: RenderBody) => FoundationAnswer<ValidationResult> | Promise<FoundationAnswer<ValidationResult>>
   /** POST /api/generate; by default it writes `output` and leaves the profile alone. */
-  generate?: (body: GenerateBody) => FoundationAnswer<GenerateResult> | Promise<FoundationAnswer<GenerateResult>>
+  generate?: (body: GenerateBody) => FoundationAnswer<GenerateResult> | Refused | Promise<FoundationAnswer<GenerateResult>>
 }
 
 /** The body POST /api/generate receives. */
@@ -1416,7 +1416,8 @@ export function mockApi(
       return foundationAnswer(foundationFakes.validate(String(init.body), url.searchParams))
     }
     if (url.pathname === '/api/generate' && init?.method === 'POST') {
-      return foundationAnswer(await foundationFakes.generate(JSON.parse(String(init.body)) as GenerateBody))
+      const answer = await foundationFakes.generate(JSON.parse(String(init.body)) as GenerateBody)
+      return typeof answer === 'object' && 'status' in answer ? json(answer.body, answer.status) : foundationAnswer(answer)
     }
     if (url.pathname === '/api/render' && init?.method === 'POST') {
       return foundationAnswer(await foundationFakes.render(JSON.parse(String(init.body)) as RenderBody))

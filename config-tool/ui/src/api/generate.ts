@@ -4,6 +4,9 @@ import { dirName, joinPath, type Profile } from './profile'
 import type { Finding, RenderCluster } from './render'
 import { clusterResult } from './scan'
 
+/** The 409 reason of a write onto another existing file, the one refusal that opening that file resolves. */
+export const REASON_OUTPUT_EXISTS = 'output-exists'
+
 /** File name of a new output next to the profile. */
 export const DEFAULT_OUTPUT_NAME = 'values.yaml'
 

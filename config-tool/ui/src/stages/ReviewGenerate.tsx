@@ -9,7 +9,7 @@ import { ReviewValidation } from './ReviewValidation'
 import type { GenerateControl, Outcome, Pending } from './useGenerate'
 import { useHandGuard } from './useHandGuard'
 import {
-  GENERATE_CONFLICT,
+  conflictText,
   GENERATE_FAILED,
   OPEN_OTHER,
   OPEN_OTHER_INPUT,
@@ -70,7 +70,7 @@ function OutcomeView({ outcome }: { outcome: Outcome }) {
         </p>
         {outcome.conflict && (
           <>
-            <p>{GENERATE_CONFLICT}</p>
+            <p>{conflictText(outcome.conflict)}</p>
             <OpenOther />
           </>
         )}

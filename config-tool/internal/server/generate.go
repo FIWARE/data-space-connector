@@ -28,6 +28,8 @@ const (
 	noteUnsavedOutput = "the profile is not saved, so nothing records %s as its source"
 	// noteProfileFailed follows a write whose values landed but whose profile repoint failed: the loaded slot is stale.
 	noteProfileFailed = "%s was written, but %s could not be updated (%v); load %s again before the next generate"
+	// reasonOutputExists marks the one 409 that opening the output resolves, so the UI offers Open only for it.
+	reasonOutputExists = "output-exists"
 )
 
 var (
@@ -183,7 +185,7 @@ func checkOutput(w http.ResponseWriter, output, profilePath string, saved profil
 		return false, false
 	}
 	if !export.IsSource(profilePath, saved, output) {
-		writeError(w, http.StatusConflict, fmt.Sprintf("%s: %v", output, errOutputExists), "")
+		writeOutputExists(w, output)
 		return false, false
 	}
 	return true, sourceUnchanged(w, output, sha)
@@ -210,7 +212,7 @@ func writeValues(w http.ResponseWriter, output string, data []byte, exists bool)
 	case err == nil:
 		return true
 	case errors.Is(err, atomicfile.ErrExists):
-		writeError(w, http.StatusConflict, fmt.Sprintf("%s: %v", output, errOutputExists), "")
+		writeOutputExists(w, output)
 	case errors.Is(err, atomicfile.ErrSymlink), errors.Is(err, atomicfile.ErrNotRegular):
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	case errors.Is(err, fs.ErrNotExist):
@@ -250,4 +252,11 @@ func (s *Server) repointLocked(bundles []model.Bundle, b model.Bundle, profilePa
 	s.resetRender()
 	resp.ProfileUpdated, resp.SourceSHA256, resp.Profile = true, res.Report.SHA256, &p
 	return nil
+}
+
+// writeOutputExists refuses with 409 an output that is another existing file, tagged reasonOutputExists.
+func writeOutputExists(w http.ResponseWriter, output string) {
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(errorBody{Error: fmt.Sprintf("%s: %v", output, errOutputExists), Reason: reasonOutputExists})
 }

@@ -2,14 +2,15 @@
  *  remounts the pane, and the outcome and the typed path must survive that. */
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
-import { generateValues, type GenerateResult } from '../api/generate'
+import { generateValues, REASON_OUTPUT_EXISTS, type GenerateResult } from '../api/generate'
 import { HTTP_CONFLICT, openProfile, toProfile } from '../api/profile'
 import { useSave } from '../chrome/saveContext'
 import { useStore } from '../state/context'
 import { renderCluster } from '../state/scan'
 
-/** What the last write did: its result, or why it failed and whether another existing file was in the way. */
-export type Outcome = { result: GenerateResult } | { error: string; conflict: boolean }
+/** What the last write did: its result, or why it failed; `conflict` holds the saved profile's path when another
+ *  existing file was in the way, so Open can say the configuration stays there. */
+export type Outcome = { result: GenerateResult } | { error: string; conflict?: string }
 
 /** A write waiting for the overwrite question. */
 export interface Pending {
@@ -61,8 +62,9 @@ export function useGenerate(): GenerateControl {
       }
       setOutcome({ result })
     } catch (failure) {
-      const conflict = failure instanceof ApiError && failure.status === HTTP_CONFLICT
-      setOutcome({ error: failure instanceof Error ? failure.message : String(failure), conflict })
+      // Only this refusal is resolved by opening the file; a changed or foreign source needs the same file reloaded.
+      const conflict = failure instanceof ApiError && failure.status === HTTP_CONFLICT && failure.detail.reason === REASON_OUTPUT_EXISTS
+      setOutcome({ error: failure instanceof Error ? failure.message : String(failure), conflict: conflict ? profilePath : undefined })
     } finally {
       setBusy(false)
     }

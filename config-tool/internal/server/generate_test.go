@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -283,13 +284,16 @@ func TestGenerateRefusals(t *testing.T) {
 		unsaved bool
 		// wantError is a part of the refusal's message, when the case pins it.
 		wantError string
+		// wantReason is the refusal's code; only the other-existing-file 409 carries one, as the UI offers Open for it.
+		wantReason string
 	}{
 		{name: "a relative output", output: valuesName, p: saved, want: http.StatusUnprocessableEntity},
 		{name: "an unsaved profile onto its loaded file", output: filepath.Join(dir, valuesName), p: p,
 			want: http.StatusConflict, unsaved: true, wantError: errUnsavedExisting.Error()},
 		{name: "a profile as output", output: filepath.Join(dir, "x"+profile.FileSuffix), p: saved,
 			want: http.StatusUnprocessableEntity},
-		{name: "an existing file that is not the source", output: other, p: saved, want: http.StatusConflict},
+		{name: "an existing file that is not the source", output: other, p: saved, want: http.StatusConflict,
+			wantReason: reasonOutputExists},
 		{name: "a blocking finding", output: filepath.Join(dir, "new.yaml"), p: blocked, want: http.StatusUnprocessableEntity},
 		{name: "a source changed on disk", output: filepath.Join(dir, valuesName), p: saved, want: http.StatusConflict,
 			before: func() { writeBytes(t, filepath.Join(dir, valuesName), knobValues+"# edited\n") }},
@@ -307,6 +311,13 @@ func TestGenerateRefusals(t *testing.T) {
 			body := ps.generate(tc.p, report.SHA256, profilePath, tc.output, tc.want, nil)
 			if !strings.Contains(body, tc.wantError) {
 				t.Errorf("refusal = %s, want it to say %q", body, tc.wantError)
+			}
+			var refusal errorBody
+			if err := json.Unmarshal([]byte(body), &refusal); err != nil {
+				t.Fatalf("refusal %s: %v", body, err)
+			}
+			if refusal.Reason != tc.wantReason {
+				t.Errorf("reason = %q, want %q", refusal.Reason, tc.wantReason)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "new.yaml")); err == nil {
 				t.Error("a refused generate wrote new.yaml")
