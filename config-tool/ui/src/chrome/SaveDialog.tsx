@@ -117,6 +117,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [written, setWritten] = useState<Written>()
   const after = useRef<(path: string) => void>()
+  const recorded = useRef<{ path: string; from: Pick<AppState, 'answers' | 'open'> }>()
   const saved = written && written.answers === state.answers && written.open === state.open && written.loaded === state.loaded ? written.name : undefined
 
   // Returns what the dialog shows next; undefined closes it. Notes of an in-place save go to Review only.
@@ -160,6 +161,16 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     setDialog({ path: defaultProfilePath(dir, state.answers.target.releaseName) })
   }
 
+  // A recorded write is adopted on the render that shows its dispatch, so `loaded` is the one it produced.
+  useEffect(() => {
+    const record = recorded.current
+    if (!record) return
+    recorded.current = undefined
+    if (record.from.answers === state.answers && record.from.open === state.open) {
+      setWritten({ name: profileName(record.path), answers: state.answers, open: state.open, loaded: state.loaded })
+    }
+  }, [state])
+
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === SHORTCUT_KEY) {
@@ -172,7 +183,16 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   })
 
   return (
-    <SaveContext.Provider value={{ save: () => void save(), saveThen: (then) => void save(then), busy, saved, disabledReason }}>
+    <SaveContext.Provider
+      value={{
+        save: () => void save(),
+        saveThen: (then) => void save(then),
+        recordSaved: (path, from) => (recorded.current = { path, from }),
+        busy,
+        saved,
+        disabledReason,
+      }}
+    >
       {children}
       {dialog && (
         <SaveDialog

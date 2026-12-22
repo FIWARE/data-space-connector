@@ -212,14 +212,19 @@ export interface RenderCluster {
   reconfigure?: boolean
 }
 
+/** A render's cluster view plus where the profile is saved; `values` names that file in its header, as Generate does. */
+export interface RenderOptions extends RenderCluster {
+  profilePath?: string
+}
+
 /** POST /api/render. `sourceSha256` names the held load as on save; without it nothing is pinned.
  *  422 (invalid profile, stale load) arrives as ApiError. */
 export function fetchRender(
   profile: Profile,
   sourceSha256?: string,
   signal?: AbortSignal,
-  cluster: RenderCluster = {},
+  { scan, reconfigure, profilePath }: RenderOptions = {},
 ): Promise<RenderResult> {
-  const body = { profile, sourceSha256, scan: clusterResult(cluster.scan), reconfigure: cluster.reconfigure || undefined }
+  const body = { profile, sourceSha256, profilePath: profilePath || undefined, scan: clusterResult(scan), reconfigure: reconfigure || undefined }
   return api<RenderResult>('/render', { method: 'POST', body: JSON.stringify(body), signal })
 }

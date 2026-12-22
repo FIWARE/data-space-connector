@@ -127,7 +127,7 @@ export type Action =
   | { type: 'overridesChanged' }
   | { type: 'profileOpened'; path: string; profile: Profile; report?: LoadReport; notes: readonly string[]; heldAnswers?: readonly string[] }
   // A generate that repointed the profile at the written file; `report` is that file's load, re-read by opening the profile.
-  | { type: 'valuesGenerated'; profile: Profile; sourceSha256: string; report?: LoadReport }
+  | { type: 'valuesGenerated'; profile: Profile; sourceSha256: string; report?: LoadReport; heldAnswers?: readonly string[] }
   | { type: 'profileSaved'; path: string; profile: Profile; notes: readonly string[] }
   | { type: 'trialStarted'; trial: Trial }
   | { type: 'roleApplied'; profile: Profile; chartSwitch: ChartSwitch | null; change: RoleChange | null }
@@ -242,8 +242,9 @@ function profileOpened(state: AppState, action: Extract<Action, { type: 'profile
 }
 
 // The server's slot is now the written file, so the old upload can no longer be re-read and the layer's listings are stale.
-// Without a fresh report the held one is pointed at the written file, so the next request names the right load.
-function valuesGenerated(state: AppState, { profile, sourceSha256, report }: Extract<Action, { type: 'valuesGenerated' }>): AppState {
+// Without a fresh report the held one is pointed at the written file, so the next request names the right load,
+// and the held answers stay as they were, since only the reopen that brings the report recomputes them.
+function valuesGenerated(state: AppState, { profile, sourceSha256, report, heldAnswers }: Extract<Action, { type: 'valuesGenerated' }>): AppState {
   const source = profile.source
   const patched = state.loaded && source && { ...state.loaded, source: source.file, root: source.root, sha256: sourceSha256 }
   return {
@@ -252,6 +253,7 @@ function valuesGenerated(state: AppState, { profile, sourceSha256, report }: Ext
     loadedFile: undefined,
     profileModel: profile.model,
     profileCatalogue: profile.catalogue,
+    heldAnswers: report ? heldAnswers : state.heldAnswers,
     overridesRevision: state.overridesRevision + 1,
   }
 }

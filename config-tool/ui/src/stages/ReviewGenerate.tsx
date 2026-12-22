@@ -1,14 +1,12 @@
 /** S7 Review's Generate action (ADR 0051): saves an unsaved profile, asks before overwriting the loaded file, writes. */
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { ApiError } from '../api/client'
-import { defaultOutput, generateValues, type GenerateResult } from '../api/generate'
+import { useRef, useState, type ChangeEvent } from 'react'
+import { defaultOutput, isLoadedSource } from '../api/generate'
 import { loadValues } from '../api/load'
-import { HTTP_CONFLICT, openProfile, toProfile } from '../api/profile'
 import { ConfirmDialog } from '../chrome/ConfirmDialog'
 import { useSave } from '../chrome/saveContext'
 import { useStore } from '../state/context'
-import { renderCluster } from '../state/scan'
 import { ReviewValidation } from './ReviewValidation'
+import type { GenerateControl, Outcome, Pending } from './useGenerate'
 import { useHandGuard } from './useHandGuard'
 import {
   GENERATE_CONFLICT,
@@ -25,58 +23,6 @@ import {
   RETIRED_HEADING,
   writtenText,
 } from './validationText'
-
-/** What the last write did: its result, or why it failed and whether another existing file was in the way. */
-type Outcome = { result: GenerateResult } | { error: string; conflict: boolean }
-
-/** A write waiting for the overwrite question. */
-interface Pending {
-  profilePath: string
-  output: string
-}
-
-/** The write itself. With `profileUpdated` the session follows the repointed profile; the load report of the written
- *  file is re-read by opening the profile, and without it the held report is pointed at the file (ADR 0051 § 6). */
-function useWrite(): { write: (pending: Pending) => Promise<void>; busy: boolean; outcome?: Outcome } {
-  const { state, dispatch } = useStore()
-  const latest = useRef(state)
-  const [busy, setBusy] = useState(false)
-  const [outcome, setOutcome] = useState<Outcome>()
-
-  useEffect(() => {
-    latest.current = state
-  }, [state])
-
-  async function write({ profilePath, output }: Pending) {
-    const current = latest.current
-    setBusy(true)
-    setOutcome(undefined)
-    try {
-      const result = await generateValues({
-        profile: toProfile(current),
-        sourceSha256: current.loaded?.sha256,
-        profilePath,
-        output,
-        cluster: renderCluster(current.answers, current.session, current.reconfigure),
-      })
-      if (result.profileUpdated && result.profile && result.sourceSha256) {
-        const report = await openProfile(profilePath).then(
-          (opened) => opened.report,
-          () => undefined,
-        )
-        dispatch({ type: 'valuesGenerated', profile: result.profile, sourceSha256: result.sourceSha256, report })
-      }
-      setOutcome({ result })
-    } catch (failure) {
-      const conflict = failure instanceof ApiError && failure.status === HTTP_CONFLICT
-      setOutcome({ error: failure instanceof Error ? failure.message : String(failure), conflict })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return { write, busy, outcome }
-}
 
 /** Opens another existing values file in place of the session, as Start's *Open values.yaml* does. */
 function OpenOther() {
@@ -155,17 +101,16 @@ function OutcomeView({ outcome }: { outcome: Outcome }) {
 }
 
 /** The validation pane with Generate wired: the output path, the overwrite question and what the write did. */
-export function ReviewGenerate() {
+export function ReviewGenerate({ control }: { control: GenerateControl }) {
   const { state } = useStore()
   const { saveThen, saved } = useSave()
-  const { write, busy, outcome } = useWrite()
-  const [typed, setTyped] = useState<string>()
+  const { write, busy, outcome, typed, setTyped } = control
   const [confirm, setConfirm] = useState<Pending>()
   const loadedSource = state.loaded?.source
 
   function proceed(profilePath: string) {
     const output = typed ?? defaultOutput(profilePath, loadedSource)
-    if (loadedSource && output === defaultOutput(profilePath, loadedSource)) setConfirm({ profilePath, output })
+    if (isLoadedSource(output, profilePath, loadedSource)) setConfirm({ profilePath, output })
     else void write({ profilePath, output })
   }
 

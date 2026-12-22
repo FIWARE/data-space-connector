@@ -16,6 +16,7 @@ import { ReviewOverrides } from './ReviewOverrides'
 import { ReviewSecrets } from './ReviewSecrets'
 import { ReviewYaml } from './ReviewYaml'
 import { ReviewGenerate } from './ReviewGenerate'
+import { useGenerate, type GenerateControl } from './useGenerate'
 import { RoleChanges } from './RoleChanges'
 import { TirCheckSummary } from './TirCheck'
 import { TrialReview } from './TrialReview'
@@ -235,7 +236,7 @@ function Rendered() {
   )
 }
 
-function Report({ report, file }: { report: LoadReport; file?: File }) {
+function Report({ report, file, generate }: { report: LoadReport; file?: File; generate: GenerateControl }) {
   const version =
     report.chartVersionFrom === VersionSource.Header ? 'from the file’s dsc-config header' : `latest bundle, because ${report.chartVersionNote ?? 'the header names none'}`
   return (
@@ -275,7 +276,7 @@ function Report({ report, file }: { report: LoadReport; file?: File }) {
         <h3>Carried over untouched</h3>
         <Overrides report={report} />
       </div>
-      <ReviewGenerate />
+      <ReviewGenerate control={generate} />
       <Actions />
     </section>
   )
@@ -285,6 +286,7 @@ function Report({ report, file }: { report: LoadReport; file?: File }) {
  *  when a file was opened, then the validation gate. */
 export function Review() {
   const { state } = useStore()
+  const generate = useGenerate()
   if (state.trial) {
     return (
       <TrialReview trial={state.trial}>
@@ -293,7 +295,7 @@ export function Review() {
     )
   }
   return state.loaded ? (
-    <Report report={state.loaded} file={state.loadedFile} />
+    <Report report={state.loaded} file={state.loadedFile} generate={generate} />
   ) : (
     <section>
       <h1>{STAGE_LABELS[StageId.Review]}</h1>
@@ -306,7 +308,7 @@ export function Review() {
       <FeatureConfiguration />
       <RoleChanges />
       <TirCheckSummary />
-      <ReviewGenerate />
+      <ReviewGenerate control={generate} />
       <Actions />
     </section>
   )

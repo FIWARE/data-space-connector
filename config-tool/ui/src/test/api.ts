@@ -511,6 +511,7 @@ export const EGRESS_FOUNDATIONS: FoundationList = { foundations: [...FOUNDATIONS
 export interface RenderBody {
   profile: Profile
   sourceSha256?: string
+  profilePath?: string
   scan?: ClusterResult
   reconfigure?: boolean
 }
@@ -545,7 +546,6 @@ export interface FoundationFakes {
 
 /** The body POST /api/generate receives. */
 export interface GenerateBody extends RenderBody {
-  profilePath?: string
   output: string
 }
 

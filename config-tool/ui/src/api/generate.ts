@@ -14,6 +14,27 @@ export function defaultOutput(profilePath?: string, loadedSource?: string): stri
   return dir === '' ? name : joinPath(dir, name)
 }
 
+/** A path written with a drive or a backslash, compared case-insensitively as Windows does. */
+const WINDOWS_PATH = /^[A-Za-z]:|\\/
+
+/** `path` as filepath.Clean leaves it, with `/` separators: no `.`, `..`, empty or trailing segments. */
+function cleanPath(path: string): string {
+  const slashed = path.replace(/\\/g, '/')
+  const parts: string[] = []
+  for (const part of slashed.split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '.' && part !== '') parts.push(part)
+  }
+  const clean = (slashed.startsWith('/') ? '/' : '') + parts.join('/')
+  return WINDOWS_PATH.test(path) ? clean.toLowerCase() : clean
+}
+
+/** Whether `output` names the loaded file next to the profile, however it is spelled, so Generate asks before
+ *  overwriting it. A symlink to it is not seen here; the server still refuses any other existing file. */
+export function isLoadedSource(output: string, profilePath?: string, loadedSource?: string): boolean {
+  return !!loadedSource && cleanPath(output) === cleanPath(defaultOutput(profilePath, loadedSource))
+}
+
 /** Answer of a write, mirroring the server's `generateResponse`; `sourceSha256` and `profile` are set only when
  *  `profileUpdated`, `note` only when not. */
 export interface GenerateResult {
