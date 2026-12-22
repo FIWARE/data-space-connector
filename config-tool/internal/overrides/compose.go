@@ -1,6 +1,7 @@
 package overrides
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -8,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
@@ -26,6 +28,9 @@ type Composed struct {
 	// run without a matching record keeps, reported as retire-kept, and KeptRuns their runs in file order.
 	Retired, Kept []roundtrip.Path
 	KeptRuns      []KeptRun
+	// Overwritten are the rendered units of an unverified recorded run whose layer bytes this write replaces: an
+	// editor edit generate overwrites until US-9.4, reported as overwrite-edited (ADR 0051 § 9).
+	Overwritten []roundtrip.Path
 	// merged is what was merged, wrapped under the root; Replace re-composes from it.
 	merged map[string]any
 	// elems are the in-place patches of loaded list elements, applied after merged.
@@ -93,6 +98,7 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 	if err != nil {
 		return Composed{}, err
 	}
+	before := priorSpans(d, w.units)
 	ret, err := l.retire(d, w.units, tree)
 	if err != nil {
 		return Composed{}, err
@@ -121,7 +127,47 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 		w.units[i].Line = cd.KeyLine(w.units[i].Path)
 	}
 	return Composed{Bytes: out, Rendered: w.units, Created: w.created, Retired: ret.retired, Kept: ret.kept,
-		KeptRuns: ret.runs, merged: merged, elems: elems, doc: cd, root: l.root}, nil
+		KeptRuns: ret.runs, Overwritten: l.overwritten(cd, w.units, before), merged: merged, elems: elems, doc: cd,
+		root: l.root}, nil
+}
+
+// priorSpans are the pair bytes in d of each unit the layer had, keyed by path.
+func priorSpans(d *roundtrip.Document, units []RenderedUnit) map[string][]byte {
+	out := map[string][]byte{}
+	for _, u := range units {
+		if !u.Prior {
+			continue
+		}
+		if b, ok := roundtrip.PairSpan(d, u.Path); ok {
+			out[u.Path.String()] = b
+		}
+	}
+	return out
+}
+
+// overwritten lists the units of an unverified recorded run whose bytes in out differ from before. Only a record
+// proves the tool wrote a value, so a unit outside every recorded run is overwritten without a report.
+func (l Layer) overwritten(out *roundtrip.Document, units []RenderedUnit, before map[string][]byte) []roundtrip.Path {
+	if l.original == nil {
+		return nil
+	}
+	var edited []render.RecordedRun
+	for _, r := range render.RecordedRuns(&load.Result{Doc: l.original}, l.runs) {
+		if !r.Verified {
+			edited = append(edited, r)
+		}
+	}
+	var res []roundtrip.Path
+	for _, u := range units {
+		was, ok := before[u.Path.String()]
+		if !ok || !slices.ContainsFunc(edited, func(r render.RecordedRun) bool { return r.InRun(u.Path) }) {
+			continue
+		}
+		if now, _ := roundtrip.PairSpan(out, u.Path); !bytes.Equal(was, now) {
+			res = append(res, u.Path)
+		}
+	}
+	return res
 }
 
 // walkUnits lists the units of the merge and then of the element patches, in the order Compose writes them.

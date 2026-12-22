@@ -239,3 +239,20 @@ func TestGenerateKeptRunEndsCLI(t *testing.T) {
 		t.Errorf("stderr = %q, want %s retired", stderr, keptXPath)
 	}
 }
+
+// TestGenerateOverwriteEditedCLI pins ADR 0051 § 9 on the CLI: an edited rendered unit of a recorded run is written
+// back from the profile with an overwrite-edited warning on stderr, and only once.
+func TestGenerateOverwriteEditedCLI(t *testing.T) {
+	const overwriteWarning = keptYPath + " sits in a generated block that was changed in the file since the last generate"
+	ks := newKeptSession(t)
+	ks.edit(keptYLine, keptYEdited)
+	if stderr := ks.generate(); !strings.Contains(stderr, overwriteWarning) {
+		t.Errorf("stderr = %q, want %q", stderr, overwriteWarning)
+	}
+	if data := readFile(t, ks.values); !strings.Contains(data, keptYLine) {
+		t.Errorf("%s not written back:\n%s", keptYPath, data)
+	}
+	if stderr := ks.generate(); strings.Contains(stderr, overwriteWarning) {
+		t.Errorf("second generate stderr = %q, want no overwrite warning", stderr)
+	}
+}

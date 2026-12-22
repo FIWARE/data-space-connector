@@ -562,3 +562,26 @@ func TestGenerateKeptRunEnds(t *testing.T) {
 		t.Errorf("retired = %v, want %s", got.Retired, samplerPath)
 	}
 }
+
+// TestGenerateOverwriteEdited pins ADR 0051 § 9 through the server: a rendered unit edited on disk inside a recorded
+// run is written back from the profile and reported overwrite-edited once; the next generate finds the run verified.
+func TestGenerateOverwriteEdited(t *testing.T) {
+	gs, _ := newGeneratedSession(t, tracingProfile(t))
+	gs.edit(samplerLine, editedLine)
+	opened := gs.mustOpen(gs.path)
+	// Review lists the render's findings, so the warning shows before the write.
+	if r := gs.renderSaved(opened.Profile, opened.Report.SHA256, gs.path); !hasFinding(r.Findings, overrides.RuleOverwriteEdited, samplerPath) {
+		t.Errorf("render findings %v, want overwrite-edited on %s", findingRules(r.Findings), samplerPath)
+	}
+
+	got := gs.generate(opened.Profile, opened.Report.SHA256)
+	if !hasFinding(got.Findings, overrides.RuleOverwriteEdited, samplerPath) {
+		t.Errorf("findings %v, want overwrite-edited on %s", findingRules(got.Findings), samplerPath)
+	}
+	if data := string(readBytes(t, gs.values)); !strings.Contains(data, samplerLine) {
+		t.Errorf("%s not written back:\n%s", samplerPath, data)
+	}
+	if again := gs.generate(*got.Profile, got.SourceSHA256); hasFinding(again.Findings, overrides.RuleOverwriteEdited, samplerPath) {
+		t.Errorf("second generate still reports overwrite-edited: %v", findingRules(again.Findings))
+	}
+}
