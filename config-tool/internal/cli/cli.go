@@ -66,6 +66,8 @@ const (
 var (
 	// errBlockingFindings refuses a profile with an error finding; warnings never block.
 	errBlockingFindings = errors.New("error findings block generate")
+	// errOutputIsProfile refuses an output that is a profile file, which generate would overwrite with values.
+	errOutputIsProfile = errors.New("the output must not be a profile file (" + profile.FileSuffix + ")")
 )
 
 // GUIOptions are the root command's settings for the GUI.
@@ -207,6 +209,9 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	chartDir func(string) string) error {
 	var layerPath string
 	if output != stdoutPath {
+		if strings.HasSuffix(output, profile.FileSuffix) || sameFile(path, output) {
+			return fmt.Errorf("%s: %w", output, errOutputIsProfile)
+		}
 		exists, err := existingOutput(output)
 		if err != nil {
 			return err
@@ -219,11 +224,11 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	if err != nil {
 		return err
 	}
-	printFindings(stderr, in, res)
+	printFindings(stderr, in.Input, res)
 	if res.Blocking {
 		return fmt.Errorf("%s: %w", path, errBlockingFindings)
 	}
-	out, err := export.Generate(export.Input{Bundle: in.Bundle, Catalogue: in.Options.Catalogue, Profile: in.Profile,
+	out, err := export.Generate(export.Input{Bundle: in.Bundle, Catalogue: in.Options.Catalogue, Profile: in.saved,
 		ProfileName: filepath.Base(path), Tree: in.Tree, Layer: in.Layer, ToolVersion: version.Version})
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -234,7 +239,7 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	if output == stdoutPath {
 		return nil
 	}
-	return recordWrite(stderr, path, in.Profile, output, out.Source)
+	return recordWrite(stderr, path, in.saved, output, out.Source)
 }
 
 // existingOutput reports whether the output file exists; a symlink or a non-regular file is refused untouched.
@@ -253,9 +258,9 @@ func existingOutput(path string) (bool, error) {
 	return true, nil
 }
 
-// recordWrite points the profile at path, p as rendered, at src, the evidence of writing output, but only when output
-// is p's source, or p has none and output sits in the profile's directory (ADR 0051 § 6). Either way one stderr line
-// says what happened to the profile.
+// recordWrite points the profile at path, p as saved (see prepared), at src, the evidence of writing output, but only
+// when output is p's source, or p has none and output sits in the profile's directory (ADR 0051 § 6). Either way one
+// stderr line says what happened to the profile.
 func recordWrite(stderr io.Writer, path string, p profile.Profile, output string, src profile.Source) error {
 	switch {
 	case isSource(path, p, output) || p.Source == nil && sameFile(filepath.Dir(path), filepath.Dir(output)):
@@ -293,13 +298,13 @@ func sameFile(a, b string) bool {
 // gateProfile runs every layer of the gate over the profile at path, composed over layerPath when it is not "" (see
 // prepare); prepare's warnings go to stderr.
 func gateProfile(ctx context.Context, stderr io.Writer, path, layerPath string, models fs.FS,
-	chartDir func(string) string) (gate.Input, gate.Result, error) {
+	chartDir func(string) string) (prepared, gate.Result, error) {
 	in, err := prepare(stderr, path, layerPath, models)
 	if err != nil {
-		return gate.Input{}, gate.Result{}, err
+		return prepared{}, gate.Result{}, err
 	}
 	in.ChartDir = chartDir(in.Bundle.Chart)
-	return in, gate.Validate(ctx, in), nil
+	return in, gate.Validate(ctx, in.Input), nil
 }
 
 // printFindings writes one printFinding block per finding of r, labelling fields from in's bundle and catalogue.
@@ -411,18 +416,25 @@ type rendering struct {
 	catalogue model.Bundle
 }
 
+// prepared is the gate's input of one profile plus that profile as saved: seeded on open but not settled, so a
+// stored tool suggestion that ownership.Settle drops for the render stays in the file, as a GUI save keeps it.
+type prepared struct {
+	gate.Input
+	saved profile.Profile
+}
+
 // prepare loads the profile at path, seeds its answers from its source as an open does (ADR 0051 § 8), settles it
 // and renders it over its overrides layer: the existing file layerPath when not "", else the source, else an empty
 // layer (ADR 0051 § 1). The source's run records apply only when the layer is the source. The gate's input has no
 // chart directory or scan, which the CLI never has.
-func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (gate.Input, error) {
+func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (prepared, error) {
 	p, b, shipped, err := loadProfile(path, models)
 	if err != nil {
-		return gate.Input{}, err
+		return prepared{}, err
 	}
 	cat, err := p.FeatureCatalogue(shipped)
 	if err != nil {
-		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
+		return prepared{}, fmt.Errorf("%s: %w", path, err)
 	}
 	res := loadSource(stderr, path, p, b)
 	opened := render.OpenAnswers(b, p, res)
@@ -440,20 +452,21 @@ func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (gate.Input
 			}
 		}
 		if layerRes, err = readSource(layerPath, root, b); err != nil {
-			return gate.Input{}, fmt.Errorf("%s: %w", layerPath, err)
+			return prepared{}, fmt.Errorf("%s: %w", layerPath, err)
 		}
 		recorded = false
 	}
 	opts := render.Options{Overrides: layerRes, Catalogue: cat}
+	saved := p
 	p = ownership.Settle(b, p, layerRes)
 	tree, err := render.Render(b, p, opts)
 	if err != nil {
-		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
+		return prepared{}, fmt.Errorf("%s: %w", path, err)
 	}
 	layer := overrides.Empty(b.Guard())
 	if layerRes != nil {
 		if layer, err = overrides.FromLoad(layerRes, b.Guard()); err != nil {
-			return gate.Input{}, fmt.Errorf("%s: %w", path, err)
+			return prepared{}, fmt.Errorf("%s: %w", path, err)
 		}
 		var runs []profile.GeneratedRun
 		var written []profile.WrittenElement
@@ -464,9 +477,10 @@ func prepare(stderr io.Writer, path, layerPath string, models fs.FS) (gate.Input
 	}
 	chart, err := model.ChartCopy(models, b.Version)
 	if err != nil {
-		return gate.Input{}, fmt.Errorf("%s: %w", path, err)
+		return prepared{}, fmt.Errorf("%s: %w", path, err)
 	}
-	return gate.Input{Bundle: b, Profile: p, Options: opts, Tree: tree, Layer: layer, Chart: chart}, nil
+	in := gate.Input{Bundle: b, Profile: p, Options: opts, Tree: tree, Layer: layer, Chart: chart}
+	return prepared{Input: in, saved: saved}, nil
 }
 
 // renderOutput is L1 and L2 of the profile at path, as POST /api/render reports them.
@@ -480,7 +494,7 @@ func renderOutput(stderr io.Writer, path string, models fs.FS) (rendering, error
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}
-	values, composed, err := compose(in)
+	values, composed, err := compose(in.Input)
 	if err != nil {
 		return rendering{}, fmt.Errorf("%s: %w", path, err)
 	}

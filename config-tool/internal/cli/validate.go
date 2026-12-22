@@ -87,7 +87,7 @@ func validateProfile(cmd *cobra.Command, path string, models fs.FS, chartDir fun
 	if err != nil {
 		return false, err
 	}
-	printFindings(cmd.OutOrStdout(), in, res)
+	printFindings(cmd.OutOrStdout(), in.Input, res)
 	return res.Blocking, nil
 }
 

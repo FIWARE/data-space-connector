@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -23,7 +24,20 @@ const (
 	seededValues = "decentralizedIam:\n  vcAuthentication:\n    vcverifier:\n      deployment:\n        verifier:\n" +
 		"          tirAddress: " + tirAddress + "\n" + handValues
 	blockingInfra = "infrastructure: {certManager: {mode: bundled, answers: {type: prod, ingressClass: traefik}}}\n"
+	// generatedValues is the body of a file an earlier generate wrote (generatedFile) with the TIR address, which no
+	// answer holds any more.
+	generatedValues = "decentralizedIam:\n  vcAuthentication:\n    vcverifier:\n      deployment:\n        verifier:\n" +
+		"          " + roundtrip.MarkerPrefix + "dataspace.tirAddress\n          tirAddress: " + tirAddress + "\n"
+	// detectedPostgres is a stored scan suggestion that ownershipValues' loaded owner switch settles away for the render.
+	detectedPostgres = "infrastructure: {postgres: {mode: cluster, source: detected}}\n"
+	ownershipValues  = "decentralizedIam:\n  vcAuthentication:\n    postgres-operator:\n      enabled: true\n"
 )
+
+// generatedFile is generatedValues under a generated header, without which load ignores its marker.
+func generatedFile() string {
+	h := roundtrip.Header{ToolVersion: "dev", ChartVersion: "10.16.0", Profile: "earlier.dscprofile.yaml"}
+	return string(h.Render()) + generatedValues
+}
 
 // withSource returns content with a source pointing at file in dir, hashed as it is now.
 func withSource(t *testing.T, content, dir, file string) string {
@@ -48,14 +62,15 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 		extra   string
 		output  string
 		wantErr error
-		// wantKept are fragments of the written file; wantStderr is a fragment of stderr after the first run.
+		// wantKept are fragments of the written file; wantStderr are fragments of stderr after the first run.
 		wantKept   []string
-		wantStderr string
+		wantStderr []string
 		// wantUpdated wants the profile pointed at output; otherwise it must stay byte-unchanged.
 		wantUpdated bool
 		wantAnswers map[string]any
 	}{
-		{name: "a new file", output: "values.yaml", wantUpdated: true, wantStderr: "updated: its source is now values.yaml"},
+		{name: "a new file", output: "values.yaml", wantUpdated: true,
+			wantStderr: []string{"updated: its source is now values.yaml"}},
 		{name: "an existing hand-written file keeps its unknown keys", files: map[string]string{"values.yaml": handValues},
 			output: "values.yaml", wantKept: []string{"myKnob: kept"}, wantUpdated: true},
 		{name: "blocking findings write nothing", extra: blockingInfra, output: "values.yaml", wantErr: errBlockingFindings},
@@ -64,7 +79,20 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 			wantUpdated: true, wantAnswers: map[string]any{"dataspace.tirAddress": tirAddress}},
 		{name: "another file leaves the profile on its source", files: map[string]string{"hand.yaml": seededValues},
 			source: "hand.yaml", output: "other.yaml", wantKept: []string{"tirAddress: " + tirAddress},
-			wantStderr: "not updated: its source stays hand.yaml"},
+			wantStderr: []string{"not updated: its source stays hand.yaml"}},
+		{name: "an existing other file is only the merge target and retires nothing",
+			files:  map[string]string{"hand.yaml": handValues, "other.yaml": generatedFile()},
+			source: "hand.yaml", output: "other.yaml",
+			wantKept: []string{roundtrip.MarkerPrefix + "dataspace.tirAddress", "tirAddress: " + tirAddress},
+			wantStderr: []string{"other.yaml is not the profile's source hand.yaml", "no longer written by any answer but stays",
+				"not updated: its source stays hand.yaml"}},
+		{name: "a profile without a source keeps none for another directory", output: filepath.Join("sub", "values.yaml"),
+			wantStderr: []string{"not updated: it keeps no source"}},
+		{name: "a repoint keeps a suggestion the render settles away", files: map[string]string{"hand.yaml": ownershipValues},
+			source: "hand.yaml", extra: detectedPostgres, output: "hand.yaml", wantUpdated: true},
+		{name: "the profile itself is refused", output: "provider.dscprofile.yaml", wantErr: errOutputIsProfile},
+		{name: "another profile file is refused", files: map[string]string{"other.dscprofile.yaml": validProfile},
+			output: "other.dscprofile.yaml", wantErr: errOutputIsProfile},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,16 +111,26 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			output := filepath.Join(dir, tc.output)
+			if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			before, beforeErr := os.ReadFile(output)
 			_, stderr, err := executeSplit(t, "generate", "-p", path, "-o", output)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v; stderr %q", err, tc.wantErr, stderr)
 			}
-			if !strings.Contains(stderr, tc.wantStderr) {
-				t.Errorf("stderr = %q, want %q", stderr, tc.wantStderr)
+			for _, want := range tc.wantStderr {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr = %q, want %q", stderr, want)
+				}
 			}
 			if tc.wantErr != nil {
-				if _, err := os.Stat(output); !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("stat %s = %v, want nothing written", output, err)
+				if errors.Is(beforeErr, fs.ErrNotExist) {
+					if _, err := os.Stat(output); !errors.Is(err, fs.ErrNotExist) {
+						t.Errorf("stat %s = %v, want nothing written", output, err)
+					}
+				} else {
+					assertFile(t, output, string(before))
 				}
 				assertFile(t, path, content)
 				return
@@ -107,6 +145,7 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 				assertFile(t, path, content)
 			} else {
 				assertRepointed(t, path, tc.output, first, tc.wantAnswers)
+				assertInfrastructure(t, path, content)
 			}
 			// Generating again over the output, with the profile as the first run left it, changes and retires nothing.
 			if _, stderr, err := executeSplit(t, "generate", "-p", path, "-o", output); err != nil {
@@ -147,6 +186,23 @@ func assertRepointed(t *testing.T, path, output, written string, wantAnswers map
 	}
 	if got := d.Header().ProfileHash; got != hash {
 		t.Errorf("header profile hash = %s, want the written profile's %s", got, hash)
+	}
+}
+
+// assertInfrastructure checks that the profile at path still holds the infrastructure choices of content, the profile
+// before the write: the profile is written as saved, not as settled for the render.
+func assertInfrastructure(t *testing.T, path, content string) {
+	t.Helper()
+	want, err := profile.Unmarshal([]byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := profile.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Infrastructure, want.Infrastructure) {
+		t.Errorf("infrastructure = %v, want %v", got.Infrastructure, want.Infrastructure)
 	}
 }
 

@@ -30,10 +30,12 @@ const toolLinePrefix = "# dsc-config:"
 // errUnsettled reports scopes that still disagree with their runs after maxRounds read-back passes.
 var errUnsettled = errors.New("export: marker scopes did not settle")
 
-// Input is what one generate writes: the profile as rendered, its render and the layer the file is composed over.
+// Input is what one generate writes: the profile, its render and the layer the file is composed over.
 type Input struct {
 	Bundle, Catalogue model.Bundle
-	Profile           profile.Profile
+	// Profile is the profile as saved: seeded on open, not settled, so the header hashes the file the profile is written
+	// as (ADR 0051 § 6); Tree is the render of its settled form.
+	Profile profile.Profile
 	// ProfileName is the profile's base name for the header, never a path (ADR 0051 § 4).
 	ProfileName string
 	Tree        render.Tree

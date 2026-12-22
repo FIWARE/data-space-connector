@@ -66,7 +66,7 @@ whose keys sit in an edited generated run stay in the file; one stderr line name
 [finding](#printed-findings) to stderr and writes nothing on an error finding; a warning never blocks.
 
 An existing `-o` file is the overrides layer the render is composed over, so its unknown and hand-edited keys stay
-(ADR 0051); a symlink is refused. A replaced file keeps its mode, and both are written atomically. Stdout gets the
+(ADR 0051); a symlink and any `.dscprofile.yaml` file, the profile itself included, are refused. A replaced file keeps its mode, and both are written atomically. Stdout gets the
 same bytes a file does. After writing a file, `generate` repoints the profile's `source` at it, with the evidence of
 the write, only when the file is the profile's source, or the profile has none and the file sits in its directory
 (ADR 0051 § 6); stderr says which. Any other output leaves the profile untouched, and stdout never changes it.
