@@ -18,6 +18,8 @@ const (
 	RuleSchema = "schema"
 	// RuleRetireKept is the rule id of an owned leaf the render no longer writes that an edited run keeps (ADR 0051 § 2).
 	RuleRetireKept = "retire-kept"
+	// RuleOverwriteEdited is the rule id of an edited rendered unit generate overwrites until US-9.4 (ADR 0051 § 9).
+	RuleOverwriteEdited = "overwrite-edited"
 	// FieldPrefix starts the field of a schema finding; the values path follows.
 	FieldPrefix = model.OverridesFieldPrefix
 	// otherBundleNote says why a schema error only warns (ADR 0047, Decision 7).
@@ -25,6 +27,9 @@ const (
 	// retireKeptMessage says what to change about a kept leaf: its path, why it stays (keptBecause) and the remedy.
 	retireKeptMessage = "%s is no longer written by any answer but stays, because %s; remove it under Review's " +
 		"overrides if the chart default should apply"
+	// overwriteEditedMessage says what to change about an overwritten unit: its path and the remedy.
+	overwriteEditedMessage = "%s was changed in the file since the last generate and is overwritten with the " +
+		"profile's value; set its answer to the edited value to keep it"
 )
 
 // keptBecause words each KeepReason for retireKeptMessage.
@@ -88,13 +93,13 @@ func Locate(findings []check.Finding, c Composed) []check.Finding {
 // Check composes tree over l and turns the schema errors of the result into findings, as the render response and
 // generate report them. chart is b's embedded chart copy (model.ChartCopy); one without a VERSION file, as a test
 // bundle FS has, validates nothing.
-// The retire-kept warnings of c come first.
+// The retire-kept and then the overwrite-edited warnings of c come first.
 func Check(l Layer, tree render.Tree, b model.Bundle, chart fs.FS) (Composed, []check.Finding, error) {
 	c, err := Compose(l, tree)
 	if err != nil {
 		return Composed{}, nil, err
 	}
-	kept := KeptFindings(c, tree, b)
+	kept := append(KeptFindings(c, tree, b), OverwriteFindings(c, tree, b)...)
 	res, err := validate.Values(chart, c.Bytes, l.root)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -118,6 +123,20 @@ func KeptFindings(c Composed, tree render.Tree, b model.Bundle) []check.Finding 
 				Message: fmt.Sprintf(retireKeptMessage, path, keptBecause[run.Reason]), Line: line, Path: path, PathLine: line,
 			}))
 		}
+	}
+	return out
+}
+
+// OverwriteFindings are the non-blocking overwrite-edited warnings of c, one per Overwritten unit in merge order.
+func OverwriteFindings(c Composed, tree render.Tree, b model.Bundle) []check.Finding {
+	out := make([]check.Finding, 0, len(c.Overwritten))
+	for _, p := range c.Overwritten {
+		path := roundtrip.Path(p[len(c.root):]).String()
+		stage, field, line := Attribute(path, tree, b, c)
+		out = append(out, check.Explain(check.Finding{
+			Rule: RuleOverwriteEdited, Severity: model.SeverityWarning, Layer: model.LayerSchema, Stage: stage,
+			Field: field, Message: fmt.Sprintf(overwriteEditedMessage, path), Line: line, Path: path, PathLine: line,
+		}))
 	}
 	return out
 }

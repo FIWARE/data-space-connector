@@ -1680,7 +1680,9 @@ sorted order, the order the Expert view shows.
 document. Rendered units are overwritten; a leaf the render no longer writes is retired as described in
 [Retiring owned keys](#overrides-and-the-expert-escape-hatch), only in a run whose `source.generated` record still
 matches, else it is kept and reported as `retire-kept`. A rendered unit edited in an editor inside a recorded run is
-overwritten with the profile's value and reported as `overwrite-edited` until US-9.4 adds the per-key choice. Unknown,
+overwritten with the profile's value and reported as the non-blocking warning `overwrite-edited`
+(`Composed.Overwritten`; the CLI prints it, Review lists it with the other findings) until US-9.4 adds the per-key
+choice. A unit outside every recorded run is overwritten by its answer without that warning. Unknown,
 recognized and hand-set keys, user comments, order, anchors, quoting, CRLF and the BOM are never touched. A question
 nobody answered writes no key, so the chart default stays in force.
 
