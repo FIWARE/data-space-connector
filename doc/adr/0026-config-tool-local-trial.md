@@ -59,6 +59,9 @@ the setting it warns about. The warnings are always shown and cannot be dismisse
 The trial writes one values file per release, all or nothing. If any target file exists, it
 writes none of them. This is the rule of ADR 0025 for `generate`, applied to several files.
 
+*Update (#149):* `generate` now writes onto an existing file ([ADR 0051](0051-config-tool-values-export.md#1-one-path-for-a-new-and-an-existing-file)).
+The trial keeps refusing to overwrite: its outputs are pre-rendered copies, not composed files.
+
 ### 6. Only the data-space-connector outputs can be reopened
 
 Each output starts with the generated header of [ADR 0023](0023-config-tool-roundtrip-byte-patches.md)

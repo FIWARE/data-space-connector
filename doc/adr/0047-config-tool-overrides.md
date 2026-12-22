@@ -58,6 +58,12 @@ the layer's root, so the overrides win. It returns the bytes plus the *units* th
 whether the old layer had each one (`Prior`). This is "the generated file" the Expert editor shows, and the function
 US-7.1 writes to disk.
 
+*Update (#149):* `Compose` also retires owned leaves the render no longer writes, but only in a marker run whose
+`source.generated` record still matches; other such leaves are kept and reported as `retire-kept`
+([ADR 0051 §2](0051-config-tool-values-export.md#2-only-owned-keys-are-rewritten-or-retired)). A rendered unit edited in
+such a run is overwritten and reported as `overwrite-edited`
+([§9](0051-config-tool-values-export.md#9-edited-rendered-units-are-overwritten-until-us-94-and-reported)).
+
 ### 4. The editor's save is a replace
 
 A *unit* is the granularity at which `Merge` writes: a scalar leaf or a whole list (`Merge` sets non-map values whole,

@@ -39,6 +39,10 @@ Amended by [ADR 0047 §4](0047-config-tool-overrides.md#4-the-editors-save-is-a-
 `Splice` (copy a pair's bytes from another document) and `SetText` (write user-typed YAML under a key, re-indented
 only) are byte patches too, verified by re-parse like `Set`.
 
+Amended by [ADR 0051 §3](0051-config-tool-values-export.md#3-the-writer-closes-every-marker-scope-itself):
+`SetMarker`/`DeleteMarker` (the label and owned-marker lines above a key) and `SetScopeEnd`/`DeleteScopeEnd` (the
+`# dsc-config:end` terminator) are byte patches too. They touch only the contiguous tool lines above the key.
+
 The library choice of ADR 0019 is unchanged; this record only fixes how the library is used.
 
 ## Consequences
