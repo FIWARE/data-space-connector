@@ -54,7 +54,9 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
    - **values:** the base name of the profile's `source.file`, else `values.yaml`;
    - **profile:** the base name of the session's profile, else Save's default
      `<releaseName or connector>.dscprofile.yaml`;
-   - **`NEXT_STEPS.md`:** the fixed name `NEXT_STEPS.md`.
+   - **`NEXT_STEPS.md`:** the fixed name `NEXT_STEPS.md`. Its first line is the marker
+     `<!-- dsc-config:next-steps <profile base name> -->` (a named constant), which says the file is generated and
+     names the profile it belongs to.
 
    One core helper computes these names, so the GUI and the CLI cannot differ. `sealed-secrets.yaml` (US-8.6) joins
    the bundle later through the same file list.
@@ -71,11 +73,25 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
    `source.generated` records carry over (ADR 0051 §6). Each kind of existing file is handled this way:
    - **The loaded source:** replaced. The UI asks first, as today.
    - **The session's own profile at its own path:** replaced without a prompt, as Save does.
+   - **The bundle's own `NEXT_STEPS.md`:** replaced without a prompt. A `NEXT_STEPS.md` counts as the bundle's own
+     when its first line is the marker naming this bundle's profile file and that profile is the session's own
+     profile or does not exist yet. So generating again into the same directory (the normal iterate-and-regenerate
+     loop) never prompts. The file is generated; hand edits to it are replaced, and the README says so.
    - **Another existing values file:** refused with 409 `output-exists` plus *Open*, as today. `overwrite` does not
      lift this.
-   - **An existing profile that is not the session's, or an existing `NEXT_STEPS.md`:** refused with 409
-     `bundle-exists`, which lists every such path. A confirmed retry with `overwrite: true` replaces them; the CLI
-     uses `--overwrite`. This reuses Save's `overwrite`/409 contract.
+   - **An existing profile that is not the session's, or a foreign `NEXT_STEPS.md`** (no marker, or a marker naming
+     another profile): refused with 409 `bundle-exists`, which lists every such path. A confirmed retry with
+     `overwrite: true` replaces them; the CLI uses `--overwrite`. This reuses Save's `overwrite`/409 contract.
+
+   **An unsaved session** (no profile path; GUI only, the CLI always has `-p`). `POST /api/load` receives uploaded
+   bytes, so the server never learns where the loaded file lives, and `export.IsSource` needs a profile path. In this
+   case nothing in `D` counts as the session's own:
+   - an existing values file in `D` is refused with 409 `errUnsavedExisting`, as `checkOutput` does today, and
+     `overwrite` does not lift it. The message says to save the profile beside the loaded file first (then that file
+     is the loaded source and is replaced after the confirm) or to choose another directory;
+   - an existing profile or `NEXT_STEPS.md` in `D` is `bundle-exists`, with the usual `overwrite` retry;
+   - with no existing files, the bundle is written and its profile becomes the session's profile (as for a
+     save-as), so the next Generate into `D` follows the saved-session rules.
 4. **Atomic, all-or-nothing, reported.**
    - Every target is checked before anything is written: existence, symlink, regular file, directory exists.
    - Each file goes through `atomicfile.Write`, in the order `NEXT_STEPS.md`, values, profile. The profile comes
@@ -115,7 +131,10 @@ Files:
 - the new package `config-tool/internal/nextsteps` (`nextsteps.go`, `nextsteps_test.go`).
 
 Details:
-- `model` refuses a bundle without `chartRef`. A test checks that each bundle's `chartRef` ends in `/<chart>`.
+- `chartRef` stays optional in the loader, so the ~28 fixture bundles under `internal/*/testdata` (model, render,
+  check, resolve, profile) need no change. A test in `internal/model` over the shipped bundles under `model/`
+  requires it and checks that each `chartRef` ends in `/<chart>`. When it is missing, `NEXT_STEPS.md` renders the
+  placeholder `<chart>` in the install command.
 - `nextsteps.Input{Bundle, Catalogue model.Bundle; Profile profile.Profile; ProfileName, ValuesFile string;
   Values any; Scan *cluster.Result; ToolVersion string}` and `func Render(in Input) ([]byte, error)` implement
   ADR 0052 §6. Section titles and fixed sentences are named constants. The package GoDoc is one line.
@@ -123,7 +142,9 @@ Details:
 
 Table-driven tests:
 - a profile with no Secrets, one with user-created and chart-created Secrets, an external dependency's Secret, a
-  `cluster` dependency missing with and without a scan, and a full and an empty target (placeholders);
+  `cluster` dependency missing with and without a scan, a full and an empty target (placeholders), and a bundle
+  without `chartRef` (`<chart>` placeholder);
+- the first line is the marker naming the profile file;
 - the output is deterministic: two runs, with shuffled map construction, give the same bytes;
 - no value that the bundle `Guard` flags, and no answer of a secret-typed question, appears in the output;
 - a golden file for the provider example under `testdata/`.
@@ -141,7 +162,10 @@ Details:
   default profile name moves into it (or into a core helper it calls), so the UI default and the server agree.
 - `type BundleFile struct{ Kind, Path string; Data []byte; Replace bool }` and
   `func WriteBundle(files []BundleFile, overwrite bool) ([]Written, error)` implement ADR 0052 §3–§4.
-  - `Replace` marks a file the session owns (the loaded source, the own profile).
+  - `Replace` marks a file the session owns (the loaded source, the own profile, the own `NEXT_STEPS.md`).
+  - `export.OwnNextSteps(path, profileName string, profileOwn bool) (bool, error)` implements the ADR 0052 §3
+    ownership test (marker on the first line, naming `profileName`, and `profileOwn`); both front ends use it to set
+    `Replace`. `profileOwn` is true when the profile target is the session's own profile or does not exist.
   - Any other existing file is refused with `*BundleExistsError{Paths}`, which unwraps to `fs.ErrExist`, unless
     `overwrite` is set. A values file is never covered by `overwrite`; the caller decides that before calling.
   - `Written{Kind, Path, Action}` uses `ActionCreated`/`ActionReplaced`.
@@ -156,6 +180,8 @@ Table-driven tests:
 - all new, all replaced, a mix;
 - an existing foreign profile or `NEXT_STEPS.md` refused without `overwrite` (the error lists every path) and
   written with it;
+- `OwnNextSteps`: marker naming the profile (own), no marker, a marker naming another profile, a marker on a later
+  line, and a marker beside a foreign profile (all foreign);
 - a symlink target refused;
 - a missing directory;
 - a failure injected on the last file (a read-only directory, or a test hook) leaves the directory byte-equal to
@@ -192,9 +218,10 @@ Flow of `generateBundle`:
 
 Table-driven tests:
 - a bundle into a new directory;
-- a bundle into the profile's own directory onto its source (idempotent: the second run replaces values and
-  profile with equal bytes);
-- an existing foreign `NEXT_STEPS.md`/profile refused without `--overwrite` and replaced with it;
+- a bundle into the profile's own directory onto its source (idempotent: the second run, without `--overwrite`,
+  replaces values, profile and the own `NEXT_STEPS.md` with equal bytes);
+- an existing foreign `NEXT_STEPS.md` (no marker, or another profile's marker) or foreign profile refused without
+  `--overwrite` and replaced with it;
 - an existing foreign values file refused even with `--overwrite`;
 - blocking findings write nothing;
 - `-o` and `--output-dir` refused together;
@@ -218,8 +245,10 @@ Request and response:
 
 Flow of bundle mode in `handleGenerate`:
 1. Compute the names (`export.BundleNames`).
-2. Check the paths. An existing values file that is not the loaded source gets 409 `output-exists`. A source that
-   changed on disk gets 409, as today. The foreign-layer check stays.
+2. Check the paths. An existing values file that is not the loaded source gets 409 `output-exists`; with no
+   profile path (unsaved session) any existing values file gets 409 `errUnsavedExisting` (ADR 0052 §3). A source
+   that changed on disk gets 409, as today. The foreign-layer check stays. Set `Replace` on the own profile and,
+   through `export.OwnNextSteps`, on the own `NEXT_STEPS.md`.
 3. Run the gate (422 on blocking).
 4. Run `st.generate(bundleProfilePath)`.
 5. Render `NEXT_STEPS.md` from the coalesced values and the request's scan.
@@ -242,7 +271,12 @@ Tests (table-driven where shapes repeat):
 - **409s:**
   - a foreign existing profile or `NEXT_STEPS.md` gets `bundle-exists` with every path, and nothing is written;
     a retry with `overwrite: true` writes;
-  - a foreign values file gets `output-exists`, and the same happens with `overwrite: true`.
+  - a foreign values file gets `output-exists`, and the same happens with `overwrite: true`;
+  - a second Generate into the same `dir` without `overwrite` succeeds and reports values, profile and
+    `NEXT_STEPS.md` as `replaced` (the own `NEXT_STEPS.md` needs no confirm);
+  - an unsaved session (no profile path) with an existing values file in `dir` gets 409 `errUnsavedExisting`, also
+    with `overwrite: true`, and nothing is written; into an empty `dir` it writes the bundle and `profilePath` is
+    the new profile.
 - **Save-as:** with `dir` other than the profile's directory, the old profile file is byte-unchanged,
   `profilePath` is the new one and the recent list holds it.
 - **Rollback:** a failure injected on the profile write leaves `dir` as it was and keeps the loaded slot.
@@ -259,12 +293,14 @@ the save context (`ui/src/chrome/saveContext.ts`) so that a save-as adopts the n
 `doc/config-tool/MOCKUPS.md#s7--review-and-generate` (*Export bundle writes values.yaml + .dscprofile.yaml +
 NEXT_STEPS.md into one folder*).
 - The button label becomes *Generate* with the hint from the mockup, and the path field becomes a directory field.
-  It defaults to the directory of the profile, else the loaded source's, else the recent default directory. Below
-  it, the three file names the bundle will use are shown.
-- When the chosen directory is not the profile's (or the loaded source's) directory, a note (UI copy) says the
-  profile is written beside the values in the new directory and becomes the one in use, and that the old profile
-  and its values file stay as they are. This is the README invariant *keep the profile next to its values file*.
-- An unsaved profile no longer needs a prior Save: the bundle writes it.
+  It defaults to the directory of the profile, else the recent default directory. (The UI never knows the loaded
+  file's directory: the browser uploads bytes only.) Below it, the three file names the bundle will use are shown.
+- When the session has a profile and the chosen directory is not its directory, a note (UI copy) says the profile
+  is written beside the values in the new directory and becomes the one in use, and that the old profile and its
+  values file stay as they are. This is the README invariant *keep the profile next to its values file*.
+- An unsaved profile no longer needs a prior Save: the bundle writes it. If it loaded a values file, a hint (UI
+  copy) says that replacing that file needs a Save beside it first; the `errUnsavedExisting` 409 shows that message
+  and offers neither *Open…* nor *Replace*.
 - Confirmations through `chrome/ConfirmDialog.tsx`:
   - overwriting the loaded source, as today;
   - a `bundle-exists` 409, which lists the paths and retries with `overwrite: true` after *Replace*.
@@ -275,16 +311,18 @@ NEXT_STEPS.md into one folder*).
   today.
 - Each new component or helper carries a one-line JSDoc.
 
-Tests (vitest): defaults for the directory and the names; the different-directory note; the unsaved profile is
-written without a Save prompt; success lists three files and adopts `profilePath`; the `bundle-exists` confirm and
-retry; `output-exists` still offers *Open*; Generate is disabled while blocking, unvalidated or stale. `npm test` and
+Tests (vitest): defaults for the directory and the names (with and without a profile path); the different-directory
+note, and no note for an unsaved session; the unsaved profile is written without a Save prompt; the unsaved
+`errUnsavedExisting` 409 shows its message without *Replace*; success lists three files and adopts `profilePath`;
+a regenerate that reports `NEXT_STEPS.md` as replaced shows no confirm; the `bundle-exists` confirm and retry;
+`output-exists` still offers *Open*; Generate is disabled while blocking, unvalidated or stale. `npm test` and
 `make lint` (eslint, tsc, golangci-lint) are green.
 
 ### Step 7: Documentation and context
 - `config-tool/README.md`:
   - *Generating a values.yaml*: add a subsection *The export bundle* covering the files and their names,
-    save-as, the overwrite and 409 rules, all-or-nothing, the report, and `NEXT_STEPS.md`'s first-cut content
-    (US-7.3 extends it);
+    save-as, the overwrite and 409 rules (own `NEXT_STEPS.md` replaced, the unsaved case), all-or-nothing, the
+    report, and `NEXT_STEPS.md`'s first-cut content (US-7.3 extends it);
   - the CLI table under *Running*: `--output-dir` and `--overwrite` with `-p`;
   - the endpoint table: `dir`, `overwrite`, `files`, `profilePath`;
   - *Profiles*: one line saying that *Generate* writes the profile beside its values, with bytes equal to Save's.
