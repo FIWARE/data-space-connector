@@ -16,16 +16,19 @@ const (
 )
 
 // Hash is the profile hash of a generated file's header (ADR 0051 § 4): HashPrefix plus the first HashLen hex
-// digits of the SHA-256 of Marshal(p) with Source cleared, so recording a write does not change it. Answer
-// numbers are normalised first, so a profile decoded from JSON hashes like the same profile decoded from YAML.
+// digits of the SHA-256 of Marshal(p) with Source cleared, so recording a write does not change it. Numbers in
+// answers and infrastructure answers are normalised first, so a profile decoded from JSON hashes like the same
+// profile decoded from YAML.
 func Hash(p Profile) (string, error) {
 	p.Source = nil
-	if p.Answers != nil {
-		answers := make(map[string]any, len(p.Answers))
-		for id, v := range p.Answers {
-			answers[id] = normaliseNumbers(v)
+	p.Answers = normaliseAnswers(p.Answers)
+	if p.Infrastructure != nil {
+		infra := make(map[string]InfraChoice, len(p.Infrastructure))
+		for dep, c := range p.Infrastructure {
+			c.Answers = normaliseAnswers(c.Answers)
+			infra[dep] = c
 		}
-		p.Answers = answers
+		p.Infrastructure = infra
 	}
 	data, err := Marshal(p)
 	if err != nil {
@@ -33,6 +36,18 @@ func Hash(p Profile) (string, error) {
 	}
 	sum := sha256.Sum256(data)
 	return HashPrefix + hex.EncodeToString(sum[:])[:HashLen], nil
+}
+
+// normaliseAnswers returns a copy of answers with normaliseNumbers applied to each value; nil stays nil.
+func normaliseAnswers(answers map[string]any) map[string]any {
+	if answers == nil {
+		return nil
+	}
+	out := make(map[string]any, len(answers))
+	for id, v := range answers {
+		out[id] = normaliseNumbers(v)
+	}
+	return out
 }
 
 // normaliseNumbers returns v with every whole number as an int64 and every other number as a float64, since

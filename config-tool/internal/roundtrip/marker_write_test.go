@@ -108,6 +108,36 @@ func TestMarkerEdits(t *testing.T) {
 			want: "a: 1\n# user note\nb: 2\n",
 		},
 		{
+			name: "replace a marker above a user comment",
+			src:  "a: 1\n# dsc-config:group G\n# dsc-config:owned old\n# user note\nb: 2\n",
+			ops:  []markerOp{setMarker("b", "New", "new")},
+			want: "a: 1\n# user note\n# dsc-config:group New\n# dsc-config:owned new\nb: 2\n",
+		},
+		{
+			name: "delete a marker above a user comment",
+			src:  "a: 1\n# dsc-config:group G\n# dsc-config:owned old\n# user note\nb: 2\n",
+			ops:  []markerOp{deleteMarker("b")},
+			want: "a: 1\n# user note\nb: 2\n",
+		},
+		{
+			name: "delete markers on both sides of a user comment",
+			src:  "a: 1\n# dsc-config:owned old\n# user note\n# dsc-config:group G\n# dsc-config:owned new\nb: 2\n",
+			ops:  []markerOp{deleteMarker("b")},
+			want: "a: 1\n# user note\nb: 2\n",
+		},
+		{
+			name: "scope end in a head comment that already holds one",
+			src:  "a: 1\n# dsc-config:end\n# user note\n# dsc-config:owned x\nb: 2\n",
+			ops:  []markerOp{setScopeEnd("b")},
+			want: "a: 1\n# dsc-config:end\n# user note\n# dsc-config:owned x\nb: 2\n",
+		},
+		{
+			name: "delete scope end above a user comment",
+			src:  "a: 1\n# dsc-config:end\n# user note\nb: 2\n",
+			ops:  []markerOp{deleteScopeEnd("b")},
+			want: "a: 1\n# user note\nb: 2\n",
+		},
+		{
 			name: "scope end",
 			src:  "a:\n  b: 1\n  c: 2\n",
 			ops:  []markerOp{setScopeEnd("a.c")},

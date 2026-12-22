@@ -190,15 +190,15 @@ func toolLineOf(text []byte) toolLine {
 	return notTool
 }
 
-// toolText is one tool line: its kind and its bytes, line break included.
+// toolText is one head comment line: its kind and its bytes, line break included.
 type toolText struct {
 	kind toolLine
 	raw  []byte
 }
 
-// SetMarker writes the label line and the marker for ids directly above the block mapping key at p,
-// replacing any label and marker lines already there; a terminator above them stays. ids are written
-// in the given order. Errors: ErrInvalidMarker, ErrMarkerPosition, ErrNotFound, ErrAliasPath, ErrMergeKey.
+// SetMarker writes the label line and the marker for ids directly above the block mapping key at p and
+// drops every other label and marker line of its head comment; user comments and a terminator stay. ids
+// are written in the given order. Errors: ErrInvalidMarker, ErrMarkerPosition, ErrNotFound, ErrAliasPath, ErrMergeKey.
 func (d *Document) SetMarker(p Path, label string, ids []string) error {
 	if strings.TrimSpace(label) == "" || strings.ContainsAny(label, yamlLineBreaks) || len(ids) == 0 {
 		return fmt.Errorf("%w: label %q, ids %q", ErrInvalidMarker, label, ids)
@@ -209,7 +209,7 @@ func (d *Document) SetMarker(p Path, label string, ids []string) error {
 		}
 	}
 	return d.editToolLines(p, func(old []toolText, line func(string) toolText) []toolText {
-		out := keepKind(old, endLine)
+		out := dropMarkerLines(old)
 		return append(out, line(MarkerLabelPrefix+label), line(MarkerPrefix+strings.Join(ids, markerIDSep)))
 	}, func() error {
 		for _, m := range d.markers(d.root) {
@@ -221,46 +221,52 @@ func (d *Document) SetMarker(p Path, label string, ids []string) error {
 	})
 }
 
-// DeleteMarker removes the label and marker lines directly above the key at p; a terminator stays.
-// Without them it changes nothing. Errors: ErrMarkerPosition, ErrNotFound, ErrAliasPath, ErrMergeKey.
+// DeleteMarker removes every label and marker line from the head comment of the key at p, so no marker
+// is read back there; user comments and a terminator stay. Errors: ErrMarkerPosition, ErrNotFound,
+// ErrAliasPath, ErrMergeKey.
 func (d *Document) DeleteMarker(p Path) error {
 	return d.editToolLines(p, func(old []toolText, _ func(string) toolText) []toolText {
-		return keepKind(old, endLine)
-	}, nil)
+		return dropMarkerLines(old)
+	}, func() error {
+		for _, m := range d.markers(d.root) {
+			if slices.Equal(m.Path, p) {
+				return fmt.Errorf("%w: %s: a marker is still read back", ErrMarkerPosition, p)
+			}
+		}
+		return nil
+	})
 }
 
-// SetScopeEnd writes the terminator line above the key at p and any label and marker of its own,
-// so no marker scope above runs on into p. Errors: as DeleteMarker.
+// SetScopeEnd writes the terminator line above the tool lines directly above the key at p, so no marker
+// scope above runs on into p; a head comment that already holds one is left alone. Errors: as DeleteMarker.
 func (d *Document) SetScopeEnd(p Path) error {
 	return d.editToolLines(p, func(old []toolText, line func(string) toolText) []toolText {
 		if slices.ContainsFunc(old, func(t toolText) bool { return t.kind == endLine }) {
 			return old
 		}
-		return append([]toolText{line(MarkerEndPrefix)}, old...)
+		i := len(old)
+		for i > 0 && old[i-1].kind != notTool {
+			i--
+		}
+		return slices.Insert(slices.Clone(old), i, line(MarkerEndPrefix))
 	}, nil)
 }
 
-// DeleteScopeEnd removes the terminator lines directly above the key at p. Errors: as DeleteMarker.
+// DeleteScopeEnd removes every terminator line from the head comment of the key at p. Errors: as DeleteMarker.
 func (d *Document) DeleteScopeEnd(p Path) error {
 	return d.editToolLines(p, func(old []toolText, _ func(string) toolText) []toolText {
 		return slices.DeleteFunc(old, func(t toolText) bool { return t.kind == endLine })
 	}, nil)
 }
 
-// keepKind returns the lines of ts of kind k.
-func keepKind(ts []toolText, k toolLine) []toolText {
-	var out []toolText
-	for _, t := range ts {
-		if t.kind == k {
-			out = append(out, t)
-		}
-	}
-	return out
+// dropMarkerLines returns ts without its label and marker lines.
+func dropMarkerLines(ts []toolText) []toolText {
+	return slices.DeleteFunc(slices.Clone(ts), func(t toolText) bool { return t.kind == labelLine || t.kind == markerLine })
 }
 
-// editToolLines replaces the contiguous tool lines directly above the key at p with edit's result,
-// as one byte patch; user comments above them are never part of the run. line renders a new line at
-// the key's indentation with the key line's line break. check, when set, runs on the edited document;
+// editToolLines replaces the head comment of the key at p, the lines findMarker reads, with edit's result
+// as one byte patch. edit gets every head line, user comments as notTool, and must return those unchanged.
+// line renders a new line at the key's indentation with the key line's line break. check, when set, runs on the edited document;
 // on any error d is unchanged.
 func (d *Document) editToolLines(p Path, edit func(old []toolText, line func(string) toolText) []toolText, check func() error) error {
 	return d.atomic(func() error {
@@ -273,7 +279,7 @@ func (d *Document) editToolLines(p Path, edit func(old []toolText, line func(str
 			raw := append(append(slices.Clone(indent), text...), eol...)
 			return toolText{kind: toolLineOf([]byte(text)), raw: raw}
 		}
-		start, old := d.toolLinesAbove(ps)
+		start, old := d.headLines(ps)
 		var text []byte
 		for _, t := range edit(old, line) {
 			text = append(text, t.raw...)
@@ -313,22 +319,12 @@ func (d *Document) markerPair(p Path) (pairSpan, error) {
 	return ps, nil
 }
 
-// toolLinesAbove returns where the tool lines directly above the block pair ps begin, and those
-// lines top first; without any, ps.start and nil.
-func (d *Document) toolLinesAbove(ps pairSpan) (int, []toolText) {
-	var offs []int
-	for off := d.headStart(ps); off < ps.start; off = lineAfter(d.body, off) {
-		offs = append(offs, off)
-	}
-	i := len(offs)
-	for i > 0 && toolLineOf(lineText(d.body, offs[i-1])) != notTool {
-		i--
-	}
-	start, lines := ps.start, make([]toolText, 0, len(offs)-i)
-	for j, off := range offs[i:] {
-		if j == 0 {
-			start = off
-		}
+// headLines returns where the head comment of the block pair ps begins and its lines top first; without
+// one, ps.start and nil.
+func (d *Document) headLines(ps pairSpan) (int, []toolText) {
+	start := d.headStart(ps)
+	var lines []toolText
+	for off := start; off < ps.start; off = lineAfter(d.body, off) {
 		lines = append(lines, toolText{kind: toolLineOf(lineText(d.body, off)), raw: d.body[off:lineAfter(d.body, off)]})
 	}
 	return start, lines

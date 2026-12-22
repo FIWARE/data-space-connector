@@ -21,6 +21,9 @@ func answeredProfile() Profile {
 		"big":         1000000,
 		"rows":        []any{map[string]any{"id": "a", "port": 8080}},
 	}
+	p.Infrastructure = map[string]InfraChoice{
+		"postgres": {Mode: "external", Answers: map[string]any{"port.scorpio": 5432, "pool": 1000000}},
+	}
 	return p
 }
 
@@ -107,6 +110,7 @@ func TestHashChanges(t *testing.T) {
 		{"answer added", func(p *Profile) { p.Answers["extra"] = true }},
 		{"nested row", func(p *Profile) { p.Answers["rows"] = []any{map[string]any{"id": "b", "port": 8080}} }},
 		{"target", func(p *Profile) { p.Target.Namespace = "other" }},
+		{"infrastructure answer", func(p *Profile) { p.Infrastructure["postgres"].Answers["pool"] = 2000000 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -127,6 +131,9 @@ func TestHashLeavesProfileAlone(t *testing.T) {
 	}
 	if _, ok := p.Answers["replicas"].(int); !ok {
 		t.Errorf("replicas = %T, want int", p.Answers["replicas"])
+	}
+	if v := p.Infrastructure["postgres"].Answers["pool"]; v != 1000000 {
+		t.Errorf("infrastructure pool = %T %v, want int 1000000", v, v)
 	}
 }
 
