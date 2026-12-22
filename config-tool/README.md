@@ -57,14 +57,19 @@ dev mode. The proxy authenticates nothing itself: any local process can send it 
 default browser. Ctrl+C stops it. If no browser opens, or the wrong one does, open the
 printed URL yourself. `dsc-config --no-browser` only prints the URL.
 
-`dsc-config generate -p <name>.dscprofile.yaml [-o values.yaml]` renders a saved
+`dsc-config generate -p <name>.dscprofile.yaml [-o values.yaml]` writes the values file of a saved
 [profile](#profiles) without the GUI (stdout by default). It refuses a profile with an unanswered or malformed Target field, naming the file and the field,
 because rendering needs a complete target. A profile with a `source` loads that values file from its own directory and
-renders over it like the GUI. As on reopening the profile in the GUI, a changed file is still loaded with a warning,
-and a missing or broken one gives a warning and renders the answers alone. It then renders the answers, so bundle and profile errors surface, and
-prints every [finding](#printed-findings) to stderr, fails
-on an error finding only, and otherwise stops with "writing values.yaml lands with US-7.1". An existing output file is refused until the render
-epic decides how rendered keys merge with overrides (ADR 0025).
+seeds its answers from it, exactly as reopening the profile in the GUI does. A changed file is still loaded with a
+warning, and a missing or broken one gives a warning and renders the answers alone. Answers the profile cleared but
+whose keys sit in an edited generated run stay in the file; one stderr line names them (ADR 0051 § 8). It prints every
+[finding](#printed-findings) to stderr and writes nothing on an error finding; a warning never blocks.
+
+An existing `-o` file is the overrides layer the render is composed over, so its unknown and hand-edited keys stay
+(ADR 0051); a symlink is refused. A replaced file keeps its mode, and both are written atomically. Stdout gets the
+same bytes a file does. After writing a file, `generate` repoints the profile's `source` at it, with the evidence of
+the write, only when the file is the profile's source, or the profile has none and the file sits in its directory
+(ADR 0051 § 6); stderr says which. Any other output leaves the profile untouched, and stdout never changes it.
 
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
 [local trial](#try-it-locally).

@@ -1,0 +1,203 @@
+package cli
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+)
+
+// Fixtures of TestGenerateWritesValuesFile: a hand-written file with an unknown key, and one whose TIR address an open
+// seeds as an answer.
+const (
+	handValues   = "scorpio:\n  myKnob: kept\n"
+	tirAddress   = "https://tir.example.org"
+	seededValues = "decentralizedIam:\n  vcAuthentication:\n    vcverifier:\n      deployment:\n        verifier:\n" +
+		"          tirAddress: " + tirAddress + "\n" + handValues
+	blockingInfra = "infrastructure: {certManager: {mode: bundled, answers: {type: prod, ingressClass: traefik}}}\n"
+)
+
+// withSource returns content with a source pointing at file in dir, hashed as it is now.
+func withSource(t *testing.T, content, dir, file string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	return content + "source: {file: " + file + ", root: \"\", sha256: " + hex.EncodeToString(sum[:]) + "}\n"
+}
+
+// TestGenerateWritesValuesFile pins the CLI side of ADR 0051: generate writes a new or an existing file through one
+// path, writes nothing on a blocking finding, and repoints the profile only at its own source or, without one, a file
+// in its directory.
+func TestGenerateWritesValuesFile(t *testing.T) {
+	tests := []struct {
+		name string
+		// files are written to the profile's directory first; source names the one the profile points at, "" none.
+		files   map[string]string
+		source  string
+		extra   string
+		output  string
+		wantErr error
+		// wantKept are fragments of the written file; wantStderr is a fragment of stderr after the first run.
+		wantKept   []string
+		wantStderr string
+		// wantUpdated wants the profile pointed at output; otherwise it must stay byte-unchanged.
+		wantUpdated bool
+		wantAnswers map[string]any
+	}{
+		{name: "a new file", output: "values.yaml", wantUpdated: true, wantStderr: "updated: its source is now values.yaml"},
+		{name: "an existing hand-written file keeps its unknown keys", files: map[string]string{"values.yaml": handValues},
+			output: "values.yaml", wantKept: []string{"myKnob: kept"}, wantUpdated: true},
+		{name: "blocking findings write nothing", extra: blockingInfra, output: "values.yaml", wantErr: errBlockingFindings},
+		{name: "a hand-written source seeds the answers it holds", files: map[string]string{"hand.yaml": seededValues},
+			source: "hand.yaml", output: "hand.yaml", wantKept: []string{"myKnob: kept", "tirAddress: " + tirAddress},
+			wantUpdated: true, wantAnswers: map[string]any{"dataspace.tirAddress": tirAddress}},
+		{name: "another file leaves the profile on its source", files: map[string]string{"hand.yaml": seededValues},
+			source: "hand.yaml", output: "other.yaml", wantKept: []string{"tirAddress: " + tirAddress},
+			wantStderr: "not updated: its source stays hand.yaml"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, content := range tc.files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), roundtrip.ValuesFileMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			content := validProfile + tc.extra
+			if tc.source != "" {
+				content = withSource(t, content, dir, tc.source)
+			}
+			path := filepath.Join(dir, "provider.dscprofile.yaml")
+			if err := os.WriteFile(path, []byte(content), roundtrip.ValuesFileMode); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(dir, tc.output)
+			_, stderr, err := executeSplit(t, "generate", "-p", path, "-o", output)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v; stderr %q", err, tc.wantErr, stderr)
+			}
+			if !strings.Contains(stderr, tc.wantStderr) {
+				t.Errorf("stderr = %q, want %q", stderr, tc.wantStderr)
+			}
+			if tc.wantErr != nil {
+				if _, err := os.Stat(output); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("stat %s = %v, want nothing written", output, err)
+				}
+				assertFile(t, path, content)
+				return
+			}
+			first := readFile(t, output)
+			for _, kept := range tc.wantKept {
+				if !strings.Contains(first, kept) {
+					t.Errorf("output lacks %q:\n%s", kept, first)
+				}
+			}
+			if !tc.wantUpdated {
+				assertFile(t, path, content)
+			} else {
+				assertRepointed(t, path, tc.output, first, tc.wantAnswers)
+			}
+			// Generating again over the output, with the profile as the first run left it, changes and retires nothing.
+			if _, stderr, err := executeSplit(t, "generate", "-p", path, "-o", output); err != nil {
+				t.Fatalf("second generate: %v; stderr %q", err, stderr)
+			}
+			if second := readFile(t, output); second != first {
+				t.Errorf("second output differs:\n%s\nwant\n%s", second, first)
+			}
+		})
+	}
+}
+
+// assertRepointed checks that the profile at path points at output, whose content is written, with the evidence of the
+// write, holds wantAnswers, and hashes to the header's profile hash.
+func assertRepointed(t *testing.T, path, output, written string, wantAnswers map[string]any) {
+	t.Helper()
+	p, err := profile.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(written))
+	if p.Source == nil || p.Source.File != output || p.Source.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("source = %+v, want %s at sha256 %x", p.Source, output, sum)
+	}
+	if len(p.Source.Generated) == 0 {
+		t.Error("source records no generated run")
+	}
+	if !maps.Equal(p.Answers, wantAnswers) {
+		t.Errorf("answers = %v, want %v", p.Answers, wantAnswers)
+	}
+	hash, err := profile.Hash(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := roundtrip.Parse([]byte(written))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Header().ProfileHash; got != hash {
+		t.Errorf("header profile hash = %s, want the written profile's %s", got, hash)
+	}
+}
+
+// TestGenerateStdoutEqualsFile pins that stdout gets the bytes a file output gets.
+func TestGenerateStdoutEqualsFile(t *testing.T) {
+	path := writeProfile(t, strings.Replace(validProfile, "answers: {}", "answers: {domain.base: example.org}", 1))
+	stdout, stderr, err := executeSplit(t, "generate", "-p", path)
+	if err != nil {
+		t.Fatalf("%v; stderr %q", err, stderr)
+	}
+	output := filepath.Join(filepath.Dir(path), "values.yaml")
+	if _, stderr, err := executeSplit(t, "generate", "-p", path, "-o", output); err != nil {
+		t.Fatalf("%v; stderr %q", err, stderr)
+	}
+	if got := readFile(t, output); got != stdout {
+		t.Errorf("file differs from stdout:\n%s\nwant\n%s", got, stdout)
+	}
+}
+
+// TestGenerateRefusesSymlinkOutput pins that a symlinked output is refused and left as it was.
+func TestGenerateRefusesSymlinkOutput(t *testing.T) {
+	path := writeProfile(t, validProfile)
+	dir := filepath.Dir(path)
+	target, output := filepath.Join(dir, "target.yaml"), filepath.Join(dir, "values.yaml")
+	if err := os.WriteFile(target, []byte(handValues), roundtrip.ValuesFileMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, output); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, _, err := executeSplit(t, "generate", "-p", path, "-o", output); err == nil {
+		t.Fatal("generate succeeded, want the symlink refused")
+	}
+	assertFile(t, target, handValues)
+	assertFile(t, path, validProfile)
+}
+
+// readFile returns the content of path.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// assertFile checks that path holds want.
+func assertFile(t *testing.T, path, want string) {
+	t.Helper()
+	if got := readFile(t, path); got != want {
+		t.Errorf("%s = %q, want %q", filepath.Base(path), got, want)
+	}
+}
