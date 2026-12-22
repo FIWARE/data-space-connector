@@ -19,11 +19,13 @@ const (
 	providerVersion = "10.16.0"
 	providerValues  = "../../../k3s/provider.yaml"
 	providerProfile = "../render/testdata/provider.dscprofile.yaml"
-	k3sGlob         = "../../../k3s/*.yaml"
-	chartValues     = "../../../charts/data-space-connector/values.yaml"
-	trustValues     = "../../../charts/trust-anchor/values.yaml"
-	testToolVersion = "v0.0.0-test"
-	testProfileName = "provider.dscprofile.yaml"
+	// eventingProviderValues is a hand-written provider file whose routes set proxy_opts and ssl_verify themselves.
+	eventingProviderValues = "../../../k3s/eventing-provider.yaml"
+	k3sGlob                = "../../../k3s/*.yaml"
+	chartValues            = "../../../charts/data-space-connector/values.yaml"
+	trustValues            = "../../../charts/trust-anchor/values.yaml"
+	testToolVersion        = "v0.0.0-test"
+	testProfileName        = "provider.dscprofile.yaml"
 	// sourceName is the base name the generated file is written and reloaded under.
 	sourceName = "values.yaml"
 )

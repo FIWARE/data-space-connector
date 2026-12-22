@@ -80,6 +80,17 @@ a:
 `
 	// eachLeaf is listRunEach's each leaf.
 	eachLeaf = "a.routes[0].proxy_opts.https_proxy"
+	// handEach is a hand-written route whose each leaf, under a user comment, has no marker and no in-place record.
+	handEach = header + `top: keep
+a:
+  routes:
+    - name: mine
+      proxy_opts:
+        # my proxy
+        https_proxy: http://proxy:3128
+`
+	// handEachLeaf is handEach's each leaf.
+	handEachLeaf = "a.routes[0].proxy_opts.https_proxy"
 	// commentedParent is generatedAlone with a user comment on a.
 	commentedParent = header + `top: keep
 # my section
@@ -254,6 +265,11 @@ func TestComposeRetires(t *testing.T) {
 			toolElems: []string{"tool"}, each: []string{eachLeaf},
 			want: listRunEach + mine, kept: []string{"a.routes"}, keptRuns: []string{"a.routes"},
 			reasons: []KeepReason{KeepForeign},
+		},
+		{
+			name: "an each leaf without a record is the user's, neither retired nor reported",
+			src:  handEach, noRuns: true, tree: map[string]any{}, each: []string{handEachLeaf},
+			want: handEach,
 		},
 		{
 			name: "an emptied parent under a user comment stays as an empty mapping",

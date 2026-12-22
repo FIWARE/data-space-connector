@@ -83,7 +83,8 @@ as the tool's own.
 **In-place leaves.** An `each` target (ADR 0035) patches a leaf into a list element the user's file already holds, for
 example an APISIX route's `proxy_opts.https_proxy`. No marker can sit in a list element (§3), so each such leaf is a run
 of its own: its record is `{path, sha256}` with the leaf's file path, and its scope is that one leaf. Retirement, kept
-runs and open-time seeding (§8) apply to it exactly as to a marker run.
+runs and open-time seeding (§8) apply to it exactly as to a marker run. Its record is the only proof the tool wrote it,
+so an in-place leaf without one is the user's, like a recognized leaf: never retired and never reported `retire-kept`.
 
 **Without a matching record nothing is retired.** When a run has no record or its hash differs, nothing in it is
 retired. A leaf that would have been is kept and reported as the non-blocking warning `retire-kept` (consequence and

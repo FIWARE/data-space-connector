@@ -206,6 +206,7 @@ const (
 	proxyOptsLine = "proxy_opts:"
 	proxyLeaf     = "https_proxy: http://squid-proxy.infra.svc.cluster.local:8888"
 	proxyEdited   = "https_proxy: http://other-proxy.example:3128"
+	sslVerifyKey  = "ssl_verify"
 )
 
 // TestGenerateInPlaceEach pins that an each leaf written into a loaded list element is a run of its own: clearing its
@@ -259,6 +260,29 @@ func TestGenerateInPlaceEach(t *testing.T) {
 			t.Errorf("kept record = %+v, want the old %+v", got, want)
 		}
 	})
+}
+
+// TestGenerateHandEachUnreported pins that an each leaf with no record is the user's: generating over a hand-written
+// file that sets proxy_opts and ssl_verify in its routes neither retires nor reports them, even with proxy.https
+// cleared (ADR 0051 § 2).
+func TestGenerateHandEachUnreported(t *testing.T) {
+	e := providerEnv(t)
+	for _, file := range []string{providerValues, eventingProviderValues} {
+		t.Run(file, func(t *testing.T) {
+			src := readFile(t, file)
+			p := without(readProfile(t, providerProfile), proxyAnswer)
+			p.Source = &profile.Source{File: sourceName}
+			out, _ := e.generate(t, p, src)
+			if len(out.Kept) != 0 {
+				t.Errorf("hand-written leaves reported kept: %v", out.Kept)
+			}
+			for _, key := range []string{proxyKey + ":", sslVerifyKey + ":"} {
+				if got, want := bytes.Count(out.Bytes, []byte(key)), bytes.Count(src, []byte(key)); got != want {
+					t.Errorf("%s leaves = %d, want the hand-written %d", key, got, want)
+				}
+			}
+		})
+	}
 }
 
 // withoutLines is src without each line whose trimmed text is one of drop.
