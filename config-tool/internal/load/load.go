@@ -170,11 +170,12 @@ func Load(src []byte, name string, bundles []model.Bundle, opts Options) (*Resul
 	}
 	markers := doc.OwnedMarkers()
 	elements := elementRules(doc, bundle, root)
+	bases := baseElements(doc, bundle, root)
 	var c *classifier
 	var leaves []roundtrip.Leaf
 	// Each round can only deactivate more rules, so this ends after at most len(elements)+1 rounds.
 	for {
-		c = newClassifier(markers, bundle, root, elements)
+		c = newClassifier(markers, bundle, root, elements, bases)
 		roundtrip.Classify(doc, c.ownedPass)
 		leaves = roundtrip.Classify(doc, c.classify)
 		if !deactivate(elements, bundle, c.answers) && !withhold(doc, root, elements, bundle, c) {

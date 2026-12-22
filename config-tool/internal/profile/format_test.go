@@ -249,8 +249,11 @@ func TestValidate(t *testing.T) {
 		{name: "source generated empty path", mutate: func(p *Profile) {
 			p.Source.Generated = []GeneratedRun{{"", sourceHash}}
 		}, want: []string{FieldSourceGenerated + "[0]"}},
-		{name: "source generated sequence path", mutate: func(p *Profile) {
+		{name: "source generated in-place leaf path", mutate: func(p *Profile) {
 			p.Source.Generated = []GeneratedRun{{"a[0].b", sourceHash}}
+		}},
+		{name: "source generated path ending in an index", mutate: func(p *Profile) {
+			p.Source.Generated = []GeneratedRun{{"a.b[0]", sourceHash}}
 		}, want: []string{FieldSourceGenerated + "[0]"}},
 		{name: "source generated short hash", mutate: func(p *Profile) {
 			p.Source.Generated = []GeneratedRun{{"a", sourceHash[:12]}}

@@ -355,7 +355,8 @@ func eachLeaves(b model.Bundle, r resolution, opts Options, skip map[string]bool
 				if within, err := o.Doc.Lookup(slices.Concat(o.Root, elem, t.Within)); err != nil || within.Kind != yaml.MappingNode {
 					continue
 				}
-				l := Leaf{Path: p, Value: v, Provenance: Provenance{Foundation: f.ID, Answers: append([]string{}, t.Refs...), Fn: string(t.Fn), Target: i}}
+				l := Leaf{Path: p, Value: v, Provenance: Provenance{Foundation: f.ID, Answers: append([]string{}, t.Refs...), Fn: string(t.Fn), Target: i,
+					InPlace: true}}
 				at := slices.Concat(o.Root, p)
 				if load.EachBlocked(o.Doc, slices.Concat(o.Root, elem), t) {
 					// A hand-written non-mapping on the way is kept, as under a pinned scalar's edited ancestor.

@@ -3,6 +3,8 @@ package render
 import (
 	"slices"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
@@ -39,8 +41,9 @@ func RunHash(d *roundtrip.Document, m roundtrip.OwnedMarker) string {
 	return ElementHash(scope)
 }
 
-// RecordedRuns returns the marker runs of res that runs records, in document order. It is the only place that
-// compares run hashes; nil without res or records. runs must come from the profile whose source res is (ADR 0051 § 1).
+// RecordedRuns returns the runs of res that runs records, in document order: marker runs, then in-place leaves, each a
+// run of its own leaf (InPlaceRun). It is the only place that compares run hashes; nil without res or records. runs
+// must come from the profile whose source res is (ADR 0051 § 1).
 func RecordedRuns(res *load.Result, runs []profile.GeneratedRun) []RecordedRun {
 	if res == nil || res.Doc == nil || len(runs) == 0 {
 		return nil
@@ -57,7 +60,37 @@ func RecordedRuns(res *load.Result, runs []profile.GeneratedRun) []RecordedRun {
 		}
 		out = append(out, RecordedRun{Marker: m, Record: r, Verified: RunHash(res.Doc, m) == r.SHA256})
 	}
-	return out
+	var inPlace []RecordedRun
+	for _, r := range runs {
+		p, err := roundtrip.ParsePath(r.Path)
+		if err != nil || !InPlacePath(p) {
+			continue
+		}
+		if _, err := res.Doc.Lookup(p); err != nil {
+			continue
+		}
+		m := InPlaceRun(p)
+		inPlace = append(inPlace, RecordedRun{Marker: m, Record: r, Verified: RunHash(res.Doc, m) == r.SHA256})
+	}
+	slices.SortStableFunc(inPlace, func(a, b RecordedRun) int { return res.Doc.KeyLine(a.Marker.Path) - res.Doc.KeyLine(b.Marker.Path) })
+	return append(out, inPlace...)
+}
+
+// InPlacePath reports whether the file path p runs through a list element and ends in a key: an in-place leaf, which
+// no marker can sit on, so generate records it as a run of its own (ADR 0051 § 2).
+func InPlacePath(p roundtrip.Path) bool {
+	if len(p) == 0 {
+		return false
+	}
+	if _, ok := p[len(p)-1].Key(); !ok {
+		return false
+	}
+	return slices.ContainsFunc(p, func(s roundtrip.Segment) bool { _, ok := s.Index(); return ok })
+}
+
+// InPlaceRun is the markerless run of the in-place leaf at p: its scope is the leaf alone.
+func InPlaceRun(p roundtrip.Path) roundtrip.OwnedMarker {
+	return roundtrip.OwnedMarker{Path: p, Scope: []roundtrip.Path{p}}
 }
 
 // InRun reports whether the file path p lies at or below a scope key of run.
@@ -127,4 +160,33 @@ func ToolList(b model.Bundle, written []profile.WrittenElement, p roundtrip.Path
 			return !keys[k]
 		}
 	})
+}
+
+// EachPaths are the file paths of every each leaf d holds below root: for each each target of b, the leaf in each
+// element of its list that holds the target's Within mapping, ready or not. Retirement reads them (ADR 0051 § 2).
+func EachPaths(b model.Bundle, d *roundtrip.Document, root roundtrip.Path) []roundtrip.Path {
+	var out []roundtrip.Path
+	for _, f := range b.CompiledFoundations() {
+		for _, t := range f.Targets {
+			if t.Each == nil {
+				continue
+			}
+			list := slices.Concat(root, t.Path)
+			n, err := d.Lookup(list)
+			if err != nil || n.Kind != yaml.SequenceNode {
+				continue
+			}
+			for j := range n.Content {
+				elem := slices.Concat(list, roundtrip.Path{roundtrip.Index(j)})
+				p := slices.Concat(elem, t.Each)
+				if load.EachBlocked(d, elem, t) || slices.ContainsFunc(out, func(q roundtrip.Path) bool { return slices.Equal(q, p) }) {
+					continue
+				}
+				if _, err := d.Lookup(p); err == nil {
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	return out
 }

@@ -74,6 +74,23 @@ a:
 `
 	// mine is a hand-written element of listRun's list.
 	mine = "    - name: mine\n"
+	// listRunEach is listRun whose tool-written element also holds an each leaf, with no in-place record of its own.
+	listRunEach = listRun + `      proxy_opts:
+        https_proxy: http://proxy:3128
+`
+	// eachLeaf is listRunEach's each leaf.
+	eachLeaf = "a.routes[0].proxy_opts.https_proxy"
+	// handEach is a hand-written route whose each leaf, under a user comment, has no marker and no in-place record.
+	handEach = header + `top: keep
+a:
+  routes:
+    - name: mine
+      proxy_opts:
+        # my proxy
+        https_proxy: http://proxy:3128
+`
+	// handEachLeaf is handEach's each leaf.
+	handEachLeaf = "a.routes[0].proxy_opts.https_proxy"
 	// commentedParent is generatedAlone with a user comment on a.
 	commentedParent = header + `top: keep
 # my section
@@ -166,6 +183,8 @@ func TestComposeRetires(t *testing.T) {
 		wantSub, wantNone []string
 		// toolElems names the list elements the tool writes; nil leaves every list the tool's.
 		toolElems []string
+		// each are the each leaves of the file, when there are any.
+		each []string
 	}{
 		{
 			name: "answered, generated, then unanswered: the key and its emptied parent go",
@@ -236,6 +255,23 @@ func TestComposeRetires(t *testing.T) {
 			reasons: []KeepReason{KeepForeign},
 		},
 		{
+			name: "each leaves in a retired list are the list run's, not kept as in-place runs",
+			src:  listRunEach, runs: records(t, listRunEach), tree: map[string]any{}, toolElems: []string{"tool"},
+			each: []string{eachLeaf}, want: header + "top: keep\n", retired: []string{"a.routes"},
+		},
+		{
+			name: "each leaves in a kept list are reported once, with the list run",
+			src:  listRunEach + mine, runs: records(t, listRunEach+mine), tree: map[string]any{},
+			toolElems: []string{"tool"}, each: []string{eachLeaf},
+			want: listRunEach + mine, kept: []string{"a.routes"}, keptRuns: []string{"a.routes"},
+			reasons: []KeepReason{KeepForeign},
+		},
+		{
+			name: "an each leaf without a record is the user's, neither retired nor reported",
+			src:  handEach, noRuns: true, tree: map[string]any{}, each: []string{handEachLeaf},
+			want: handEach,
+		},
+		{
 			name: "an emptied parent under a user comment stays as an empty mapping",
 			src:  commentedParent, runs: records(t, commentedParent), tree: map[string]any{},
 			retired: []string{"a.x"}, wantSub: []string{"# my section\na:"}, wantNone: []string{"x: 1"},
@@ -262,9 +298,23 @@ func TestComposeRetires(t *testing.T) {
 					})
 				}
 			}
+			if tc.each != nil {
+				l.eachPaths = func(*roundtrip.Document, roundtrip.Path) []roundtrip.Path {
+					var out []roundtrip.Path
+					for _, e := range tc.each {
+						out = append(out, path(t, e))
+					}
+					return out
+				}
+			}
 			c, err := Compose(l, tree(t, tc.tree))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if slices.ContainsFunc(c.Kept, func(k roundtrip.Path) bool {
+				return slices.ContainsFunc(c.Retired, func(r roundtrip.Path) bool { return pathsOverlap(k, r) })
+			}) {
+				t.Errorf("kept %v overlaps retired %v", paths(c.Kept), paths(c.Retired))
 			}
 			want := []byte(tc.want)
 			if tc.deleted != nil {

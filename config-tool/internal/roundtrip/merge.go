@@ -20,6 +20,19 @@ func Merge(doc *Document, overrides map[string]any) error {
 	return doc.merge(nil, overrides)
 }
 
+// MergeAt is Merge below the mapping at p, which may lie in a sequence item: an element is patched, never replaced.
+// Errors: ErrNotMapping when p holds no mapping, and those of Lookup.
+func MergeAt(doc *Document, p Path, overrides map[string]any) error {
+	n, err := doc.Lookup(p)
+	if err != nil {
+		return err
+	}
+	if n.Kind != yaml.MappingNode {
+		return ErrNotMapping
+	}
+	return doc.merge(p, overrides)
+}
+
 func (d *Document) merge(p Path, overrides map[string]any) error {
 	for _, k := range slices.Sorted(maps.Keys(overrides)) {
 		q := append(p[:len(p):len(p)], Key(k))

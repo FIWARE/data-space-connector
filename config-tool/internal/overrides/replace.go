@@ -410,6 +410,9 @@ func verify(l Layer, text []byte, c Composed, hand []roundtrip.Path, rerendered 
 	if err := roundtrip.Merge(d, merged); err != nil {
 		return err
 	}
+	if err := applyPatches(d, unhanded(c.elems, hand)); err != nil {
+		return err
+	}
 	out, err := d.Write()
 	if err != nil {
 		return err
@@ -492,4 +495,27 @@ func deepCopy(v any) any {
 	default:
 		return v
 	}
+}
+
+// unhanded is ps without the leaves at or below a hand path.
+func unhanded(ps []elemPatch, hand []roundtrip.Path) []elemPatch {
+	out := make([]elemPatch, 0, len(ps))
+	for _, p := range ps {
+		over := deepCopy(p.over).(map[string]any)
+		for _, h := range hand {
+			if len(h) <= len(p.at) {
+				if slices.Equal(h, p.at[:len(h)]) {
+					over = map[string]any{}
+				}
+				continue
+			}
+			if slices.Equal(h[:len(p.at)], p.at) {
+				prune(over, h[len(p.at):])
+			}
+		}
+		if len(over) > 0 {
+			out = append(out, elemPatch{at: p.at, over: over})
+		}
+	}
+	return out
 }

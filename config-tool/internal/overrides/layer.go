@@ -63,6 +63,8 @@ type Layer struct {
 	runs     []profile.GeneratedRun
 	// toolList reports whether a loaded list at a chart path holds only elements the tool writes; set by Retiring.
 	toolList func(roundtrip.Path, []any) bool
+	// eachPaths lists the each leaves a document holds below a root, which no marker reaches; set by Retiring.
+	eachPaths func(*roundtrip.Document, roundtrip.Path) []roundtrip.Path
 }
 
 // Override is one entry of the layer as Review lists it. Path is a file path; Value is a display preview.
@@ -128,6 +130,7 @@ func (l Layer) Retiring(b model.Bundle, runs []profile.GeneratedRun, written []p
 	l.writable, l.runs = b.WritablePaths(), slices.Clone(runs)
 	written = slices.Clone(written)
 	l.toolList = func(p roundtrip.Path, elems []any) bool { return render.ToolList(b, written, p, elems) }
+	l.eachPaths = func(d *roundtrip.Document, root roundtrip.Path) []roundtrip.Path { return render.EachPaths(b, d, root) }
 	return l
 }
 

@@ -101,12 +101,52 @@ func (l Layer) retire(d *roundtrip.Document, units []RenderedUnit, tree render.T
 		out.kept = append(out.kept, cands...)
 		out.runs = append(out.runs, run)
 	}
+	if l.eachPaths != nil {
+		l.retireInPlace(d, units, pinned, recorded, &out)
+	}
 	for _, p := range out.retired {
 		if err := l.deleteOwned(d, p); err != nil {
 			return retirement{}, err
 		}
 	}
 	return out, nil
+}
+
+// retireInPlace decides each in-place leaf of d the render no longer writes. No marker can sit in a list element, so
+// each such leaf is a run of its own whose record is the leaf's path (render.InPlaceRun); a leaf without a record is
+// never a candidate. Otherwise the rule is the marker runs' one. A leaf at or below one a marker run in out already retired or kept is that run's to decide.
+func (l Layer) retireInPlace(d *roundtrip.Document, units []RenderedUnit, pinned []roundtrip.Path, recorded []render.RecordedRun,
+	out *retirement) {
+	judged := slices.Concat(out.retired, out.kept)
+	for _, p := range l.eachPaths(d, l.root) {
+		if !l.retirable(p, units, pinned) ||
+			slices.ContainsFunc(judged, func(q roundtrip.Path) bool { return hasPrefix(p, q) }) {
+			continue
+		}
+		// No marker sits on an in-place leaf, so its record is the only proof the tool wrote it: without one the leaf
+		// is the user's, like a recognized leaf, and is neither retired nor reported.
+		i := slices.IndexFunc(recorded, func(r render.RecordedRun) bool { return slices.Equal(r.Marker.Path, p) })
+		if i < 0 {
+			continue
+		}
+		rec := recorded[i].Record
+		run := KeptRun{Marker: render.InPlaceRun(p), Leaves: []roundtrip.Path{p}, Record: &rec}
+		n, _ := d.Lookup(p)
+		commented, err := d.DeletesComments(p)
+		switch {
+		case anchoredAbove(d, p) || (n != nil && n.Anchor != ""):
+			run.Reason = KeepAnchored
+		case commented || err != nil:
+			run.Reason = KeepComment
+		case !recorded[i].Verified:
+			run.Reason = KeepChanged
+		default:
+			out.retired = append(out.retired, p)
+			continue
+		}
+		out.kept = append(out.kept, p)
+		out.runs = append(out.runs, run)
+	}
 }
 
 // retirable reports whether the leaf at the file path p may be retired, its run aside: writable, not rendered, not set

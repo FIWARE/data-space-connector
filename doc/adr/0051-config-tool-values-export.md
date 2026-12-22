@@ -80,6 +80,12 @@ are hashes of what the tool wrote, not of the file, so carrying them past an edi
 longer matches. Re-stamping `source.sha256` on a save, which `prepareProfile` does, therefore cannot make an edit pass
 as the tool's own.
 
+**In-place leaves.** An `each` target (ADR 0035) patches a leaf into a list element the user's file already holds, for
+example an APISIX route's `proxy_opts.https_proxy`. No marker can sit in a list element (§3), so each such leaf is a run
+of its own: its record is `{path, sha256}` with the leaf's file path, and its scope is that one leaf. Retirement, kept
+runs and open-time seeding (§8) apply to it exactly as to a marker run. Its record is the only proof the tool wrote it,
+so an in-place leaf without one is the user's, like a recognized leaf: never retired and never reported `retire-kept`.
+
 **Without a matching record nothing is retired.** When a run has no record or its hash differs, nothing in it is
 retired. A leaf that would have been is kept and reported as the non-blocking warning `retire-kept` (consequence and
 doc from `internal/check/explain.go`, [ADR 0050](0050-config-tool-actionable-findings.md)), and Review's existing
@@ -140,7 +146,8 @@ or deleting a marker touches only the contiguous tool lines (label, marker, term
 them. `roundtrip` gains `SetMarker`/`DeleteMarker` and `SetScopeEnd`/`DeleteScopeEnd` as byte patches, amending
 [ADR 0023](0023-config-tool-roundtrip-byte-patches.md).
 
-Markers on sequence items stay unsupported (the ADR 0044 alternative): a list unit is marked on its key.
+Markers on sequence items stay unsupported (the ADR 0044 alternative): a list unit is marked on its key. An in-place
+`each` leaf in a loaded element carries no marker and is recorded on its own path (§2).
 
 **What "grouped" means.** The story asks for keys grouped by feature and foundation with a short comment per group. A
 key's place is fixed by its chart path, so a values file cannot be reordered by feature: one feature's keys sit under
