@@ -634,7 +634,7 @@ upstream in `access-policy/README.md`.
   migrators) pass unfiltered, and notifications to hub and NGSI-LD subscribers are not filtered.
   Restrict `/hub` in front of the API.
 * **3.x, pinned per scenario.** The umbrella depends on the `tm-forum-api` chart that carries the
-  feature (0.20.2, appVersion `3.1.1`) but pins `allInOne.image.tag` and `defaultConfig.image.tag`
+  feature (0.21.0, appVersion `3.1.1`) but pins `allInOne.image.tag` and `defaultConfig.image.tag`
   back to `2.2.1`, so no deployment is moved onto the api's 3.x line by a chart bump: 3.x is a major
   step for the TMForum API itself (selectable storage backends, reworked pagination, PostgreSQL
   support). This scenario is the one place that opts in, by restating the tag.

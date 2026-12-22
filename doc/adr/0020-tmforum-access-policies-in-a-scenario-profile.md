@@ -36,7 +36,7 @@ carries appVersion `2.0.1`.
 - The integration is a **scenario profile** (`mvn clean deploy -Plocal,access-policy`), one values
   file layered onto `k3s/provider.yaml`, like `dsp`, `consent` and `eventing`. No template of this
   chart changes.
-- The umbrella depends on the `tm-forum-api` chart that carries the feature (0.20.2) but **pins
+- The umbrella depends on the `tm-forum-api` chart that carries the feature (0.21.0) but **pins
   both image tags to the last 2.x** (`tm-forum-api.allInOne.image.tag`,
   `tm-forum-api.defaultConfig.image.tag`). A dependency bump therefore cannot move a deployment
   onto 3.x, and the API's major step stays a decision of its own.
@@ -44,7 +44,8 @@ carries appVersion `2.0.1`.
   rest of the repository keeps running 2.x. The PAP carries no image override: the umbrella depends
   on `decentralized-iam` 3.0.3, whose odrl-pap chart `2.11.9` has appVersion `2.0.1` already.
 - The feature is configured through the subchart's **own values**
-  (`tm-forum-api.defaultConfig.accessPolicy`, `.environments`, `.replaceOnUpdate`), in line with the
+  (`tm-forum-api.defaultConfig.accessPolicy`; the storage backend it needs named comes from the
+  chart's `defaultConfig.storageBackend`, see [ADR 0019](./0019-tmforum-postgres-opt-in.md)), in line with the
   rule that the umbrella only overrides subchart values and never templates their manifests. Where
   those keys were missing they were **added upstream** rather than worked around here: chart 0.20.1
   renders the `ACCESS_POLICY_*` variables, appends the micronaut environments after the cache

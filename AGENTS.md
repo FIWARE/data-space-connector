@@ -295,9 +295,9 @@ Scenario profile; no chart template changes, and the only default-value change i
   startup.
 - Configured through the subchart's own keys since chart 0.20.1 (taiga #218):
   `defaultConfig.accessPolicy.*` renders one `ACCESS_POLICY_*` per key set and nothing while
-  `enabled` is false, `defaultConfig.environments` is appended after the cache environment, and
-  `replaceOnUpdate: false` now reaches the app. No `JAVA_TOOL_OPTIONS`, no hand-written
-  `ACCESS_POLICY_*`: a duplicate env name breaks the strategic-merge patch on upgrade.
+  `enabled` is false. The backend and `replaceOnUpdate` come from the umbrella's defaults since
+  0.21.0 (taiga #220). No `JAVA_TOOL_OPTIONS`, no hand-written `ACCESS_POLICY_*`: a duplicate env
+  name breaks the strategic-merge patch on upgrade.
 - PDP answer contract: odrl-pap replies `{"allow": true|false, "explanation": [...]}` (explanation
   only on a denial) and tmforum-api reads `allow` since 3.1.0 (2026-12-21). Builds before it read a
   `permitted` field the PAP never sent, which made every decision `PDP_UNAVAILABLE` (404 on get,
