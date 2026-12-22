@@ -1035,6 +1035,7 @@ marketplace:
         port: 8080
         path: /tmf-api/resourceInventoryManagement/v4
   bizEcosystemLogicProxy:
+    workloadKind: Deployment
     purchaseEnabled: true
     ingress:
       enabled: true
