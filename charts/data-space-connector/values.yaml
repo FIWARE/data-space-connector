@@ -2334,9 +2334,35 @@ marketplace:
     # -- should plugin support be enabled
     plugins:
       enabled: false
+      # -- access modes of the plugins PVC. ReadWriteMany is required with more than one replica
+      accessModes:
+        - ReadWriteOnce
+      # -- PVC of the installed plugins. Every empty key falls back to the value of the same key in `plugins`
+      installed:
+        # -- size of the PVC
+        size: ""
+        # -- StorageClass of the PVC
+        storageClass: ""
+        # -- access modes of the PVC
+        accessModes: []
+        # -- annotations of the PVC
+        annotations: {}
 
     media:
       enabled: false
+      # -- access modes of the media PVCs. ReadWriteMany is required with more than one replica,
+      # also with S3, which only takes the public assets
+      accessModes:
+        - ReadWriteOnce
+
+    # -- PodDisruptionBudget of the charging backend
+    podDisruptionBudget:
+      # -- create the PodDisruptionBudget
+      enabled: false
+      # -- minimum number of available pods, takes precedence over maxUnavailable
+      minAvailable: ""
+      # -- maximum number of unavailable pods
+      maxUnavailable: 1
 
     port: 8006
 
@@ -2407,6 +2433,64 @@ marketplace:
 
   # -- configuration for the logic proxy
   bizEcosystemLogicProxy:
+    # -- kind of workload that runs the logic proxy: `StatefulSet` or `Deployment` (case-insensitive).
+    # Switching an existing release deletes the old workload and creates the new one (short downtime).
+    # The settings under `statefulset` apply to both kinds
+    workloadKind: StatefulSet
+
+    # -- PodDisruptionBudget of the logic proxy
+    podDisruptionBudget:
+      # -- create the PodDisruptionBudget
+      enabled: false
+      # -- minimum number of available pods, takes precedence over maxUnavailable
+      minAvailable: ""
+      # -- maximum number of unavailable pods
+      maxUnavailable: 1
+
+    # -- probes of the logic proxy, applied to both workload kinds
+    statefulset:
+      # -- liveness probe of the logic proxy
+      livenessProbe:
+        # -- handler type: `httpGet`, `tcpSocket`, `exec` or `grpc`
+        type: httpGet
+        httpGet:
+          # -- path requested by the probe
+          path: /version
+          # -- `HTTP` or `HTTPS`
+          scheme: HTTP
+          # -- port, defaults to the container port
+          port: ""
+          # -- extra request headers, list of name/value
+          httpHeaders: []
+      # -- readiness probe of the logic proxy
+      readinessProbe:
+        # -- handler type: `httpGet`, `tcpSocket`, `exec` or `grpc`
+        type: httpGet
+        httpGet:
+          # -- path requested by the probe
+          path: /version
+          # -- `HTTP` or `HTTPS`
+          scheme: HTTP
+          # -- port, defaults to the container port
+          port: ""
+          # -- extra request headers, list of name/value
+          httpHeaders: []
+      # -- startup probe of the logic proxy
+      startupProbe:
+        # -- should the startup probe be configured
+        enabled: false
+        # -- handler type: `httpGet`, `tcpSocket`, `exec` or `grpc`
+        type: httpGet
+        httpGet:
+          # -- path requested by the probe
+          path: /version
+          # -- `HTTP` or `HTTPS`
+          scheme: HTTP
+          # -- port, defaults to the container port
+          port: ""
+          # -- extra request headers, list of name/value
+          httpHeaders: []
+
     serviceAccount:
       create: true
 
