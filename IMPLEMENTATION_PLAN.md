@@ -109,8 +109,10 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
    role or when it equals the model), `secrets` reset to `{}`, `open` sorted and nil `answers` filled. `source` stays
    the caller's. `prepareProfile`, `BundleProfile` (so `repointLocked` and the bundle write) and the CLI's `prepare`
    all call it, so the profile file equals what `PUT /api/profile` writes for the same state, byte for byte, also
-   for a hand-edited or older profile. It carries `model {chart, version, revision}` and `target.chartVersion`;
-   tests assert that.
+   for a hand-edited or older profile that passes `Validate`. It carries `model {chart, version, revision}` and
+   `target.chartVersion`; tests assert that. The CLI keeps validating first, as Open does (`loadProfile`, then
+   `prepare`), so a profile file whose `model.version` differs from `target.chartVersion` is refused by both
+   front ends; only Save's in-session state reaches `Prepare` with that mismatch.
 6. **`NEXT_STEPS.md`, first cut.** One core function renders it, and US-7.3 extends it. It is deterministic Markdown
    (no timestamp):
    - a header naming the tool version, bundle version and profile;
@@ -251,8 +253,10 @@ Table-driven tests:
 - `-o file` still writes values only;
 - the written profile has `model {chart, version, revision}` and `target.chartVersion`, and its `profile.Hash`
   equals the header's;
-- a hand-edited profile (unsorted `open`, a stale `catalogue`, a `secrets` entry, a `target.chartVersion` other
-  than `model.version`) writes a bundle profile shaped as Save shapes it (the server comparison is in Step 5);
+- a hand-edited profile (unsorted `open`, a stale `catalogue`, a `secrets` entry, an older `model.revision`)
+  writes a bundle profile shaped as Save shapes it (the server comparison is in Step 5);
+- a profile file whose `target.chartVersion` differs from `model.version` is refused before anything is written,
+  as Open refuses it (`Prepare` covers that mismatch in its unit table only);
 - reopening the written profile with `prepare` restores the layer from the values beside it, so a second
   `generate -p <new profile> -o -` prints the same values bytes, unknown keys from `k3s/provider.yaml` included.
 
@@ -315,9 +319,9 @@ Tests (table-driven where shapes repeat):
 - **Agreement** (extend `internal/cli/generate_agreement_test.go`): the server bundle and `dsc-config generate -p
   <saved profile> --output-dir <other dir>` write byte-identical `values.yaml`, `.dscprofile.yaml` and
   `NEXT_STEPS.md`. This runs on a fresh profile and on one with a loaded source; the server's request carries no
-  scan, to match the CLI. A third case starts from a hand-edited profile file (unsorted `open`, a stale
-  `catalogue`, a `secrets` entry, a `target.chartVersion` other than `model.version`): the CLI bundle's profile
-  equals what `PUT /api/profile` writes for that profile, byte for byte.
+  scan, to match the CLI. A third case starts from a hand-edited profile file that passes `Validate` (unsorted
+  `open`, a stale `catalogue`, a `secrets` entry, an older `model.revision`): the CLI bundle's profile equals what
+  `PUT /api/profile` writes for that profile, byte for byte.
 - **No secrets:** the bundle files contain no value the bundle `Guard` flags.
 
 ### Step 6: UI — Review *Generate* writes the bundle
