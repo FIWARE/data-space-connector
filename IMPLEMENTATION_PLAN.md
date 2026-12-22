@@ -58,7 +58,8 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
      `<!-- dsc-config:next-steps <profile base name> -->` (a named constant), which says the file is generated and
      names the profile it belongs to.
 
-   One core helper computes these names, so the GUI and the CLI cannot differ. `sealed-secrets.yaml` (US-8.6) joins
+   One core helper, `export.BundleNames`, computes these names. The CLI calls it, and the server returns its result
+   to the UI (`bundleNames` in `POST /api/render`), so the rule exists only in Go and the front ends cannot differ. `sealed-secrets.yaml` (US-8.6) joins
    the bundle later through the same file list.
 2. **The profile always sits beside its values.** In bundle mode the profile is always written, with `source`
    naming the values file beside it: base name, root, the sha256 of the written bytes, `written`, `generated`.
@@ -75,7 +76,8 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
    - **The session's own profile at its own path:** replaced without a prompt, as Save does.
    - **The bundle's own `NEXT_STEPS.md`:** replaced without a prompt. A `NEXT_STEPS.md` counts as the bundle's own
      when its first line is the marker naming this bundle's profile file and that profile is the session's own
-     profile or does not exist yet. So generating again into the same directory (the normal iterate-and-regenerate
+     profile or does not exist yet. That second condition needs a session profile path: in an unsaved session no
+     `NEXT_STEPS.md` is ever the bundle's own (see below). So generating again into the same directory (the normal iterate-and-regenerate
      loop) never prompts. The file is generated; hand edits to it are replaced, and the README says so.
    - **Another existing values file:** refused with 409 `output-exists` plus *Open*, as today. `overwrite` does not
      lift this.
@@ -85,7 +87,8 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
 
    **An unsaved session** (no profile path; GUI only, the CLI always has `-p`). `POST /api/load` receives uploaded
    bytes, so the server never learns where the loaded file lives, and `export.IsSource` needs a profile path. In this
-   case nothing in `D` counts as the session's own:
+   case nothing in `D` counts as the session's own, and the `NEXT_STEPS.md` ownership test is always false (a stale
+   marker naming `connector.dscprofile.yaml` beside no profile is still foreign):
    - an existing values file in `D` is refused with 409 `errUnsavedExisting`, as `checkOutput` does today, and
      `overwrite` does not lift it. The message says to save the profile beside the loaded file first (then that file
      is the loaded source and is replaced after the confirm) or to choose another directory;
@@ -97,13 +100,17 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
    - Each file goes through `atomicfile.Write`, in the order `NEXT_STEPS.md`, values, profile. The profile comes
      last because it records the values file's sha.
    - On a failure, files this call created are removed and files it replaced get their previous bytes back
-     (read during the check).
+     (read during the check). The writer is injectable inside `export`, so tests fail it at any file.
    - The report lists each file with its path, its kind (`values`/`profile`/`nextSteps`) and whether it was
      `created` or `replaced`.
 5. **Save's bytes.** The profile written is the profile as rendered (ADR 0051 §6, with seeded answers), shaped by
-   one core `profile.Normalize`. `prepareProfile`, `repointLocked`, the bundle write and the CLI all use it, so the
-   profile file equals what `PUT /api/profile` writes for the same state, byte for byte. It already carries
-   `model {chart, version, revision}` and `target.chartVersion`; tests assert that.
+   one core `profile.Prepare(bundles, p)`. It is all of Save's shaping, moved out of the server's `prepareProfile`:
+   `format`, `model` re-derived from `target.chartVersion` (`saveModel`), `catalogue` (`saveCatalogue`: nil without a
+   role or when it equals the model), `secrets` reset to `{}`, `open` sorted and nil `answers` filled. `source` stays
+   the caller's. `prepareProfile`, `BundleProfile` (so `repointLocked` and the bundle write) and the CLI's `prepare`
+   all call it, so the profile file equals what `PUT /api/profile` writes for the same state, byte for byte, also
+   for a hand-edited or older profile. It carries `model {chart, version, revision}` and `target.chartVersion`;
+   tests assert that.
 6. **`NEXT_STEPS.md`, first cut.** One core function renders it, and US-7.3 extends it. It is deterministic Markdown
    (no timestamp):
    - a header naming the tool version, bundle version and profile;
@@ -112,7 +119,11 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
    - the missing cluster prerequisites, with their install commands (`prerequisites.Missing` with the session
      scan; without a scan, each `cluster` dependency is listed as *verify it is installed*);
    - the install command `helm upgrade --install <release> <chartRef> --version <chartVersion> -n <namespace>
-     [--create-namespace] -f <values file>`. Unanswered parts stay visible placeholders such as `<namespace>`.
+     --create-namespace -f <values file>`. `--create-namespace` is always emitted, because it is harmless on an
+     existing namespace and keeps the file independent of the scan. `<values file>` is the base name, preceded by
+     the fixed sentence (a named constant) *Run this from the directory that holds this file.* An absolute path
+     would tie the file to one machine and directory. Unanswered parts stay visible placeholders such as
+     `<namespace>`.
 
    It never contains a secret value. The chart reference is bundle data (`chartRef:`), not Go code.
 7. **Values-only mode stays.** `dsc-config generate -o <file>|-` and `POST /api/generate {output}` still write only
@@ -141,6 +152,7 @@ Details:
 - The core stays free of `net/http`, so `internal/layering_test.go` stays green.
 
 Table-driven tests:
+- the install command: always `--create-namespace`, `-f` with the values base name, the run-from sentence;
 - a profile with no Secrets, one with user-created and chart-created Secrets, an external dependency's Secret, a
   `cluster` dependency missing with and without a scan, a full and an empty target (placeholders), and a bundle
   without `chartRef` (`<chart>` placeholder);
@@ -149,30 +161,36 @@ Table-driven tests:
 - no value that the bundle `Guard` flags, and no answer of a secret-typed question, appears in the output;
 - a golden file for the provider example under `testdata/`.
 
-### Step 3: Core bundle writer and `profile.Normalize`
+### Step 3: Core bundle writer and `profile.Prepare`
 Files:
-- `config-tool/internal/profile/` (new `Normalize`, moved from `server.normalize`, with tests);
+- `config-tool/internal/profile/` (new `Prepare`, moved from the server's Save shaping, with tests);
 - `config-tool/internal/export/bundle.go` and `bundle_test.go`;
-- call sites: `internal/server/profile.go` (drop the local `normalize`) and `internal/server/generate.go`.
+- call sites: `internal/server/profile.go` (drop `normalize`, `saveModel`, `saveCatalogue`, `modelRef`,
+  `findBundle`), `internal/server/generate.go` and `internal/cli/cli.go` (`prepare`).
 
 Details:
-- `profile.Normalize(p *Profile)` does what `server.normalize` does today: sorts `open` and fills nil `answers` and
-  `secrets`. Every server call site switches to it.
+- `profile.Prepare(bundles []model.Bundle, p Profile) Profile` implements ADR 0052 §5: everything
+  `prepareProfile` does today except `source` and `Validate`. `prepareProfile` calls it, then sets `source` from the
+  slot and validates as now. The CLI's `prepare` calls it in place of `ShippedRevisions`, whose only caller that is
+  (it is deleted if none remains), so the CLI hashes and writes the profile Save would write.
 - `export.BundleNames(sessionProfile string, p profile.Profile) (values, prof string)` implements ADR 0052 §1. Save's
-  default profile name moves into it (or into a core helper it calls), so the UI default and the server agree.
+  default profile name (`<releaseName or connector>.dscprofile.yaml`) moves into it, so it lives only in Go: the CLI
+  calls it, and the server hands its result to the UI (Steps 5 and 6).
 - `type BundleFile struct{ Kind, Path string; Data []byte; Replace bool }` and
   `func WriteBundle(files []BundleFile, overwrite bool) ([]Written, error)` implement ADR 0052 §3–§4.
   - `Replace` marks a file the session owns (the loaded source, the own profile, the own `NEXT_STEPS.md`).
   - `export.OwnNextSteps(path, profileName string, profileOwn bool) (bool, error)` implements the ADR 0052 §3
     ownership test (marker on the first line, naming `profileName`, and `profileOwn`); both front ends use it to set
-    `Replace`. `profileOwn` is true when the profile target is the session's own profile or does not exist.
+    `Replace`. `profileOwn` is true when there is a session profile path and the profile target is that profile or
+    does not exist; with no session profile path it is false.
   - Any other existing file is refused with `*BundleExistsError{Paths}`, which unwraps to `fs.ErrExist`, unless
     `overwrite` is set. A values file is never covered by `overwrite`; the caller decides that before calling.
   - `Written{Kind, Path, Action}` uses `ActionCreated`/`ActionReplaced`.
   - A failure rolls back: created files are removed, and replaced files are restored atomically from the bytes read
-    during the check.
+    during the check. The per-file write goes through an unexported package variable (default `atomicfile.Write`),
+    so tests in `export` and, through a small export-test helper, the server can make it fail on the N-th file.
 - `func BundleProfile(saved profile.Profile, out Output, valuesFile string) profile.Profile` returns the profile as
-  rendered, with `source` set from `out.Source` and `File` = the values base name, then normalised. It is the one
+  rendered, with `source` set from `out.Source` and `File` = the values base name, shaped by `profile.Prepare`. It is the one
   place both front ends build the written profile. `repointLocked` and the CLI's `recordWrite` switch to it, so the
   values-only repoint and the bundle produce identical profile bytes.
 
@@ -181,14 +199,19 @@ Table-driven tests:
 - an existing foreign profile or `NEXT_STEPS.md` refused without `overwrite` (the error lists every path) and
   written with it;
 - `OwnNextSteps`: marker naming the profile (own), no marker, a marker naming another profile, a marker on a later
-  line, and a marker beside a foreign profile (all foreign);
+  line, a marker beside a foreign profile, and a marker naming a missing profile with no session profile path
+  (`profileOwn` false; all foreign);
 - a symlink target refused;
 - a missing directory;
-- a failure injected on the last file (a read-only directory, or a test hook) leaves the directory byte-equal to
-  before: created files gone, replaced files restored;
+- rollback, through the injected writer (not a read-only directory, which fails on the first write and does not
+  stop root): a failure on file 1, 2 and 3, each with a mix of created and replaced files, leaves the directory
+  byte-equal to before (created files gone, replaced files restored, modes kept);
 - file modes: new files get `roundtrip.ValuesFileMode` and the profile mode `profile.WriteFile` uses; replaced files
   keep their mode;
-- `BundleProfile` output, marshalled, equals `profile.Marshal` of the same profile run through `Normalize`, and
+- `profile.Prepare` (table): unsorted `open`, nil `answers`, stale `secrets` entries, a stale `catalogue`, a
+  catalogue equal to the model (nil), no role (nil), a `target.chartVersion` that differs from `model.version`
+  (model follows the target), an unshipped version (revision 0), and idempotence (`Prepare` twice = once);
+- `BundleProfile` output, marshalled, equals `profile.Marshal` of the same profile run through `Prepare`, and
   keeps `model {chart, version, revision}` and `target.chartVersion`.
 
 ### Step 4: CLI `dsc-config generate -p <profile> --output-dir <dir>`
@@ -228,6 +251,8 @@ Table-driven tests:
 - `-o file` still writes values only;
 - the written profile has `model {chart, version, revision}` and `target.chartVersion`, and its `profile.Hash`
   equals the header's;
+- a hand-edited profile (unsorted `open`, a stale `catalogue`, a `secrets` entry, a `target.chartVersion` other
+  than `model.version`) writes a bundle profile shaped as Save shapes it (the server comparison is in Step 5);
 - reopening the written profile with `prepare` restores the layer from the values beside it, so a second
   `generate -p <new profile> -o -` prints the same values bytes, unknown keys from `k3s/provider.yaml` included.
 
@@ -239,6 +264,8 @@ Files:
 
 Request and response:
 - `generateRequest` gains `dir` (absolute) and `overwrite`. Exactly one of `output` and `dir` is required, else 422.
+- `renderResponse` gains `bundleNames: {values, profile, nextSteps}` from `export.BundleNames(req.ProfilePath,
+  req.Profile)`, so the UI shows and uses the server's names and has no naming rule of its own.
 - `generateResponse` gains `files: [{kind, path, action}]` and `profilePath`, which is the profile now in session
   and differs from the request's path on a save-as. The bundle always returns `profileUpdated: true` with the
   profile and `sourceSha256`, plus a `note` on a save-as saying the old profile and its values are unchanged.
@@ -248,7 +275,7 @@ Flow of bundle mode in `handleGenerate`:
 2. Check the paths. An existing values file that is not the loaded source gets 409 `output-exists`; with no
    profile path (unsaved session) any existing values file gets 409 `errUnsavedExisting` (ADR 0052 §3). A source
    that changed on disk gets 409, as today. The foreign-layer check stays. Set `Replace` on the own profile and,
-   through `export.OwnNextSteps`, on the own `NEXT_STEPS.md`.
+   through `export.OwnNextSteps`, on the own `NEXT_STEPS.md` (`profileOwn` false without a profile path).
 3. Run the gate (422 on blocking).
 4. Run `st.generate(bundleProfilePath)`.
 5. Render `NEXT_STEPS.md` from the coalesced values and the request's scan.
@@ -276,25 +303,36 @@ Tests (table-driven where shapes repeat):
     `NEXT_STEPS.md` as `replaced` (the own `NEXT_STEPS.md` needs no confirm);
   - an unsaved session (no profile path) with an existing values file in `dir` gets 409 `errUnsavedExisting`, also
     with `overwrite: true`, and nothing is written; into an empty `dir` it writes the bundle and `profilePath` is
-    the new profile.
+    the new profile;
+  - an unsaved session with only a `NEXT_STEPS.md` whose marker names the default profile (which does not exist)
+    gets `bundle-exists` for it, and a retry with `overwrite: true` writes.
+- **Bundle names:** `POST /api/render`'s `bundleNames` for a saved profile, an unsaved one with and without a
+  `target.releaseName`, and a loaded source; they equal the names `POST /api/generate {dir}` writes.
 - **Save-as:** with `dir` other than the profile's directory, the old profile file is byte-unchanged,
   `profilePath` is the new one and the recent list holds it.
-- **Rollback:** a failure injected on the profile write leaves `dir` as it was and keeps the loaded slot.
+- **Rollback:** a failure injected (through the export writer hook) on the profile write leaves `dir` as it was
+  and keeps the loaded slot.
 - **Agreement** (extend `internal/cli/generate_agreement_test.go`): the server bundle and `dsc-config generate -p
   <saved profile> --output-dir <other dir>` write byte-identical `values.yaml`, `.dscprofile.yaml` and
   `NEXT_STEPS.md`. This runs on a fresh profile and on one with a loaded source; the server's request carries no
-  scan, to match the CLI.
+  scan, to match the CLI. A third case starts from a hand-edited profile file (unsorted `open`, a stale
+  `catalogue`, a `secrets` entry, a `target.chartVersion` other than `model.version`): the CLI bundle's profile
+  equals what `PUT /api/profile` writes for that profile, byte for byte.
 - **No secrets:** the bundle files contain no value the bundle `Guard` flags.
 
 ### Step 6: UI — Review *Generate* writes the bundle
 Files: `config-tool/ui/src/stages/ReviewGenerate.tsx` and its test, `ui/src/api/generate.ts` and its test (types for
-`dir`, `overwrite`, `files`, `profilePath`, reason `bundle-exists`), `ui/src/stages/validationText.ts` (UI copy), and
+`dir`, `overwrite`, `files`, `profilePath`, reason `bundle-exists`), `ui/src/api/render.ts` (`bundleNames`),
+`ui/src/api/profile.ts` and `ui/src/chrome/SaveDialog.tsx` (default name), `ui/src/stages/validationText.ts` (UI copy), and
 the save context (`ui/src/chrome/saveContext.ts`) so that a save-as adopts the new profile path. Wording follows
 `doc/config-tool/MOCKUPS.md#s7--review-and-generate` (*Export bundle writes values.yaml + .dscprofile.yaml +
 NEXT_STEPS.md into one folder*).
 - The button label becomes *Generate* with the hint from the mockup, and the path field becomes a directory field.
   It defaults to the directory of the profile, else the recent default directory. (The UI never knows the loaded
-  file's directory: the browser uploads bytes only.) Below it, the three file names the bundle will use are shown.
+  file's directory: the browser uploads bytes only.) Below it, the three file names the bundle will use are shown,
+  taken from the latest render's `bundleNames`; the UI computes no names. The Save dialog's default file name uses
+  the same `bundleNames.profile`, so the TS `DEFAULT_PROFILE_NAME` rule in `ui/src/api/profile.ts` goes away and
+  `defaultProfilePath` takes the name as given.
 - When the session has a profile and the chosen directory is not its directory, a note (UI copy) says the profile
   is written beside the values in the new directory and becomes the one in use, and that the old profile and its
   values file stay as they are. This is the README invariant *keep the profile next to its values file*.
@@ -311,7 +349,8 @@ NEXT_STEPS.md into one folder*).
   today.
 - Each new component or helper carries a one-line JSDoc.
 
-Tests (vitest): defaults for the directory and the names (with and without a profile path); the different-directory
+Tests (vitest): the directory default (with and without a profile path); the names shown and the Save dialog
+default are the render's `bundleNames`, verbatim; the different-directory
 note, and no note for an unsaved session; the unsaved profile is written without a Save prompt; the unsaved
 `errUnsavedExisting` 409 shows its message without *Replace*; success lists three files and adopts `profilePath`;
 a regenerate that reports `NEXT_STEPS.md` as replaced shows no confirm; the `bundle-exists` confirm and retry;
@@ -328,5 +367,5 @@ a regenerate that reports `NEXT_STEPS.md` as replaced shows no confirm; the `bun
   - *Profiles*: one line saying that *Generate* writes the profile beside its values, with bytes equal to Save's.
 - `doc/config-tool/USER_JOURNEY.md` Stage 7: link ADR 0052 for items 1–3.
 - `AGENTS.md`: mark US-7.1 *shipped* and add the US-7.2 line (ADR 0052, `export.WriteBundle`/`BundleNames`/
-  `BundleProfile`, `profile.Normalize`, `internal/nextsteps`, bundle `chartRef`, save-as, `bundle-exists`).
+  `BundleProfile`, `profile.Prepare`, `internal/nextsteps`, bundle `chartRef`, save-as, `bundle-exists`).
 - Run `make test`, `make lint` and `go test ./...` from `config-tool/`, and `.github/scripts/check-links.sh`.
