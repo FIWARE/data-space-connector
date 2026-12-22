@@ -212,6 +212,10 @@ as `loaded` overrides, and an edited owned key comes back as a US-9.4 conflict. 
 with hand overrides adds the note "N hand-made overrides live only in this session until the values file is written",
 and loading another file or opening another profile drops them after a confirmation.
 
+*Update (#149):* US-7.1 shipped: Review's *Generate* and `dsc-config generate -o` write `Compose`'s output
+([ADR 0051](0051-config-tool-values-export.md)), so hand overrides now persist through that file. The note above stays
+for a profile saved before the file is generated.
+
 ## Consequences
 
 - US-7.1 writes `Compose`'s output and puts the *bundle* version in the header's `chartVersion`, the meaning ADR 0024
