@@ -317,6 +317,28 @@ func TestGenerateRefusals(t *testing.T) {
 	}
 }
 
+// TestGenerateForeignSource pins ADR 0051 § 1: a loaded file of another chart is not the layer the render composed
+// over, so a generate onto it is refused and leaves it byte-unchanged.
+func TestGenerateForeignSource(t *testing.T) {
+	ps := newProfileSession(t)
+	dir := t.TempDir()
+	anchor := string(readBytes(t, trustAnchorFile))
+	report := ps.load(valuesName, anchor)
+	output := filepath.Join(dir, valuesName)
+	writeBytes(t, output, anchor)
+
+	body := ps.generate(tracingProfile(t), report.SHA256, filepath.Join(dir, profileName), output, http.StatusConflict, nil)
+	if !strings.Contains(body, errSourceForeign.Error()) {
+		t.Errorf("refusal = %s, want it to say %q", body, errSourceForeign.Error())
+	}
+	if string(readBytes(t, output)) != anchor {
+		t.Error("a refused generate changed the loaded file of another chart")
+	}
+	if _, err := os.Stat(filepath.Join(dir, profileName)); err == nil {
+		t.Error("a refused generate wrote the profile")
+	}
+}
+
 // TestGenerateOtherOutput pins ADR 0051 § 6 through the server: a write to a file that is not the profile's source
 // leaves the profile file and the loaded slot alone, and a profile without a source is repointed only in its directory.
 func TestGenerateOtherOutput(t *testing.T) {

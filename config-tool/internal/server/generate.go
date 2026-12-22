@@ -36,7 +36,9 @@ var (
 	errOutputExists      = errors.New("output exists and is not the loaded values file; choose another path or load it first")
 	errUnsavedExisting   = errors.New("output exists; save the profile before writing onto an existing file")
 	errSourceChanged     = errors.New("the loaded values file changed on disk since it was loaded; load it again")
-	errBlocking          = errors.New("the configuration has errors; nothing was written")
+	errSourceForeign     = errors.New("the loaded values file belongs to another chart than the profile; load it again for " +
+		"its own chart or choose another path")
+	errBlocking = errors.New("the configuration has errors; nothing was written")
 )
 
 // generateRequest is the body of POST /api/generate: the render request plus the absolute path to write.
@@ -97,6 +99,11 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 	exists, ok := checkOutput(w, output, profilePath, st.saved, req.SourceSHA256)
 	if !ok {
+		return
+	}
+	if exists && st.foreignLayer {
+		// The render composed over an empty layer, so writing would replace every key of the loaded file (ADR 0051 § 1).
+		writeError(w, http.StatusConflict, fmt.Sprintf("%s: %v", output, errSourceForeign), "")
 		return
 	}
 	res := gate.Validate(r.Context(), gate.Input{

@@ -290,6 +290,8 @@ type settledRender struct {
 	opts  render.Options
 	tree  render.Tree
 	layer overrides.Layer
+	// foreignLayer is set when the loaded file is of another chart, so layer is empty rather than that file.
+	foreignLayer bool
 	// chart is b's embedded chart copy, which L1 validates against.
 	chart fs.FS
 }
@@ -316,7 +318,8 @@ func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRend
 		return settledRender{}, false
 	}
 	layer, err := s.layerLocked(sha, *b)
-	if err != nil {
+	foreign := err != nil
+	if foreign {
 		// slotLocked accepted the sha, so the file is of another chart, which the render ignored too.
 		layer = overrides.Empty(b.Guard())
 	}
@@ -325,7 +328,8 @@ func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRend
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return settledRender{}, false
 	}
-	return settledRender{b: b, cat: cat, p: p, saved: pr.p, opts: opts, tree: tree, layer: layer, chart: chart}, true
+	return settledRender{b: b, cat: cat, p: p, saved: pr.p, opts: opts, tree: tree, layer: layer,
+		foreignLayer: foreign, chart: chart}, true
 }
 
 // generate is the file st writes for the profile saved at profilePath ("" while unsaved), as the CLI generates it.
