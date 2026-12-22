@@ -10,3 +10,6 @@ maven-status
 # local consent-demo artifacts (holder identity incl. private key, local CA)
 /cert/
 /local-ca.crt
+
+# IDE build output
+it/bin/
