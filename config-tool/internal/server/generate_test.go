@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
@@ -336,6 +337,42 @@ func TestGenerateForeignSource(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, profileName)); err == nil {
 		t.Error("a refused generate wrote the profile")
+	}
+}
+
+// TestGenerateSourceChangedDuringGate pins that an editor's save while the gate runs is refused, not replaced: the
+// source is hashed again right before the write. The swap runs where the gate asks for the L3 chart directory.
+func TestGenerateSourceChangedDuringGate(t *testing.T) {
+	const editorSave = "# saved in an editor\n"
+	dir := t.TempDir()
+	path, values := filepath.Join(dir, profileName), filepath.Join(dir, valuesName)
+	var armed atomic.Bool
+	srv := newServer(t, builtUI)
+	srv.chartDir = func(string) string {
+		if armed.CompareAndSwap(true, false) {
+			if data, err := os.ReadFile(values); err == nil {
+				_ = os.WriteFile(values, append(data, editorSave...), roundtrip.ValuesFileMode)
+			}
+		}
+		return ""
+	}
+	serve(t, srv)
+	ps := &profileSession{t: t, srv: srv, cookie: login(t, srv)}
+	p := tracingProfile(t)
+	ps.mustSave(saveRequest{Path: path, Profile: p})
+	first := ps.mustGenerate(p, "", path, values)
+	savedProfile := string(readBytes(t, path))
+
+	armed.Store(true)
+	body := ps.generate(*first.Profile, first.SourceSHA256, path, values, http.StatusConflict, nil)
+	if !strings.Contains(body, errSourceChanged.Error()) {
+		t.Errorf("refusal = %s, want it to say %q", body, errSourceChanged.Error())
+	}
+	if !strings.HasSuffix(string(readBytes(t, values)), editorSave) {
+		t.Error("the generate replaced the editor's save")
+	}
+	if string(readBytes(t, path)) != savedProfile {
+		t.Error("a refused generate changed the profile")
 	}
 }
 

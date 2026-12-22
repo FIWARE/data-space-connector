@@ -122,6 +122,10 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return
 	}
+	// L3 may run for seconds: re-check right before the write, so an editor's save meanwhile is refused, not replaced.
+	if exists && !sourceUnchanged(w, output, req.SourceSHA256) {
+		return
+	}
 	if !writeValues(w, output, out.Bytes, exists) {
 		return
 	}
@@ -163,8 +167,8 @@ func generatePaths(req generateRequest) (output, profilePath string, err error) 
 	return output, profilePath, nil
 }
 
-// checkOutput refuses with 409 an existing output that is not saved's loaded source, and a source whose bytes on disk
-// are no longer sha; false after writing the refusal. It reports whether output exists.
+// checkOutput refuses with 409 an existing output that is not saved's loaded source, and one sourceUnchanged refuses;
+// false after writing the refusal. It reports whether output exists.
 func checkOutput(w http.ResponseWriter, output, profilePath string, saved profile.Profile, sha string) (bool, bool) {
 	exists, err := export.Existing(output)
 	if err != nil {
@@ -182,16 +186,21 @@ func checkOutput(w http.ResponseWriter, output, profilePath string, saved profil
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s: %v", output, errOutputExists), "")
 		return false, false
 	}
+	return true, sourceUnchanged(w, output, sha)
+}
+
+// sourceUnchanged refuses with 409 an output whose bytes on disk are no longer sha; false after writing the refusal.
+func sourceUnchanged(w http.ResponseWriter, output, sha string) bool {
 	data, err := os.ReadFile(output)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
-		return false, false
+		return false
 	}
 	if digest(data) != sha {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s: %v", output, errSourceChanged), "")
-		return false, false
+		return false
 	}
-	return true, true
+	return true
 }
 
 // writeValues writes data to output atomically, replacing it only when it existed; false after writing the refusal.
