@@ -240,6 +240,24 @@ func TestValidate(t *testing.T) {
 		{name: "source written repeated key", mutate: func(p *Profile) {
 			p.Source.Written = []WrittenElement{{WrittenServices, "a", sourceHash}, {WrittenServices, "a", strings.Repeat("0", 64)}}
 		}, want: []string{FieldSourceWritten + "[1]"}},
+		{name: "source generated runs", mutate: func(p *Profile) {
+			p.Source.Generated = []GeneratedRun{{"keycloak", sourceHash}, {`a."b.c"`, sourceHash}}
+		}},
+		{name: "source generated malformed path", mutate: func(p *Profile) {
+			p.Source.Generated = []GeneratedRun{{"a..b", sourceHash}}
+		}, want: []string{FieldSourceGenerated + "[0]"}},
+		{name: "source generated empty path", mutate: func(p *Profile) {
+			p.Source.Generated = []GeneratedRun{{"", sourceHash}}
+		}, want: []string{FieldSourceGenerated + "[0]"}},
+		{name: "source generated sequence path", mutate: func(p *Profile) {
+			p.Source.Generated = []GeneratedRun{{"a[0].b", sourceHash}}
+		}, want: []string{FieldSourceGenerated + "[0]"}},
+		{name: "source generated short hash", mutate: func(p *Profile) {
+			p.Source.Generated = []GeneratedRun{{"a", sourceHash[:12]}}
+		}, want: []string{FieldSourceGenerated + "[0]"}},
+		{name: "source generated repeated path", mutate: func(p *Profile) {
+			p.Source.Generated = []GeneratedRun{{"a", sourceHash}, {"a", strings.Repeat("0", 64)}}
+		}, want: []string{FieldSourceGenerated + "[1]"}},
 		{
 			name:   "answer that looks like a secret",
 			mutate: func(p *Profile) { p.Answers = map[string]any{"keycloak.adminPassword": "s3cr3t"} },

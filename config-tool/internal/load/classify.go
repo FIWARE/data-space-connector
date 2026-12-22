@@ -158,12 +158,16 @@ func (c *classifier) answerList() []Answer {
 	return list
 }
 
-// markerList reports the owned markers; call it after ownedPass.
+// markerList reports the owned markers; call it after ownedPass. A const-only foundation has no
+// answer to derive, so it is never underived.
 func (c *classifier) markerList() []Marker {
 	list := []Marker{}
 	for _, m := range c.markers {
 		underived := []string{}
 		for _, id := range m.AnswerIDs {
+			if c.constOnly(id) {
+				continue
+			}
 			if a, ok := c.answers[id]; (!ok || a.From != FromOwned) && !slices.Contains(underived, id) {
 				underived = append(underived, id)
 			}
@@ -172,6 +176,14 @@ func (c *classifier) markerList() []Marker {
 			AnswerIDs: slices.Clone(m.AnswerIDs), Underived: underived})
 	}
 	return list
+}
+
+// constOnly reports whether id is a foundation whose targets all write a constant.
+func (c *classifier) constOnly(id string) bool {
+	f, ok := c.foundation(id)
+	return ok && len(f.Targets) > 0 && !slices.ContainsFunc(f.Targets, func(t model.CompiledTarget) bool {
+		return t.Fn != model.FnConst
+	})
 }
 
 // readValue derives rule's answer from n, or returns the note on why n does not answer it.
