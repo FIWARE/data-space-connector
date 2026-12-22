@@ -114,11 +114,13 @@ func (l Layer) retire(d *roundtrip.Document, units []RenderedUnit, tree render.T
 
 // retireInPlace decides each in-place leaf of d the render no longer writes. No marker can sit in a list element, so
 // each such leaf is a run of its own whose record is the leaf's path (render.InPlaceRun); otherwise the rule is the
-// marker runs' one.
+// marker runs' one. A leaf at or below one a marker run in out already retired or kept is that run's to decide.
 func (l Layer) retireInPlace(d *roundtrip.Document, units []RenderedUnit, pinned []roundtrip.Path, recorded []render.RecordedRun,
 	out *retirement) {
+	judged := slices.Concat(out.retired, out.kept)
 	for _, p := range l.eachPaths(d, l.root) {
-		if !l.retirable(p, units, pinned) {
+		if !l.retirable(p, units, pinned) ||
+			slices.ContainsFunc(judged, func(q roundtrip.Path) bool { return hasPrefix(p, q) }) {
 			continue
 		}
 		run := KeptRun{Marker: render.InPlaceRun(p), Leaves: []roundtrip.Path{p}}
