@@ -103,7 +103,8 @@ type Source struct {
 }
 
 // GeneratedRun is one marker run generate wrote: its marker key path and the SHA-256 of the canonical JSON of the
-// run's scope as written, the hash a WrittenElement uses.
+// run's scope as written, the hash a WrittenElement uses. An in-place leaf in a list element has no marker, so its
+// record is the leaf's own path and key (ADR 0051 § 2).
 type GeneratedRun struct {
 	Path   string `json:"path" yaml:"path"`
 	SHA256 string `json:"sha256" yaml:"sha256"`
@@ -307,8 +308,8 @@ func (s *Source) validate() []FieldError {
 	for i, g := range s.Generated {
 		field := fmt.Sprintf("%s[%d]", FieldSourceGenerated, i)
 		switch {
-		case !isMarkerPath(g.Path):
-			errs = append(errs, FieldError{field, "path must name a mapping key"})
+		case !isRunPath(g.Path):
+			errs = append(errs, FieldError{field, "path must end in a mapping key"})
 		case !sha256Hex.MatchString(g.SHA256):
 			errs = append(errs, FieldError{field, "sha256 must be 64 lowercase hex digits"})
 		case slices.ContainsFunc(s.Generated[:i], func(o GeneratedRun) bool { return o.Path == g.Path }):
@@ -318,13 +319,15 @@ func (s *Source) validate() []FieldError {
 	return errs
 }
 
-// isMarkerPath reports whether s is a canonical path of mapping keys only, the kind a marker sits on.
-func isMarkerPath(s string) bool {
+// isRunPath reports whether s is a canonical path ending in a mapping key: a marker key, or an in-place leaf in a
+// list element (ADR 0051 § 2).
+func isRunPath(s string) bool {
 	p, err := roundtrip.ParsePath(s)
 	if err != nil || len(p) == 0 || p.String() != s {
 		return false
 	}
-	return !slices.ContainsFunc(p, func(seg roundtrip.Segment) bool { _, ok := seg.Key(); return !ok })
+	_, ok := p[len(p)-1].Key()
+	return ok
 }
 
 // isBaseName reports whether f names a file in the current directory on every OS; ':' is refused

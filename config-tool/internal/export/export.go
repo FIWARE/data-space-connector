@@ -55,9 +55,11 @@ type Group struct {
 type Output struct {
 	Bytes []byte
 	// Source records the write (ADR 0051 § 6): File is left to the caller, which knows the output path.
-	Source  profile.Source
-	Retired []roundtrip.Path
-	Groups  []Group
+	Source profile.Source
+	// Retired are the owned leaves the write deleted; Kept those it kept and each front end reports as retire-kept
+	// (ADR 0051 § 2). File paths, as overrides.Composed has them.
+	Retired, Kept []roundtrip.Path
+	Groups        []Group
 }
 
 // Generate composes the file, lays the markers and terminators, and stamps the header. Equal input gives equal bytes,
@@ -107,12 +109,17 @@ type writer struct {
 	doc  *roundtrip.Document
 	root roundtrip.Path
 	runs []*run
+	// ids are the marker ids of each markable unit, by path string.
+	ids map[string][]string
+	// carried are the old records of kept in-place leaves, which have no marker run to carry them (ADR 0051 § 2).
+	carried []profile.GeneratedRun
 }
 
 // plan groups the rendered units of c into runs: each kept run first, over its scope keys that still hold a kept leaf or
 // a unit, then the remaining units by parent, adjacent siblings with equal ids together (ADR 0051 § 3).
 func (w *writer) plan(c overrides.Composed) {
 	ids := map[string][]string{}
+	w.ids = ids
 	var units []roundtrip.Path
 	for _, u := range c.Rendered {
 		if !w.markable(u.Path) {
@@ -126,6 +133,12 @@ func (w *writer) plan(c overrides.Composed) {
 	consumed := map[string]bool{}
 	for i := range c.KeptRuns {
 		kr := &c.KeptRuns[i]
+		if render.InPlacePath(kr.Marker.Path) {
+			if kr.Record != nil {
+				w.carried = append(w.carried, *kr.Record)
+			}
+			continue
+		}
 		r := w.keptRun(kr, units, ids)
 		if r == nil {
 			continue
@@ -316,8 +329,7 @@ func (w *writer) fix(marks []roundtrip.OwnedMarker) (bool, error) {
 			changed = true
 		}
 		if n < len(r.members) {
-			rest := &run{members: slices.Clone(r.members[n:]), ids: r.ids}
-			r.members = r.members[:n]
+			rest := w.split(r, n)
 			w.runs = slices.Insert(w.runs, i+1, rest)
 			if err := w.mark(rest); err != nil {
 				return false, err
@@ -326,6 +338,35 @@ func (w *writer) fix(marks []roundtrip.OwnedMarker) (bool, error) {
 		}
 	}
 	return changed, nil
+}
+
+// split cuts r after its first n members and returns the rest as a run of its own. The rest lists the ids of its units,
+// plus r's old ids when it holds a kept leaf; such a rest is kept without a record, since no record covers its scope.
+func (w *writer) split(r *run, n int) *run {
+	rest := &run{members: slices.Clone(r.members[n:])}
+	var keptLeaves []roundtrip.Path
+	if r.kept != nil {
+		for _, l := range r.kept.Leaves {
+			if slices.ContainsFunc(rest.members, func(m roundtrip.Path) bool { return below(l, m) }) {
+				keptLeaves = append(keptLeaves, l)
+			}
+		}
+	}
+	if len(keptLeaves) > 0 {
+		rest.ids = slices.Clone(r.ids)
+		rest.kept = &overrides.KeptRun{Marker: r.kept.Marker, Reason: r.kept.Reason, Leaves: keptLeaves}
+	}
+	for _, m := range rest.members {
+		for u, us := range w.ids {
+			if p, err := roundtrip.ParsePath(u); err == nil && below(p, m) {
+				rest.ids = append(rest.ids, us...)
+			}
+		}
+	}
+	slices.Sort(rest.ids)
+	rest.ids = slices.Compact(rest.ids)
+	r.members = r.members[:n]
+	return rest
 }
 
 // output builds the Output of the written bytes out, parsed as od.
@@ -348,6 +389,13 @@ func (w *writer) output(out []byte, od *roundtrip.Document, c overrides.Composed
 		}
 		groups = append(groups, g)
 	}
+	for _, u := range c.Rendered {
+		if render.InPlacePath(u.Path) {
+			src.Generated = append(src.Generated, profile.GeneratedRun{Path: u.Path.String(),
+				SHA256: render.RunHash(od, render.InPlaceRun(u.Path))})
+		}
+	}
+	src.Generated = append(src.Generated, w.carried...)
 	slices.SortStableFunc(groups, func(a, b Group) int { return od.KeyLine(a.Path) - od.KeyLine(b.Path) })
 	slices.SortStableFunc(src.Generated, func(a, b profile.GeneratedRun) int { return strings.Compare(a.Path, b.Path) })
 	written, err := render.Written(w.in.Bundle, w.in.Profile, w.in.Catalogue, &load.Result{Doc: od, Root: w.root})
@@ -355,7 +403,7 @@ func (w *writer) output(out []byte, od *roundtrip.Document, c overrides.Composed
 		return Output{}, err
 	}
 	src.Written = written
-	return Output{Bytes: out, Source: src, Retired: c.Retired, Groups: groups}, nil
+	return Output{Bytes: out, Source: src, Retired: c.Retired, Kept: c.Kept, Groups: groups}, nil
 }
 
 // clearToolLines drops every label, marker and terminator line from d, which must be unedited and parsed from src,

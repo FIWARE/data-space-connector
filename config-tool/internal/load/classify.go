@@ -51,9 +51,12 @@ type classifier struct {
 	keyedLists []roundtrip.Path
 	// features are the bundle's feature ids.
 	features []string
+	// bases are the elements of keyedLists, by path string, that equal their list's chart base element.
+	bases map[string]bool
 }
 
-func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtrip.Path, elements []elementRule) *classifier {
+func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtrip.Path, elements []elementRule,
+	bases map[string]bool) *classifier {
 	rules := b.Rules()
 	c := &classifier{
 		markers:       markers,
@@ -66,6 +69,7 @@ func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtr
 		elements:      elements,
 		elementOwned:  map[string]bool{},
 		elementPinned: map[string]bool{},
+		bases:         bases,
 	}
 	for _, r := range rules {
 		c.rules[r.Path.String()] = r
@@ -81,6 +85,20 @@ func newClassifier(markers []roundtrip.OwnedMarker, b model.Bundle, root roundtr
 		}
 	}
 	return c
+}
+
+// markedBase reports whether p is a marker's leaf in a base element of a keyed list: the writer lays the chart's base
+// elements from the lists table, so they are the tool's, though no answer derives from them.
+func (c *classifier) markedBase(p roundtrip.Path) bool {
+	if !c.owned(p) {
+		return false
+	}
+	for k := len(p) - 1; k > 0; k-- {
+		if _, ok := p[k].Index(); ok && c.bases[p[:k+1].String()] {
+			return true
+		}
+	}
+	return false
 }
 
 // inKeyedList reports whether p lies in an element of a list element targets write: the element rules alone classify
@@ -110,6 +128,9 @@ func (c *classifier) ownedPass(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 		c.deriveElement(p, r, sub, n)
 		return roundtrip.ClassOwned
 	}
+	if c.markedBase(p) {
+		return roundtrip.ClassOwned
+	}
 	if !c.owned(p) || c.inKeyedList(p) {
 		return roundtrip.ClassUnknown
 	}
@@ -120,7 +141,7 @@ func (c *classifier) ownedPass(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 // classify is the final classifier; owned leaves already derived their answers in ownedPass.
 func (c *classifier) classify(p roundtrip.Path, n *yaml.Node) roundtrip.Class {
 	switch {
-	case c.elementOwned[p.String()]:
+	case c.elementOwned[p.String()], c.markedBase(p):
 		return roundtrip.ClassOwned
 	case c.inElement(p), c.inKeyedList(p):
 		// It disagrees with its target or no target writes its element, so it is the user's.

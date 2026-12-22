@@ -76,6 +76,30 @@ func elementRules(doc *roundtrip.Document, b model.Bundle, root roundtrip.Path) 
 	return rules
 }
 
+// baseElements are the elements, by file path string, of the lists element targets write that equal the chart's base
+// element of their key (the lists table).
+func baseElements(doc *roundtrip.Document, b model.Bundle, root roundtrip.Path) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range b.CompiledFoundations() {
+		for _, t := range f.Targets {
+			if t.Element == nil {
+				continue
+			}
+			list := slices.Concat(root, t.Path)
+			n, err := doc.Lookup(list)
+			if err != nil || n.Kind != yaml.SequenceNode {
+				continue
+			}
+			for j, e := range n.Content {
+				if isBase(b, t.Path, e) {
+					out[slices.Concat(list, roundtrip.Path{roundtrip.Index(j)}).String()] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
 // isBase reports whether the loaded element n of the list at p equals the chart's base element of its key.
 func isBase(b model.Bundle, p roundtrip.Path, n *yaml.Node) bool {
 	l, ok := b.List(p)

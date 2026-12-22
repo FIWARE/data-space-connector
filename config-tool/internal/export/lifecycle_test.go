@@ -199,3 +199,71 @@ func insertBelow(t *testing.T, src []byte, anchor, line string) []byte {
 	t.Fatalf("no line %q", anchor)
 	return nil
 }
+
+const (
+	proxyAnswer   = "proxy.https"
+	proxyKey      = "https_proxy"
+	proxyOptsLine = "proxy_opts:"
+	proxyLeaf     = "https_proxy: http://squid-proxy.infra.svc.cluster.local:8888"
+	proxyEdited   = "https_proxy: http://other-proxy.example:3128"
+)
+
+// TestGenerateInPlaceEach pins that an each leaf written into a loaded list element is a run of its own: clearing its
+// answer retires it, and an edited one is kept with its old record and reported (ADR 0051 § 2).
+func TestGenerateInPlaceEach(t *testing.T) {
+	e := providerEnv(t)
+	src := withoutLines(readFile(t, providerValues), proxyOptsLine, proxyLeaf)
+	first, p := e.generate(t, readProfile(t, providerProfile), src)
+	var leaves []roundtrip.Path
+	for _, r := range first.Source.Generated {
+		if path := mustPath(t, r.Path); render.InPlacePath(path) && path[len(path)-1] == roundtrip.Key(proxyKey) {
+			leaves = append(leaves, path)
+		}
+	}
+	if len(leaves) == 0 || bytes.Count(first.Bytes, []byte(proxyLeaf)) != len(leaves) {
+		t.Fatalf("in-place records %v do not match the written %q leaves:\n%s", leaves, proxyLeaf, first.Bytes)
+	}
+	p = without(p, proxyAnswer)
+
+	t.Run("cleared", func(t *testing.T) {
+		second, _ := e.generate(t, p, first.Bytes)
+		for _, l := range leaves {
+			assertRetired(t, second, l.String(), true)
+		}
+		if bytes.Contains(second.Bytes, []byte(proxyLeaf)) {
+			t.Errorf("cleared %s still written:\n%s", proxyAnswer, second.Bytes)
+		}
+	})
+	t.Run("edited", func(t *testing.T) {
+		edited := bytes.Replace(first.Bytes, []byte(proxyLeaf), []byte(proxyEdited), 1)
+		doc := e.load(t, edited, nil).Doc
+		changed := slices.IndexFunc(leaves, func(l roundtrip.Path) bool {
+			n, err := doc.Lookup(l)
+			return err == nil && strings.HasSuffix(proxyEdited, " "+n.Value)
+		})
+		if changed < 0 {
+			t.Fatal("edited leaf not found")
+		}
+		second, _ := e.generate(t, p, edited)
+		for i, l := range leaves {
+			assertRetired(t, second, l.String(), i != changed)
+		}
+		kept := leaves[changed]
+		if !slices.ContainsFunc(second.Kept, func(k roundtrip.Path) bool { return slices.Equal(k, kept) }) {
+			t.Errorf("edited %s not reported kept (kept %v)", kept, second.Kept)
+		}
+		if !bytes.Contains(second.Bytes, []byte(proxyEdited)) {
+			t.Errorf("edited %s lost:\n%s", kept, second.Bytes)
+		}
+		if got, want := record(t, second.Source, kept.String()), record(t, first.Source, kept.String()); got != want {
+			t.Errorf("kept record = %+v, want the old %+v", got, want)
+		}
+	})
+}
+
+// withoutLines is src without each line whose trimmed text is one of drop.
+func withoutLines(src []byte, drop ...string) []byte {
+	lines := strings.SplitAfter(string(src), "\n")
+	lines = slices.DeleteFunc(lines, func(l string) bool { return slices.Contains(drop, strings.TrimSpace(l)) })
+	return []byte(strings.Join(lines, ""))
+}

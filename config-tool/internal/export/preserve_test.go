@@ -14,6 +14,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
 
@@ -124,8 +125,9 @@ func TestGenerateReload(t *testing.T) {
 				}
 			}
 			for _, l := range in.Tree.Leaves {
-				// A kept foreign element is the user's, so it reloads by the element rules, not the marker.
-				if l.Provenance.Pinned || l.Provenance.InPlace || l.Provenance.Origin != "" ||
+				// A kept foreign element is the user's, so it reloads by the element rules, not the marker; a base element
+				// is the tool's, so it reloads owned.
+				if l.Provenance.Pinned || l.Provenance.Origin == render.OriginLoaded ||
 					slices.ContainsFunc(l.Provenance.Answers, func(id string) bool { return pinnedAnswers[id] }) {
 					continue
 				}
