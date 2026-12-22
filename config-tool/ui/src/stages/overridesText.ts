@@ -11,6 +11,8 @@ export const OVERRIDES_HINT = 'Keys kept exactly as written, over whatever the a
 export const NO_OVERRIDES = 'None: every key comes from your answers or the chart defaults.'
 /** Origin of a key set in the Advanced section or the Expert editor. */
 export const HAND_ORIGIN = 'hand-edited here'
+/** Origin of a generated key no answer writes any more, kept because its block cannot be retired safely. */
+export const KEPT_ORIGIN = 'generated earlier, no longer written by any answer'
 /** Badge of an override on a key the tool writes. */
 export const CONFLICT_BADGE = 'conflict'
 /** Why a conflict is only flagged for now. */
@@ -27,7 +29,14 @@ export const OPEN_EXPERT = 'open in Expert ↗'
 
 /** Where an override comes from; `source` is the loaded file's name. */
 export function originText(override: Pick<Override, 'origin'>, source?: string): string {
-  return override.origin === 'hand' ? HAND_ORIGIN : `loaded from ${source ?? 'the opened file'}`
+  switch (override.origin) {
+    case 'hand':
+      return HAND_ORIGIN
+    case 'kept':
+      return KEPT_ORIGIN
+    default:
+      return `loaded from ${source ?? 'the opened file'}`
+  }
 }
 
 /** The line column of a row; line 0 means the key has no line of its own. */

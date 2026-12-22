@@ -14,11 +14,12 @@ import { FOUNDATIONS, mockApi, REPORT, renderWithFindings } from '../test/api'
 import { FINDINGS_HEADING } from './findingsText'
 import { SCHEMA_FIELD_PREFIX } from './expertMarks'
 import { OPEN_INPUT_LABEL } from './Start'
-import { CONFLICT_BADGE, DROP_CONFIRM, DROP_TITLE, HAND_ORIGIN, REMOVE_CONFIRM, REMOVE_LABEL, REMOVE_TITLE } from './overridesText'
+import { CONFLICT_BADGE, DROP_CONFIRM, DROP_TITLE, HAND_ORIGIN, KEPT_ORIGIN, REMOVE_CONFIRM, REMOVE_LABEL, REMOVE_TITLE } from './overridesText'
 
 const HAND: Override = { path: 'identityhub.logLevel', origin: 'hand', line: 4, value: 'debug', conflict: false }
 const LOADED: Override = { path: 'keycloak.realm.name', origin: 'loaded', line: 12, value: 'test', conflict: true }
-const BOTH: OverrideList = { overrides: [HAND, LOADED], count: 2 }
+const KEPT: Override = { path: 'tracing.sampler', origin: 'kept', line: 40, value: 'always_on', conflict: false }
+const BOTH: OverrideList = { overrides: [HAND, LOADED, KEPT], count: 3 }
 const ONLY_LOADED: OverrideList = { overrides: [LOADED], count: 1 }
 const SCHEMA_PATH = 'identityhub.port'
 const SCHEMA_ERROR: Finding = {
@@ -60,13 +61,14 @@ const panel = async () =>
   within((await screen.findByRole('heading', { level: 3, name: /^Overrides \(/ })).closest('.panel') as HTMLElement)
 
 describe('Review overrides', () => {
-  it('lists both origins with their lines', async () => {
+  it('lists every origin with its line', async () => {
     overridesApi(BOTH)
     renderReview()
     const rows = (await panel()).getAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual([
       `${HAND.path}${HAND_ORIGIN}line ${HAND.line}${REMOVE_LABEL}`,
       `${LOADED.path}loaded from ${REPORT.source}line ${LOADED.line}${CONFLICT_BADGE}${REMOVE_LABEL}`,
+      `${KEPT.path}${KEPT_ORIGIN}line ${KEPT.line}${REMOVE_LABEL}`,
     ])
   })
 
