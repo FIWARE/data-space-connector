@@ -37,7 +37,7 @@ const (
 	consequenceChartVersion   = "The render used another chart version than the bundle's, so its result may not hold at install."
 	consequenceLayerFailed    = "A validation layer did not run to its end, so the problems it finds stay hidden."
 	consequenceRetireKept     = "The key keeps overriding the chart default, though no answer writes it any more."
-	consequenceOverwrite      = "The edit made to this key in the file is lost; the written file holds the profile's value."
+	consequenceOverwrite      = "The value this key had in the file is lost; the written file holds the profile's value."
 )
 
 // explanation is the consequence and doc of a finding no bundle rule raises.

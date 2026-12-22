@@ -27,9 +27,11 @@ const (
 	// retireKeptMessage says what to change about a kept leaf: its path, why it stays (keptBecause) and the remedy.
 	retireKeptMessage = "%s is no longer written by any answer but stays, because %s; remove it under Review's " +
 		"overrides if the chart default should apply"
-	// overwriteEditedMessage says what to change about an overwritten unit: its path and the remedy.
-	overwriteEditedMessage = "%s was changed in the file since the last generate and is overwritten with the " +
-		"profile's value; set its answer to the edited value to keep it"
+	// overwriteEditedMessage says what to change about an overwritten unit. Worded per run, because § 9 also lists
+	// units that were not edited themselves.
+	overwriteEditedMessage = "%s sits in a generated block that was changed in the file since the last generate, " +
+		"so its value in the file is overwritten with the profile's value; set its answer to the file's value to " +
+		"keep that instead"
 )
 
 // keptBecause words each KeepReason for retireKeptMessage.
