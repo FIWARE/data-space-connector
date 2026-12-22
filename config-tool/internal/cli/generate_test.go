@@ -45,15 +45,15 @@ func generatedFile() string {
 	return string(h.Render()) + generatedValues
 }
 
-// withSource returns content with a source pointing at file in dir, hashed as it is now.
-func withSource(t *testing.T, content, dir, file string) string {
+// withSource returns content with a source pointing at file in dir under root, hashed as it is now.
+func withSource(t *testing.T, content, dir, file, root string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(data)
-	return content + "source: {file: " + file + ", root: \"\", sha256: " + hex.EncodeToString(sum[:]) + "}\n"
+	return content + "source: {file: " + file + ", root: \"" + root + "\", sha256: " + hex.EncodeToString(sum[:]) + "}\n"
 }
 
 // TestGenerateWritesValuesFile pins the CLI side of ADR 0051: generate writes a new or an existing file through one
@@ -62,12 +62,14 @@ func withSource(t *testing.T, content, dir, file string) string {
 func TestGenerateWritesValuesFile(t *testing.T) {
 	tests := []struct {
 		name string
-		// files are written to the profile's directory first; source names the one the profile points at, "" none.
-		files   map[string]string
-		source  string
-		extra   string
-		output  string
-		wantErr error
+		// files are written to the profile's directory first; source names the one the profile points at, "" none,
+		// and sourceRoot its root.
+		files      map[string]string
+		source     string
+		sourceRoot string
+		extra      string
+		output     string
+		wantErr    error
 		// wantKept and wantAbsent are fragments the written file has and lacks; wantStderr are fragments of stderr
 		// after the first run.
 		wantKept   []string
@@ -107,6 +109,17 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 			wantKept: []string{roundtrip.MarkerPrefix + "dataspace.tirAddress", "tirAddress: " + tirAddress},
 			wantStderr: []string{"other.yaml is not the profile's source hand.yaml", "no longer written by any answer but stays",
 				"not updated: its source stays hand.yaml"}},
+		{name: "an existing other file keeps its own wrapped root, not the flat source's",
+			files:  map[string]string{"hand.yaml": handValues, "other.yaml": wrappedValues},
+			source: "hand.yaml", output: "other.yaml",
+			wantKept:   []string{"\n          verifier:\n            tirAddress: " + tirAddress},
+			wantAbsent: []string{"\ndecentralizedIam:", "\nscorpio:"},
+			wantStderr: []string{"other.yaml is not the profile's source hand.yaml", "not updated: its source stays hand.yaml"}},
+		{name: "an existing other file keeps its own flat root, not the wrapped source's",
+			files:  map[string]string{"hand.yaml": wrappedValues, "other.yaml": handValues},
+			source: "hand.yaml", sourceRoot: wrapperKey, output: "other.yaml",
+			wantKept: []string{"\nscorpio:\n  myKnob: kept"}, wantAbsent: []string{"\n" + wrapperKey + ":"},
+			wantStderr: []string{"other.yaml is not the profile's source hand.yaml", "not updated: its source stays hand.yaml"}},
 		{name: "a profile without a source keeps none for another directory", output: filepath.Join("sub", "values.yaml"),
 			wantStderr: []string{"not updated: it keeps no source"}},
 		{name: "a repoint keeps a suggestion the render settles away", files: map[string]string{"hand.yaml": ownershipValues},
@@ -125,7 +138,7 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 			}
 			content := validProfile + tc.extra
 			if tc.source != "" {
-				content = withSource(t, content, dir, tc.source)
+				content = withSource(t, content, dir, tc.source, tc.sourceRoot)
 			}
 			path := filepath.Join(dir, "provider.dscprofile.yaml")
 			if err := os.WriteFile(path, []byte(content), roundtrip.ValuesFileMode); err != nil {

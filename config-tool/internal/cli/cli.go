@@ -462,13 +462,12 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 	repoint := target.path != "" && repoints(path, p, target.path)
 	layerRes, recorded := res, res != nil
 	if layerPath != "" && !(recorded && isSource(path, p, layerPath)) {
-		// Without a source there is no root to keep, so it is detected, as an open of the file in the GUI does.
+		// source.root describes the source only, so any other file's root is detected, as an open of it in the GUI does.
 		var root *string
-		if p.Source != nil {
+		if isSource(path, p, layerPath) {
 			root = &p.Source.Root
-			if !isSource(path, p, layerPath) {
-				fmt.Fprintf(stderr, warningPrefix+notSource+"\n", layerPath, p.Source.File)
-			}
+		} else if p.Source != nil {
+			fmt.Fprintf(stderr, warningPrefix+notSource+"\n", layerPath, p.Source.File)
 		}
 		if layerRes, err = readSource(layerPath, root, b); err != nil {
 			return prepared{}, fmt.Errorf("%s: %w", layerPath, err)
