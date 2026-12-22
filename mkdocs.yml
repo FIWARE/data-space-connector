@@ -160,5 +160,5 @@ nav:
           - "ADR-0016: Publisher in the Authority Release": adr/0016-publisher-in-the-authority-release.md
           - "ADR-0017: Best-effort Stateless Event Delivery": adr/0017-best-effort-stateless-event-delivery.md
           - "ADR-0018: No Event Payload Signature": adr/0018-no-event-payload-signature.md
-          - "ADR-0019: TMForum Access Policies as a Scenario Profile": adr/0019-tmforum-access-policies-in-a-scenario-profile.md
+          - "ADR-0020: TMForum Access Policies as a Scenario Profile": adr/0020-tmforum-access-policies-in-a-scenario-profile.md
       - Ongoing Work: ONGOING_WORK.md

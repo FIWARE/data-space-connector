@@ -1430,6 +1430,13 @@ tm-forum-api:
   # -- All TM Forum APIs in a single deployment, using the all-in-one image. This is recommended for testing and development, but not for production use. When set to false, every API will be deployed separately, allowing for more flexibility and scalability.
   allInOne:
     enabled: false
+    image:
+      # -- pinned to the last 2.x release, so a bump of the `tm-forum-api` dependency cannot move
+      # a deployment to tmforum-api 3.x unnoticed. 3.x picks its storage backend from the micronaut
+      # environments, which the subchart renders itself, and aborts startup when none is named next
+      # to the broker settings this chart sets. The access-policy filter needs 3.x and is opted into
+      # through values, see doc/ACCESS_POLICIES.md.
+      tag: "2.2.1"
 
   # -- distributed-tracing configuration for the tm-forum-api subchart.
   # tm-forum-api is a Java application that supports the standard
@@ -1453,11 +1460,29 @@ tm-forum-api:
 
   ## configuration to be used by every api-deployment if nothing specific is provided.
   defaultConfig:
+    image:
+      # -- pinned to the last 2.x release, for the reason given at `allInOne.image.tag`. A
+      # per-api deployment takes its tag from here and would otherwise fall back to the
+      # subchart's appVersion.
+      tag: "2.2.1"
     # --  ngsi-ld broker connection information
     ngsiLd:
       # -- address of the broker
       url: http://data-service-scorpio:9090
     contextUrl: https://raw.githubusercontent.com/SEAMWARE/fdsc-edc/refs/heads/main/schemas/odrl-context.jsonld
+    ## access-policy filter of tmforum-api 3.1+: the api decides every read of a governed TMForum
+    ## entity (ProductOffering, ProductSpecification, ServiceSpecification, Catalog, Category)
+    ## against the ODRL policy that entity carries. In this connector the ODRL-PAP is the decision
+    ## point and the VCVerifier the issuer of the tokens it validates; doc/ACCESS_POLICIES.md walks
+    ## the whole wiring and k3s/access-policy-provider.yaml is a working set of values. Needs an
+    ## image of 3.1.0 or newer - note the 2.x pin at `allInOne.image.tag` - and an odrl-pap of
+    ## appVersion 2.0.0 or newer, which understands the forwarded policies in its JSON mode.
+    accessPolicy:
+      # -- should the access-policy filter decide reads of the TMForum entities? While off, none
+      # of its beans exist and the apis behave as before. Switching it on also needs the pdp and
+      # jwt settings of the subchart's `defaultConfig.accessPolicy`; an enabled filter without
+      # them fails the api's startup rather than decide on half a configuration.
+      enabled: false
     additionalEnvVars:
       - name: API_EXTENSION_ENABLED
         value: "true"

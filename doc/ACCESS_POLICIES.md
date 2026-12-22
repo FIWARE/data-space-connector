@@ -12,8 +12,8 @@ restricted offering is invisible to a caller the policy does not admit, a list o
 returns a full page with honest counts, and an order for an offering the caller may not use is
 refused before anything is written.
 
-The feature itself lives in [FIWARE/tmforum-api](https://github.com/FIWARE/tmforum-api/tree/access-policy),
-branch `access-policy`; its design, decisions and use cases are in that repository under
+The feature itself lives in [FIWARE/tmforum-api](https://github.com/FIWARE/tmforum-api) and is
+released with 3.1.0; its design, decisions and use cases are in that repository under
 `doc/access-policies`. This page is about the connector: how the scenario is wired, what it looks
 like when it runs, and what a deployment has to provide.
 
@@ -25,7 +25,7 @@ like when it runs, and what a deployment has to provide.
     * [Starting the scenario](#starting-the-scenario)
     * [Prerequisites for the flows](#prerequisites-for-the-flows)
     * [Flow 1 - an entity without a policy stays public](#flow-1---an-entity-without-a-policy-stays-public)
-    * [Flow 2 - an offering only one partner may see](#flow-2---an-offering-only-one-partner-may-see)
+    * [Flow 2 - an offering restricted to a region](#flow-2---an-offering-restricted-to-a-region)
     * [Flow 3 - the list stays consistent](#flow-3---the-list-stays-consistent)
     * [Flow 4 - visible, but not orderable](#flow-4---visible-but-not-orderable)
     * [Flow 5 - a private catalog hides what it lists](#flow-5---a-private-catalog-hides-what-it-lists)
@@ -68,12 +68,16 @@ Three components of the release that are already there, connected:
                                                         odrl-pap  ──►  OPA
 ```
 
-* **tm-forum-api** runs the all-in-one image of the `access-policy` build. The filter is a decorator
+* **tm-forum-api** runs the all-in-one image of the 3.1.1 release. The filter is a decorator
   around the storage port, so it covers every path into the API, with or without a gateway in front.
-* **odrl-pap** is the decision point, asked at `POST /validate` in its JSON evaluation mode. Policies
-  are *not* registered there: each one travels with the entity and is compiled per request. Verdicts
-  are cached in the API for 60s per policy body, action and caller, so a catalog of many offerings
-  sharing a handful of policies costs a handful of calls.
+* **odrl-pap** is the decision point, asked at `POST /validate` in its JSON evaluation mode, which
+  understands the TMForum requests from appVersion `2.0.0` on - earlier ones map `odrl:read`,
+  `odrl:use` and `odrl:assignee` for gateway requests only, so every forwarded policy denies. The
+  umbrella's `decentralized-iam` 3.0.3 brings `2.0.1`, so no image override is needed. Policies
+  are *not* registered there: each one travels with the entity and is compiled per request. It
+  answers `200 {"allow": true|false, "explanation": [ … ]}` - the explanation only on a denial - and
+  `allow` is the field the API reads. Verdicts are cached in the API for 60s per policy body, action
+  and caller, so a catalog of many offerings sharing a handful of policies costs a handful of calls.
 * **VCVerifier** issues the bearer tokens and publishes the key set the filter validates them with.
   The caller's identity is the issuer of the credential inside the token - the DID of the
   participant whose Keycloak issued it.
@@ -88,15 +92,6 @@ Everything below runs against the local `access-policy` scenario, on the provide
 is reached directly at `tm-forum-api.127.0.0.1.nip.io`, without the API gateway - which is the point
 of the feature: the decision is the API's, not a gateway's, and dropping the gateway gains the
 caller nothing.
-
-!!! warning "Needs a tmforum-api build that reads the PAP's answer"
-
-    The pinned pre-release `3.1.0-PRE-217` expects the decision point to answer `{"permitted": …}`,
-    while the ODRL-PAP answers `{"allow": …}`. Until the api accepts the PAP's field, every decision
-    is a PDP failure: a `GET` of a policied entity answers `404` with the audit reason
-    `PDP_UNAVAILABLE … PDP answer unparsable`, and a list answers `503`. See
-    [Prerequisites and known gaps](#prerequisites-and-known-gaps); raise
-    `tm-forum-api.allInOne.image.tag` to the build that carries the fix.
 
 ### Starting the scenario
 
@@ -126,27 +121,42 @@ sudo chmod -R o+rw cert/private-key.pem
 ```
 
 Get a credential for each participant's employee and exchange it for an access token at the
-provider's verifier. **The caller's identity is the issuer of the credential inside the token**, so
-the consumer's employee is `did:web:fancy-marketplace.biz` and the provider's own is
-`did:web:mp-operations.org` - those are the two parties the policies below name.
-
-Each credential is exchanged at the verifier scope that accepts its type: the consumer's
-`user-credential` is a `UserCredential` and goes to the `default` scope, the provider's is a
-`LegalPersonCredential` and goes to `legal`.
+provider's verifier. Each credential is exchanged at the verifier scope that accepts its type:
+a `UserCredential` goes to the `default` scope of `mp-data-service`, a `LegalPersonCredential`
+to its `legal` scope.
 
 ```shell
-# the partner: Fancy Marketplace's employee -> did:web:fancy-marketplace.biz
+# Fancy Marketplace's employee, presenting a UserCredential
 export PARTNER_CREDENTIAL=$(./doc/scripts/get_credential.sh https://keycloak-consumer.127.0.0.1.nip.io user-credential employee)
 export PARTNER_TOKEN=$(./doc/scripts/get_access_token_oid4vp.sh https://mp-data-service.127.0.0.1.nip.io $PARTNER_CREDENTIAL default); echo ${PARTNER_TOKEN}
 
-# the provider's own employee -> did:web:mp-operations.org, "everybody else" in the flows below
+# the same employee of the same company, presenting its LegalPersonCredential instead
+export DACH_CREDENTIAL=$(./doc/scripts/get_credential.sh https://keycloak-consumer.127.0.0.1.nip.io legal-person-credential employee)
+export DACH_TOKEN=$(./doc/scripts/get_access_token_oid4vp.sh https://mp-data-service.127.0.0.1.nip.io $DACH_CREDENTIAL legal); echo ${DACH_TOKEN}
+
+# the provider's own employee -> did:web:mp-operations.org, "somebody else" in the flows below
 export PROVIDER_CREDENTIAL=$(./doc/scripts/get_credential.sh https://keycloak-provider.127.0.0.1.nip.io user-credential employee)
 export PROVIDER_TOKEN=$(./doc/scripts/get_access_token_oid4vp.sh https://mp-data-service.127.0.0.1.nip.io $PROVIDER_CREDENTIAL legal); echo ${PROVIDER_TOKEN}
 ```
 
-Both tokens are issued by the provider's VCVerifier, which is the issuer the filter is configured
-with. Which verifier service they were requested for does not matter here: `aud` is not checked,
-see [Configuration](#configuration).
+**The caller's identity is the issuer of the credential inside the token**, and the claims a policy
+can read are the ones that credential carries. The three tokens differ in both, and the first two
+deliberately share an identity - same company, different credential:
+
+| Token | Credential, issued by | Identity the filter resolves | Claims a policy can constrain |
+|---|---|---|---|
+| `PARTNER_TOKEN` | `UserCredential`, Fancy Marketplace | `did:web:fancy-marketplace.biz` | `email`, `firstName`, `lastName`, `roles` (granted for `did:web:mp-operations.org`) |
+| `DACH_TOKEN` | `LegalPersonCredential`, Fancy Marketplace | `did:web:fancy-marketplace.biz` | the same, **plus** `street`, `streetNumber`, `zipcode`, `city` = `Berlin`, `region` = `Berlin`, `country` = `DE` |
+| `PROVIDER_TOKEN` | `LegalPersonCredential`, M&P Operations | `did:web:mp-operations.org` | `email`, `firstName`, `lastName`, `roles` (granted for `did:web:fancy-marketplace.biz`) - **no address claims** |
+
+The address claims come from the `legal-person-credential` scope of the consumer's Keycloak
+(`k3s/consumer.yaml`), which maps them with `oid4vc-static-claim-mapper`. Add a claim there and a
+policy can constrain it; the provider's own realm maps none of them, which is why `PROVIDER_TOKEN`
+fails every region rule below.
+
+All three tokens are issued by the provider's VCVerifier, which is the issuer the filter is
+configured with. Which verifier service they were requested for does not matter here: `aud` is not
+checked, see [Configuration](#configuration).
 
 Two more shell variables keep the flows short:
 
@@ -186,55 +196,86 @@ kubectl logs -n provider deployment/provider-tm-forum-api-all-in-one | grep acce
 access permit to read product-offering urn:ngsi-ld:product-offering:19eb… for anonymous: DEFAULT_DECISION
 ```
 
-### Flow 2 - an offering only one partner may see
+### Flow 2 - an offering restricted to a region
 
-The provider publishes an offering that only `did:web:fancy-marketplace.biz` may see and order. One
-policy, two permissions: visibility and ordering are separate decisions, and a permission for one
-does not grant the other.
+Naming one partner by its DID is how a bilateral agreement looks, not how a data space usually
+works. The practical rule is a rule about a *property* of the caller, asserted by a credential some
+issuer vouched for. Here: an offering only organisations established in Germany, Austria or
+Switzerland may see and order.
+
+`ovc:leftOperand` reads a claim of the presented credential at a JSON path, which is what makes this
+expressible - the PAP has no dedicated `country` operand. One policy, two permissions: visibility
+and ordering are separate decisions, and a permission for one does not grant the other.
 
 ```shell
-export PARTNER_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffering \
+export DACH_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffering \
   -H 'Content-Type: application/json' \
   -d "{
-    \"name\": \"M&P K8S Cluster (partner preview)\",
+    \"name\": \"M&P K8S Cluster (DACH)\",
     \"lifecycleStatus\": \"Active\",
     \"@schemaLocation\": \"${POLICY_SCHEMA}\",
     \"accessPolicy\": {
-      \"@context\": { \"odrl\": \"http://www.w3.org/ns/odrl/2/\" },
-      \"@id\": \"https://mp-operation.org/policy/offering/partner-preview\",
-      \"odrl:uid\": \"https://mp-operation.org/policy/offering/partner-preview\",
+      \"@context\": {
+        \"odrl\": \"http://www.w3.org/ns/odrl/2/\",
+        \"ovc\": \"https://w3id.org/gaia-x/ovc/1/\"
+      },
+      \"@id\": \"https://mp-operation.org/policy/offering/dach-only\",
+      \"odrl:uid\": \"https://mp-operation.org/policy/offering/dach-only\",
       \"@type\": \"odrl:Policy\",
       \"odrl:permission\": [
         {
           \"odrl:assigner\": { \"@id\": \"did:web:mp-operations.org\" },
-          \"odrl:assignee\": { \"@id\": \"did:web:fancy-marketplace.biz\" },
-          \"odrl:action\": { \"@id\": \"odrl:read\" }
+          \"odrl:assignee\": { \"@id\": \"vc:any\" },
+          \"odrl:action\": { \"@id\": \"odrl:read\" },
+          \"odrl:constraint\": {
+            \"@type\": \"odrl:Constraint\",
+            \"ovc:leftOperand\": \"\$.credentialSubject.country\",
+            \"odrl:operator\": { \"@id\": \"odrl:isAnyOf\" },
+            \"odrl:rightOperand\": [ \"DE\", \"AT\", \"CH\" ]
+          }
         },
         {
           \"odrl:assigner\": { \"@id\": \"did:web:mp-operations.org\" },
-          \"odrl:assignee\": { \"@id\": \"did:web:fancy-marketplace.biz\" },
-          \"odrl:action\": { \"@id\": \"odrl:use\" }
+          \"odrl:assignee\": { \"@id\": \"vc:any\" },
+          \"odrl:action\": { \"@id\": \"odrl:use\" },
+          \"odrl:constraint\": {
+            \"@type\": \"odrl:Constraint\",
+            \"ovc:leftOperand\": \"\$.credentialSubject.country\",
+            \"odrl:operator\": { \"@id\": \"odrl:isAnyOf\" },
+            \"odrl:rightOperand\": [ \"DE\", \"AT\", \"CH\" ]
+          }
         }
       ]
     }
-  }" | jq -r '.id'); echo ${PARTNER_OFFERING}
+  }" | jq -r '.id'); echo ${DACH_OFFERING}
 ```
 
-Read it as the partner, as somebody else, and without a token:
+Read it with each of the three tokens, and without one:
 
 ```shell
-for who in "PARTNER:${PARTNER_TOKEN}" "PROVIDER:${PROVIDER_TOKEN}" "ANONYMOUS:"; do
+for who in "DACH:${DACH_TOKEN}" "PARTNER:${PARTNER_TOKEN}" "PROVIDER:${PROVIDER_TOKEN}" "ANONYMOUS:"; do
   printf '%-10s ' "${who%%:*}"
   curl -k -x localhost:8888 -s -o /dev/null -w '%{http_code}\n' \
-    -H "Authorization: Bearer ${who#*:}" ${TMF}/productOffering/${PARTNER_OFFERING}
+    -H "Authorization: Bearer ${who#*:}" ${TMF}/productOffering/${DACH_OFFERING}
 done
 ```
 
 ```
-PARTNER    200
+DACH       200
+PARTNER    404
 PROVIDER   404
 ANONYMOUS  404
 ```
+
+`DACH` and `PARTNER` are the **same organisation** - same identity, same DID. What differs is the
+credential presented: the `LegalPersonCredential` asserts `country: DE`, the `UserCredential`
+asserts no country at all, so the constraint has nothing to compare and the rule does not match.
+That is the lesson of a claim-based policy: it decides on what the caller *presents*, not on who the
+caller is. A deployment that means "established in the DACH region" therefore has to say which
+credential may assert it - see [Flow 4](#flow-4---visible-but-not-orderable).
+
+`PROVIDER` presents a `LegalPersonCredential` too, but one issued by a realm that maps no address
+claims, so it fails the same way.
 
 A denied read is a `404` with the ordinary not-found body, indistinguishable from an id that does
 not exist: a caller who may not see an offering does not learn that it is there. The same `404`
@@ -248,7 +289,7 @@ cannot see. Here the page is refilled from storage until it is full, and the cou
 the permitted subsequence:
 
 ```shell
-for who in "PARTNER:${PARTNER_TOKEN}" "ANONYMOUS:"; do
+for who in "DACH:${DACH_TOKEN}" "ANONYMOUS:"; do
   echo "== ${who%%:*}"
   curl -k -x localhost:8888 -s -D - -o /tmp/offerings.json \
     -H "Authorization: Bearer ${who#*:}" ${TMF}/productOffering | grep -i 'x-total-count'
@@ -257,9 +298,9 @@ done
 ```
 
 ```
-== PARTNER
+== DACH
 X-Total-Count: 2
-M&P K8S Cluster (partner preview)
+M&P K8S Cluster (DACH)
 Public offering
 == ANONYMOUS
 X-Total-Count: 1
@@ -271,8 +312,13 @@ is where the provider sees it ([Flow 6](#flow-6---what-the-audit-log-shows)).
 
 ### Flow 4 - visible, but not orderable
 
-An offering everyone may browse, but only a named partner may order. The `read` permission admits
-`vc:any` - the PAP's "any requesting party" - and the `use` permission names somebody else:
+An offering the whole data space may browse, but only an organisation that proves where it is
+established may order. The `read` permission admits `vc:any` - the PAP's "any requesting party" -
+and the `use` permission carries the region rule, tightened: the country has to come from a
+`LegalPersonCredential`, not from whatever credential the caller happens to hold.
+
+That is what `odrl:and` is for. `vc:type` reads the credential's type array, `ovc:leftOperand` its
+claim, and both have to hold:
 
 ```shell
 export BROWSE_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffering \
@@ -282,42 +328,70 @@ export BROWSE_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffe
     \"lifecycleStatus\": \"Active\",
     \"@schemaLocation\": \"${POLICY_SCHEMA}\",
     \"accessPolicy\": {
-      \"@context\": { \"odrl\": \"http://www.w3.org/ns/odrl/2/\" },
-      \"@id\": \"https://mp-operation.org/policy/offering/browse-only\",
-      \"odrl:uid\": \"https://mp-operation.org/policy/offering/browse-only\",
+      \"@context\": {
+        \"odrl\": \"http://www.w3.org/ns/odrl/2/\",
+        \"ovc\": \"https://w3id.org/gaia-x/ovc/1/\"
+      },
+      \"@id\": \"https://mp-operation.org/policy/offering/browse-dach\",
+      \"odrl:uid\": \"https://mp-operation.org/policy/offering/browse-dach\",
       \"@type\": \"odrl:Policy\",
       \"odrl:permission\": [
         { \"odrl:assigner\": { \"@id\": \"did:web:mp-operations.org\" },
           \"odrl:assignee\": { \"@id\": \"vc:any\" },
           \"odrl:action\": { \"@id\": \"odrl:read\" } },
         { \"odrl:assigner\": { \"@id\": \"did:web:mp-operations.org\" },
-          \"odrl:assignee\": { \"@id\": \"did:web:big-partner.org\" },
-          \"odrl:action\": { \"@id\": \"odrl:use\" } }
+          \"odrl:assignee\": { \"@id\": \"vc:any\" },
+          \"odrl:action\": { \"@id\": \"odrl:use\" },
+          \"odrl:constraint\": {
+            \"@type\": \"odrl:LogicalConstraint\",
+            \"odrl:and\": { \"@list\": [
+              { \"@type\": \"odrl:Constraint\",
+                \"odrl:leftOperand\": { \"@id\": \"vc:type\" },
+                \"odrl:operator\": { \"@id\": \"odrl:hasPart\" },
+                \"odrl:rightOperand\": \"LegalPersonCredential\" },
+              { \"@type\": \"odrl:Constraint\",
+                \"ovc:leftOperand\": \"\$.credentialSubject.country\",
+                \"odrl:operator\": { \"@id\": \"odrl:isAnyOf\" },
+                \"odrl:rightOperand\": [ \"DE\", \"AT\", \"CH\" ] }
+            ] }
+          } }
       ]
     }
   }" | jq -r '.id'); echo ${BROWSE_OFFERING}
 
-# the partner sees it ...
-curl -k -x localhost:8888 -s -o /dev/null -w 'read  %{http_code}\n' \
-  -H "Authorization: Bearer ${PARTNER_TOKEN}" ${TMF}/productOffering/${BROWSE_OFFERING}
+# both tokens see it ...
+for who in "DACH:${DACH_TOKEN}" "PARTNER:${PARTNER_TOKEN}"; do
+  printf '%-8s read  ' "${who%%:*}"
+  curl -k -x localhost:8888 -s -o /dev/null -w '%{http_code}\n' \
+    -H "Authorization: Bearer ${who#*:}" ${TMF}/productOffering/${BROWSE_OFFERING}
+done
 
-# ... and cannot order it
-curl -k -x localhost:8888 -s -w '\norder %{http_code}\n' \
-  -X POST https://tm-forum-api.127.0.0.1.nip.io/tmf-api/productOrderingManagement/v4/productOrder \
-  -H 'Content-Type: application/json' -H "Authorization: Bearer ${PARTNER_TOKEN}" \
-  -d "{\"productOrderItem\": [{\"id\": \"item-1\", \"action\": \"add\",
-        \"productOffering\": {\"id\": \"${BROWSE_OFFERING}\"}}]}"
+# ... and only the one presenting the LegalPersonCredential may order it
+for who in "DACH:${DACH_TOKEN}" "PARTNER:${PARTNER_TOKEN}"; do
+  printf '%-8s order ' "${who%%:*}"
+  curl -k -x localhost:8888 -s -o /dev/null -w '%{http_code}\n' \
+    -X POST https://tm-forum-api.127.0.0.1.nip.io/tmf-api/productOrderingManagement/v4/productOrder \
+    -H 'Content-Type: application/json' -H "Authorization: Bearer ${who#*:}" \
+    -d "{\"productOrderItem\": [{\"id\": \"item-1\", \"action\": \"add\",
+          \"productOffering\": {\"id\": \"${BROWSE_OFFERING}\"}}]}"
+done
 ```
 
 ```
-read  200
-{"code":"FORBIDDEN","reason":"Forbidden","message":"The requested operation is not permitted - urn:ngsi-ld:product-offering:4a00… may not be ordered: its access policy https://mp-operation.org/policy/offering/browse-only does not grant use to this caller. Present a credential that this policy accepts, or ask the offering's provider which one it requires.","status":"FORBIDDEN"}
-order 403
+DACH     read  200
+PARTNER  read  200
+DACH     order 201
+PARTNER  order 403
 ```
 
-Ordering the offering of [Flow 2](#flow-2---an-offering-only-one-partner-may-see), whose policy does
-grant `use` to the partner, answers `201` with the same request. Two rules of thumb follow from
-this:
+The refused order names the policy that refused it:
+
+```
+{"code":"FORBIDDEN","reason":"Forbidden","message":"The requested operation is not permitted - urn:ngsi-ld:product-offering:4a00… may not be ordered: its access policy https://mp-operation.org/policy/offering/browse-dach does not grant use to this caller. Present a credential that this policy accepts, or ask the offering's provider which one it requires.","status":"FORBIDDEN"}
+```
+
+Which is exactly the right message here: the caller *can* satisfy the policy, by coming back with
+the credential that asserts where it is established. Two rules of thumb follow from this flow:
 
 * **Restate the restriction on the `use` permission.** A policy with `read` rules only leaves the
   offering unorderable by anyone, and a `use` permission without the restriction makes the
@@ -331,6 +405,12 @@ this:
 A catalog's policy decides the catalog, the categories in it and every offering in those categories.
 The offerings need no policy of their own - which is how a provider restricts a whole preview
 catalog with one body.
+
+A third kind of rule, and the one that scales furthest in practice: not where the caller is, but
+what its organisation authorised it to do. `vc:role` reads the roles the presented credential
+asserts **for the organisation running this PAP** (`GENERAL_ORGANIZATION_DID`, here
+`did:web:mp-operations.org`), so a provider can open a catalog to everyone its partners named a
+representative, without listing a single DID:
 
 ```shell
 export CATEGORY=$(curl -k -x localhost:8888 -s -X POST ${TMF}/category \
@@ -346,13 +426,18 @@ curl -k -x localhost:8888 -s -o /dev/null -X POST ${TMF}/catalog \
     \"@schemaLocation\": \"${POLICY_SCHEMA}\",
     \"accessPolicy\": {
       \"@context\": { \"odrl\": \"http://www.w3.org/ns/odrl/2/\" },
-      \"@id\": \"https://mp-operation.org/policy/catalog/partner-preview\",
-      \"odrl:uid\": \"https://mp-operation.org/policy/catalog/partner-preview\",
+      \"@id\": \"https://mp-operation.org/policy/catalog/representatives\",
+      \"odrl:uid\": \"https://mp-operation.org/policy/catalog/representatives\",
       \"@type\": \"odrl:Policy\",
       \"odrl:permission\": [
         { \"odrl:assigner\": { \"@id\": \"did:web:mp-operations.org\" },
-          \"odrl:assignee\": { \"@id\": \"did:web:fancy-marketplace.biz\" },
-          \"odrl:action\": { \"@id\": \"odrl:read\" } }
+          \"odrl:assignee\": { \"@id\": \"vc:any\" },
+          \"odrl:action\": { \"@id\": \"odrl:read\" },
+          \"odrl:constraint\": {
+            \"@type\": \"odrl:Constraint\",
+            \"odrl:leftOperand\": { \"@id\": \"vc:role\" },
+            \"odrl:operator\": { \"@id\": \"odrl:hasPart\" },
+            \"odrl:rightOperand\": \"REPRESENTATIVE\" } }
       ]
     }
   }"
@@ -364,7 +449,7 @@ export CATALOG_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOff
   -d "{\"name\": \"Offering in the preview catalog\", \"lifecycleStatus\": \"Active\",
        \"category\": [ { \"id\": \"${CATEGORY}\" } ]}" | jq -r '.id')
 
-for who in "PARTNER:${PARTNER_TOKEN}" "PROVIDER:${PROVIDER_TOKEN}" "ANONYMOUS:"; do
+for who in "DACH:${DACH_TOKEN}" "PARTNER:${PARTNER_TOKEN}" "PROVIDER:${PROVIDER_TOKEN}" "ANONYMOUS:"; do
   printf '%-10s offering %s  category %s\n' "${who%%:*}" \
     "$(curl -k -x localhost:8888 -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${who#*:}" ${TMF}/productOffering/${CATALOG_OFFERING})" \
     "$(curl -k -x localhost:8888 -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${who#*:}" ${TMF}/category/${CATEGORY})"
@@ -372,10 +457,17 @@ done
 ```
 
 ```
+DACH       offering 200  category 200
 PARTNER    offering 200  category 200
 PROVIDER   offering 404  category 404
 ANONYMOUS  offering 404  category 404
 ```
+
+Both of Fancy Marketplace's credentials carry `roles` for `did:web:mp-operations.org`, and its
+employee holds `REPRESENTATIVE` there - so unlike the region rule, this one does not care which of
+the two was presented. The provider's own employee holds roles too, but targeted at
+`did:web:fancy-marketplace.biz`, which this PAP is not: `vc:role` returns nothing and the rule does
+not match.
 
 Two things worth noticing. A catalog policy is asked at `read` only, so it cannot restrict ordering
 on its own - but an offering the catalog hides cannot be ordered either, because the order path
@@ -392,15 +484,20 @@ kubectl logs -n provider deployment/provider-tm-forum-api-all-in-one | grep acce
 ```
 
 ```
-access permit to read product-offering urn:ngsi-ld:product-offering:3a46… for did:web:fancy-marketplace.biz: POLICY policyUid=https://mp-operation.org/policy/offering/partner-preview …
-access deny   to read product-offering urn:ngsi-ld:product-offering:3a46… for did:web:someone-else.org: POLICY policyUid=https://mp-operation.org/policy/offering/partner-preview …
-access list   to read ProductOffering for anonymous: COMPLETED, decided 2, permitted 1, denied 1, undecided 0 deniedByReason=[POLICY=1] deniedByPolicy=[https://mp-operation.org/policy/offering/partner-preview=1]
-access deny   to read category urn:ngsi-ld:category:82c8… for anonymous: POLICY policyUid=https://mp-operation.org/policy/catalog/partner-preview …
+access permit to read product-offering urn:ngsi-ld:product-offering:3a46… for did:web:fancy-marketplace.biz: POLICY policyUid=https://mp-operation.org/policy/offering/dach-only …
+access deny   to read product-offering urn:ngsi-ld:product-offering:3a46… for did:web:mp-operations.org: POLICY policyUid=https://mp-operation.org/policy/offering/dach-only …
+access list   to read ProductOffering for anonymous: COMPLETED, decided 2, permitted 1, denied 1, undecided 0 deniedByReason=[POLICY=1] deniedByPolicy=[https://mp-operation.org/policy/offering/dach-only=1]
+access deny   to read category urn:ngsi-ld:category:82c8… for anonymous: POLICY policyUid=https://mp-operation.org/policy/catalog/representatives …
 ```
 
 The decision source is the field to read: `POLICY` is the PAP's verdict, `DEFAULT_DECISION` an
 entity without a policy, and `PDP_UNAVAILABLE` a decision point that did not answer usably - which
 is a deployment problem, not a policy one.
+
+With claim-based rules the log is also the only place that distinguishes *"this caller is not
+admitted"* from *"this caller did not present the credential the rule reads"*. Both are a `POLICY`
+denial with the same `404` on the wire; the difference is the token, and the identity in the line is
+the same in either case - as [Flow 2](#flow-2---an-offering-restricted-to-a-region) shows.
 
 This log is also how a deployment is migrated. Switching
 `ACCESS_POLICY_MODE` to `observe` decides and logs exactly as above but filters and refuses
@@ -417,8 +514,34 @@ These are the forms used above, all of them evaluated by the ODRL-PAP in its JSO
 | `odrl:assignee: { "@id": "did:web:…" }` | the caller's identity, the issuer of the credential in its token |
 | `odrl:assignee: { "@id": "vc:any" }` | any caller, an anonymous one included |
 | `odrl:action: { "@id": "odrl:read" }` / `odrl:use` | which of the two decisions the rule answers |
-| a `vc:type` / `vc:role` refinement on the assignee | the type of the presented credential, or a role it carries for the PAP's organization |
-| `dspace:membershipType` | the membership asserted by a `MembershipCredential` in the token |
+| `ovc:leftOperand: "$.credentialSubject.<path>"` | **any claim** of the presented credential, addressed by JSON path - `country`, `region`, `city`, `zipcode`, whatever the issuer maps |
+| `odrl:leftOperand: { "@id": "vc:type" }` | the credential's type array; use with `odrl:hasPart` |
+| `odrl:leftOperand: { "@id": "vc:role" }` | the roles the credential asserts for the organization running this PAP (`GENERAL_ORGANIZATION_DID`); use with `odrl:hasPart` |
+| `odrl:leftOperand: { "@id": "vc:currentParty" }` | the credential's issuer, i.e. the caller's identity as a left operand - the form to use with `odrl:isNoneOf` for an exclusion list |
+| `json:subjectValue: "$.identity"` | the resolved identity, for the same purpose without reading the credential |
+| `odrl:leftOperand: { "@id": "tmf:lifecycleStatus" }` | the governed entity's lifecycle status. In `read` rules only, see below |
+| `odrl:dayOfWeek`, `odrl:hourOfDay`, `odrl:dateTime` | decision time, for a preview window |
+| `dspace:membershipType` | the membership asserted by a `MembershipCredential` **among the presented credentials** |
+
+Operators: `odrl:eq`, `odrl:neq`, `odrl:isAnyOf` / `odrl:anyOf`, `odrl:isNoneOf`, `odrl:isAllOf`,
+`odrl:isPartOf`, `odrl:hasPart`, `odrl:regex`, `odrl:lt` / `lteq` / `gt` / `gteq`. Several
+constraints combine under `odrl:and`, `odrl:or` or `odrl:xone` in an
+`odrl:LogicalConstraint`, whose members go in an `@list` ([Flow 4](#flow-4---visible-but-not-orderable)).
+
+Three limits are worth knowing before writing a claim-based rule:
+
+* **`ovc:leftOperand` and the `vc:` operands read the first presented credential only.** A caller
+  that presents several gets a decision on credential one. `dspace:membershipType` is the exception:
+  it scans all of them for a `MembershipCredential` - but none of the `mp-data-service` scopes the
+  flows use requests one, so that operand decides nothing with these tokens.
+* **A missing claim is not `false`, it is undefined**, and an undefined left operand never matches.
+  A rule on `country` silently excludes every caller whose credential does not assert one, which is
+  the effect [Flow 2](#flow-2---an-offering-restricted-to-a-region) shows. Pair the claim with a
+  `vc:type` constraint when it matters which credential asserted it.
+* **`vc:country` and `odrl:spatial` are not available here.** `doc/access-policies/POLICY_EXAMPLES.md`
+  in tmforum-api uses them, and its own vocabulary table marks both as *new*: this PAP does not
+  implement them, and a policy using them resolves to undefined and denies everyone. On
+  odrl-pap `2.0.1` the equivalent is `ovc:leftOperand` with a JSON path, as used above.
 
 Give every policy an `odrl:uid`: it is what the audit lines and the `403` message name. Without one
 they fall back to the body's digest.
@@ -438,43 +561,63 @@ Two things not to do:
 ## Configuration
 
 Everything is set in
-[`k3s/access-policy-provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/access-policy-provider.yaml)
-through the subchart's env extension point, because the TMForum API is a third-party subchart that
-this umbrella does not template. The settings that matter:
+[`k3s/access-policy-provider.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/k3s/access-policy-provider.yaml),
+as values of the `tm-forum-api` subchart. Since its chart 0.20.1 the filter has keys of its own
+under `tm-forum-api.defaultConfig.accessPolicy`, which render one `ACCESS_POLICY_*` variable per key
+set and nothing at all while `enabled` is false. The settings that matter:
 
 | Setting | Value here | Why |
 |---|---|---|
-| `tm-forum-api.allInOne.image.tag` | `3.1.0-PRE-217` | the chart's appVersion has no access-policy module |
-| `ACCESS_POLICY_ENABLED` | `true` | with it off, none of the beans exist and the APIs behave as before |
-| `ACCESS_POLICY_MODE` | `enforce` | `observe` decides and logs but filters nothing |
-| `ACCESS_POLICY_DEFAULT_DECISION` | `allow` | an entity without a policy stays public, so the other scenarios keep working |
-| `ACCESS_POLICY_LEGACY_BINDINGS` | `false` | the deprecated default would read `productOfferingTerm[].accessPolicy` - the connector's EDC policy - as a visibility policy and hide every DSP offering |
-| `ACCESS_POLICY_PDP_URL` / `_PATH` | `http://odrl-pap:8080` + `/validate` | the PAP of the same release |
-| `ACCESS_POLICY_JWT_JWKS_URI` | `http://verifier:3000/.well-known/jwks` | in-cluster, so key refreshes do not leave through the egress proxy |
-| `ACCESS_POLICY_JWT_ISSUER` | `https://verifier.mp-operations.org` | the verifier's public host, which is what it puts into `iss` |
-| `ACCESS_POLICY_JWT_AUDIENCE` | unset | the local flows get their tokens from several verifier services, so `aud` is not checked; set it where every caller of the API uses the same one |
-| `ACCESS_POLICY_JWT_IDENTITY_CLAIM` | `verifiableCredential.issuer` | the verifier includes the presented credential whole, so this is the issuing participant's DID |
-| `ACCESS_POLICY_AUDIT_ENABLED` | `true` | the lines of [Flow 6](#flow-6---what-the-audit-log-shows) |
-| `decentralizedIam.…odrl-pap.deployment.image.tag` | `2.0.1` | earlier versions map `odrl:read`, `odrl:use` and `odrl:assignee` for gateway requests only, so every forwarded policy denies |
+| `tm-forum-api.allInOne.image.tag` | `3.1.1` | the chart's appVersion, which `charts/data-space-connector/values.yaml` pins back to `2.2.1` for every other deployment |
+| `accessPolicy.enabled` | `true` | with it off, none of the beans exist and the APIs behave as before |
+| `accessPolicy.mode` | `enforce` | `observe` decides and logs but filters nothing |
+| `accessPolicy.defaultDecision` | `allow` | an entity without a policy stays public, so the other scenarios keep working |
+| `accessPolicy.legacyBindings` | `false` | the deprecated default would read `productOfferingTerm[].accessPolicy` - the connector's EDC policy - as a visibility policy and hide every DSP offering |
+| `accessPolicy.pdp.url` / `.path` | `http://odrl-pap:8080` + `/validate` | the PAP of the same release |
+| `accessPolicy.pdp.timeout` | `5s` | the PAP compiles each policy to rego and pushes it to its OPA before answering |
+| `accessPolicy.jwt.jwksUri` | `https://verifier.mp-operations.org/.well-known/jwks` | the API refuses a plain-http key set outside loopback, and the verifier serves https only on its ingress |
+| `accessPolicy.jwt.issuer` | `https://verifier.mp-operations.org` | the verifier's public host, which is what it puts into `iss` |
+| `accessPolicy.jwt.audience` | `data-service` | **required** while enabled; the verifier puts the service a token was requested for into `aud`, and every flow here takes its token from `mp-data-service` |
+| `accessPolicy.jwt.identityClaim` | `verifiableCredential.issuer` | the verifier includes the presented credential whole, so this is the issuing participant's DID |
+| `accessPolicy.audit.enabled` / `.listDetail` | `true` + `denied` | the lines of [Flow 6](#flow-6---what-the-audit-log-shows) |
 
 Three settings are there because the API's 3.x line changed, not because of access policies:
-`JAVA_TOOL_OPTIONS` names the storage backend (`-Dmicronaut.environments=in-memory,scorpio`, since
-3.x refuses to start without one and the chart hardcodes the variable the API would otherwise read),
-`GENERAL_REPLACE_ON_UPDATE=false` keeps attribute updates working on Scorpio below 6.0.0, and
+`defaultConfig.environments: [scorpio]` names the storage backend (3.x defaults to PostgreSQL and
+refuses to start on broker settings without one; the chart appends it after the cache environment it
+renders itself, giving `in-memory,scorpio`), `replaceOnUpdate: false` keeps attribute updates working
+on Scorpio below 6.0.0, where naming the broker would otherwise turn them into replaces, and
 `countHeader` names the header Scorpio reports the total match count in, which the page refill needs.
 
+Three more are there because of k3s alone. `verifier.mp-operations.org` resolves to `127.0.0.1`
+inside a pod and its ingress certificate is signed by the cluster CA, so the key-set fetch goes
+through the squid proxy and skips the peer check, exactly as the consent-manager does in
+`k3s/consent-trust-anchor-components.yaml`. A verifier with a publicly trusted certificate needs
+none of this.
+
+Since `3.1.1` the fetch has an HTTP client of its own, so those three settings name it:
+`MICRONAUT_HTTP_SERVICES_JWKS_PROXY_TYPE`, `..._PROXY_ADDRESS` and
+`..._SSL_INSECURE_TRUST_ALL_CERTIFICATES`. Every outgoing call of the API is on a named client -
+`jwks`, `notifications` (hub delivery), `pdp`, `ngsi`, `ngsihealth` - each configured under
+`micronaut.http.services.<id>.*`. Configure the one that needs it rather than
+`micronaut.http.client.*`: on 3.1.0 the key set and the hub callbacks shared the unnamed default
+client, so a proxy or a trust-all flag meant for the verifier applied to every hub callback too.
+Two details of the named clients are worth knowing: a single `services.<id>.ssl.*` key replaces the
+default ssl block whole instead of merging into it, so repeat every ssl setting that client still
+needs, and `services.<id>.proxy-type: direct` is how a client opts out of a proxy set on the
+default one.
+
 The limits that bound what one request may cost - `max-scan`, `max-window`, `max-concurrent-lists`,
-`decision-ttl` and the rest - are left at their defaults and documented upstream in
-`access-policy/README.md`.
+`decision-ttl` and the rest - have no chart keys, are left at their defaults, and are documented
+upstream in `access-policy/README.md`.
 
 ## Prerequisites and known gaps
 
-* **The decision point's answer field.** The pinned API build reads `permitted` from the PDP's
-  answer, the ODRL-PAP writes `allow`. Until that is reconciled every policy decision is a PDP
-  failure, which fails closed: a `GET` answers `404`, a list `503`, and a write referencing a
-  governed entity `400`. Everything else of the chain - the schema extension, the policy's
-  round-trip through Scorpio, the composition walk, the request the API sends and the verdict the
-  PAP computes for it - works; this is one field name.
+* **The API build has to read the PAP's answer field.** `tmforum-api` 3.1.0 and newer - this
+  scenario runs `3.1.1` - reads `allow`, which is what the ODRL-PAP writes. Builds before it read a
+  `permitted` field the PAP never sent, and on one of those every policy decision is a PDP failure,
+  which fails closed: a `GET` answers `404` with the audit reason `PDP_UNAVAILABLE … PDP answer
+  unparsable`, a list `503`, and a write referencing a governed entity `400`. A flow that answers
+  that way is a sign the image tag moved.
 * **Tokens are a deployment obligation.** A request without a valid token is not rejected, it is
   decided as *anonymous*. Every caller that does not forward the user's token is anonymous too -
   `contract-management`, the EDC connector, the consent facade, and any UI backend that holds the
@@ -488,29 +631,42 @@ The limits that bound what one request may cost - `max-scan`, `max-window`, `max
 * **Not everything is covered.** Reads outside an HTTP request (event handlers, the outbox,
   migrators) pass unfiltered, and notifications to hub and NGSI-LD subscribers are not filtered.
   Restrict `/hub` in front of the API.
-* **A pre-release, pinned per scenario.** `3.1.0-PRE-217` is a major step for the TMForum API itself
-  (selectable storage backends, reworked pagination, PostgreSQL support). It is pinned in this
-  scenario only; the rest of the repository stays on the chart's released version.
-* **The PAP pin is temporary.** `FIWARE/helm-charts`' odrl-pap chart still ships appVersion `1.9.3`.
-  Drop `decentralizedIam.odrlAuthorization.odrl-pap.deployment.image.tag` once a chart with
-  appVersion `2.0.1` or newer is released.
+* **3.x, pinned per scenario.** The umbrella depends on the `tm-forum-api` chart that carries the
+  feature (0.20.2, appVersion `3.1.1`) but pins `allInOne.image.tag` and `defaultConfig.image.tag`
+  back to `2.2.1`, so no deployment is moved onto the api's 3.x line by a chart bump: 3.x is a major
+  step for the TMForum API itself (selectable storage backends, reworked pagination, PostgreSQL
+  support). This scenario is the one place that opts in, by restating the tag.
+* **The PAP's permissions are alternatives now.** From appVersion `2.0.0` on, a policy with several
+  `odrl:permission` entries admits a request that satisfies any one of them, where an older PAP
+  required all. It applies to the gateway policies as much as to the ones that travel with an
+  entity. Nothing this chart creates has more than one permission, but a hand-written policy may;
+  a PAP started on a database written before `2.0.0` names the policies it has not retranslated in
+  a startup warning.
+* **The token settings are checked at startup, not at the first request.** An enabled filter
+  without `jwt.jwksUri`, `jwt.issuer` or `jwt.audience` aborts the API's startup, and so does a
+  `jwksUri` that is plain http on anything but a loopback host: without an audience any token the
+  same issuer minted for another relying party would be accepted here, and an http key set can be
+  substituted by whoever is on that network path. Both are deliberate, so plan for an https key set
+  and one audience per deployment rather than expecting the filter to start without them.
 
 ## Enabling it in your own deployment
 
 The scenario file is the template. In your own values:
 
-1. Point `tm-forum-api.allInOne.image.tag` (or `apis[].image`, if the APIs are deployed separately)
-   at a build that carries the feature.
-2. Add the `ACCESS_POLICY_*` variables to `tm-forum-api.defaultConfig.additionalEnvVars`. That list
-   replaces the umbrella's, so copy the entries from
-   [`values.yaml`](https://github.com/FIWARE/data-space-connector/blob/main/charts/data-space-connector/values.yaml)
-   along with yours - in particular `API_EXTENSION_ENABLED`, without which an entity cannot carry a
-   policy at all.
-3. Point `ACCESS_POLICY_JWT_ISSUER` and `ACCESS_POLICY_JWT_JWKS_URI` at your verifier, and set
-   `ACCESS_POLICY_JWT_AUDIENCE` if every caller of this API uses the same verifier service.
+1. Point `tm-forum-api.allInOne.image.tag` (or `defaultConfig.image.tag`, if the APIs are deployed
+   separately) at a build that carries the feature, `3.1.0` or newer. Both keys are pinned to
+   `2.2.1` in the chart's values, so this step is needed even on a chart whose appVersion already
+   carries it. On 3.x also name your storage backend in `defaultConfig.environments`.
+2. Set `tm-forum-api.defaultConfig.accessPolicy.enabled: true` and the rest of that block. Nothing
+   has to be restated: the keys are the subchart's own, and `additionalEnvVars` keeps whatever the
+   umbrella set there - in particular `API_EXTENSION_ENABLED`, without which an entity cannot carry
+   a policy at all.
+3. Point `accessPolicy.jwt.issuer` and `accessPolicy.jwt.jwksUri` at your verifier, over https, and
+   set `accessPolicy.jwt.audience` to the verifier service your callers take their tokens from.
+   All three are required; see the startup check under [known gaps](#prerequisites-and-known-gaps).
 4. Host the policy schema somewhere your API can reach, and point your entities' `@schemaLocation`
    there. A deployment without outbound access to GitHub serves its own copy.
-5. Start with `ACCESS_POLICY_MODE: observe` and `ACCESS_POLICY_AUDIT_ENABLED: true`, read which of
+5. Start with `accessPolicy.mode: observe` and `accessPolicy.audit.enabled: true`, read which of
    your callers would lose access, then switch to `enforce`.
 
 An existing deployment whose offerings carry the connector's policies in

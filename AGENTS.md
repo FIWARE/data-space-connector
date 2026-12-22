@@ -275,25 +275,53 @@ ports 8080 API / 9090 management).
   every new tag must be excluded there. In-cluster, `*.127.0.0.1.nip.io` resolves to Traefik (coredns).
 
 ## TMForum access policies (`access-policy` profile)
-Scenario profile only: no chart template or default value changes.
+Scenario profile; no chart template changes, and the only default-value change is the image pin.
 - `mvn clean deploy -Plocal,access-policy`; values in `k3s/access-policy-provider.yaml`, profile in
-  `pom.xml`, guide `doc/ACCESS_POLICIES.md`, ADR `doc/adr/0019`.
-- The feature lives in FIWARE/tmforum-api branch `access-policy` (design under its
-  `doc/access-policies/`). It decides reads of `ProductOffering`, `ProductSpecification`,
-  `ServiceSpecification`, `Catalog`, `Category` against the entity's top-level `accessPolicy`,
-  asking the ODRL-PAP at `POST /validate` with action `read` or `use`.
-- Both images are pinned in the scenario values: `tm-forum-api.allInOne.image.tag: 3.1.0-PRE-217`
-  (the chart's appVersion 2.2.1 has no such module) and odrl-pap `2.0.1` (before 2.0.0 the PAP maps
-  `odrl:read`/`odrl:use`/`odrl:assignee` for gateway requests only, so JSON-mode evaluation of a
-  forwarded policy denies everything).
-- **Open upstream gap:** tmforum-api reads `permitted` from the PDP answer, odrl-pap writes `allow`.
-  Until that is fixed in tmforum-api every decision is `PDP_UNAVAILABLE` (404 on get, 503 on list).
-- tmforum-api 3.x needs a storage backend named. The chart hardcodes `MICRONAUT_ENVIRONMENTS`, so
-  the scenario sets `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=in-memory,scorpio` (system property
-  wins) plus `GENERAL_REPLACE_ON_UPDATE=false` for Scorpio < 6.0.0. `in-memory` must stay: it
-  declares the three caches the filter needs as eager beans.
+  `pom.xml`, guide `doc/ACCESS_POLICIES.md`, ADR `doc/adr/0020`.
+- The feature is released in FIWARE/tmforum-api 3.1.0 (design under its `doc/access-policies/`). It
+  decides reads of `ProductOffering`, `ProductSpecification`, `ServiceSpecification`, `Catalog`,
+  `Category` against the entity's top-level `accessPolicy`, asking the ODRL-PAP at `POST /validate`
+  with action `read` or `use`.
+- The `tm-forum-api` dependency is 0.20.2 (appVersion 3.1.1), but
+  `charts/data-space-connector/values.yaml` pins `allInOne.image.tag` and `defaultConfig.image.tag`
+  to `2.2.1`: a dependency bump must not move every deployment onto the api's 3.x line. The
+  scenario restates `tm-forum-api.allInOne.image.tag: 3.1.1`; it is the only image override left.
+- The PAP needs appVersion >= 2.0.0 (before it, `odrl:read`/`odrl:use`/`odrl:assignee` are mapped
+  for gateway requests only, so JSON-mode evaluation of a forwarded policy denies everything).
+  `decentralized-iam` 3.0.3 bundles odrl-pap chart 2.11.9 with appVersion 2.0.1, so the scenario's
+  image pin is gone (taiga #218). 2.0.0 also made the permissions of one policy alternatives: a
+  policy with several of them now admits a request satisfying any one. Every policy this repo
+  creates has exactly one, and a PAP on an older database warns about the untranslated ones at
+  startup.
+- Configured through the subchart's own keys since chart 0.20.1 (taiga #218):
+  `defaultConfig.accessPolicy.*` renders one `ACCESS_POLICY_*` per key set and nothing while
+  `enabled` is false, `defaultConfig.environments` is appended after the cache environment, and
+  `replaceOnUpdate: false` now reaches the app. No `JAVA_TOOL_OPTIONS`, no hand-written
+  `ACCESS_POLICY_*`: a duplicate env name breaks the strategic-merge patch on upgrade.
+- PDP answer contract: odrl-pap replies `{"allow": true|false, "explanation": [...]}` (explanation
+  only on a denial) and tmforum-api reads `allow` since 3.1.0 (2026-12-21). Builds before it read a
+  `permitted` field the PAP never sent, which made every decision `PDP_UNAVAILABLE` (404 on get,
+  503 on list) -- the symptom to expect if the image tag is ever moved back.
+- tmforum-api 3.x needs a storage backend named: `defaultConfig.environments: [scorpio]` renders
+  `MICRONAUT_ENVIRONMENTS=in-memory,scorpio`. `in-memory` must stay (the chart puts it there): it
+  declares the three caches the filter needs as eager beans. Naming the broker loads
+  `application-scorpio.yaml`, which turns `replaceOnUpdate` on -- hence `replaceOnUpdate: false`
+  for Scorpio < 6.0.0.
+- `AccessPolicyConfigurationGuard` fails the startup on an enabled filter without
+  `jwt.jwks-uri`/`issuer`/`audience`, and on a plain-http jwks uri whose host is not loopback. In
+  k3s the key set is therefore fetched from the verifier's ingress through the squid proxy with
+  `MICRONAUT_HTTP_SERVICES_JWKS_PROXY_TYPE`/`_ADDRESS`/`_SSL_INSECURE_TRUST_ALL_CERTIFICATES`.
+  `aud` is the verifier service a token was requested for -- `data-service` for every demo flow.
+- Outgoing clients are named since 3.1.1 (taiga #219): `jwks` (the key set), `notifications` (hub
+  delivery), `pdp`, `ngsi`, `ngsihealth`, each under `micronaut.http.services.<id>.*`. Configure
+  the one that needs it, never `micronaut.http.client.*`: before 3.1.1 the key set and the hub
+  callbacks shared the default client, so the squid route and the trust-all flag hit both. One
+  `services.<id>.ssl.*` key replaces the default ssl block whole; `proxy-type: direct` opts a
+  named client out of a default-client proxy (`DirectProxyAddressListener`, not gated by
+  `access-policy.enabled`); `services.jwks.url`/`.urls`/`.path` fail the boot, the uri comes from
+  `access-policy.jwt.jwks-uri`.
 - `defaultConfig.additionalEnvVars` replaces the umbrella's list; the four api settings and nine
-  OTEL vars are repeated in the overlay and must be kept in sync.
+  OTEL vars are repeated in the overlay before the three k3s-only ones and must be kept in sync.
 - Run with `legacy-bindings: false` (otherwise the EDC `productOfferingTerm[].accessPolicy` bodies
   hide every DSP offering) and `default-decision: allow`. Marketplace is off: it forwards no token.
 - The caller's identity is `verifiableCredential.issuer`, so the DID of the keycloak that issued the
