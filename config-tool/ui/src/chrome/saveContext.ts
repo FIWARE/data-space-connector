@@ -4,6 +4,8 @@ import { createContext, useContext } from 'react'
 /** What useSave hands out; `saved` names the profile last written, until answers, markers or the load change. */
 export interface SaveValue {
   save: () => void
+  /** Saves like `save`, then calls `then` with the written path; a dialog closed without saving drops it. */
+  saveThen: (then: (path: string) => void) => void
   busy: boolean
   saved?: string
   /** Why saving is off, e.g. in the local trial; `save` is then a no-op. */

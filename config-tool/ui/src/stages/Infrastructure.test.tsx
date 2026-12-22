@@ -32,6 +32,7 @@ import {
   ROLES,
   VAULT,
   type PrerequisitesBody,
+  NO_VALUES,
 } from '../test/api'
 import {
   couldNotReadText,
@@ -92,7 +93,7 @@ function onInfrastructure(
 
 /** A render that only reports `findings`; Stage 4 shows nothing of the tree. */
 function findingsRender(findings: Finding[], withheld: Withheld[] = []) {
-  return (): RenderResult => ({ tree: { leaves: [], withheld }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings, secrets: [] })
+  return (): RenderResult => ({ tree: { leaves: [], withheld }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings, secrets: [], ...NO_VALUES })
 }
 
 type PrerequisitesFake = (body: PrerequisitesBody) => Prerequisite[] | number

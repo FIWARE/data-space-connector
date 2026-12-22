@@ -14,7 +14,7 @@ import { initialState, type Action, type AppState, type ReleaseRef } from '../st
 import { StageId } from '../state/stageIds'
 import { useStore } from '../state/context'
 import { StoreProvider } from '../state/store'
-import { CERT_MANAGER, emptyOwnership, FOUNDATIONS, mockApi, POSTGRES, type OwnershipBody, type RenderBody } from '../test/api'
+import { CERT_MANAGER, emptyOwnership, FOUNDATIONS, mockApi, NO_VALUES, POSTGRES, type OwnershipBody, type RenderBody } from '../test/api'
 import {
   DECLARED_TEXT,
   foreignControllerText,
@@ -120,7 +120,7 @@ function renderStage({
   const seen = { ownership: [] as OwnershipBody[], renders: [] as RenderBody[] }
   const render_ = (body: RenderBody): RenderResult => {
     seen.renders.push(body)
-    return { tree: { leaves: [], withheld: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets: [] }
+    return { tree: { leaves: [], withheld: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets: [], ...NO_VALUES }
   }
   const record: OwnershipFake = (body) => {
     seen.ownership.push(body)

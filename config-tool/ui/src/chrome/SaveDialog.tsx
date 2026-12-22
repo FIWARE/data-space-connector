@@ -1,5 +1,5 @@
 /** Saving the profile: in place once its path is known, otherwise through a dialog that asks for the path. */
-import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { defaultProfilePath, fetchRecent, HTTP_CONFLICT, PATH_HINT, profileName, saveProfile } from '../api/profile'
 import { useStore } from '../state/context'
@@ -116,6 +116,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<DialogState>()
   const [busy, setBusy] = useState(false)
   const [written, setWritten] = useState<Written>()
+  const after = useRef<(path: string) => void>()
   const saved = written && written.answers === state.answers && written.open === state.open && written.loaded === state.loaded ? written.name : undefined
 
   // Returns what the dialog shows next; undefined closes it. Notes of an in-place save go to Review only.
@@ -124,6 +125,9 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       const response = await saveProfile(state, path, overwrite)
       dispatch({ type: 'profileSaved', path: response.path, profile: response.profile, notes: response.notes })
       setWritten({ name: profileName(response.path), answers: state.answers, open: state.open, loaded: state.loaded })
+      const then = after.current
+      after.current = undefined
+      then?.(response.path)
       return inDialog && response.notes.length > 0 ? { path: response.path, notes: response.notes } : undefined
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === HTTP_CONFLICT && !overwrite) return { path, confirmReplace: true }
@@ -140,8 +144,9 @@ export function SaveProvider({ children }: { children: ReactNode }) {
 
   const disabledReason = state.trial ? TRIAL_SAVE_DISABLED : undefined
 
-  async function save() {
+  async function save(then?: (path: string) => void) {
     if (busy || dialog || disabledReason) return
+    after.current = then
     // A known path is this configuration's own profile, so it is replaced without asking.
     if (state.profilePath) return run(state.profilePath, true, false)
     setBusy(true)
@@ -167,7 +172,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   })
 
   return (
-    <SaveContext.Provider value={{ save: () => void save(), busy, saved, disabledReason }}>
+    <SaveContext.Provider value={{ save: () => void save(), saveThen: (then) => void save(then), busy, saved, disabledReason }}>
       {children}
       {dialog && (
         <SaveDialog
@@ -176,7 +181,10 @@ export function SaveProvider({ children }: { children: ReactNode }) {
           source={state.loaded?.source}
           onPath={(path) => setDialog({ path })}
           onSubmit={() => void run(dialog.path, dialog.confirmReplace ?? false, true)}
-          onClose={() => setDialog(undefined)}
+          onClose={() => {
+            after.current = undefined
+            setDialog(undefined)
+          }}
         />
       )}
     </SaveContext.Provider>

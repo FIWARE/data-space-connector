@@ -90,7 +90,7 @@ function useOpenProfile(setBusy: (busy: boolean) => void, setError: (error?: str
     setError(undefined)
     try {
       const response = await openProfile(path, controller.signal)
-      if (!controller.signal.aborted) dispatch({ type: 'profileOpened', path: response.path, profile: response.profile, report: response.report, notes: response.notes })
+      if (!controller.signal.aborted) dispatch({ type: 'profileOpened', path: response.path, profile: response.profile, report: response.report, notes: response.notes, heldAnswers: response.heldAnswers })
     } catch (failure) {
       if (controller.signal.aborted) return
       setError(`Cannot open ${path}: ${failure instanceof Error ? failure.message : String(failure)}`)
