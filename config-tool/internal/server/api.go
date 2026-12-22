@@ -196,7 +196,7 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 			}
 			generated = s.generated
 		}
-		layer, err := loadedLayer(bundles, res, generated)
+		layer, err := loadedLayer(bundles, res, generated, written)
 		if err != nil {
 			s.loadMu.Unlock()
 			writeError(w, http.StatusInternalServerError, err.Error(), "")

@@ -31,6 +31,7 @@ const (
 var keptBecause = map[KeepReason]string{
 	KeepAnchored: "its generated block defines an anchor",
 	KeepComment:  "a comment dsc-config did not write sits on its generated block",
+	KeepForeign:  "its list holds elements dsc-config did not write",
 	KeepNoRecord: "this profile has no record of generating its block in this file",
 	KeepChanged:  "its generated block was changed since the last generate",
 }

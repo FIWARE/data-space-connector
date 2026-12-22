@@ -17,10 +17,13 @@ import (
 type KeepReason string
 
 const (
-	// KeepAnchored: a leaf lies at or below an anchor the file defines, which deleting it would break.
+	// KeepAnchored: a leaf lies below an anchor the file defines, or holds one. Deleting it would change what each alias
+	// of an anchor above expands to, or break the aliases of one it holds.
 	KeepAnchored KeepReason = "anchored"
 	// KeepComment: deleting a leaf would take a comment line dsc-config did not write with it.
 	KeepComment KeepReason = "comment"
+	// KeepForeign: a leaf is a list holding an element dsc-config did not write, only carried along (ADR 0046).
+	KeepForeign KeepReason = "foreign-elements"
 	// KeepNoRecord: the profile holds no record of the run, so nothing proves dsc-config wrote it as it stands.
 	KeepNoRecord KeepReason = "no-record"
 	// KeepChanged: the run differs from what the last generate wrote.
@@ -55,18 +58,19 @@ func (l Layer) retire(d *roundtrip.Document, units []RenderedUnit, tree render.T
 	pinned := l.pinnedPaths(tree)
 	for _, m := range l.original.OwnedMarkers() {
 		var cands []roundtrip.Path
-		anchored, commented := false, false
+		anchored, commented, foreign := false, false, false
 		for _, s := range m.Scope {
 			n, err := d.Lookup(s)
 			if err != nil {
 				continue
 			}
-			leaves(n, s, false, func(p roundtrip.Path, a bool) {
+			leaves(n, s, anchoredAbove(d, s), func(p roundtrip.Path, a bool) {
 				if l.retirable(p, units, pinned) {
 					cands = append(cands, p)
 					anchored = anchored || a
 					c, err := d.DeletesComments(p)
 					commented = commented || c || err != nil
+					foreign = foreign || !l.ownsList(d, p)
 				}
 			})
 		}
@@ -80,6 +84,8 @@ func (l Layer) retire(d *roundtrip.Document, units []RenderedUnit, tree render.T
 			run.Reason = KeepAnchored
 		case commented:
 			run.Reason = KeepComment
+		case foreign:
+			run.Reason = KeepForeign
 		case i < 0:
 			run.Reason = KeepNoRecord
 		case !recorded[i].Verified:
@@ -150,6 +156,30 @@ func (l Layer) deleteOwned(d *roundtrip.Document, p roundtrip.Path) error {
 		}
 	}
 	return nil
+}
+
+// ownsList reports whether the leaf at the file path p is no list, or a list of elements the tool writes only.
+func (l Layer) ownsList(d *roundtrip.Document, p roundtrip.Path) bool {
+	n, err := d.Lookup(p)
+	if err != nil || n.Kind != yaml.SequenceNode || l.toolList == nil {
+		return true
+	}
+	var elems []any
+	if err := n.Decode(&elems); err != nil {
+		return false
+	}
+	return l.toolList(p[len(l.root):], elems)
+}
+
+// anchoredAbove reports whether a mapping strictly above the file path p defines an anchor, so deleting below it
+// changes every alias of it too.
+func anchoredAbove(d *roundtrip.Document, p roundtrip.Path) bool {
+	for i := range len(p) {
+		if n, err := d.Lookup(p[:i]); err == nil && n.Anchor != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // leaves calls fn for each leaf at or below n at p reached through mapping keys: a scalar, a sequence, an alias or an

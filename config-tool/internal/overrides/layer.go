@@ -61,6 +61,8 @@ type Layer struct {
 	// writable are the bundle's writable paths and runs the source's generate records, both set by Retiring.
 	writable []roundtrip.Path
 	runs     []profile.GeneratedRun
+	// toolList reports whether a loaded list at a chart path holds only elements the tool writes; set by Retiring.
+	toolList func(roundtrip.Path, []any) bool
 }
 
 // Override is one entry of the layer as Review lists it. Path is a file path; Value is a display preview.
@@ -121,9 +123,11 @@ func (l Layer) Report() *load.Report {
 
 // Retiring returns l whose Compose retires the owned leaves of b the render no longer writes (ADR 0051 § 2). runs are
 // the profile's source.generated, passed only when l is the load of the profile's source; without them nothing is
-// retired and every such leaf is kept.
-func (l Layer) Retiring(b model.Bundle, runs []profile.GeneratedRun) Layer {
+// retired and every such leaf is kept. written is the file's table evidence, which tells the tool's list elements apart.
+func (l Layer) Retiring(b model.Bundle, runs []profile.GeneratedRun, written []profile.WrittenElement) Layer {
 	l.writable, l.runs = b.WritablePaths(), slices.Clone(runs)
+	written = slices.Clone(written)
+	l.toolList = func(p roundtrip.Path, elems []any) bool { return render.ToolList(b, written, p, elems) }
 	return l
 }
 

@@ -58,6 +58,22 @@ b:
   x: 1
 b: *base
 `
+	// anchoredBelow is anchoredParent with the anchor on the run's own key.
+	anchoredBelow = header + `a:
+  # dsc-config:owned x
+  x: &one 1
+b: *one
+`
+	// listRun is a file whose run is the list a.routes, holding a tool-written element and, when mine is appended, a
+	// hand-written one the tool only carried along.
+	listRun = header + `top: keep
+a:
+  # dsc-config:owned svc
+  routes:
+    - name: tool
+`
+	// mine is a hand-written element of listRun's list.
+	mine = "    - name: mine\n"
 	// commentedParent is generatedAlone with a user comment on a.
 	commentedParent = header + `top: keep
 # my section
@@ -148,6 +164,8 @@ func TestComposeRetires(t *testing.T) {
 		keptRuns          []string
 		reasons           []KeepReason
 		wantSub, wantNone []string
+		// toolElems names the list elements the tool writes; nil leaves every list the tool's.
+		toolElems []string
 	}{
 		{
 			name: "answered, generated, then unanswered: the key and its emptied parent go",
@@ -197,9 +215,25 @@ func TestComposeRetires(t *testing.T) {
 			deleted: []string{"a.y"}, retired: []string{"a.y"}, wantSub: []string{userNote},
 		},
 		{
-			name: "an emptied parent that defines an aliased anchor stays as an empty mapping",
+			name: "a run under an anchored ancestor is kept, so the alias still expands to it",
 			src:  anchoredParent, runs: records(t, anchoredParent), tree: map[string]any{},
-			retired: []string{"a.x"}, wantSub: []string{"a: &base", "b: *base"}, wantNone: []string{"x: 1"},
+			want: anchoredParent, kept: []string{"a.x"}, keptRuns: []string{"a.x"}, reasons: []KeepReason{KeepAnchored},
+		},
+		{
+			name: "a run holding an anchor is kept",
+			src:  anchoredBelow, runs: records(t, anchoredBelow), tree: map[string]any{},
+			want: anchoredBelow, kept: []string{"a.x"}, keptRuns: []string{"a.x"}, reasons: []KeepReason{KeepAnchored},
+		},
+		{
+			name: "a list of tool-written elements only is retired",
+			src:  listRun, runs: records(t, listRun), tree: map[string]any{}, toolElems: []string{"tool"},
+			want: header + "top: keep\n", retired: []string{"a.routes"},
+		},
+		{
+			name: "a list holding a hand-written element is kept whole",
+			src:  listRun + mine, runs: records(t, listRun+mine), tree: map[string]any{}, toolElems: []string{"tool"},
+			want: listRun + mine, kept: []string{"a.routes"}, keptRuns: []string{"a.routes"},
+			reasons: []KeepReason{KeepForeign},
 		},
 		{
 			name: "an emptied parent under a user comment stays as an empty mapping",
@@ -218,7 +252,16 @@ func TestComposeRetires(t *testing.T) {
 			if runs == nil && !tc.noRuns {
 				runs = records(t, generated)
 			}
-			l := retiringFixture(t, tc.src, writableAll, runs)
+			l := retiringFixture(t, tc.src, append(slices.Clone(writableAll), "a.routes"), runs)
+			if tc.toolElems != nil {
+				l.toolList = func(_ roundtrip.Path, elems []any) bool {
+					return !slices.ContainsFunc(elems, func(e any) bool {
+						m, _ := e.(map[string]any)
+						name, _ := m["name"].(string)
+						return !slices.Contains(tc.toolElems, name)
+					})
+				}
+			}
 			c, err := Compose(l, tree(t, tc.tree))
 			if err != nil {
 				t.Fatal(err)

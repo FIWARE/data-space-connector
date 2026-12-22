@@ -1,7 +1,10 @@
 package render
 
 import (
+	"slices"
+
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
@@ -83,4 +86,45 @@ func below(p, q roundtrip.Path) bool {
 		}
 	}
 	return true
+}
+
+// ToolList reports whether every element of elems, the list loaded at the chart path p, is one dsc-config writes: the
+// base element of its key, an element at an element target's key, or a table element written holds (ADR 0046). A
+// path that is no lists row is a leaf its target writes whole, so true. Retirement keeps a list holding any other.
+func ToolList(b model.Bundle, written []profile.WrittenElement, p roundtrip.Path, elems []any) bool {
+	l, ok := b.List(p)
+	if !ok {
+		return true
+	}
+	table := ""
+	if c, ok := b.Services(); ok {
+		for _, tl := range tableLists(c) {
+			if slices.Equal(tl.path, p) {
+				table = tl.name
+			}
+		}
+	}
+	keys := map[string]bool{}
+	for _, f := range b.CompiledFoundations() {
+		for _, t := range f.Targets {
+			if t.Element != nil && slices.Equal(t.Path, p) {
+				keys[t.Element.Key] = true
+			}
+		}
+	}
+	src := profile.Source{Written: written}
+	return !slices.ContainsFunc(elems, func(e any) bool {
+		if l.IsBase(e) {
+			return false
+		}
+		k, ok := l.KeyOf(e)
+		switch {
+		case !ok:
+			return true
+		case table != "":
+			return !src.Holds(table, k, ElementHash(e))
+		default:
+			return !keys[k]
+		}
+	})
 }
