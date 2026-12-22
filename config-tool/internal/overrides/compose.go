@@ -22,6 +22,10 @@ type Composed struct {
 	Rendered []RenderedUnit
 	// Created are the mappings the merge created, parents before children.
 	Created []roundtrip.Path
+	// Retired are the owned leaves deleted because the render no longer writes them (ADR 0051 § 2); Kept are those a
+	// run without a matching record keeps, reported as retire-kept, and KeptRuns their runs in file order.
+	Retired, Kept []roundtrip.Path
+	KeptRuns      []KeptRun
 	// merged is what was merged, wrapped under the root; Replace re-composes from it.
 	merged map[string]any
 	// doc is Bytes parsed and root the layer's values root, so a values path finds its line (PathLine).
@@ -69,7 +73,7 @@ type RenderedUnit struct {
 }
 
 // Compose merges the unpinned leaves of tree, under the layer's root, over the layer. A pinned leaf is the layer's own
-// value, so it is not a rendered unit; tree.Nested() writes the same bytes.
+// value, so it is not a rendered unit; tree.Nested() writes the same bytes. A Retiring layer first retires owned leaves.
 func Compose(l Layer, tree render.Tree) (Composed, error) {
 	merged, err := wrap(l.root, unpinned(tree).Nested())
 	if err != nil {
@@ -82,6 +86,17 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 	w := unitWalk{doc: d}
 	if err := w.walk(nil, merged, false); err != nil {
 		return Composed{}, err
+	}
+	ret, err := l.retire(d, w.units, tree)
+	if err != nil {
+		return Composed{}, err
+	}
+	if len(ret.retired) > 0 {
+		// A dropped mapping the render writes into again is created by the merge now.
+		w = unitWalk{doc: d}
+		if err := w.walk(nil, merged, false); err != nil {
+			return Composed{}, err
+		}
 	}
 	if err := roundtrip.Merge(d, merged); err != nil {
 		return Composed{}, err
@@ -97,7 +112,8 @@ func Compose(l Layer, tree render.Tree) (Composed, error) {
 	for i := range w.units {
 		w.units[i].Line = cd.KeyLine(w.units[i].Path)
 	}
-	return Composed{Bytes: out, Rendered: w.units, Created: w.created, merged: merged, doc: cd, root: l.root}, nil
+	return Composed{Bytes: out, Rendered: w.units, Created: w.created, Retired: ret.retired, Kept: ret.kept,
+		KeptRuns: ret.runs, merged: merged, doc: cd, root: l.root}, nil
 }
 
 // unpinned is tree without its pinned leaves.

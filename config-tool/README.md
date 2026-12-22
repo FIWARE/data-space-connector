@@ -1569,6 +1569,14 @@ Three ways edit the layer, always as byte patches, so comments and positions sur
 - **Review**. The *Overrides* panel lists every override with its origin, line and conflict badge; *Remove*
   (`Layer.Remove`) asks first, then the answers or the chart default apply again.
 
+**Retiring owned keys** ([ADR 0051](../doc/adr/0051-config-tool-values-export.md) § 2). When the layer is the profile's
+own source, `Compose` deletes each leaf of an old `# dsc-config:owned` run that the render no longer writes, and drops
+a mapping only that deletion emptied (`Composed.Retired`). Only writable bundle paths go, never a hand path or a
+pinned leaf, and only in a run whose `source.generated` record still matches its hash (`render.RecordedRuns`). A run
+edited outside the tool, or one without a record, deletes nothing: each leaf that would have gone is reported as the
+non-blocking warning `retire-kept` (`Composed.Kept`), and the run keeps its old record (`Composed.KeptRuns`). Opening
+a profile does not seed answers whose leaves all sit in recorded runs (`render.OpenAnswers`).
+
 **Refusals.** Every refused edit is a `RefusalError{Path, Reason}`; the server answers 422 with
 `{path, reason, message}` and the UI shows one sentence per code: `alias-path`, `merge-key`, `duplicate-key`,
 `unsupported-scalar`, `anchor-in-use`, `not-mapping`, `invalid-yaml`, `multi-document`, `secret-key`,

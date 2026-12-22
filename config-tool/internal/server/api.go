@@ -193,13 +193,15 @@ func (s *Server) handleLoad(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error(), "")
 			return
 		}
+		var generated []profile.GeneratedRun
 		s.loadMu.Lock()
 		if session == nil && r.URL.Query().Has(queryReread) && s.loadedSHA() == res.Report.SHA256 {
 			if b := findBundle(bundles, res.Report.Chart, res.Report.ChartVersion); b != nil {
 				written = render.Held(*b, res, s.written)
 			}
+			generated = s.generated
 		}
-		s.layer, s.written = layer, written
+		s.layer, s.written, s.generated = layer, written, generated
 		s.resetRender()
 		s.loadMu.Unlock()
 		resp := loadResponse{Report: res.Report}

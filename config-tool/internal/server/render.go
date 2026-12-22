@@ -281,7 +281,7 @@ type settledRender struct {
 // settleLocked settles and renders pr over the layer sha names; false after writing the refusal. The caller holds
 // loadMu, so the render sees the layer a concurrent edit left.
 func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRender) (settledRender, bool) {
-	res, _, err := s.slotLocked(sha)
+	sl, err := s.slotLocked(sha)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return settledRender{}, false
@@ -292,7 +292,7 @@ func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRend
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 		return settledRender{}, false
 	}
-	opts := render.Options{Overrides: overridesFor(res, b.Chart), Catalogue: cat}
+	opts := render.Options{Overrides: overridesFor(sl.res, b.Chart), Catalogue: cat}
 	p = ownership.Settle(*b, p, opts.Overrides)
 	tree, err := render.Render(*b, p, opts)
 	if err != nil {
@@ -303,6 +303,9 @@ func (s *Server) settleLocked(w http.ResponseWriter, sha string, pr preparedRend
 	if err != nil {
 		// slotLocked accepted the sha, so the file is of another chart, which the render ignored too.
 		layer = overrides.Empty(b.Guard())
+	} else if p.Source != nil {
+		// prepareProfile made the loaded file p's source, so its run records apply (ADR 0051 § 2).
+		layer = layer.Retiring(*b, p.Source.Generated)
 	}
 	chart, err := model.ChartCopy(s.models, b.Version)
 	if err != nil {

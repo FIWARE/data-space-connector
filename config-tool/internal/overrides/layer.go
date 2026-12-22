@@ -14,6 +14,7 @@ import (
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 )
@@ -55,6 +56,9 @@ type Layer struct {
 	// hand are the file paths set by hand, in the order they were first set.
 	hand  []string
 	guard model.Guard
+	// writable are the bundle's writable paths and runs the source's generate records, both set by Retiring.
+	writable []roundtrip.Path
+	runs     []profile.GeneratedRun
 }
 
 // Override is one entry of the layer as Review lists it. Path is a file path; Value is a display preview.
@@ -111,6 +115,14 @@ func (l Layer) Report() *load.Report {
 	}
 	rep := l.report
 	return &rep
+}
+
+// Retiring returns l whose Compose retires the owned leaves of b the render no longer writes (ADR 0051 § 2). runs are
+// the profile's source.generated, passed only when l is the load of the profile's source; without them nothing is
+// retired and every such leaf is kept.
+func (l Layer) Retiring(b model.Bundle, runs []profile.GeneratedRun) Layer {
+	l.writable, l.runs = b.WritablePaths(), slices.Clone(runs)
+	return l
 }
 
 // Hand returns the file paths set by hand, in the order they were first set.

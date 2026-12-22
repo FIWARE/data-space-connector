@@ -72,6 +72,8 @@ type Server struct {
 	handChart string
 	// written is the evidence of the loaded file (ADR 0046, Decision 3): its table elements the tool regards as its own.
 	written []profile.WrittenElement
+	// generated are the loaded file's marker run records (ADR 0051 § 2): the opened profile's, dropped with the file.
+	generated []profile.GeneratedRun
 	// lastRender is the previous POST /api/render tree; a load or profile open empties it.
 	lastRender render.Tree
 	// lastRenderSHA is the sourceSha256 lastRender was rendered with; a render of another one diffs against empty.

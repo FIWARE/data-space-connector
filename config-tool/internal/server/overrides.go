@@ -253,7 +253,7 @@ func (s *Server) keepsLayerLocked(w http.ResponseWriter, req editRequest, b mode
 func (s *Server) storeLocked(l overrides.Layer, b model.Bundle) {
 	if l.Report() == nil {
 		if s.loadedSHA() != "" {
-			s.written = nil
+			s.written, s.generated = nil, nil
 		}
 		s.handChart = b.Chart
 	}

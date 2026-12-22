@@ -1,0 +1,141 @@
+package overrides
+
+import (
+	"errors"
+	"slices"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+)
+
+// KeptRun is a marker run of the layer's file that holds a Kept leaf. Record is its old source.generated entry, nil
+// without one; the writer keeps the marker and carries the record forward unchanged (ADR 0051 § 2).
+type KeptRun struct {
+	Marker roundtrip.OwnedMarker
+	Record *profile.GeneratedRun
+}
+
+// retirement is what Compose deletes and keeps; all paths are file paths.
+type retirement struct {
+	retired, kept []roundtrip.Path
+	runs          []KeptRun
+}
+
+// retire deletes from d every leaf of an old marker run the render no longer writes, when ADR 0051 § 2 allows it, and
+// returns what it deleted and kept. units are the rendered units over d, pinned the tree's pinned leaves. Runs are read
+// from the file as loaded, so a session edit of a run keeps it unverified only through the hand-path rule.
+func (l Layer) retire(d *roundtrip.Document, units []RenderedUnit, tree render.Tree) (retirement, error) {
+	var out retirement
+	if l.original == nil || len(l.writable) == 0 {
+		return out, nil
+	}
+	recorded := render.RecordedRuns(&load.Result{Doc: l.original}, l.runs)
+	pinned := l.pinnedPaths(tree)
+	for _, m := range l.original.OwnedMarkers() {
+		var cands []roundtrip.Path
+		fixed := false
+		for _, s := range m.Scope {
+			n, err := d.Lookup(s)
+			if err != nil {
+				continue
+			}
+			leaves(n, s, false, func(p roundtrip.Path, anchored bool) {
+				if l.retirable(p, units, pinned) {
+					cands = append(cands, p)
+					fixed = fixed || anchored
+				}
+			})
+		}
+		if len(cands) == 0 {
+			continue
+		}
+		i := slices.IndexFunc(recorded, func(r render.RecordedRun) bool { return slices.Equal(r.Marker.Path, m.Path) })
+		if i >= 0 && recorded[i].Verified && !fixed {
+			out.retired = append(out.retired, cands...)
+			continue
+		}
+		run := KeptRun{Marker: m}
+		if i >= 0 {
+			rec := recorded[i].Record
+			run.Record = &rec
+		}
+		out.kept = append(out.kept, cands...)
+		out.runs = append(out.runs, run)
+	}
+	for _, p := range out.retired {
+		if err := l.deleteOwned(d, p); err != nil {
+			return retirement{}, err
+		}
+	}
+	return out, nil
+}
+
+// retirable reports whether the leaf at the file path p may be retired, its run aside: writable, not rendered, not set
+// by hand and not pinned.
+func (l Layer) retirable(p roundtrip.Path, units []RenderedUnit, pinned []roundtrip.Path) bool {
+	if !hasPrefix(p, l.root) || !model.Writable(l.writable, p[len(l.root):]) {
+		return false
+	}
+	if slices.ContainsFunc(units, func(u RenderedUnit) bool { return pathsOverlap(u.Path, p) }) ||
+		slices.ContainsFunc(pinned, func(q roundtrip.Path) bool { return pathsOverlap(q, p) }) {
+		return false
+	}
+	key := p.String()
+	return !slices.ContainsFunc(l.hand, func(h string) bool { return overlaps(h, key) })
+}
+
+// pinnedPaths are the file paths of tree's pinned leaves.
+func (l Layer) pinnedPaths(tree render.Tree) []roundtrip.Path {
+	var out []roundtrip.Path
+	for _, lf := range tree.Leaves {
+		if lf.Provenance.Pinned {
+			out = append(out, append(slices.Clone(l.root), lf.Path...))
+		}
+	}
+	return out
+}
+
+// deleteOwned deletes p from d, then each parent below the root the deletion left empty: the tool created it, as it
+// held only retired keys.
+func (l Layer) deleteOwned(d *roundtrip.Document, p roundtrip.Path) error {
+	if err := d.Delete(p); err != nil && !errors.Is(err, roundtrip.ErrNotFound) {
+		return err
+	}
+	for q := p[:len(p)-1]; len(q) > len(l.root); q = q[:len(q)-1] {
+		n, err := d.Lookup(q)
+		if err != nil || n.Kind != yaml.MappingNode || len(n.Content) > 0 {
+			return nil
+		}
+		if err := d.Delete(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// leaves calls fn for each leaf at or below n at p reached through mapping keys: a scalar, a sequence, an alias or an
+// empty mapping. anchored is set below a node that defines an anchor, which deleting would break.
+func leaves(n *yaml.Node, p roundtrip.Path, anchored bool, fn func(roundtrip.Path, bool)) {
+	anchored = anchored || n.Anchor != ""
+	if n.Kind != yaml.MappingNode || len(n.Content) == 0 {
+		fn(p, anchored)
+		return
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k := n.Content[i]
+		if k.Kind != yaml.ScalarNode || k.Value == mergeKey {
+			continue
+		}
+		leaves(n.Content[i+1], append(p[:len(p):len(p)], roundtrip.Key(k.Value)), anchored, fn)
+	}
+}
+
+// pathsOverlap reports whether a and b are equal or one lies below the other.
+func pathsOverlap(a, b roundtrip.Path) bool {
+	return hasPrefix(a, b) || hasPrefix(b, a)
+}

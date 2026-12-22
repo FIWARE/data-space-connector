@@ -1,0 +1,296 @@
+package overrides
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/render"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
+)
+
+// Tests of retirement (ADR 0051 § 2). The fixtures' root is the document's, so values paths are file paths.
+
+const (
+	// header is the generated header; without it a file has no markers.
+	header = roundtrip.HeaderPrefix + "1 for chart 2\n" + roundtrip.HeaderOwnedLine + "\n\n"
+	// generatedBody is a file as the tool wrote it, header aside: a run x,y under a, a run z under b and an unknown key
+	// after a blank line.
+	generatedBody = `a:
+  # dsc-config:owned x,y
+  x: 1
+  y: 2
+
+  # a note of the user
+  other: keep
+b:
+  # dsc-config:owned z
+  z: 3
+`
+	generated = header + generatedBody
+	// generatedAlone is a file whose only key under a is a generated run, so retiring it empties a.
+	generatedAlone = header + `top: keep
+a:
+  # dsc-config:owned x
+  x: 1
+`
+	// editedX and editedY are generated with x's or y's leaf changed in an editor.
+	editedX = "  x: 9\n"
+	editedY = "  y: 7\n"
+)
+
+// writableAll are the writable paths of the fixtures: every leaf the tool writes.
+var writableAll = []string{"a.x", "a.y", "b.z"}
+
+// records are the run records generate took of src, as the writer stores them in source.generated.
+func records(t *testing.T, src string) []profile.GeneratedRun {
+	t.Helper()
+	d, err := roundtrip.Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []profile.GeneratedRun
+	for _, m := range d.OwnedMarkers() {
+		out = append(out, profile.GeneratedRun{Path: m.Path.String(), SHA256: render.RunHash(d, m)})
+	}
+	return out
+}
+
+// retiringFixture is fixture(src) retiring with writable paths and the run records runs.
+func retiringFixture(t *testing.T, src string, writable []string, runs []profile.GeneratedRun) Layer {
+	t.Helper()
+	l := fixture(t, src)
+	for _, w := range writable {
+		l.writable = append(l.writable, path(t, w))
+	}
+	l.runs = runs
+	return l
+}
+
+// edit is src with the line at old (from generated) replaced by line.
+func edit(t *testing.T, src, line string) string {
+	t.Helper()
+	old := line[:strings.Index(line, ":")+1]
+	i := strings.Index(src, old)
+	if i < 0 {
+		t.Fatalf("no %q in\n%s", old, src)
+	}
+	j := i + strings.IndexByte(src[i:], '\n') + 1
+	return src[:i] + line + src[j:]
+}
+
+// paths renders ps for comparison.
+func paths(ps []roundtrip.Path) []string {
+	out := []string{}
+	for _, p := range ps {
+		out = append(out, p.String())
+	}
+	return out
+}
+
+// keptRuns are the marker paths of runs, each with whether it carries a record.
+func keptRuns(runs []KeptRun) []string {
+	out := []string{}
+	for _, r := range runs {
+		s := r.Marker.Path.String()
+		if r.Record == nil {
+			s += " (no record)"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// TestComposeRetires covers what one compose retires and keeps.
+func TestComposeRetires(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		// runs are the records; nil takes records(generated).
+		runs   []profile.GeneratedRun
+		noRuns bool
+		tree   map[string]any
+		// want is the expected file; deleted names paths deleted from src for it instead.
+		want              string
+		deleted           []string
+		retired, kept     []string
+		keptRuns          []string
+		wantSub, wantNone []string
+	}{
+		{
+			name: "answered, generated, then unanswered: the key and its emptied parent go",
+			src:  generatedAlone, runs: records(t, generatedAlone), tree: map[string]any{},
+			want: header + "top: keep\n", retired: []string{"a.x"},
+		},
+		{
+			name: "a dropped parent the render writes into again is created by the merge",
+			src:  generatedAlone, runs: records(t, generatedAlone), tree: map[string]any{"a.w": 4},
+			retired: []string{"a.x"}, wantSub: []string{"a:\n  w: 4\n"}, wantNone: []string{"x: 1"},
+		},
+		{
+			name: "unknown keys and their comments in the same mapping are untouched",
+			src:  generated, tree: map[string]any{"a.y": 2, "b.z": 3},
+			deleted: []string{"a.x"}, retired: []string{"a.x"},
+		},
+		{
+			name: "a rendered unit is not retired",
+			src:  generated, tree: map[string]any{"a.x": 1, "a.y": 2, "b.z": 3},
+			want: generated,
+		},
+		{
+			name: "a leaf changed in an editor keeps its run; a verified run elsewhere is retired",
+			src:  edit(t, generated, editedX), tree: map[string]any{"a.y": 2},
+			deleted: []string{"b"}, retired: []string{"b.z"}, kept: []string{"a.x"}, keptRuns: []string{"a.x"},
+		},
+		{
+			name: "a run without a record keeps its leaf",
+			src:  generated, noRuns: true, tree: map[string]any{"a.y": 2, "b.z": 3},
+			want: generated, kept: []string{"a.x"}, keptRuns: []string{"a.x (no record)"},
+		},
+		{
+			name: "a key added directly below a marked key survives and keeps its run",
+			src:  strings.Replace(generated, "  y: 2\n", "  y: 2\n  mine: 5\n", 1), runs: records(t, generated),
+			tree: map[string]any{"a.y": 2, "b.z": 3},
+			want: strings.Replace(generated, "  y: 2\n", "  y: 2\n  mine: 5\n", 1),
+			kept: []string{"a.x"}, keptRuns: []string{"a.x"},
+		},
+		{
+			name: "a file without a header has no markers and retires nothing",
+			src:  generatedBody, tree: map[string]any{},
+			want: generatedBody,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runs := tc.runs
+			if runs == nil && !tc.noRuns {
+				runs = records(t, generated)
+			}
+			l := retiringFixture(t, tc.src, writableAll, runs)
+			c, err := Compose(l, tree(t, tc.tree))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []byte(tc.want)
+			if tc.deleted != nil {
+				want = []byte(tc.src)
+				for _, p := range tc.deleted {
+					want = withDeleted(t, want, path(t, p))
+				}
+			}
+			if (tc.want != "" || tc.deleted != nil) && !bytes.Equal(c.Bytes, want) {
+				t.Errorf("composed\n%s\nwant\n%s", c.Bytes, want)
+			}
+			for _, s := range tc.wantSub {
+				if !bytes.Contains(c.Bytes, []byte(s)) {
+					t.Errorf("composed\n%s\nlacks %q", c.Bytes, s)
+				}
+			}
+			for _, s := range tc.wantNone {
+				if bytes.Contains(c.Bytes, []byte(s)) {
+					t.Errorf("composed\n%s\nholds %q", c.Bytes, s)
+				}
+			}
+			for _, got := range []struct {
+				what      string
+				got, want []string
+			}{
+				{"retired", paths(c.Retired), tc.retired},
+				{"kept", paths(c.Kept), tc.kept},
+				{"kept runs", keptRuns(c.KeptRuns), tc.keptRuns},
+			} {
+				if want := append([]string{}, got.want...); !slices.Equal(got.got, want) {
+					t.Errorf("%s %v, want %v", got.what, got.got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestRetireKeptDecidedByRecords pins that only the run records decide: a GUI save stamps the layer's source sha256
+// with the edited file's, and the edited leaf still survives byte-equal and is reported retire-kept.
+func TestRetireKeptDecidedByRecords(t *testing.T) {
+	src := edit(t, generated, editedX)
+	for _, stamped := range []bool{false, true} {
+		l := retiringFixture(t, src, writableAll, records(t, generated))
+		if stamped {
+			sum := sha256.Sum256([]byte(src))
+			l.report.SHA256 = hex.EncodeToString(sum[:])
+		}
+		c, findings, err := Check(l, tree(t, map[string]any{"a.y": 2, "b.z": 3}), model.Bundle{}, fstest.MapFS{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(span(t, c.Bytes, "a.x"), span(t, []byte(src), "a.x")) {
+			t.Errorf("stamped %t: a.x changed:\n%s", stamped, c.Bytes)
+		}
+		if len(findings) != 1 || findings[0].Rule != RuleRetireKept || findings[0].Path != "a.x" ||
+			findings[0].Severity != model.SeverityWarning || findings[0].Field != FieldPrefix+"a.x" ||
+			findings[0].PathLine != c.PathLine("a.x") || findings[0].Consequence == "" {
+			t.Errorf("stamped %t: findings %+v, want one retire-kept warning on a.x", stamped, findings)
+		}
+	}
+}
+
+// TestHandEditedOwnedKeySurvives: a session edit of an owned leaf is never retired and stays flagged Conflict.
+func TestHandEditedOwnedKeySurvives(t *testing.T) {
+	l := must(t)(retiringFixture(t, generated, writableAll, records(t, generated)).Set(path(t, "a.x"), handValue))
+	tr := tree(t, map[string]any{"a.y": 2, "b.z": 3})
+	pinned := render.Leaf{Path: path(t, "a.x"), Value: handValue, Provenance: render.Provenance{Pinned: true}}
+	tr.Leaves = append([]render.Leaf{pinned}, tr.Leaves...)
+	c, err := Compose(l, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Retired) > 0 || !bytes.Contains(c.Bytes, []byte("x: "+handValue)) {
+		t.Errorf("retired %v, composed\n%s", paths(c.Retired), c.Bytes)
+	}
+	if o := find(t, l.List(tr), "a.x"); o.Origin != OriginHand || !o.Conflict {
+		t.Errorf("override %+v, want a hand conflict", o)
+	}
+}
+
+// TestKeptRunAcrossComposes composes, then composes again over the first output with the records the writer carries
+// forward: X and Y share a recorded run and X's answer is cleared.
+func TestKeptRunAcrossComposes(t *testing.T) {
+	tests := []struct {
+		name   string
+		edit   string
+		y      any
+		second []string // retired by the second compose
+	}{
+		{name: "X's own leaf edited keeps the run both times", edit: editedX, y: 2},
+		{name: "only Y's leaf edited: Y is written back, then X retires", edit: editedY, y: 2, second: []string{"a.x"}},
+		{name: "Y's leaf edited and Y's answer changed keeps X both times (accepted cost)", edit: editedY, y: 5},
+	}
+	recs := records(t, generated)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := tree(t, map[string]any{"a.y": tc.y, "b.z": 3})
+			src := edit(t, generated, tc.edit)
+			for i, wantRetired := range [][]string{nil, tc.second} {
+				c, err := Compose(retiringFixture(t, src, writableAll, recs), tr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(paths(c.Retired), append([]string{}, wantRetired...)) {
+					t.Errorf("compose %d retired %v, want %v", i+1, paths(c.Retired), wantRetired)
+				}
+				if wantRetired == nil {
+					if len(c.KeptRuns) != 1 || c.KeptRuns[0].Record == nil || *c.KeptRuns[0].Record != recs[0] {
+						t.Errorf("compose %d kept runs %+v, want a.x with its old record %+v", i+1, c.KeptRuns, recs[0])
+					}
+				} else if len(c.KeptRuns) > 0 {
+					t.Errorf("compose %d kept runs %v, want none", i+1, keptRuns(c.KeptRuns))
+				}
+				src = string(c.Bytes)
+			}
+		})
+	}
+}

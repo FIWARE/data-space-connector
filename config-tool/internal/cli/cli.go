@@ -347,6 +347,8 @@ func prepare(stderr io.Writer, path string, models fs.FS) (gate.Input, error) {
 		if layer, err = overrides.FromLoad(res, b.Guard()); err != nil {
 			return gate.Input{}, fmt.Errorf("%s: %w", path, err)
 		}
+		// res is the load of the profile's own source, so its run records apply (ADR 0051 § 2).
+		layer = layer.Retiring(b, p.Source.Generated)
 	}
 	chart, err := model.ChartCopy(models, b.Version)
 	if err != nil {
