@@ -31,6 +31,12 @@ const (
 	// detectedPostgres is a stored scan suggestion that ownershipValues' loaded owner switch settles away for the render.
 	detectedPostgres = "infrastructure: {postgres: {mode: cluster, source: detected}}\n"
 	ownershipValues  = "decentralizedIam:\n  vcAuthentication:\n    postgres-operator:\n      enabled: true\n"
+	// wrapperKey holds wrappedValues' chart values, as a parent chart's values file does.
+	wrapperKey    = "dsc"
+	wrappedValues = wrapperKey + ":\n  decentralizedIam:\n    vcAuthentication:\n      vcverifier:\n        deployment:\n" +
+		"          verifier:\n            tirAddress: " + tirAddress + "\n"
+	// brokenValues is a file load refuses (roundtrip.ErrMultiDocument).
+	brokenValues = "scorpio: {}\n---\nscorpio: {}\n"
 )
 
 // generatedFile is generatedValues under a generated header, without which load ignores its marker.
@@ -62,12 +68,15 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 		extra   string
 		output  string
 		wantErr error
-		// wantKept are fragments of the written file; wantStderr are fragments of stderr after the first run.
+		// wantKept and wantAbsent are fragments the written file has and lacks; wantStderr are fragments of stderr
+		// after the first run.
 		wantKept   []string
+		wantAbsent []string
 		wantStderr []string
 		// wantUpdated wants the profile pointed at output; otherwise it must stay byte-unchanged.
 		wantUpdated bool
 		wantAnswers map[string]any
+		wantRoot    string
 	}{
 		{name: "a new file", output: "values.yaml", wantUpdated: true,
 			wantStderr: []string{"updated: its source is now values.yaml"}},
@@ -77,6 +86,14 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 			files: map[string]string{"values.yaml": seededValues}, output: "values.yaml",
 			wantKept:    []string{"myKnob: kept", roundtrip.MarkerPrefix + "dataspace.tirAddress", "tirAddress: " + tirAddress},
 			wantUpdated: true, wantAnswers: map[string]any{"dataspace.tirAddress": tirAddress}},
+		{name: "an existing file a profile without a source adopts keeps its detected root",
+			files: map[string]string{"values.yaml": wrappedValues}, output: "values.yaml",
+			wantKept: []string{"\n            " + roundtrip.MarkerPrefix + "dataspace.tirAddress\n            tirAddress: " +
+				tirAddress}, wantAbsent: []string{"\ndecentralizedIam:"},
+			wantUpdated: true, wantAnswers: map[string]any{"dataspace.tirAddress": tirAddress}, wantRoot: wrapperKey},
+		{name: "a broken existing source is refused, not replaced", files: map[string]string{"values.yaml": brokenValues},
+			source: "values.yaml", output: "values.yaml", wantErr: roundtrip.ErrMultiDocument,
+			wantStderr: []string{"cannot be loaded"}},
 		{name: "blocking findings write nothing", extra: blockingInfra, output: "values.yaml", wantErr: errBlockingFindings},
 		{name: "a hand-written source seeds the answers it holds", files: map[string]string{"hand.yaml": seededValues},
 			source: "hand.yaml", output: "hand.yaml", wantKept: []string{"myKnob: kept", "tirAddress: " + tirAddress},
@@ -145,10 +162,15 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 					t.Errorf("output lacks %q:\n%s", kept, first)
 				}
 			}
+			for _, absent := range tc.wantAbsent {
+				if strings.Contains(first, absent) {
+					t.Errorf("output has %q:\n%s", absent, first)
+				}
+			}
 			if !tc.wantUpdated {
 				assertFile(t, path, content)
 			} else {
-				assertRepointed(t, path, tc.output, first, tc.wantAnswers)
+				assertRepointed(t, path, tc.output, tc.wantRoot, first, tc.wantAnswers)
 				assertInfrastructure(t, path, content)
 			}
 			// Generating again over the output, with the profile as the first run left it, changes and retires nothing.
@@ -163,16 +185,16 @@ func TestGenerateWritesValuesFile(t *testing.T) {
 }
 
 // assertRepointed checks that the profile at path points at output, whose content is written, with the evidence of the
-// write, holds wantAnswers, and hashes to the header's profile hash.
-func assertRepointed(t *testing.T, path, output, written string, wantAnswers map[string]any) {
+// write under root, holds wantAnswers, and hashes to the header's profile hash.
+func assertRepointed(t *testing.T, path, output, root, written string, wantAnswers map[string]any) {
 	t.Helper()
 	p, err := profile.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(written))
-	if p.Source == nil || p.Source.File != output || p.Source.SHA256 != hex.EncodeToString(sum[:]) {
-		t.Fatalf("source = %+v, want %s at sha256 %x", p.Source, output, sum)
+	if p.Source == nil || p.Source.File != output || p.Source.Root != root || p.Source.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("source = %+v, want %s under root %q at sha256 %x", p.Source, output, root, sum)
 	}
 	if len(p.Source.Generated) == 0 {
 		t.Error("source records no generated run")

@@ -462,9 +462,10 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 	repoint := target.path != "" && repoints(path, p, target.path)
 	layerRes, recorded := res, res != nil
 	if layerPath != "" && !(recorded && isSource(path, p, layerPath)) {
-		var root string
+		// Without a source there is no root to keep, so it is detected, as an open of the file in the GUI does.
+		var root *string
 		if p.Source != nil {
-			root = p.Source.Root
+			root = &p.Source.Root
 			if !isSource(path, p, layerPath) {
 				fmt.Fprintf(stderr, warningPrefix+notSource+"\n", layerPath, p.Source.File)
 			}
@@ -551,7 +552,7 @@ func loadSource(stderr io.Writer, path string, p profile.Profile, b model.Bundle
 		return nil
 	}
 	name := filepath.Join(filepath.Dir(path), p.Source.File)
-	res, err := readSource(name, p.Source.Root, b)
+	res, err := readSource(name, &p.Source.Root, b)
 	if err != nil {
 		fmt.Fprintf(stderr, warningPrefix+sourceNotLoaded+"\n", name, err)
 		return nil
@@ -562,17 +563,21 @@ func loadSource(stderr io.Writer, path string, p profile.Profile, b model.Bundle
 	return res
 }
 
-// readSource loads the values file name under root against b.
-func readSource(name, root string, b model.Bundle) (*load.Result, error) {
+// readSource loads the values file name under root, in path syntax, against b; a nil root is detected.
+func readSource(name string, root *string, b model.Bundle) (*load.Result, error) {
 	src, err := os.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}
-	r, err := roundtrip.ParsePath(root)
-	if err != nil {
-		return nil, err
+	opts := load.Options{Bundle: &b}
+	if root != nil {
+		r, err := roundtrip.ParsePath(*root)
+		if err != nil {
+			return nil, err
+		}
+		opts.Root = &r
 	}
-	return load.Load(src, name, []model.Bundle{b}, load.Options{Root: &r, Bundle: &b})
+	return load.Load(src, name, []model.Bundle{b}, opts)
 }
 
 // stageLabel is the wizard's rail label of s, which is its id capitalized.

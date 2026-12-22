@@ -61,7 +61,8 @@ printed URL yourself. `dsc-config --no-browser` only prints the URL.
 [profile](#profiles) without the GUI (stdout by default). It refuses a profile with an unanswered or malformed Target field, naming the file and the field,
 because rendering needs a complete target. A profile with a `source` loads that values file from its own directory and
 seeds its answers from it, exactly as reopening the profile in the GUI does. A changed file is still loaded with a
-warning, and a missing or broken one gives a warning and renders the answers alone. Answers the profile cleared but
+warning, and a missing or broken one gives a warning and renders the answers alone; as `-o`, a broken existing file is
+refused rather than replaced. Answers the profile cleared but
 whose keys sit in an edited generated run stay in the file; one stderr line names them (ADR 0051 § 8). It prints every
 [finding](#printed-findings) to stderr and writes nothing on an error finding; a warning never blocks.
 
@@ -69,8 +70,8 @@ An existing `-o` file is the overrides layer the render is composed over, so its
 (ADR 0051); a symlink and any `.dscprofile.yaml` file, the profile itself included, are refused. A replaced file keeps its mode, and both are written atomically. Stdout gets the
 same bytes a file does. After writing a file, `generate` repoints the profile's `source` at it, with the evidence of
 the write, only when the file is the profile's source, or the profile has none and the file sits in its directory
-(ADR 0051 § 6); stderr says which. An existing file a profile without a source adopts seeds the answers it holds,
-as opening it would, so the next run gives the same bytes. Any other output leaves the profile untouched, and stdout
+(ADR 0051 § 6); stderr says which. An existing file a profile without a source adopts is read under its detected
+root and seeds the answers it holds, as opening it would, so the next run gives the same bytes. Any other output leaves the profile untouched, and stdout
 never changes it.
 
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
