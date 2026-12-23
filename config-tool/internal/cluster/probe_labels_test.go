@@ -27,9 +27,11 @@ const (
 	aliasLabel       = "dsc-10.10.3"
 	aliasVersion     = "10.10.3"
 	wrapRelease      = "wrap"
-	tilLabel         = "trusted-issuers-list-0.20.1"
-	taInstance       = "trust-anchor"
-	taNamespace      = "trust"
+	// wrapLocked is the wrapper's locked connector version, distinct from aliasVersion to show Helm's wins.
+	wrapLocked  = "10.16.0"
+	tilLabel    = "trusted-issuers-list-0.20.1"
+	taInstance  = "trust-anchor"
+	taNamespace = "trust"
 )
 
 var (
@@ -187,6 +189,17 @@ func labelProbeCases(t testing.TB) []probeCase {
 			want: found(labelsFinding("other", "argo", dscChart, connectorVersion), withSources(helmFinding, bothSources)),
 		},
 		{
+			name:  "labels: an aliased wrapper found both ways is one finding, Helm's fields kept",
+			probe: model.ProbeReleases,
+			world: world{
+				core: []runtime.Object{releaseSecret(t, targetNamespace, wrapRelease, 2, "my-wrapper", "0.1.0", nil,
+					chartDep{name: dscChart, alias: aliasName, version: "^10.0.0", locked: wrapLocked})},
+				metadata: []runtime.Object{realmConfigMap(targetNamespace, wrapRelease, aliasLabel, aliasName)},
+			},
+			want: found(Finding{Kind: KindRelease, Name: wrapRelease, Namespace: targetNamespace, Version: wrapLocked, Detail: dscChart,
+				State: helmDeployed, Revision: 2, PostgresCluster: true, Sources: bothSources}),
+		},
+		{
 			name:  "labels: an uninstalled release with live objects keeps Helm's state",
 			probe: model.ProbeReleases,
 			world: world{
@@ -341,7 +354,7 @@ func TestLabelListsArePaged(t *testing.T) {
 	}
 	clients, _, _ := world{}.fakes()
 	clients.Metadata = paged
-	p := probeByID(t, Scan(context.Background(), clients, ScanOptions{ReleaseCharts: releaseCharts, ReleasePageSize: pageSize}), model.ProbeReleases)
+	p := probeByID(t, Scan(context.Background(), clients, ScanOptions{ReleaseCharts: releaseCharts, MetadataPageSize: pageSize}), model.ProbeReleases)
 	want := []Finding{
 		{Kind: KindRelease, Name: "argo", Namespace: "other", Version: connectorVersion, Detail: dscChart, PostgresCluster: true, Sources: labelsSources},
 		{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: aliasVersion, Detail: dscChart, PostgresCluster: true, Sources: labelsSources},

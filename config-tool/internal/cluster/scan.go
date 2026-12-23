@@ -21,6 +21,8 @@ const (
 	defaultScanTimeout = 20 * time.Second
 	// defaultReleasePageSize caps the release Secrets held at once; each carries a full release payload.
 	defaultReleasePageSize = 20
+	// defaultMetadataPageSize is kubectl's chunk size; an object's metadata is small, and the label lists are long.
+	defaultMetadataPageSize = 500
 )
 
 // Status is the outcome of one probe.
@@ -159,12 +161,15 @@ type ScanOptions struct {
 	ReachTimeout    time.Duration
 	ScanTimeout     time.Duration
 	ReleasePageSize int64
+	// MetadataPageSize pages the labels source's metadata lists.
+	MetadataPageSize int64
 }
 
 func (o ScanOptions) withDefaults() ScanOptions {
 	o.ReachTimeout = cmp.Or(o.ReachTimeout, defaultReachTimeout)
 	o.ScanTimeout = cmp.Or(o.ScanTimeout, defaultScanTimeout)
 	o.ReleasePageSize = cmp.Or(o.ReleasePageSize, defaultReleasePageSize)
+	o.MetadataPageSize = cmp.Or(o.MetadataPageSize, defaultMetadataPageSize)
 	return o
 }
 

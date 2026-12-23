@@ -138,7 +138,7 @@ func labelReleases(ctx context.Context, c Clients, opts ScanOptions) ([]Finding,
 
 // listLabelled pages through the metadata of l's objects that carry both labels and groups them by installation.
 func listLabelled(ctx context.Context, c Clients, opts ScanOptions, l labelledList, groups map[releaseKeyID][]labelled) error {
-	list := metav1.ListOptions{LabelSelector: labelsSelector, Limit: opts.ReleasePageSize}
+	list := metav1.ListOptions{LabelSelector: labelsSelector, Limit: opts.MetadataPageSize}
 	for {
 		page, err := c.Metadata.Resource(l.gvr).Namespace(metav1.NamespaceAll).List(ctx, list)
 		if err != nil {
