@@ -12,6 +12,7 @@ import (
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -28,6 +29,8 @@ type Clients struct {
 	Core      kubernetes.Interface
 	Dynamic   dynamic.Interface
 	Discovery discovery.DiscoveryInterface
+	// Metadata lists objects without their data or spec, so the labels source never reads values (ADR 0038).
+	Metadata metadata.Interface
 }
 
 // Connect builds read-only clients for context in kubeconfigPath, or in the default precedence
@@ -80,7 +83,11 @@ func clientsFor(cfg *rest.Config) (Clients, error) {
 	if err != nil {
 		return Clients{}, fmt.Errorf("discovery client: %w", err)
 	}
-	return Clients{Core: core, Dynamic: dyn, Discovery: disc}, nil
+	meta, err := metadata.NewForConfig(cfg)
+	if err != nil {
+		return Clients{}, fmt.Errorf("metadata client: %w", err)
+	}
+	return Clients{Core: core, Dynamic: dyn, Discovery: disc, Metadata: meta}, nil
 }
 
 // Category is what a failed cluster call is reported as; raw client-go error text never leaves the

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Masterminds/semver/v3"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -214,19 +215,67 @@ type latestRelease struct {
 	findings []Finding
 }
 
-// probeReleases reports the latest revision of every release of opts.ReleaseCharts. It reads the
-// release Secrets page by page and keeps only metadata and the postgres switch; one corrupt payload fails the probe.
+// probeReleases reports every installation of opts.ReleaseCharts, from Helm release Secrets and from object labels,
+// merged per (namespace, name, chart). A forbidden list is a Denied part, and the probe is denied only when every
+// list was; any other error fails it, so a partial result never passes as complete.
 func probeReleases(ctx context.Context, c Clients, opts ScanOptions) ProbeResult {
+	var denied []string
+	helm, err := helmReleases(ctx, c, opts)
+	switch {
+	case apierrors.IsForbidden(err):
+		denied = append(denied, SecretsResource)
+	case err != nil:
+		return failure(err)
+	}
+	labels, deniedLabels, err := labelReleases(ctx, c, opts)
+	if err != nil {
+		return failure(err)
+	}
+	denied = append(denied, deniedLabels...)
+	if len(denied) == 1+len(labelledLists) {
+		return ProbeResult{Status: StatusDenied, Reason: Forbidden}
+	}
+	result := ProbeResult{Status: StatusNotFound, Denied: denied, Items: mergeReleases(helm, labels)}
+	if len(result.Items) > 0 {
+		result.Status = StatusFound
+	}
+	return result
+}
+
+// mergeReleases lets a helm finding absorb the labels finding of the same installation and chart, adding only the
+// source: Helm's state, revision and postgres switch win. The result is sorted.
+func mergeReleases(helm, labels []Finding) []Finding {
+	merged := slices.Clone(helm)
+	for _, l := range labels {
+		i := slices.IndexFunc(merged, func(h Finding) bool {
+			return h.Namespace == l.Namespace && h.Name == l.Name && h.Detail == l.Detail
+		})
+		if i < 0 {
+			merged = append(merged, l)
+			continue
+		}
+		merged[i].Sources = append(slices.Clone(merged[i].Sources), SourceLabels)
+		slices.Sort(merged[i].Sources)
+	}
+	slices.SortFunc(merged, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Detail, b.Detail))
+	})
+	return merged
+}
+
+// helmReleases reports the latest revision of every release of opts.ReleaseCharts. It reads the release Secrets
+// page by page and keeps only metadata and the postgres switch; one corrupt payload is an error.
+func helmReleases(ctx context.Context, c Clients, opts ScanOptions) ([]Finding, error) {
 	latest := map[releaseKeyID]latestRelease{}
 	list := metav1.ListOptions{LabelSelector: releaseSelector, Limit: opts.ReleasePageSize}
 	for {
 		page, err := c.Core.CoreV1().Secrets(metav1.NamespaceAll).List(ctx, list)
 		if err != nil {
-			return failure(err)
+			return nil, err
 		}
 		for i := range page.Items {
 			if err := keepLatest(latest, &page.Items[i], opts); err != nil {
-				return ProbeResult{Status: StatusFailed, Reason: Failed}
+				return nil, err
 			}
 		}
 		if page.Continue == "" {
@@ -234,17 +283,11 @@ func probeReleases(ctx context.Context, c Clients, opts ScanOptions) ProbeResult
 		}
 		list.Continue = page.Continue
 	}
-	result := ProbeResult{Status: StatusNotFound}
+	var findings []Finding
 	for _, r := range latest {
-		result.Items = append(result.Items, r.findings...)
+		findings = append(findings, r.findings...)
 	}
-	if len(result.Items) > 0 {
-		result.Status = StatusFound
-	}
-	slices.SortFunc(result.Items, func(a, b Finding) int {
-		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Detail, b.Detail))
-	})
-	return result
+	return findings, nil
 }
 
 // keepLatest decodes s when its revision beats the one kept for its release.

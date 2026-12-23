@@ -32,6 +32,7 @@ import (
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	metadatafake "k8s.io/client-go/metadata/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
@@ -40,6 +41,7 @@ import (
 const (
 	targetRelease   = "dsc"
 	targetNamespace = "provider"
+	helmDeployed    = "deployed"
 	dscChart        = "data-space-connector"
 	taChart         = "trust-anchor"
 	// shortTimeout is the scan deadline of the timeout tests; scanMargin what Scan may take beyond it.
@@ -63,6 +65,9 @@ type world struct {
 	react func(*fake.Clientset)
 	// reactDynamic adds reactors to the dynamic fake before the scan.
 	reactDynamic func(*dynamicfake.FakeDynamicClient)
+	// metadata are the objects the metadata fake lists (objectMeta); reactMetadata adds reactors to it.
+	metadata      []runtime.Object
+	reactMetadata func(*metadatafake.FakeMetadataClient)
 }
 
 // fakes builds the clients of w. Discovery shares the core fake, so its actions are recorded there.
@@ -86,7 +91,40 @@ func (w world) fakes() (Clients, *fake.Clientset, *dynamicfake.FakeDynamicClient
 	if w.reactDynamic != nil {
 		w.reactDynamic(dyn)
 	}
-	return Clients{Core: core, Dynamic: dyn, Discovery: disc}, core, dyn
+	meta := metadatafake.NewSimpleMetadataClient(metadataScheme(), w.metadata...)
+	if w.reactMetadata != nil {
+		w.reactMetadata(meta)
+	}
+	return Clients{Core: core, Dynamic: dyn, Discovery: disc, Metadata: meta}, core, dyn
+}
+
+// metadataScheme registers PartialObjectMetadata, so the metadata fake can hold objectMeta objects; their TypeMeta
+// picks the resource.
+func metadataScheme() *runtime.Scheme {
+	scheme := metadatafake.NewTestScheme()
+	scheme.AddKnownTypes(metav1.SchemeGroupVersion, &metav1.PartialObjectMetadata{}, &metav1.PartialObjectMetadataList{})
+	return scheme
+}
+
+// objectMeta is the metadata of a Deployment or ConfigMap as the labels source lists it.
+func objectMeta(kind, ns, name string, labels map[string]string) *metav1.PartialObjectMetadata {
+	apiVersion := "v1"
+	if kind == kindDeployment {
+		apiVersion = "apps/v1"
+	}
+	return &metav1.PartialObjectMetadata{
+		TypeMeta:   metav1.TypeMeta{APIVersion: apiVersion, Kind: kind},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels},
+	}
+}
+
+// chartLabels are the labels a chart's helpers set: chart is the chart label, appName the name label (none when empty).
+func chartLabels(chart, instance, appName string) map[string]string {
+	l := map[string]string{chartLabel: chart, instanceLabel: instance}
+	if appName != "" {
+		l[appNameLabel] = appName
+	}
+	return l
 }
 
 func scanOptions() ScanOptions {
@@ -172,6 +210,12 @@ type chartDep struct {
 // dependencies.
 func releaseSecret(t testing.TB, ns, name string, revision int, chart, chartVersion string, values map[string]any, deps ...chartDep) *corev1.Secret {
 	t.Helper()
+	return statusReleaseSecret(t, ns, name, revision, helmDeployed, chart, chartVersion, values, deps...)
+}
+
+// statusReleaseSecret is releaseSecret with the Helm status status.
+func statusReleaseSecret(t testing.TB, ns, name string, revision int, status, chart, chartVersion string, values map[string]any, deps ...chartDep) *corev1.Secret {
+	t.Helper()
 	metadata := map[string]any{"name": chart, "version": chartVersion}
 	chartJSON := map[string]any{"metadata": metadata}
 	var declared, locked []map[string]any
@@ -189,7 +233,7 @@ func releaseSecret(t testing.TB, ns, name string, revision int, chart, chartVers
 	}
 	payload, err := json.Marshal(map[string]any{
 		"name": name, "namespace": ns, "version": revision,
-		"info":   map[string]any{"status": "deployed"},
+		"info":   map[string]any{"status": status},
 		"chart":  chartJSON,
 		"config": values,
 	})
@@ -241,7 +285,7 @@ func probeCases(t testing.TB) []probeCase {
 			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: resource}, "", fmt.Errorf("user \"alice\""))
 		}
 	}
-	return []probeCase{
+	cases := []probeCase{
 		{
 			name:  "cert-manager not served",
 			probe: model.ProbeCertManager,
@@ -482,13 +526,8 @@ func probeCases(t testing.TB) []probeCase {
 			world: world{core: []runtime.Object{rawReleaseSecret(targetNamespace, targetRelease, 1, []byte("not base64!"))}},
 			want:  ProbeResult{ID: model.ProbeReleases, Status: StatusFailed, Reason: Failed},
 		},
-		{
-			name:  "releases denied",
-			probe: model.ProbeReleases,
-			world: world{react: func(c *fake.Clientset) { c.PrependReactor("list", "secrets", forbidden("secrets")) }},
-			want:  ProbeResult{ID: model.ProbeReleases, Status: StatusDenied, Reason: Forbidden},
-		},
 	}
+	return append(cases, labelProbeCases(t)...)
 }
 
 func probeByID(t *testing.T, r Result, id string) ProbeResult {
@@ -614,6 +653,12 @@ func TestScanWithSecretsDenied(t *testing.T) {
 		react: func(c *fake.Clientset) {
 			c.PrependReactor("list", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
 				return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", fmt.Errorf("denied"))
+			})
+		},
+		// The releases probe is denied only when its labels lists are refused too.
+		reactMetadata: func(c *metadatafake.FakeMetadataClient) {
+			c.PrependReactor("list", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(a.GetResource().GroupResource(), "", fmt.Errorf("denied"))
 			})
 		},
 	}

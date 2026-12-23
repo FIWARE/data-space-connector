@@ -25,6 +25,7 @@ import (
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	metadatafake "k8s.io/client-go/metadata/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/cluster"
@@ -57,6 +58,8 @@ type scanCluster struct {
 	dynamic []runtime.Object
 	served  map[string][]string
 	react   func(*fake.Clientset)
+	// reactMetadata adds reactors to the metadata fake the releases probe's labels source lists through.
+	reactMetadata func(*metadatafake.FakeMetadataClient)
 }
 
 // factory returns a clusterClients func serving c, refusing any context but scanContext.
@@ -81,7 +84,13 @@ func (c scanCluster) factory() clusterClientsFunc {
 		if c.react != nil {
 			c.react(core)
 		}
-		return cluster.Clients{Core: core, Dynamic: dyn, Discovery: disc}, nil
+		scheme := metadatafake.NewTestScheme()
+		scheme.AddKnownTypes(metav1.SchemeGroupVersion, &metav1.PartialObjectMetadata{}, &metav1.PartialObjectMetadataList{})
+		meta := metadatafake.NewSimpleMetadataClient(scheme)
+		if c.reactMetadata != nil {
+			c.reactMetadata(meta)
+		}
+		return cluster.Clients{Core: core, Dynamic: dyn, Discovery: disc, Metadata: meta}, nil
 	}
 }
 
@@ -209,11 +218,12 @@ func TestScanSuggestions(t *testing.T) {
 
 func TestScanDeniedProbeDoesNotStopTheOthers(t *testing.T) {
 	c := certManagerCluster(nil)
-	c.react = func(core *fake.Clientset) {
-		core.PrependReactor("list", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
-			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", fmt.Errorf("user dev at %s", fakeServerURL))
-		})
+	deny := func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(a.GetResource().GroupResource(), "", fmt.Errorf("user dev at %s", fakeServerURL))
 	}
+	// The releases probe is denied only when its Secret, Deployment and ConfigMap lists all are.
+	c.react = func(core *fake.Clientset) { core.PrependReactor("list", "secrets", deny) }
+	c.reactMetadata = func(meta *metadatafake.FakeMetadataClient) { meta.PrependReactor("list", "*", deny) }
 	got := getScan(t, scanServer(t, c), scanPath(nil))
 	if s := probeStatus(t, got, model.ProbeReleases); s != cluster.StatusDenied {
 		t.Errorf("releases = %q, want denied", s)
