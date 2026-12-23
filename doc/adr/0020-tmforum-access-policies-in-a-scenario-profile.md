@@ -1,7 +1,7 @@
 # 0020 - Integrate the TMForum access policies as a scenario profile, on a pinned 3.x image
 
 **Status:** Accepted
-**Date:** 2026-12-18
+**Date:** 2026-12-18, revised 2026-12-23
 **Applies to:** `FIWARE/data-space-connector`, [tmforum-api](https://github.com/FIWARE/tmforum-api), [odrl-pap](https://github.com/SEAMWARE/odrl-pap)
 **Context doc:** [`../ACCESS_POLICIES.md`](../ACCESS_POLICIES.md)
 
@@ -36,11 +36,11 @@ carries appVersion `2.0.1`.
 - The integration is a **scenario profile** (`mvn clean deploy -Plocal,access-policy`), one values
   file layered onto `k3s/provider.yaml`, like `dsp`, `consent` and `eventing`. No template of this
   chart changes.
-- The umbrella depends on the `tm-forum-api` chart that carries the feature (0.21.0) but **pins
+- The umbrella depends on the `tm-forum-api` chart that carries the feature (0.21.1) but **pins
   both image tags to the last 2.x** (`tm-forum-api.allInOne.image.tag`,
   `tm-forum-api.defaultConfig.image.tag`). A dependency bump therefore cannot move a deployment
   onto 3.x, and the API's major step stays a decision of its own.
-- The scenario values file restates `tm-forum-api.allInOne.image.tag` as the released `3.1.1`. The
+- The scenario values file restates `tm-forum-api.allInOne.image.tag` as the released `3.1.2`. The
   rest of the repository keeps running 2.x. The PAP carries no image override: the umbrella depends
   on `decentralized-iam` 3.0.3, whose odrl-pap chart `2.11.9` has appVersion `2.0.1` already.
 - The feature is configured through the subchart's **own values**
@@ -83,6 +83,15 @@ carries appVersion `2.0.1`.
   shared Micronaut's unnamed default client with the hub callbacks, so it could not be configured
   without them; 3.1.1 gives each outgoing call its own client id, which was asked for upstream
   (taiga #219) rather than worked around with per-client exemptions here.
+- A third upstream gap was closed the same way. Up to 3.1.1 the entity sent to the PAP at `use` was
+  the `ProductOrder` or `Quote` the caller was writing, and to keep a caller from deciding about
+  itself with fields it had written, the API refused up front every `use` rule it could not prove
+  reads the caller alone - a proof taken from the left operand's IRI, which the PAP's claim operand
+  `ovc:leftOperand` (a JSON path) never carries. The demo's region rule was therefore undecidable
+  at `use`, for the caller it meant to admit as much as for anyone else. 3.1.2 sends the offering
+  instead, at `use` as at `read`, and refuses nothing before asking the PAP (taiga #221). The guide
+  carries the region rule on a `use` permission again; in exchange no rule can constrain the order
+  itself, which nothing could express safely before either.
 - `legacy-bindings: false` is what keeps the other scenarios' offerings visible: read as visibility
   policies, the `use`-only EDC bodies in `productOfferingTerm[].accessPolicy` would hide every DSP
   offering from everyone. The cost is that a deployment migrating from the EDC-only bindings has to

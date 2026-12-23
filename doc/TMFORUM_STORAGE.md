@@ -7,13 +7,13 @@ two places:
 | | tmforum-api 2.x (default) | tmforum-api 3.x on PostgreSQL (opt-in) |
 |---|---|---|
 | Storage | NGSI-LD broker (Scorpio, `defaultConfig.ngsiLd.url`) | a PostgreSQL database, schema `tmforum` |
-| Image tag | `2.2.1`, pinned in the chart's `values.yaml` | `3.1.1` |
+| Image tag | `2.2.1`, pinned in the chart's `values.yaml` | `3.1.2` |
 | Backend selection | `defaultConfig.storageBackend: scorpio`, the chart's default | `defaultConfig.storageBackend: postgresql` |
 | Connection | `defaultConfig.ngsiLd.url` | `defaultConfig.postgresql` |
 | Schema management | none | Flyway, at startup |
 
-The default stays the broker-backed 2.x. The chart depends on `tm-forum-api` 0.21.0, whose
-appVersion is 3.1.1, but pins both image tags to `2.2.1`, so a default install renders the same
+The default stays the broker-backed 2.x. The chart depends on `tm-forum-api` 0.21.1, whose
+appVersion is 3.1.2, but pins both image tags to `2.2.1`, so a default install renders the same
 image as earlier 10.x releases. Running 3.x is a values-only opt-in; the reasons are in
 [ADR 0019](./adr/0019-tmforum-postgres-opt-in.md).
 
@@ -42,10 +42,10 @@ is a value of the subchart; nothing goes into `additionalEnvVars`.
 tm-forum-api:
   allInOne:
     image:
-      tag: "3.1.1"
+      tag: "3.1.2"
   defaultConfig:
     image:
-      tag: "3.1.1"
+      tag: "3.1.2"
     storageBackend: postgresql
     postgresql:
       host: "<POSTGRES_HOST>"
@@ -117,12 +117,13 @@ with no environment naming one it falls back to PostgreSQL and aborts on the bro
 chart sets. `defaultConfig.environments` is appended after it for any further Micronaut
 environment, and naming a second backend there fails the render.
 
-The broker settings keep being rendered on the PostgreSQL backend: this chart sets
-`defaultConfig.ngsiLd.url` and three `GENERAL_NGSILD*` entries, and the subchart adds
-`GENERAL_REPLACE_ON_UPDATE` from `defaultConfig.replaceOnUpdate`. The application lists them at
-startup as ignored and carries on - only the broker health check is dropped, because it would
-otherwise probe a broker the API does not use. Clearing them is optional; it is one warning, and
-leaving them in place keeps a switch back to the broker a one-line change.
+The broker values stay in place on the PostgreSQL backend, and most of what they render does not.
+The subchart drops the broker's client settings - `MICRONAUT_HTTP_SERVICES_NGSI_URL`, `_PATH` and
+`_READ_TIMEOUT`, rendered from `defaultConfig.ngsiLd` - and the broker health check, which would
+otherwise probe a broker the API does not use. What still renders is `GENERAL_REPLACE_ON_UPDATE`
+from `defaultConfig.replaceOnUpdate` and the two `GENERAL_NGSILD*QUERY*` knobs; the application
+lists them at startup as ignored and carries on. Clearing them is optional, and leaving the values
+in place keeps a switch back to the broker a one-line change.
 
 ### What must not go into additionalEnvVars
 
@@ -234,7 +235,7 @@ repository before pointing clients at the new backend.
 
 ## Local deployment and CI
 
-Two Maven profiles deploy the local data space with tmforum-api 3.1.1 on the operator-managed
+Two Maven profiles deploy the local data space with tmforum-api 3.1.2 on the operator-managed
 cluster `postgres` (see [Local Deployment](./deployment-integration/local-deployment/LOCAL.md)):
 
 - `tmf-postgres` runs the provider's TMForum API on PostgreSQL

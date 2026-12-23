@@ -13,7 +13,7 @@ not checked for the backend, so 2.x values keep working in a minor release.
 {{- /* Helm ignores a non-bool dependency condition and deploys the subchart. */ -}}
 {{- if not (and (kindIs "bool" $enabled) (not $enabled)) }}
 {{- /* appVersion of the tm-forum-api dependency pinned in Chart.yaml; bump the two together. */ -}}
-{{- $chartAppVersion := "3.1.1" }}
+{{- $chartAppVersion := "3.1.2" }}
 {{- $checkedVersions := ">= 3.0.0-0" }}
 {{- /* Masterminds/semver's loose pattern: anything else would make semverCompare error out. */ -}}
 {{- $semverPattern := `^v?[0-9]+(\.[0-9]+)?(\.[0-9]+)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` }}

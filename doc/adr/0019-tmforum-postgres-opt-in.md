@@ -25,7 +25,7 @@ so data written by 2.x would need a backfill before 3.x serves it correctly.
 
 ## Decision
 
-- The chart depends on `tm-forum-api` 0.21.0 but pins `defaultConfig.image.tag` and
+- The chart depends on `tm-forum-api` 0.21.1 but pins `defaultConfig.image.tag` and
   `allInOne.image.tag` to `2.2.1`. A default install keeps the broker-backed 2.x, and a dependency
   bump can no longer switch the image unnoticed.
 - The chart names the backend it has always used: `defaultConfig.storageBackend: scorpio`, with
@@ -56,8 +56,10 @@ so data written by 2.x would need a backfill before 3.x serves it correctly.
   `tm-forum-api` version in `Chart.yaml`.
 - An `apis` entry that sets `repository` without `tag` is not checked, because that is the one case
   where the subchart renders the tag verbatim instead of defaulting it to the appVersion.
-- The broker settings of this chart are still rendered on the PostgreSQL backend and the
-  application logs that it ignores them. Keeping them is what makes a switch back a one-line
+- On the PostgreSQL backend the subchart drops the broker's client settings
+  (`MICRONAUT_HTTP_SERVICES_NGSI_*`) and the broker health check, while `GENERAL_REPLACE_ON_UPDATE`
+  and the two `GENERAL_NGSILD*QUERY*` knobs of this chart still render and are ignored. Keeping the
+  values themselves in place is what makes a switch back a one-line
   change.
 
 ## Alternatives considered

@@ -1461,7 +1461,7 @@ supported: `eventing` overrides the values files that `consent` sets, so the con
 tested.
 
 **TMForum API on PostgreSQL (`tmf-postgres`, `tmf-postgres-central` profiles).** `mvn clean deploy -Plocal,tmf-postgres`
-runs the provider's TMForum API as tmforum-api 3.1.1 on its own database in the provider's `postgres` cluster
+runs the provider's TMForum API as tmforum-api 3.1.2 on its own database in the provider's `postgres` cluster
 ([k3s/tmf-postgres.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres.yaml)), instead of 2.x on Scorpio.
 `mvn clean deploy -Plocal,tmf-postgres-central` does the same for the provider and the consumer's central marketplace
 (plus [k3s/tmf-postgres-consumer.yaml](https://github.com/FIWARE/data-space-connector/blob/main/k3s/tmf-postgres-consumer.yaml), which disables the consumer's Scorpio); it sets the same values files as `central`, so

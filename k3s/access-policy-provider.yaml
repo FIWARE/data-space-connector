@@ -14,11 +14,12 @@ tm-forum-api:
     image:
       # -- the release the filter is demonstrated on, which is also the appVersion of the
       # `tm-forum-api` chart the umbrella depends on (the filter itself shipped in 3.1.0, 3.1.1
-      # adds the named http clients used below). It is restated here because
+      # adds the named http clients used below, 3.1.2 decides an order against the offering
+      # instead of the order, taiga #221). It is restated here because
       # charts/data-space-connector/values.yaml pins both image tags to the last 2.x: 3.x is a
       # major step for the api itself (selectable storage backends, reworked pagination), so a
       # deployment opts into it rather than being moved by a chart bump.
-      tag: "3.1.1"
+      tag: "3.1.2"
   defaultConfig:
     ## the backend is not named here: the chart's values already set `storageBackend: scorpio` and
     ## `replaceOnUpdate: false`, so the api runs on `in-memory,scorpio` and keeps reading and

@@ -50,6 +50,14 @@ top-level `accessPolicy` field, and the API asks the PDP with one of two ODRL ac
 An entity without a policy is not asked about at all: it falls back to `default-decision`, which
 this scenario leaves at `allow`, so everything the other local scenarios create stays visible.
 
+**The entity the PAP is given is the governed one, at both actions**: at `read` the entity being
+read, at `use` the offering that carries the policy, rendered exactly as a `GET` on it would answer.
+The `ProductOrder` or `Quote` the caller is writing never reaches the PAP; it is named in the audit
+record and the log lines, and nothing else - the `403` names the offering. A `use` rule may
+therefore read the offering's fields as a `read` rule does, and a rule on an order's own fields -
+its `relatedParty`, its items, its prices - matches nothing. Releases before `3.1.2` sent the order instead, and refused up front every `use`
+rule they could not prove decides on the caller alone; that refusal is gone.
+
 The policy body is opaque to the API. It is forwarded to the PAP exactly as the entity carries it,
 together with the entity itself and the caller's validated token, and the PAP decides. The API
 resolves no party, reads no claim and implements no rule.
@@ -68,7 +76,7 @@ Three components of the release that are already there, connected:
                                                         odrl-pap  ──►  OPA
 ```
 
-* **tm-forum-api** runs the all-in-one image of the 3.1.1 release. The filter is a decorator
+* **tm-forum-api** runs the all-in-one image of the 3.1.2 release. The filter is a decorator
   around the storage port, so it covers every path into the API, with or without a gateway in front.
 * **odrl-pap** is the decision point, asked at `POST /validate` in its JSON evaluation mode, which
   understands the TMForum requests from appVersion `2.0.0` on - earlier ones map `odrl:read`,
@@ -172,7 +180,7 @@ address has to resolve from inside the cluster: a `400` on the first `POST` that
 is almost always an unreachable or moved schema, not a malformed policy. Check it with
 `curl -sI ${POLICY_SCHEMA}` before looking anywhere else. The schema lived on the api's
 `access-policy` development branch until the feature was released; that branch is gone, and the
-path above is where it lives now. `.../refs/tags/3.1.1/extension-schemas/tmf-access-policy.json`
+path above is where it lives now. `.../refs/tags/3.1.2/extension-schemas/tmf-access-policy.json`
 pins it to the release this scenario runs.
 
 ### Flow 1 - an entity without a policy stays public
@@ -210,18 +218,10 @@ issuer vouched for. Here: an offering only organisations established in Germany,
 Switzerland may see and order.
 
 `ovc:leftOperand` reads a claim of the presented credential at a JSON path, which is what makes this
-expressible - the PAP has no dedicated `country` operand. One policy, two permissions: visibility
-and ordering are separate decisions, and a permission for one does not grant the other.
-
-The two permissions are not written the same way, and that is not a stylistic choice: **a claim path
-cannot decide an order**. The API refuses, without asking the PAP, any `use` rule it cannot prove
-decides on the caller alone, and it proves that from the left operand's IRI - `vc:*`,
-`dspace:membershipType`, `dspace:scope`. `ovc:leftOperand` carries a JSON path instead of an IRI,
-so it is never provably subject-side and such a rule is refused for *every* caller, the one the
-policy means to admit included. The `use` permission therefore constrains the credential's type,
-which is an IRI-valued operand; [Flow 4](#flow-4---visible-but-not-orderable) builds on that and
-[Writing policies that this PAP understands](#writing-policies-that-this-pap-understands) has the
-detail.
+expressible - the PAP has no dedicated `country` operand. One policy, two permissions carrying the
+same constraint: visibility and ordering are separate decisions, and a permission for one does not
+grant the other, so restricting only the read would leave the offering orderable by everyone who
+can see it, and leaving the `use` permission out would leave it orderable by nobody.
 
 ```shell
 export DACH_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOffering \
@@ -256,9 +256,9 @@ export DACH_OFFERING=$(curl -k -x localhost:8888 -s -X POST ${TMF}/productOfferi
           \"odrl:action\": { \"@id\": \"odrl:use\" },
           \"odrl:constraint\": {
             \"@type\": \"odrl:Constraint\",
-            \"odrl:leftOperand\": { \"@id\": \"vc:type\" },
-            \"odrl:operator\": { \"@id\": \"odrl:hasPart\" },
-            \"odrl:rightOperand\": \"LegalPersonCredential\"
+            \"ovc:leftOperand\": \"\$.credentialSubject.country\",
+            \"odrl:operator\": { \"@id\": \"odrl:isAnyOf\" },
+            \"odrl:rightOperand\": [ \"DE\", \"AT\", \"CH\" ]
           }
         }
       ]
@@ -288,7 +288,8 @@ credential presented: the `LegalPersonCredential` asserts `country: DE`, the `Us
 asserts no country at all, so the constraint has nothing to compare and the rule does not match.
 That is the lesson of a claim-based policy: it decides on what the caller *presents*, not on who the
 caller is. A deployment that means "established in the DACH region" therefore has to say which
-credential may assert it - see [Flow 4](#flow-4---visible-but-not-orderable).
+credential may assert it, by pairing the claim with a `vc:type` constraint - see
+[Writing policies that this PAP understands](#writing-policies-that-this-pap-understands).
 
 `PROVIDER` presents a `LegalPersonCredential` too, but one issued by a realm that maps no address
 claims, so it fails the same way.
@@ -296,6 +297,27 @@ claims, so it fails the same way.
 A denied read is a `404` with the ordinary not-found body, indistinguishable from an id that does
 not exist: a caller who may not see an offering does not learn that it is there. The same `404`
 answers a `PATCH` or a `DELETE`, which read the entity before they write it.
+
+The `use` permission is the same rule, so the token that may see the offering may order it:
+
+```shell
+printf 'DACH     order '
+curl -k -x localhost:8888 -s -o /dev/null -w '%{http_code}\n' \
+  -X POST https://tm-forum-api.127.0.0.1.nip.io/tmf-api/productOrderingManagement/v4/productOrder \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer ${DACH_TOKEN}" \
+  -d "{\"productOrderItem\": [{\"id\": \"item-1\", \"action\": \"add\",
+        \"productOffering\": {\"id\": \"${DACH_OFFERING}\"}}]}"
+```
+
+```
+DACH     order 201
+```
+
+`PARTNER` never gets as far as a `403` for this offering: it may not read it, so the reference in
+its order cannot be resolved and the write answers `400` - a denied read looks like a missing
+entity to reference validation, the same effect [Flow 5](#flow-5---a-private-catalog-hides-what-it-lists)
+shows for a hidden category. An offering that is visible to everyone and orderable by some is
+[Flow 4](#flow-4---visible-but-not-orderable).
 
 ### Flow 3 - the list stays consistent
 
@@ -405,17 +427,20 @@ the credential it requires. Three rules of thumb follow from this flow:
 * **Restate the restriction on the `use` permission.** A policy with `read` rules only leaves the
   offering unorderable by anyone, and a `use` permission without the restriction makes the
   visibility rule a nicety rather than a control.
-* **A `use` rule must decide on the caller alone.** At `use` the resource is the order the caller
-  wrote, so a rule that reads a resource field would let the caller decide about itself. The API
-  refuses such a policy for every order without asking the PAP.
-* **At `use`, constrain the credential, not its claims.** The proof that a rule decides on the
-  caller alone is read off the left operand's IRI, and only `vc:*`, `dspace:membershipType` and
-  `dspace:scope` carry it. A `ovc:leftOperand` claim path has no IRI, so a `use` rule carrying one
-  is refused for everybody - the order answers `403` with *"its access policy ... cannot be
-  evaluated for use"*, where a denial by the PAP says *"does not grant use to this caller"*, and the
-  API logs a `WARN` naming the policy. That is why the region rule of
-  [Flow 2](#flow-2---an-offering-restricted-to-a-region) decides reads and the credential type
-  decides orders. See [Writing policies that this PAP understands](#writing-policies-that-this-pap-understands).
+* **A `use` rule is judged against the offering, not the order.** The PAP is given the offering that
+  carries the policy, as a `GET` on it would answer, so a `use` rule may read the offering's fields
+  exactly as a `read` rule may, and a caller cannot satisfy one with what it writes into its own
+  order. The flip side: a rule on the order itself - its `relatedParty`, its items, its prices -
+  finds no such field on the offering and matches nothing, so "orders of at most ten seats" has no
+  form here.
+* **A claim of the credential decides an order as well as a read.** `vc:type` is a choice in this
+  flow, not a workaround: the region rule of
+  [Flow 2](#flow-2---an-offering-restricted-to-a-region) sits on that offering's `use` permission
+  too. Releases before `3.1.2` refused any `use` rule they could not prove reads the caller alone,
+  which a JSON path never is; such an order answered `403` with *"its access policy ... cannot be
+  evaluated for use"*. That message is still in use, but now only for a policy body the API cannot
+  read at all - a denial by the PAP says *"does not grant use to this caller"*, as above. See
+  [Writing policies that this PAP understands](#writing-policies-that-this-pap-understands).
 
 ### Flow 5 - a private catalog hides what it lists
 
@@ -531,12 +556,12 @@ These are the forms used above, all of them evaluated by the ODRL-PAP in its JSO
 | `odrl:assignee: { "@id": "did:web:…" }` | the caller's identity, the issuer of the credential in its token |
 | `odrl:assignee: { "@id": "vc:any" }` | any caller, an anonymous one included |
 | `odrl:action: { "@id": "odrl:read" }` / `odrl:use` | which of the two decisions the rule answers |
-| `ovc:leftOperand: "$.credentialSubject.<path>"` | **any claim** of the presented credential, addressed by JSON path - `country`, `region`, `city`, `zipcode`, whatever the issuer maps. `read` rules only, see below |
+| `ovc:leftOperand: "$.credentialSubject.<path>"` | **any claim** of the presented credential, addressed by JSON path - `country`, `region`, `city`, `zipcode`, whatever the issuer maps |
 | `odrl:leftOperand: { "@id": "vc:type" }` | the credential's type array; use with `odrl:hasPart` |
 | `odrl:leftOperand: { "@id": "vc:role" }` | the roles the credential asserts for the organization running this PAP (`GENERAL_ORGANIZATION_DID`); use with `odrl:hasPart` |
 | `odrl:leftOperand: { "@id": "vc:currentParty" }` | the credential's issuer, i.e. the caller's identity as a left operand - the form to use with `odrl:isNoneOf` for an exclusion list |
 | `json:subjectValue: "$.identity"` | the resolved identity, for the same purpose without reading the credential |
-| `odrl:leftOperand: { "@id": "tmf:lifecycleStatus" }` | the governed entity's lifecycle status. In `read` rules only, see below |
+| `odrl:leftOperand: { "@id": "tmf:lifecycleStatus" }` | the governed entity's lifecycle status; at `use` that is the offering being ordered |
 | `odrl:dayOfWeek`, `odrl:hourOfDay`, `odrl:dateTime` | decision time, for a preview window |
 | `dspace:membershipType` | the membership asserted by a `MembershipCredential` **among the presented credentials** |
 
@@ -545,17 +570,7 @@ Operators: `odrl:eq`, `odrl:neq`, `odrl:isAnyOf` / `odrl:anyOf`, `odrl:isNoneOf`
 constraints combine under `odrl:and`, `odrl:or` or `odrl:xone` in an
 `odrl:LogicalConstraint`, whose members go in an `@list`.
 
-Four limits are worth knowing before writing a claim-based rule:
-
-* **A claim path decides reads, never orders.** The API proves a `use` rule subject-only from the
-  left operand's IRI and refuses, without asking the PAP, anything it cannot prove - and
-  `ovc:leftOperand` carries a JSON path, not an IRI, so no value of
-  `access-policy.resource-constraints.subject-side-operands` can admit it either. A `use` rule with
-  a claim path is refused for every caller. The operands that do decide an order are `vc:type`,
-  `vc:role`, `vc:currentParty`, `dspace:membershipType` and `dspace:scope`. Ordering by a claim of
-  the credential (the region rule of [Flow 2](#flow-2---an-offering-restricted-to-a-region) at
-  `use`) therefore has no form today; it needs tmforum-api to read an `ovc:leftOperand` path as
-  what it is, a statement about the presented credential.
+Three limits are worth knowing before writing a claim-based rule:
 
 * **`ovc:leftOperand` and the `vc:` operands read the first presented credential only.** A caller
   that presents several gets a decision on credential one. `dspace:membershipType` is the exception:
@@ -570,6 +585,10 @@ Four limits are worth knowing before writing a claim-based rule:
   implement them, and a policy using them resolves to undefined and denies everyone. On
   odrl-pap `2.0.1` the equivalent is `ovc:leftOperand` with a JSON path, as used above.
 
+A rule may constrain the governed entity at either action, because at `use` that entity is the
+offering and not the order the caller wrote. What the caller writes cannot be constrained at all:
+no operand reaches the order or quote being created.
+
 Give every policy an `odrl:uid`: it is what the audit lines and the `403` message name. Without one
 they fall back to the body's digest.
 
@@ -580,10 +599,11 @@ Two things not to do:
   `tmf:resource` or `tmf:resourceId` pinned to the catalog would deny everything it is meant to
   admit.
 * **Do not copy the connector's scoping into the top-level policy.** `fdsc-edc`'s access policies
-  are scoped with an `odrl:target` that names an asset collection. Such a rule constrains the
-  resource, and the API refuses it at `use` for every order. An offering offered on both paths
-  carries both bodies: the term's pair as `fdsc-edc` expects it, and the plain top-level
-  `accessPolicy` for the TMForum APIs.
+  are scoped with an `odrl:target` that names an asset collection. The API forwards it, and the PAP
+  judges that target against the offering at both actions - which an asset collection does not
+  describe, so the rule denies everyone. An offering offered on both paths carries both bodies: the
+  term's pair as `fdsc-edc` expects it, and the plain top-level `accessPolicy` for the TMForum
+  APIs.
 
 ## Configuration
 
@@ -595,7 +615,7 @@ set and nothing at all while `enabled` is false. The settings that matter:
 
 | Setting | Value here | Why |
 |---|---|---|
-| `tm-forum-api.allInOne.image.tag` | `3.1.1` | the chart's appVersion, which `charts/data-space-connector/values.yaml` pins back to `2.2.1` for every other deployment |
+| `tm-forum-api.allInOne.image.tag` | `3.1.2` | the chart's appVersion, which `charts/data-space-connector/values.yaml` pins back to `2.2.1` for every other deployment |
 | `accessPolicy.enabled` | `true` | with it off, none of the beans exist and the APIs behave as before |
 | `accessPolicy.mode` | `enforce` | `observe` decides and logs but filters nothing |
 | `accessPolicy.defaultDecision` | `allow` | an entity without a policy stays public, so the other scenarios keep working |
@@ -642,7 +662,7 @@ upstream in `access-policy/README.md`.
 ## Prerequisites and known gaps
 
 * **The API build has to read the PAP's answer field.** `tmforum-api` 3.1.0 and newer - this
-  scenario runs `3.1.1` - reads `allow`, which is what the ODRL-PAP writes. Builds before it read a
+  scenario runs `3.1.2` - reads `allow`, which is what the ODRL-PAP writes. Builds before it read a
   `permitted` field the PAP never sent, and on one of those every policy decision is a PDP failure,
   which fails closed: a `GET` answers `404` with the audit reason `PDP_UNAVAILABLE … PDP answer
   unparsable`, a list `503`, and a write referencing a governed entity `400`. A flow that answers
@@ -653,14 +673,13 @@ upstream in `access-policy/README.md`.
   user's session. Under `enforce` they get `404` for restricted entities. Give them a token the
   policies admit, or write policies that admit anonymous reads of what they need. This is why the
   marketplace is off in this scenario.
-* **An order cannot be decided on a credential's claims.** The `use` check refuses any rule it
-  cannot prove decides on the caller alone, and it reads that proof off the left operand's IRI. The
-  PAP's generic claim operand, `ovc:leftOperand`, is a JSON path and has no IRI, so a `use` rule
-  carrying one is refused for every caller, before the PAP is asked and whatever
-  `access-policy.resource-constraints.*` says. Orders can therefore be restricted by the
-  credential's type, roles, issuer or `dspace` membership, but not by an arbitrary claim such as a
-  country - a gap in tmforum-api, which could read such a path as the statement about the presented
-  credential that it is. Reads are unaffected.
+* **What the caller writes is not part of any decision.** Since `3.1.2` the entity sent to the PAP
+  at `use` is the offering, not the `ProductOrder` or `Quote` being written, which is what lets a
+  `use` rule read a credential claim or the offering's own fields. The order itself is not
+  constrainable in exchange: no operand reaches its `relatedParty`, its items or its prices, so a
+  rule such as "orders of at most ten seats" has no form. Up to `3.1.1` the order was sent, and
+  every `use` rule the API could not prove decides on the caller alone - a claim path among them -
+  was refused for every caller before the PAP was asked.
 
 * **Who may write a catalog or category is not decided here.** A catalog passes its policy to
   everything it lists, whoever owns that entity, and the API does not authorize writes. Restrict
@@ -670,7 +689,7 @@ upstream in `access-policy/README.md`.
   migrators) pass unfiltered, and notifications to hub and NGSI-LD subscribers are not filtered.
   Restrict `/hub` in front of the API.
 * **3.x, pinned per scenario.** The umbrella depends on the `tm-forum-api` chart that carries the
-  feature (0.21.0, appVersion `3.1.1`) but pins `allInOne.image.tag` and `defaultConfig.image.tag`
+  feature (0.21.1, appVersion `3.1.2`) but pins `allInOne.image.tag` and `defaultConfig.image.tag`
   back to `2.2.1`, so no deployment is moved onto the api's 3.x line by a chart bump: 3.x is a major
   step for the TMForum API itself (selectable storage backends, reworked pagination, PostgreSQL
   support). This scenario is the one place that opts in, by restating the tag.
@@ -692,9 +711,10 @@ upstream in `access-policy/README.md`.
 The scenario file is the template. In your own values:
 
 1. Point `tm-forum-api.allInOne.image.tag` (or `defaultConfig.image.tag`, if the APIs are deployed
-   separately) at a build that carries the feature, `3.1.0` or newer. Both keys are pinned to
-   `2.2.1` in the chart's values, so this step is needed even on a chart whose appVersion already
-   carries it. The storage backend is already named by the chart's values
+   separately) at a build that carries the feature, `3.1.0` or newer - `3.1.2`, what this scenario
+   runs, is the first that decides an order against the offering rather than against the order.
+   Both keys are pinned to `2.2.1` in the chart's values, so this step is needed even on a chart
+   whose appVersion already carries it. The storage backend is already named by the chart's values
    (`defaultConfig.storageBackend`); change it only if yours is not Scorpio.
 2. Set `tm-forum-api.defaultConfig.accessPolicy.enabled: true` and the rest of that block. Nothing
    has to be restated: the keys are the subchart's own, and `additionalEnvVars` keeps whatever the

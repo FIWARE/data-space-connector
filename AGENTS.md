@@ -282,10 +282,10 @@ Scenario profile; no chart template changes, and the only default-value change i
   decides reads of `ProductOffering`, `ProductSpecification`, `ServiceSpecification`, `Catalog`,
   `Category` against the entity's top-level `accessPolicy`, asking the ODRL-PAP at `POST /validate`
   with action `read` or `use`.
-- The `tm-forum-api` dependency is 0.21.0 (appVersion 3.1.1), but
+- The `tm-forum-api` dependency is 0.21.1 (appVersion 3.1.2), but
   `charts/data-space-connector/values.yaml` pins `allInOne.image.tag` and `defaultConfig.image.tag`
   to `2.2.1`: a dependency bump must not move every deployment onto the api's 3.x line. The
-  scenario restates `tm-forum-api.allInOne.image.tag: 3.1.1`; it is the only image override left.
+  scenario restates `tm-forum-api.allInOne.image.tag: 3.1.2`; it is the only image override left.
 - The PAP needs appVersion >= 2.0.0 (before it, `odrl:read`/`odrl:use`/`odrl:assignee` are mapped
   for gateway requests only, so JSON-mode evaluation of a forwarded policy denies everything).
   `decentralized-iam` 3.0.3 bundles odrl-pap chart 2.11.9 with appVersion 2.0.1, so the scenario's
@@ -298,6 +298,14 @@ Scenario profile; no chart template changes, and the only default-value change i
   `enabled` is false. The backend and `replaceOnUpdate` come from the umbrella's defaults since
   0.21.0 (taiga #220). No `JAVA_TOOL_OPTIONS`, no hand-written `ACCESS_POLICY_*`: a duplicate env
   name breaks the strategic-merge patch on upgrade.
+- At `use` the entity sent to the PDP is the **offering**, not the order or quote being written
+  (3.1.2, taiga #221). So a `use` rule may read the offering's fields or a credential claim, and a
+  rule on the order's own fields matches nothing. Up to 3.1.1 the order was sent and the API
+  refused up front every `use` rule it could not prove subject-only off the left operand's IRI,
+  which `ovc:leftOperand` (a JSON path) never is -- the whole policy was then dropped fail-closed
+  and vetoed the others, so the demo's region rule denied every caller at `use`.
+  `access-policy.pdp.matches-action` is ignored since 3.1.2 (WARN at boot); this repo never set it,
+  and `resource-constraints.*` now only shapes the decision cache key.
 - PDP answer contract: odrl-pap replies `{"allow": true|false, "explanation": [...]}` (explanation
   only on a denial) and tmforum-api reads `allow` since 3.1.0 (2026-12-21). Builds before it read a
   `permitted` field the PAP never sent, which made every decision `PDP_UNAVAILABLE` (404 on get,
@@ -358,15 +366,17 @@ Scenario profile; no chart template changes, and the only default-value change i
   together with `additionalEnvVars` entries that repeat a rendered var
   (`MICRONAUT_ENVIRONMENTS`, `GENERAL_REPLACE_ON_UPDATE`, a `JAVA_TOOL_OPTIONS`
   naming an environment, `POSTGRES_*`/`TMFORUM_OUTBOX_*` on postgres). The guard
-  hard-codes the dependency's appVersion (`3.1.1`): bump both together.
+  hard-codes the dependency's appVersion (`3.1.2`): bump both together.
 - The umbrella sets `storageBackend: scorpio` **and `replaceOnUpdate: false`**:
   naming scorpio activates `application-scorpio.yaml`, present in the 2.x images
   too, which turns replace-on-update on -- wrong for Scorpio 2.x.
 - `defaultConfig.postgresql`: `host`, `port`, `database`, `user`,
   `existingSecret` + `userKey`/`passwordKey`, `pool.*`, `statementTimeout`,
   `outboxLease`. Rendered only on the postgres backend; Flyway creates schema
-  `tmforum` (user must own the DB). The broker env stays rendered and the app
-  logs that it ignores it. Image tags: `allInOne.image.tag` (k3s) and
+  `tmforum` (user must own the DB). On that backend the subchart drops the
+  broker client env (`MICRONAUT_HTTP_SERVICES_NGSI_*`) and the broker health
+  check; `GENERAL_REPLACE_ON_UPDATE` and `GENERAL_NGSILD*QUERY*` still render
+  and the app logs that it ignores them. Image tags: `allInOne.image.tag` (k3s) and
   `defaultConfig.image.tag`, both pinned to `2.2.1`.
 - `additionalEnvVars` is a list: overlays replace it whole, so restate the OTEL
   entries; `[4]` is `OTEL_SDK_DISABLED` and is referenced by index in docs. No

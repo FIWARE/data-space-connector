@@ -24,7 +24,7 @@ tests:
         allInOne:
           enabled: true
           image:
-            tag: "3.1.1"
+            tag: "3.1.2"
     asserts: *passes
 
   - it: fails on a 3.x all-in-one tag with the backend cleared
@@ -33,20 +33,20 @@ tests:
         allInOne:
           enabled: true
           image:
-            tag: "3.1.1"
+            tag: "3.1.2"
         defaultConfig:
           storageBackend: ""
     asserts:
       - failedTemplate:
-          errorPattern: 'tm-forum-api.allInOne: tmforum-api 3.1.1 defaults to PostgreSQL.*Set tm-forum-api.defaultConfig.storageBackend to one of postgresql\|scorpio\|orion-ld'
+          errorPattern: 'tm-forum-api.allInOne: tmforum-api 3.1.2 defaults to PostgreSQL.*Set tm-forum-api.defaultConfig.storageBackend to one of postgresql\|scorpio\|orion-ld'
 
   - it: fails on a 3.x defaultConfig tag with the backend cleared
     set:
-      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.image.tag: "3.1.2"
       tm-forum-api.defaultConfig.storageBackend: ""
     asserts:
       - failedTemplate:
-          errorPattern: 'tm-forum-api.apis "party-catalog": tmforum-api 3.1.1 defaults to PostgreSQL'
+          errorPattern: 'tm-forum-api.apis "party-catalog": tmforum-api 3.1.2 defaults to PostgreSQL'
 
   - it: fails on an empty tag with no backend, which resolves to the dependency's appVersion
     set:
@@ -54,7 +54,7 @@ tests:
       tm-forum-api.defaultConfig.storageBackend: ""
     asserts:
       - failedTemplate:
-          errorPattern: 'tmforum-api 3.1.1 defaults to PostgreSQL'
+          errorPattern: 'tmforum-api 3.1.2 defaults to PostgreSQL'
 
   - it: fails on a per-API 3.x repository/tag whose own backend is cleared
     set:
@@ -66,14 +66,14 @@ tests:
         - name: product-catalog
           image: tmforum-product-catalog
           repository: quay.io/fiware
-          tag: "3.1.1"
+          tag: "3.1.2"
     asserts:
       - failedTemplate:
-          errorPattern: 'tm-forum-api.apis "product-catalog": tmforum-api 3.1.1 defaults to PostgreSQL'
+          errorPattern: 'tm-forum-api.apis "product-catalog": tmforum-api 3.1.2 defaults to PostgreSQL'
 
   - it: passes a per-API backend set while the default one is cleared
     set:
-      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.image.tag: "3.1.2"
       tm-forum-api.defaultConfig.storageBackend: ""
       tm-forum-api.apis:
         - name: party-catalog
@@ -127,7 +127,7 @@ tests:
   - it: fails on POSTGRES_ entries while the backend is postgresql
     set:
       tm-forum-api.defaultConfig.storageBackend: postgresql
-      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.image.tag: "3.1.2"
       tm-forum-api.defaultConfig.additionalEnvVars:
         - name: POSTGRES_HOST
           value: postgres
@@ -138,7 +138,7 @@ tests:
   - it: fails on a TMFORUM_OUTBOX_ entry while the backend is postgresql
     set:
       tm-forum-api.defaultConfig.storageBackend: postgresql
-      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.image.tag: "3.1.2"
       tm-forum-api.defaultConfig.additionalEnvVars:
         - name: TMFORUM_OUTBOX_LEASE
           value: 20m
@@ -155,7 +155,7 @@ tests:
 
   - it: reports every misconfigured workload in one render
     set:
-      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.image.tag: "3.1.2"
       tm-forum-api.defaultConfig.storageBackend: ""
       tm-forum-api.apis:
         - name: party-catalog
@@ -174,7 +174,7 @@ tests:
 
   - it: points the error at the published guide
     set:
-      tm-forum-api.defaultConfig.image.tag: "3.1.1"
+      tm-forum-api.defaultConfig.image.tag: "3.1.2"
       tm-forum-api.defaultConfig.storageBackend: ""
     asserts:
       - failedTemplate:
@@ -192,7 +192,7 @@ tests:
         enabled: false
         defaultConfig:
           image:
-            tag: "3.1.1"
+            tag: "3.1.2"
           storageBackend: ""
     asserts: *passes
 
