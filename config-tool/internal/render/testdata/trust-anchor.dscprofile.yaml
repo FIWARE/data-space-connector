@@ -3,11 +3,11 @@ format: 1
 model:
   chart: trust-anchor
   version: 1.3.6
-  revision: 12
+  revision: 13
 catalogue:
   chart: data-space-connector
   version: 10.16.0
-  revision: 46
+  revision: 47
 target:
   type: cluster
   context: k3s
