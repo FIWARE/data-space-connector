@@ -232,10 +232,11 @@ func TestWriteBundleRollsBack(t *testing.T) {
 
 func TestOwnNextSteps(t *testing.T) {
 	tests := []struct {
-		name       string
-		content    string // "" means no file
-		profileOwn bool
-		want       bool
+		name        string
+		content     string // "" means no file
+		profileName string // "" means bundleProfile
+		profileOwn  bool
+		want        bool
 	}{
 		{name: "marker naming the profile", content: nextsteps.Marker(bundleProfile) + "\n# Next steps\n", profileOwn: true, want: true},
 		{name: "marker with CRLF", content: nextsteps.Marker(bundleProfile) + "\r\n", profileOwn: true, want: true},
@@ -245,7 +246,7 @@ func TestOwnNextSteps(t *testing.T) {
 		{name: "marker on a later line", content: "# Notes\n" + nextsteps.Marker(bundleProfile) + "\n", profileOwn: true},
 		{name: "marker beside a foreign profile", content: nextsteps.Marker(bundleProfile) + "\n"},
 		{name: "marker naming a missing profile, no session profile path",
-			content: nextsteps.Marker(DefaultProfileName("")) + "\n"},
+			content: nextsteps.Marker(DefaultProfileName("")) + "\n", profileName: DefaultProfileName("")},
 		{name: "no file", profileOwn: true},
 	}
 	for _, tc := range tests {
@@ -256,9 +257,9 @@ func TestOwnNextSteps(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			name := bundleProfile
-			if !tc.profileOwn {
-				name = DefaultProfileName("")
+			name := tc.profileName
+			if name == "" {
+				name = bundleProfile
 			}
 			got, err := OwnNextSteps(path, name, tc.profileOwn)
 			if err != nil {
