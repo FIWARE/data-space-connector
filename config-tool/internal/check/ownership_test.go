@@ -319,17 +319,26 @@ func TestClusterWideOwnerK3sLayout(t *testing.T) {
 }
 
 // TestReleaseCollision pins one error per colliding release, and that confirming reconfiguration clears only the
-// same release.
+// same release or the same installation applied without Helm.
 func TestReleaseCollision(t *testing.T) {
 	b := shipped(t)
 	taNoPostgres := releaseOf(namespace, "trust-anchor", cluster.ChartTrustAnchor)
 	taNoPostgres.PostgresCluster = false
+	// labelled is a release found by its labels only (applied without Helm, e.g. by Argo CD).
+	labelled := func(f cluster.Finding) cluster.Finding {
+		f.State, f.Sources = "", []string{cluster.SourceLabels}
+		return f
+	}
 	tests := []struct {
 		name        string
 		release     cluster.Finding
 		reconfigure bool
+		// secretsDenied: the probe could not read the release Secrets, so labels-only says nothing about Helm.
+		secretsDenied bool
 		// field is where the wanted finding points; empty when none is wanted.
 		field string
+		// mentions is text the wanted finding's message must hold; empty for no check.
+		mentions string
 	}{
 		{name: "same name, other namespace", release: releaseOf("elsewhere", release, cluster.ChartConnector), field: model.FieldTargetReleaseName},
 		{name: "same chart in the namespace", release: releaseOf(namespace, "second", cluster.ChartConnector), field: model.FieldTargetNamespace},
@@ -339,11 +348,27 @@ func TestReleaseCollision(t *testing.T) {
 		{name: "same release", release: releaseOf(namespace, release, cluster.ChartConnector), field: model.FieldTargetReleaseName},
 		{name: "same release, reconfigure confirmed", release: releaseOf(namespace, release, cluster.ChartConnector), reconfigure: true},
 		{name: "unrelated release", release: releaseOf(consumer, consumer, cluster.ChartConnector)},
+		{name: "same installation applied without Helm", release: labelled(releaseOf(namespace, release, cluster.ChartConnector)),
+			field: model.FieldTargetReleaseName, mentions: "applied without Helm"},
+		{name: "same installation applied without Helm, reconfigure confirmed",
+			release: labelled(releaseOf(namespace, release, cluster.ChartConnector)), reconfigure: true},
+		{name: "other chart applied without Helm, reconfigure confirmed",
+			release: labelled(releaseOf(namespace, release, cluster.ChartTrustAnchor)), reconfigure: true,
+			field: model.FieldTargetReleaseName},
+		{name: "same names and chart by labels, secrets denied",
+			release: labelled(releaseOf(namespace, release, cluster.ChartConnector)), secretsDenied: true,
+			field: model.FieldTargetReleaseName, mentions: "the release you are reopening"},
+		{name: "same names and chart by labels, secrets denied, reconfigure confirmed",
+			release: labelled(releaseOf(namespace, release, cluster.ChartConnector)), secretsDenied: true, reconfigure: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Target: clusterTarget(namespace, release, false)}
-			env := ownership.Env{Scan: scanWith([]cluster.Finding{tc.release}, nil), Reconfigure: tc.reconfigure}
+			scan := scanWith([]cluster.Finding{tc.release}, nil)
+			if tc.secretsDenied {
+				scan.Probes[0].Denied = []string{cluster.SecretsResource}
+			}
+			env := ownership.Env{Scan: scan, Reconfigure: tc.reconfigure}
 			findings, err := evaluate(t, b, p, render.Options{}, env)
 			if err != nil {
 				t.Fatal(err)
@@ -355,6 +380,12 @@ func TestReleaseCollision(t *testing.T) {
 			}
 			if want && (!Blocking(got) || got[0].Field != tc.field) {
 				t.Errorf("finding = %+v, want a blocking error on %s", got[0], tc.field)
+			}
+			if want && !strings.Contains(got[0].Message, tc.mentions) {
+				t.Errorf("message %q does not mention %q", got[0].Message, tc.mentions)
+			}
+			if want && tc.secretsDenied && strings.Contains(got[0].Message, "without Helm") {
+				t.Errorf("message %q claims Helm was not used though the release Secrets were unread", got[0].Message)
 			}
 		})
 	}

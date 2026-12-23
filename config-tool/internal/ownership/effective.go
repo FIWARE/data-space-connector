@@ -31,7 +31,8 @@ const (
 type Env struct {
 	// Scan is the session's cluster scan; nil without one.
 	Scan *cluster.Result
-	// Reconfigure confirms that the release of the target's namespace, name and chart is the one being reopened.
+	// Reconfigure confirms that the release, or the installation applied without Helm, of the target's namespace, name
+	// and chart is the one being reopened (Collision.Reconfigurable).
 	Reconfigure bool
 }
 
@@ -166,7 +167,7 @@ func chartDefaultBundled(d model.Dependency, p profile.Profile, v render.Values)
 func mayOwn(b model.Bundle, d model.Dependency, p profile.Profile, scan *cluster.Result, v render.Values) bool {
 	t := p.Target
 	own := slices.ContainsFunc(releases(scan), func(r Release) bool {
-		return !r.uninstalled() && r.Namespace == t.Namespace && r.Name == t.ReleaseName && r.Chart == b.Chart
+		return r.live() && r.Namespace == t.Namespace && r.Name == t.ReleaseName && r.Chart == b.Chart
 	})
 	return own || v.HasLoaded() && chartDefaultBundled(d, p, v)
 }

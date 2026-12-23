@@ -11,8 +11,8 @@ import type { ChartSwitch } from '../api/roles'
 import { initialState, reducer, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { Collision, type Ownership, type Release, type TargetCollision } from '../api/ownership'
-import { ProbeId, ProbeStatus, type ScanResult } from '../api/scan'
+import { Collision, RECONFIGURABLE, ReleaseSource, type Ownership, type Release, type TargetCollision } from '../api/ownership'
+import { CONFIGMAPS_RESOURCE, ProbeId, ProbeStatus, SECRETS_RESOURCE, type ScanResult } from '../api/scan'
 import { emptyOwnership, emptyScan, HTTP_NOT_FOUND, MODEL, mockApi, refusedKubeconfig, type ContextsAnswer, type OwnershipBody } from '../test/api'
 import { RENDER_DEBOUNCE_MS } from './debounce'
 import {
@@ -25,11 +25,15 @@ import {
   ownershipFailedText,
   reconfigureLabel,
   reconfiguringText,
+  LABELS_HELM_UNREAD_NOTE,
+  LABELS_ONLY_NOTE,
+  releasesPartialText,
   releasesUnreadText,
   releaseText,
   sameReleaseText,
   SHARED_CLUSTER_LABEL,
   uninstalledText,
+  unmanagedText,
   USE_FREE,
 } from './targetText'
 
@@ -344,6 +348,7 @@ describe('Target', () => {
 
 describe('Target: other participants', () => {
   const PROVIDER: Release = { name: 'provider', namespace: 'provider', chart: DSC, version: '10.16.0', state: 'deployed' }
+  const ARGO: Release = { name: 'provider', namespace: 'provider', chart: DSC, version: '10.16.0', sources: [ReleaseSource.Labels] }
   const ANCHOR: Release = { name: 'trust-anchor', namespace: 'provider', chart: TRUST_ANCHOR, version: '1.3.6', state: 'deployed' }
   const FREE = { namespace: 'provider-2', releaseName: 'provider-2' }
   const NAMED = { type: TargetType.Cluster, context: 'dev', namespace: 'provider', releaseName: 'provider' }
@@ -520,6 +525,7 @@ describe('Target: other participants', () => {
     [Collision.NamespaceTaken, { ...PROVIDER, name: 'consumer' }, namespaceTakenText({ ...PROVIDER, name: 'consumer' })],
     [Collision.OtherChart, { ...PROVIDER, chart: TRUST_ANCHOR }, otherChartText({ ...PROVIDER, chart: TRUST_ANCHOR })],
     [Collision.SameRelease, PROVIDER, sameReleaseText(PROVIDER)],
+    [Collision.Unmanaged, ARGO, unmanagedText(ARGO)],
     [Collision.Uninstalled, { ...PROVIDER, state: 'uninstalled' }, uninstalledText({ ...PROVIDER, state: 'uninstalled' })],
   ])('shows a %s collision as an error with the free names', async (kind, release, text) => {
     const user = userEvent.setup()
@@ -528,7 +534,7 @@ describe('Target: other participants', () => {
     await lookUp(user)
     expect(await screen.findByText(text)).toHaveClass('field-error')
     expect(screen.getByRole('button', { name: USE_FREE })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: reconfigureLabel(release.name) }) !== null).toBe(kind === Collision.SameRelease)
+    expect(screen.queryByRole('button', { name: reconfigureLabel(release.name) }) !== null).toBe(RECONFIGURABLE.includes(kind))
   })
 
   it('clears only the same-release collision on Reconfigure, and drops the confirmation on a target change', async () => {
@@ -551,6 +557,51 @@ describe('Target: other participants', () => {
     expect(screen.getByText(namespaceTakenText(ANCHOR))).toHaveClass('field-error')
     await user.type(screen.getByLabelText('Release name'), 'x')
     expect(probe.state.reconfigure).toBeUndefined()
+  })
+
+  it('confirms an installation applied without Helm like the same release, leaving no open collision', async () => {
+    const user = userEvent.setup()
+    mockCluster(() => found([{ kind: Collision.Unmanaged, release: ARGO }], [ANCHOR]))
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    expect(await screen.findByText(unmanagedText(ARGO))).toHaveClass('field-error')
+    await user.click(screen.getByRole('button', { name: reconfigureLabel(ARGO.name) }))
+    expect(probe.state.reconfigure).toEqual({ namespace: 'provider', releaseName: 'provider' })
+    expect(screen.getByText(reconfiguringText(ARGO.name))).toBeInTheDocument()
+    expect(screen.queryByText(unmanagedText(ARGO))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: USE_FREE })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['release Secrets read', false, LABELS_ONLY_NOTE, LABELS_HELM_UNREAD_NOTE],
+    ['release Secrets unread', true, LABELS_HELM_UNREAD_NOTE, LABELS_ONLY_NOTE],
+  ])('lists a connector found by its labels only, %s, with how it was found', async (_name, helmUnread, note, notNote) => {
+    const user = userEvent.setup()
+    const argo: Release = { ...ARGO, name: 'consumer', namespace: 'consumer', helmUnread }
+    mockCluster(() => found([], [argo, PROVIDER]))
+    renderTarget(UNNAMED, SESSION)
+    await lookUp(user)
+    const detected = await screen.findByRole('list', { name: 'Detected:' })
+    const line = within(detected).getByText(releaseText(argo))
+    expect(line).toHaveTextContent(note)
+    expect(line).not.toHaveTextContent(notNote)
+    expect(within(detected).getByText(releaseText(PROVIDER))).not.toHaveTextContent(LABELS_ONLY_NOTE)
+  })
+
+  it.each([
+    ['nothing found', [] as Release[], true],
+    ['a release found', [PROVIDER], false],
+  ])('warns that installations may be missing when the releases probe could not read some lists, %s', async (_name, releases, asks) => {
+    const user = userEvent.setup()
+    const denied = [SECRETS_RESOURCE, CONFIGMAPS_RESOURCE]
+    const partial: ScanResult = { ...emptyScan('dev'), probes: [{ id: ProbeId.Releases, status: ProbeStatus.Found, denied }] }
+    mockCluster(() => found([], releases), () => partial)
+    renderTarget(NAMED, SESSION)
+    await lookUp(user)
+    const hint = await screen.findByText(releasesPartialText(denied, !asks))
+    expect(hint).toHaveTextContent('Helm release Secrets, ConfigMaps')
+    expect(hint.textContent?.includes('Tick the box')).toBe(asks)
+    expect(screen.queryByText(noneFoundText('dev'))).not.toBeInTheDocument()
   })
 
   it('shows the fixed reason when the releases probe is denied', async () => {

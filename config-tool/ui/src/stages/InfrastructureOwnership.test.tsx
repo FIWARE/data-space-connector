@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
 import type { Dependency } from '../api/infrastructure'
-import { RefusalReason, type Ownership, type Refusal, type Release } from '../api/ownership'
+import { RefusalReason, ReleaseSource, type Ownership, type Refusal, type Release } from '../api/ownership'
 import { toProfile } from '../api/profile'
 import type { RenderResult } from '../api/render'
 import { DetectAction, ProbeStatus, type ScanFinding, type ScanResult, type Suggestion } from '../api/scan'
@@ -20,6 +20,8 @@ import {
   foreignControllerText,
   KEEP_BUNDLED,
   LOADED_BUNDLED_BADGE,
+  OTHER_RELEASE_HELM_UNREAD_NOTE,
+  OTHER_RELEASE_LABELS_NOTE,
   otherReleaseText,
   REFUSAL_LINK,
   REFUSED_BADGE,
@@ -170,6 +172,22 @@ describe('Infrastructure: cluster-wide ownership (ADR 0041)', () => {
     expect(within(cm).getByRole('link', { name: REFUSAL_LINK })).toBeInTheDocument()
     expect(within(cm).getByText(REFUSED_BADGE)).toBeInTheDocument()
     expect(within(cm).queryByText(unverifiedText(CERT_MANAGER.title))).toBeNull()
+  })
+
+  it.each([
+    ['release Secrets read', false, OTHER_RELEASE_LABELS_NOTE, OTHER_RELEASE_HELM_UNREAD_NOTE],
+    ['release Secrets unread', true, OTHER_RELEASE_HELM_UNREAD_NOTE, OTHER_RELEASE_LABELS_NOTE],
+  ])('says how a refusing release found by its labels only was found, %s', async (_name, helmUnread, note, notNote) => {
+    const argo: Release = { ...OPERATORS, sources: [ReleaseSource.Labels], helmUnread }
+    const ownership = layoutOwnership()
+    ownership.otherReleases = [argo]
+    ownership.refusals.certManager = refusal('certManager', [RefusalReason.OtherRelease], true, { releases: [argo] })
+    renderStage({ ownership: () => ownership })
+    const cm = await card(CERT_MANAGER.title)
+    const line = await within(cm).findByText(otherReleaseText(argo))
+    expect(line).toHaveTextContent(note)
+    expect(line).not.toHaveTextContent(notNote)
+    expect(otherReleaseText(OPERATORS)).not.toContain(OTHER_RELEASE_LABELS_NOTE)
   })
 
   it('leaves an unverified bundled selectable, with the caveat and the unannotated-controller line', async () => {

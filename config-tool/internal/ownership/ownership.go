@@ -36,6 +36,10 @@ type Release struct {
 	Chart     string `json:"chart"`
 	Version   string `json:"version,omitempty"`
 	State     string `json:"state,omitempty"`
+	// Sources says how the release was found (cluster.SourceHelm, cluster.SourceLabels), sorted.
+	Sources []string `json:"sources,omitempty"`
+	// HelmUnread: the probe could not read Helm release Secrets, so a labels-only release may still be a Helm one.
+	HelmUnread bool `json:"helmUnread,omitempty"`
 	// postgresCluster is cluster.Finding.PostgresCluster; only collisions read it.
 	postgresCluster bool
 }
@@ -44,6 +48,17 @@ type Release struct {
 // its name in its namespace.
 func (r Release) uninstalled() bool {
 	return r.State == statusUninstalled
+}
+
+// live reports whether r's objects are in the cluster: it is not uninstalled, or their labels were found anyway.
+func (r Release) live() bool {
+	return !r.uninstalled() || slices.Contains(r.Sources, cluster.SourceLabels)
+}
+
+// unmanaged reports whether r was found by its labels only while the release Secrets were readable, so no Helm release
+// holds it (applied without Helm).
+func (r Release) unmanaged() bool {
+	return !r.HelmUnread && slices.Contains(r.Sources, cluster.SourceLabels) && !slices.Contains(r.Sources, cluster.SourceHelm)
 }
 
 // Refusal is why one cluster-wide dependency must not be bundled by the target release.
@@ -56,12 +71,12 @@ type Refusal struct {
 	Verified bool `json:"verified"`
 }
 
-// OtherReleases lists, sorted by namespace and name, the releases of the scan other than the target that are not
-// uninstalled. It compares with t, not OwnRelease, so a lookup without names works; nil without a usable scan.
+// OtherReleases lists, sorted by namespace and name, the live releases of the scan other than the target. It compares
+// with t, not OwnRelease, so a lookup without names works; nil without a usable scan.
 func OtherReleases(scan *cluster.Result, t profile.Target) []Release {
 	var out []Release
 	for _, r := range releases(scan) {
-		if !r.uninstalled() && (r.Namespace != t.Namespace || r.Name != t.ReleaseName) {
+		if r.live() && (r.Namespace != t.Namespace || r.Name != t.ReleaseName) {
 			out = append(out, r)
 		}
 	}
@@ -141,6 +156,7 @@ func releases(scan *cluster.Result) []Release {
 	if !ok || probe.Status != cluster.StatusFound {
 		return nil
 	}
+	helmUnread := slices.Contains(probe.Denied, cluster.SecretsResource)
 	var out []Release
 	for _, f := range probe.Items {
 		if f.Kind != cluster.KindRelease {
@@ -148,7 +164,7 @@ func releases(scan *cluster.Result) []Release {
 		}
 		out = append(out, Release{
 			Name: f.Name, Namespace: f.Namespace, Chart: f.Detail, Version: f.Version, State: f.State,
-			postgresCluster: f.PostgresCluster,
+			Sources: f.Sources, HelmUnread: helmUnread, postgresCluster: f.PostgresCluster,
 		})
 	}
 	slices.SortFunc(out, func(a, b Release) int {

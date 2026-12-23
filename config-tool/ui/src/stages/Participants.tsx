@@ -1,5 +1,5 @@
 /** Stage 1's other participants: the shared-cluster answer, the releases found, collisions and free names (ADR 0041). */
-import { Collision, type Ownership, type TargetCollision } from '../api/ownership'
+import { Collision, RECONFIGURABLE, type Ownership, type TargetCollision } from '../api/ownership'
 import { ProbeId, ProbeStatus } from '../api/scan'
 import { useStore } from '../state/context'
 import { lookupKeyOf, participantsScan, reconfiguring, ScanSlot, ScanStatus } from '../state/scan'
@@ -18,6 +18,7 @@ import {
   otherNamespaceText,
   reconfigureLabel,
   reconfiguringText,
+  releasesPartialText,
   releasesUnreadText,
   releaseText,
   sameReleaseText,
@@ -25,6 +26,7 @@ import {
   SHARED_CLUSTER_LABEL,
   UNDO,
   uninstalledText,
+  unmanagedText,
   USE_FREE,
 } from './targetText'
 import { UNKNOWN_REASON } from './infrastructureText'
@@ -35,18 +37,25 @@ const COLLISION_TEXT: Record<Collision, (c: TargetCollision) => string> = {
   [Collision.NamespaceTaken]: (c) => namespaceTakenText(c.release),
   [Collision.OtherChart]: (c) => otherChartText(c.release),
   [Collision.SameRelease]: (c) => sameReleaseText(c.release),
+  [Collision.Unmanaged]: (c) => unmanagedText(c.release),
   [Collision.Uninstalled]: (c) => uninstalledText(c.release),
 }
 
 /** The collisions shown under the namespace field; every other kind is about the release name. */
 const NAMESPACE_COLLISIONS: readonly Collision[] = [Collision.NamespaceTaken]
-const RELEASE_COLLISIONS: readonly Collision[] = [Collision.OtherNamespace, Collision.OtherChart, Collision.SameRelease, Collision.Uninstalled]
+const RELEASE_COLLISIONS: readonly Collision[] = [
+  Collision.OtherNamespace,
+  Collision.OtherChart,
+  Collision.SameRelease,
+  Collision.Unmanaged,
+  Collision.Uninstalled,
+]
 
 function reconfigured(state: ReturnType<typeof useStore>['state']): boolean {
   return reconfiguring(state.answers, state.reconfigure)
 }
 
-/** The error lines of `kinds` among the collisions; a confirmed same release shows as reconfigured instead. */
+/** The error lines of `kinds` among the collisions; a confirmed reconfigurable one shows as reconfigured instead. */
 function CollisionLines({ ownership, kinds }: { ownership?: Ownership; kinds: readonly Collision[] }) {
   const { state, dispatch } = useStore()
   const confirmed = reconfigured(state)
@@ -54,7 +63,7 @@ function CollisionLines({ ownership, kinds }: { ownership?: Ownership; kinds: re
   return (
     <>
       {lines.map((c) =>
-        c.kind === Collision.SameRelease && confirmed ? (
+        RECONFIGURABLE.includes(c.kind) && confirmed ? (
           <p key={c.kind} className="hint" role="status">
             {reconfiguringText(c.release.name)}{' '}
             <button type="button" className="link" onClick={() => dispatch({ type: 'setReconfigure', confirmed: false })}>
@@ -64,7 +73,7 @@ function CollisionLines({ ownership, kinds }: { ownership?: Ownership; kinds: re
         ) : (
           <p key={`${c.kind}/${c.release.namespace}/${c.release.name}`} className="field-error">
             {COLLISION_TEXT[c.kind](c)}
-            {c.kind === Collision.SameRelease && (
+            {RECONFIGURABLE.includes(c.kind) && (
               <>
                 {' '}
                 <button type="button" onClick={() => dispatch({ type: 'setReconfigure', confirmed: true })}>
@@ -96,7 +105,7 @@ export function FreeTargetLine({ ownership }: { ownership?: Ownership }) {
   const free = ownership?.freeTarget
   if (!ownership || !free) return null
   const confirmed = reconfigured(state)
-  const open = ownership.collisions.filter((c) => !(confirmed && c.kind === Collision.SameRelease))
+  const open = ownership.collisions.filter((c) => !(confirmed && RECONFIGURABLE.includes(c.kind)))
   if (confirmed && open.length === 0) return null
   return (
     <p className="hint">
@@ -127,6 +136,7 @@ function lookupStatusText(
   const releases = scan.result?.probes.find((p) => p.id === ProbeId.Releases)
   if (releases && (releases.status === ProbeStatus.Denied || releases.status === ProbeStatus.Failed)) return releasesUnreadText(releases.reason)
   if (error !== undefined) return ownershipFailedText(error)
+  if (releases?.denied?.length) return releasesPartialText(releases.denied, (ownership?.otherReleases.length ?? 0) > 0)
   return ownership && ownership.otherReleases.length === 0 ? noneFoundText(context) : undefined
 }
 
@@ -162,7 +172,7 @@ export function Participants({ ownership, error }: { ownership?: Ownership; erro
           <p>{DETECTED_HEADING}</p>
           <ul aria-label={DETECTED_HEADING}>
             {releases.map((r) => (
-              <li key={`${r.namespace}/${r.name}`}>{releaseText(r)}</li>
+              <li key={`${r.namespace}/${r.name}/${r.chart}`}>{releaseText(r)}</li>
             ))}
           </ul>
         </>
