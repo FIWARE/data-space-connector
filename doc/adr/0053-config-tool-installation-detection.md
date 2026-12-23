@@ -18,7 +18,7 @@ Three common ways to install a participant leave no such Secret:
 - **GitOps.** Argo CD renders the chart with `helm template` and applies the objects, so no release Secret exists. On
   `sm-dev` the connectors are deployed that way, and the lookup reported the cluster free while it was not.
 - **The repo's own default deploy path** ([ADR 0007](0007-test-both-deployment-paths.md)): `pom.xml` renders with
-  `helm template` and applies with `kubectl`.
+  `helm template` and applies the manifests with the k3s-maven-plugin.
 - **Aliasing.** A wrapper chart lists `data-space-connector` as a dependency under an alias. The release Secret names
   the wrapper, and `dsc.chart` writes `helm.sh/chart: <alias>-<version>` on the connector's own objects, because a
   subchart's `.Chart.Name` is its alias.
