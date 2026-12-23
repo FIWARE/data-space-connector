@@ -469,40 +469,6 @@ func TestOpenBundleRevision(t *testing.T) {
 	}
 }
 
-func TestSaveModel(t *testing.T) {
-	bundles, err := model.Versions(twoBundles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	chart := load.DefaultChart
-	older := profile.ModelRef{Chart: chart, Version: olderVersion, Revision: 1}
-	newer := profile.ModelRef{Chart: chart, Version: newerVersion, Revision: newerRevision}
-	tests := []struct {
-		name         string
-		chart        string
-		chartVersion string
-		held         profile.ModelRef
-		want         profile.ModelRef
-	}{
-		{name: "chart version wins over the held model", chart: chart, chartVersion: newerVersion, held: older, want: newer},
-		{name: "unshipped chart version", chart: chart, chartVersion: "9.9.9", want: profile.ModelRef{Chart: chart, Version: "9.9.9"}},
-		{name: "held model keeps its version, with the shipped revision", chart: chart,
-			held: profile.ModelRef{Chart: chart, Version: olderVersion, Revision: 7}, want: older},
-		{name: "held model of another chart", chart: chart, held: profile.ModelRef{Chart: "other", Version: olderVersion}, want: newer},
-		{name: "held model not shipped", chart: chart, held: profile.ModelRef{Chart: chart, Version: "9.9.9"}, want: newer},
-		{name: "nothing held", chart: chart, want: newer},
-		{name: "unshipped chart", chart: "other", want: profile.ModelRef{Chart: "other"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := saveModel(bundles, profile.Target{Chart: tc.chart, ChartVersion: tc.chartVersion}, tc.held)
-			if got != tc.want {
-				t.Errorf("saveModel = %+v, want %+v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestSaveAndOpenFillRecentList(t *testing.T) {
 	ps := newProfileSession(t)
 	dir := t.TempDir()
@@ -626,44 +592,6 @@ func setHome(t *testing.T, dir string) {
 	t.Helper()
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
-}
-
-func TestSaveCatalogue(t *testing.T) {
-	roles := []model.Role{{ID: model.RoleOperator, Chart: trustAnchorChart}}
-	const taVersion = "1.0.0"
-	bundles := []model.Bundle{
-		{Chart: dscChart, Version: newerVersion, Revision: newerRevision, Latest: true, Roles: roles},
-		{Chart: dscChart, Version: olderVersion, Revision: 1, Roles: roles},
-		{Chart: dscChart, Version: "0.9.0", Revision: 1},
-		{Chart: trustAnchorChart, Version: taVersion, Revision: 1, Latest: true},
-	}
-	ta := profile.ModelRef{Chart: trustAnchorChart, Version: taVersion, Revision: 1}
-	newer := &profile.ModelRef{Chart: dscChart, Version: newerVersion, Revision: newerRevision}
-	older := &profile.ModelRef{Chart: dscChart, Version: olderVersion, Revision: 1}
-	tests := []struct {
-		name  string
-		model profile.ModelRef
-		role  string
-		held  *profile.ModelRef
-		want  *profile.ModelRef
-	}{
-		{name: "no role", model: ta, held: newer},
-		{name: "model declares the roles", model: *newer, role: model.RoleProvider, held: older},
-		{name: "fallback when nothing is held", model: ta, role: model.RoleOperator, want: newer},
-		{name: "older held catalogue is kept, with the shipped revision", model: ta, role: model.RoleOperator,
-			held: &profile.ModelRef{Chart: dscChart, Version: olderVersion, Revision: 5}, want: older},
-		{name: "held catalogue not shipped", model: ta, role: model.RoleOperator, held: &profile.ModelRef{Chart: dscChart, Version: "9.9.9"}, want: newer},
-		{name: "held catalogue without roles", model: ta, role: model.RoleOperator, held: &profile.ModelRef{Chart: dscChart, Version: "0.9.0"}, want: newer},
-		{name: "held catalogue of another chart", model: ta, role: model.RoleOperator, held: &ta, want: newer},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := saveCatalogue(bundles, tc.model, tc.role, tc.held)
-			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
-				t.Errorf("saveCatalogue = %+v, want %+v", got, tc.want)
-			}
-		})
-	}
 }
 
 func TestSaveRole(t *testing.T) {

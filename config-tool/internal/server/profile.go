@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -159,7 +158,7 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, errs)
 		return
 	}
-	normalize(&p)
+	p = profile.Normalize(p)
 	notes := append([]string{}, p.RevisionNotes(bundles)...)
 	// Validate guarantees the bundle is shipped and not newer than this build's revision.
 	bundle := findBundle(bundles, p.Model.Chart, p.Model.Version)
@@ -223,45 +222,6 @@ func checkProfilePath(path string) (string, error) {
 	return path, nil
 }
 
-// saveModel picks the bundle a save records (ADR 0025 §5): the target's chart version, else the
-// held model of the same chart, else the latest bundle of the chart. The revision is the shipped one.
-// Without a shipped bundle it returns a reference Validate refuses.
-func saveModel(bundles []model.Bundle, t profile.Target, held profile.ModelRef) profile.ModelRef {
-	if t.ChartVersion != "" {
-		if b := findBundle(bundles, t.Chart, t.ChartVersion); b != nil {
-			return modelRef(*b)
-		}
-		return profile.ModelRef{Chart: t.Chart, Version: t.ChartVersion}
-	}
-	if held.Chart == t.Chart {
-		if b := findBundle(bundles, held.Chart, held.Version); b != nil {
-			return modelRef(*b)
-		}
-	}
-	if i := slices.IndexFunc(bundles, func(b model.Bundle) bool { return b.Chart == t.Chart && b.Latest }); i >= 0 {
-		return modelRef(bundles[i])
-	}
-	return profile.ModelRef{Chart: t.Chart}
-}
-
-// saveCatalogue picks the role catalogue a save records: nil without a role or when profile.CatalogueBundle
-// is the model's own bundle, else that bundle with the shipped revision.
-func saveCatalogue(bundles []model.Bundle, m profile.ModelRef, role string, held *profile.ModelRef) *profile.ModelRef {
-	if role == "" {
-		return nil
-	}
-	c, err := profile.CatalogueBundle(bundles, m, held)
-	if err != nil || c.Chart == m.Chart && c.Version == m.Version {
-		return nil
-	}
-	ref := modelRef(c)
-	return &ref
-}
-
-func modelRef(b model.Bundle) profile.ModelRef {
-	return profile.ModelRef{Chart: b.Chart, Version: b.Version, Revision: b.Revision}
-}
-
 func findBundle(bundles []model.Bundle, chart, version string) *model.Bundle {
 	i := slices.IndexFunc(bundles, func(b model.Bundle) bool { return b.Chart == chart && b.Version == version })
 	if i < 0 {
@@ -273,10 +233,7 @@ func findBundle(bundles []model.Bundle, chart, version string) *model.Bundle {
 // prepareProfile sets the fields a save owns (ADR 0025 §5) and validates p, as save and preset share it.
 // It returns the loaded slot sha names, or writes the refusal and returns false.
 func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p *profile.Profile, sha string) (*load.Result, bool) {
-	p.Format = profile.FormatVersion
-	p.Model = saveModel(bundles, p.Target, p.Model)
-	p.Catalogue = saveCatalogue(bundles, p.Model, p.Role, p.Catalogue)
-	p.Secrets = map[string]profile.SecretRef{}
+	*p = profile.Prepare(bundles, *p)
 	sl, err := s.slot(sha)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
@@ -288,7 +245,6 @@ func (s *Server) prepareProfile(w http.ResponseWriter, bundles []model.Bundle, p
 		p.Source = &profile.Source{File: res.Report.Source, Root: res.Root.String(), SHA256: sha, Written: sl.written,
 			Generated: sl.generated}
 	}
-	normalize(p)
 	if errs := p.Validate(bundles); len(errs) > 0 {
 		writeFieldErrors(w, errs)
 		return nil, false
@@ -382,17 +338,6 @@ func attachWritten(bundles []model.Bundle, p *profile.Profile, res *load.Result)
 		prior = p.Source.Written
 	}
 	return render.Held(*b, res, prior), fmt.Sprintf(noteWrittenKept, res.Report.Source, err)
-}
-
-// normalize gives p the shape Marshal writes, so a response shows the profile as stored.
-func normalize(p *profile.Profile) {
-	p.Open = slices.SortedFunc(slices.Values(p.Open), func(a, b profile.OpenQuestion) int { return cmp.Compare(a.Field, b.Field) })
-	if p.Answers == nil {
-		p.Answers = map[string]any{}
-	}
-	if p.Secrets == nil {
-		p.Secrets = map[string]profile.SecretRef{}
-	}
 }
 
 // neighbourNote says why reopening a profile in dir will not restore src, or "" when it will.

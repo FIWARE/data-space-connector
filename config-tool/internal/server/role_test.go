@@ -180,8 +180,8 @@ func TestPresetEndpoint(t *testing.T) {
 	operator := profile.Profile{Target: profile.Target{Chart: trustAnchorChart}, Role: model.RoleOperator,
 		Features: map[string]profile.FeatureState{"ta.registry": {Enabled: true, Source: profile.SourcePreset}}}
 	bundles := mustBundles(t, newProfileSession(t).srv)
-	dscLatest := modelRef(*latestBundle(t, bundles, dscChart))
-	taLatest := modelRef(*latestBundle(t, bundles, trustAnchorChart))
+	dscLatest := refOf(*latestBundle(t, bundles, dscChart))
+	taLatest := refOf(*latestBundle(t, bundles, trustAnchorChart))
 	tests := []struct {
 		name    string
 		load    string
@@ -835,4 +835,9 @@ func profileBytes(t *testing.T, raw string) string {
 		t.Fatalf("body %q is not a features response: %v", raw, err)
 	}
 	return string(body.Profile)
+}
+
+// refOf names b at its shipped revision, as a save records it.
+func refOf(b model.Bundle) profile.ModelRef {
+	return profile.ModelRef{Chart: b.Chart, Version: b.Version, Revision: b.Revision}
 }

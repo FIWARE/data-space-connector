@@ -242,9 +242,7 @@ func (s *Server) repointLocked(bundles []model.Bundle, b model.Bundle, profilePa
 	if err != nil {
 		return err
 	}
-	p := saved
-	p.Source = &src
-	normalize(&p)
+	p := export.BundleProfile(bundles, saved, out, output)
 	if err := profile.WriteFile(profilePath, p, true); err != nil {
 		return err
 	}
