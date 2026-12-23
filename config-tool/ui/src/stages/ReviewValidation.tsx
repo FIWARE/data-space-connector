@@ -108,11 +108,10 @@ function SeverityGroup({ heading, findings, features }: { heading: string; findi
 /** Why Generate is disabled, or undefined when it may run. */
 function generateBlockedBy(result: ValidationResult | undefined, running: boolean, stale: boolean, generating: boolean, notReady?: string): string | undefined {
   if (generating) return GENERATE_RUNNING
-  if (notReady) return notReady
   if (running || !result) return GENERATE_UNVALIDATED
   if (stale) return GENERATE_STALE
   if (result.blocking) return GENERATE_BLOCKED
-  return undefined
+  return notReady
 }
 
 /** The pane and the Generate action; Generate is disabled while unvalidated, stale, blocked, `generating` or `notReady`

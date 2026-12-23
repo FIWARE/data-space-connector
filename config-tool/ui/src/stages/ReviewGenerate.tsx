@@ -19,6 +19,7 @@ import {
   FILE_ACTION,
   GENERATE_FAILED,
   GENERATE_HINT,
+  GENERATE_NO_DIR,
   GENERATE_UNNAMED,
   OPEN_OTHER,
   OPEN_OTHER_INPUT,
@@ -30,7 +31,7 @@ import {
   OVERWRITE_TITLE,
   overwriteText,
   RETIRED_HEADING,
-  UNSAVED_LOADED_HINT,
+  unsavedLoadedHint,
   WRITTEN_HEADING,
 } from './validationText'
 
@@ -141,6 +142,7 @@ export function ReviewGenerate({ control, names }: { control: GenerateControl; n
   const recentDir = useDefaultDir(!profilePath)
   const dir = typed ?? (profilePath ? dirName(profilePath) : recentDir)
   const otherDir = !!profilePath && dir !== '' && !samePath(dir, dirName(profilePath))
+  const notReady = dir.trim() === '' ? GENERATE_NO_DIR : names ? undefined : GENERATE_UNNAMED
 
   function generate() {
     if (names && isLoadedSource(joinPath(dir, names.values), profilePath, loadedSource)) setConfirm(dir)
@@ -149,7 +151,7 @@ export function ReviewGenerate({ control, names }: { control: GenerateControl; n
 
   return (
     <>
-      <ReviewValidation onGenerate={generate} generating={busy} notReady={names ? undefined : GENERATE_UNNAMED} />
+      <ReviewValidation onGenerate={generate} generating={busy} notReady={notReady} />
       <div className="panel">
         <p className="hint">{GENERATE_HINT}</p>
         <label>
@@ -169,7 +171,7 @@ export function ReviewGenerate({ control, names }: { control: GenerateControl; n
           </>
         )}
         {otherDir && profilePath && <p className="info">{otherDirText(profilePath)}</p>}
-        {!profilePath && loadedSource && <p className="hint">{UNSAVED_LOADED_HINT}</p>}
+        {!profilePath && loadedSource && names && <p className="hint">{unsavedLoadedHint(names.values)}</p>}
         {outcome && <OutcomeView outcome={outcome} />}
       </div>
       {confirm !== undefined && names && (

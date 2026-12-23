@@ -23,6 +23,7 @@ import {
   GENERATE_BLOCKED,
   GENERATE_LABEL,
   GENERATE_STALE,
+  GENERATE_UNVALIDATED,
   LAYER_LABELS,
   NO_FINDINGS,
   SEVERITY_HEADINGS,
@@ -34,6 +35,8 @@ import {
 const RENDER_TEMPLATE = 'data-space-connector/templates/identityhub-deployment.yaml'
 const RENDER_LINE = 42
 const SCHEMA_LINE = 7
+/** A caller's reason to hold Generate back, such as missing file names. */
+const NOT_READY = 'Not ready yet.'
 const CHART_DIR_REASON = 'no chart directory, start with --chart-dir'
 
 /** A store whose answers are valid, so the gate runs. */
@@ -271,6 +274,22 @@ describe('ReviewValidation', () => {
     expect(layerRequests(fetchMock)).toHaveLength(1)
     await userEvent.click(p.getByRole('button', { name: VALIDATE_AGAIN }))
     await waitFor(() => expect(layerRequests(fetchMock)).toHaveLength(2))
+  })
+
+  it.each<[string, ValidationResult, Partial<AppState>, string]>([
+    ['the unvalidated reason while answers are incomplete', VALIDATION_PASSED, {}, GENERATE_UNVALIDATED],
+    ['the blocking reason over the caller’s', result([RULE_ERROR]), ANSWERED, GENERATE_BLOCKED],
+    ['the caller’s reason once the result passes', VALIDATION_PASSED, ANSWERED, NOT_READY],
+  ])('gives %s', async (_name, answer, more, want) => {
+    fakeGate(answer)
+    render(
+      <StoreProvider initial={{ ...initialState, entered: true, stage: StageId.Review, ...more }}>
+        <ReviewValidation onGenerate={vi.fn()} notReady={NOT_READY} />
+      </StoreProvider>,
+    )
+    const generate = screen.getByRole('button', { name: GENERATE_LABEL })
+    await waitFor(() => expect(generate).toHaveAttribute('title', want))
+    expect(generate).toBeDisabled()
   })
 
   it('disables Generate once an answer changes after a passing result, until validated again', async () => {

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { REASON_BUNDLE_EXISTS, REASON_OUTPUT_EXISTS, type GenerateResult } from '../api/generate'
 import type { LoadReport } from '../api/load'
-import type { ProfileResponse } from '../api/profile'
+import type { ProfileResponse, RecentProfiles } from '../api/profile'
 import type { BundleNames } from '../api/render'
 import { Chrome } from '../chrome/Chrome'
 import { STAGES } from '../stages'
@@ -21,6 +21,7 @@ import {
   FILE_ACTION,
   GENERATE_FAILED,
   GENERATE_LABEL,
+  GENERATE_NO_DIR,
   HELD_HEADING,
   OPEN_OTHER,
   otherDirText,
@@ -30,11 +31,12 @@ import {
   OVERWRITE_TITLE,
   overwriteText,
   RETIRED_HEADING,
-  UNSAVED_LOADED_HINT,
+  unsavedLoadedHint,
   WRITTEN_HEADING,
 } from './validationText'
 
 const HTTP_CONFLICT = 409
+const HTTP_SERVER_ERROR = 500
 const PROFILE_DIR = '/srv/dsc'
 const PROFILE_PATH = `${PROFILE_DIR}/provider.dscprofile.yaml`
 const OTHER_DIR = '/srv/other'
@@ -81,8 +83,13 @@ const regenerating: Generate = (body) => {
   }
 }
 
-/** Mounts Review with a render that names NAMES; returns every save and write the server received. */
-function renderGenerate(generate?: Generate, more: Partial<AppState> = {}, open?: (path: string) => ProfileResponse | number) {
+/** Mounts Review with a render that names NAMES (`recent` replaces the fake recent list); returns every save and write the server received. */
+function renderGenerate(
+  generate?: Generate,
+  more: Partial<AppState> = {},
+  open?: (path: string) => ProfileResponse | number,
+  recent?: (params: URLSearchParams) => RecentProfiles | number,
+) {
   const saves: SaveBody[] = []
   const writes: GenerateBody[] = []
   const rendered = renderWithFindings([])
@@ -96,6 +103,7 @@ function renderGenerate(generate?: Generate, more: Partial<AppState> = {}, open?
         return { path: body.path, profile: body.profile, notes: [] }
       },
       ...(open && { open }),
+      ...(recent && { recent }),
     },
     {},
     {},
@@ -152,8 +160,22 @@ describe('ReviewGenerate', () => {
   ])('%s', async (_, profilePath, dir, shown) => {
     renderGenerate(undefined, { profilePath })
     if (dir) await typeDir(dir)
-    const note = otherDirText(PROFILE_PATH)
-    expect(screen.queryByText(note) !== null).toBe(shown)
+    // The note's text before the path, so no note at all matches, whichever profile it would name.
+    const full = otherDirText(PROFILE_PATH)
+    const prefix = full.slice(0, full.indexOf(PROFILE_PATH))
+    expect(screen.queryByText((text) => text.startsWith(prefix)) !== null).toBe(shown)
+  })
+
+  it('holds Generate back until a folder is given when the recent list fails', async () => {
+    const { writes } = renderGenerate(undefined, {}, undefined, () => HTTP_SERVER_ERROR)
+    const generate = screen.getByRole('button', { name: GENERATE_LABEL })
+    await screen.findByRole('list', { name: BUNDLE_FILES_LABEL })
+    await waitFor(() => expect(generate).toHaveAttribute('title', GENERATE_NO_DIR))
+    expect(generate).toBeDisabled()
+    expect(screen.getByLabelText(OUTPUT_LABEL)).toHaveValue('')
+    await typeDir(OTHER_DIR)
+    await clickGenerate()
+    await waitFor(() => expect(writes).toMatchObject([{ dir: OTHER_DIR }]))
   })
 
   it('writes an unsaved profile with the bundle, without asking for a Save first', async () => {
@@ -168,7 +190,7 @@ describe('ReviewGenerate', () => {
 
   it('tells an unsaved session that replacing its loaded file needs a Save beside it, and offers neither Open nor Replace', async () => {
     renderGenerate(() => ({ status: HTTP_CONFLICT, body: { error: UNSAVED_EXISTING } }), { loaded: REPORT })
-    expect(screen.getByText(UNSAVED_LOADED_HINT)).toBeInTheDocument()
+    expect(await screen.findByText(unsavedLoadedHint(NAMES.values))).toBeInTheDocument()
     await clickGenerate()
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(`${GENERATE_FAILED}: ${UNSAVED_EXISTING}`)

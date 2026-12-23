@@ -35,6 +35,8 @@ export const GENERATE_STALE = 'Answers changed: validate again.'
 export const GENERATE_RUNNING = 'Writing the bundle…'
 /** Why Generate is disabled until the render has named the bundle's files. */
 export const GENERATE_UNNAMED = 'Waiting for the file names.'
+/** Why Generate is disabled while the folder field is empty. */
+export const GENERATE_NO_DIR = 'Choose a folder.'
 
 /** Label of the bundle directory field. */
 export const OUTPUT_LABEL = 'Write the bundle into'
@@ -50,7 +52,9 @@ export function otherDirText(profilePath: string): string {
   )
 }
 /** Why an unsaved session cannot replace the values file it loaded: the browser uploads bytes, never the file's folder. */
-export const UNSAVED_LOADED_HINT = 'To replace the values file you loaded, save the profile beside it first; otherwise choose a folder without a values.yaml.'
+export function unsavedLoadedHint(valuesName: string): string {
+  return `To replace the values file you loaded, save the profile beside it first; otherwise choose a folder without a ${valuesName}.`
+}
 /** Title of the question before replacing a foreign profile or NEXT_STEPS.md. */
 export const BUNDLE_EXISTS_TITLE = 'Replace existing files?'
 /** The button that retries with those files replaced. */
@@ -68,7 +72,7 @@ export const GENERATE_FAILED = 'Nothing was written'
 /** Why a write onto another existing file is refused, and what Open does to the session saved at `profilePath`. */
 export function conflictText(profilePath: string): string {
   return (
-    'That file exists and is not the values file you loaded. dsc-config writes only onto the file it read, so no key of it is lost: choose another path, or open the file. ' +
+    'That file exists and is not the values file you loaded. dsc-config writes only onto the file it read, so no key of it is lost: choose another folder, or open the file. ' +
     `Opening it starts a new session from that file; this configuration stays saved in ${profilePath}.`
   )
 }
