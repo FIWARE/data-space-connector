@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/cluster"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/export"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/nextsteps"
@@ -76,7 +78,10 @@ func bundlePaths(req generateRequest) (dir, profilePath string, err error) {
 // Everything that can fail runs before the write, so the disk and the session never disagree. The caller holds loadMu.
 func (s *Server) writeBundleLocked(w http.ResponseWriter, r *http.Request, req generateRequest, scan *cluster.Result,
 	pr preparedRender, st settledRender, dir, session string) {
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	if info, err := os.Stat(dir); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("directory %s: %v", dir, err), "")
+		return
+	} else if !info.IsDir() {
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("directory %s: %v", dir, errNotDir), "")
 		return
 	}
@@ -102,6 +107,19 @@ func (s *Server) writeBundleLocked(w http.ResponseWriter, r *http.Request, req g
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "")
 		return
+	}
+	// Refuse foreign files before the gate's render, so a confirmed Replace costs one render, not two.
+	// WriteBundle checks again, for files that appear meanwhile.
+	if !req.Overwrite {
+		foreign, err := foreignBundleFiles(profilePath, profileExists && !ownProfile, nextPath, ownNext)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
+			return
+		}
+		if len(foreign) > 0 {
+			writeBundleExists(w, &export.BundleExistsError{Paths: foreign})
+			return
+		}
 	}
 	res, ok := s.gateLocked(w, r, st, scan, req.Reconfigure)
 	if !ok {
@@ -144,7 +162,7 @@ func (s *Server) writeBundleLocked(w http.ResponseWriter, r *http.Request, req g
 		{Kind: export.KindProfile, Path: profilePath, Data: data, Replace: ownProfile},
 	}, req.Overwrite)
 	if err != nil {
-		writeBundleError(w, err, dir, session)
+		writeBundleError(w, err, session)
 		return
 	}
 	// Only steps that cannot fail remain, so the session follows the disk.
@@ -164,8 +182,8 @@ func (s *Server) writeBundleLocked(w http.ResponseWriter, r *http.Request, req g
 	writeJSON(w, resp)
 }
 
-// writeBundleError answers a refused or failed export.WriteBundle into dir; session is "" while unsaved.
-func writeBundleError(w http.ResponseWriter, err error, dir, session string) {
+// writeBundleError answers a refused or failed export.WriteBundle; session is "" while unsaved.
+func writeBundleError(w http.ResponseWriter, err error, session string) {
 	var foreignValues *export.ValuesExistsError
 	var foreign *export.BundleExistsError
 	switch {
@@ -174,11 +192,37 @@ func writeBundleError(w http.ResponseWriter, err error, dir, session string) {
 	case errors.As(err, &foreignValues):
 		writeOutputExists(w, foreignValues.Path)
 	case errors.As(err, &foreign):
-		w.Header().Set(headerContentType, contentTypeJSON)
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(bundleExistsBody{
-			errorBody: errorBody{Error: foreign.Error(), Reason: reasonBundleExists}, Paths: foreign.Paths})
+		writeBundleExists(w, foreign)
+	// WriteBundle's errors name the failing file or directory themselves.
+	case errors.Is(err, atomicfile.ErrSymlink), errors.Is(err, atomicfile.ErrNotRegular), errors.Is(err, fs.ErrNotExist):
+		writeError(w, http.StatusUnprocessableEntity, err.Error(), "")
 	default:
-		writeWriteError(w, filepath.Join(dir, nextsteps.FileName), err)
+		writeError(w, http.StatusInternalServerError, err.Error(), "")
 	}
+}
+
+// writeBundleExists answers the bundle-exists 409, which a confirmed retry with overwrite resolves.
+func writeBundleExists(w http.ResponseWriter, foreign *export.BundleExistsError) {
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(bundleExistsBody{
+		errorBody: errorBody{Error: foreign.Error(), Reason: reasonBundleExists}, Paths: foreign.Paths})
+}
+
+// foreignBundleFiles lists the existing files overwrite would have to replace, in WriteBundle's order.
+func foreignBundleFiles(profilePath string, foreignProfile bool, nextPath string, ownNext bool) ([]string, error) {
+	var foreign []string
+	if !ownNext {
+		exists, err := export.Existing(nextPath)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			foreign = append(foreign, nextPath)
+		}
+	}
+	if foreignProfile {
+		foreign = append(foreign, profilePath)
+	}
+	return foreign, nil
 }

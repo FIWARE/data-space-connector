@@ -300,6 +300,18 @@ func TestBundleRefusals(t *testing.T) {
 			if tc.wantPaths == nil {
 				return
 			}
+			// bundle-exists comes before the gate, so a blocking profile gets it too and Replace renders only once.
+			blocked := domainProfile(renderDomain)
+			blocked.Answers[collidingHost] = derivedHost(renderDomain)
+			var early bundleExistsBody
+			ps.send(http.MethodPost, "/api/generate", bundleRequest(blocked, "", session, dir, false), http.StatusConflict,
+				&early)
+			if early.Reason != reasonBundleExists {
+				t.Errorf("blocking profile: refusal = %+v, want %s before the gate", early, reasonBundleExists)
+			}
+			ps.send(http.MethodPost, "/api/generate", bundleRequest(blocked, "", session, dir, true),
+				http.StatusUnprocessableEntity, nil)
+			assertUnchanged(t, dir, before)
 			var got generateResponse
 			ps.send(http.MethodPost, "/api/generate", bundleRequest(p, "", session, dir, true), http.StatusOK, &got)
 			if len(got.Files) != bundleFileCount {
@@ -326,19 +338,25 @@ func TestGenerateTargetRule(t *testing.T) {
 	ps := newProfileSession(t)
 	dir := t.TempDir()
 	output := filepath.Join(dir, valuesName)
+	missing := filepath.Join(dir, "missing")
+	file := filepath.Join(t.TempDir(), valuesName)
+	writeBytes(t, file, knobValues)
 	for _, tc := range []struct {
 		name, output, dir string
-		wantError         error
+		wantError         string
 	}{
-		{name: "neither", wantError: errOneTarget},
-		{name: "both", output: output, dir: dir, wantError: errOneTarget},
-		{name: "a relative dir", dir: "bundle", wantError: errBundleDirNotAbsolute},
+		{name: "neither", wantError: errOneTarget.Error()},
+		{name: "both", output: output, dir: dir, wantError: errOneTarget.Error()},
+		{name: "a relative dir", dir: "bundle", wantError: errBundleDirNotAbsolute.Error()},
+		// The stat error itself, so a typo reads as a missing directory rather than a file.
+		{name: "a missing dir", dir: missing, wantError: "stat " + missing + ":"},
+		{name: "a file as dir", dir: file, wantError: errNotDir.Error()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := bundleRequest(tracingProfile(t), "", "", tc.dir, false)
 			req.Output = tc.output
 			body := ps.send(http.MethodPost, "/api/generate", req, http.StatusUnprocessableEntity, nil)
-			if !strings.Contains(body, tc.wantError.Error()) {
+			if !strings.Contains(body, tc.wantError) {
 				t.Errorf("refusal = %s, want it to say %q", body, tc.wantError)
 			}
 			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
