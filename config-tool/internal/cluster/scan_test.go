@@ -782,9 +782,18 @@ func TestReleaseWrapper(t *testing.T) {
 		{"unrelated dependency", []runtime.Object{wrapSecret(1, nil, chartDep{name: "postgresql", version: "16.0.0", locked: "16.0.0"})}, nil},
 		{"both bundle charts", []runtime.Object{wrapSecret(1, nil, aliased, chartDep{name: taChart, alias: "ta", version: taVersion, locked: taVersion})},
 			[]Finding{found(dscChart, dscVersion, 1, true), found(taChart, taVersion, 1, true)}},
-		{"the first declaration of a bundle chart decides", []runtime.Object{wrapSecret(1, map[string]any{"second": nested(connectorKey, false)},
+		{"the first declaration of a bundle chart gives the version", []runtime.Object{wrapSecret(1, nil,
 			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
 			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"postgres off in the second declaration, on in the first", []runtime.Object{wrapSecret(1, map[string]any{"second": nested(connectorKey, false)},
+			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"postgres off in the first declaration, on in the second", []runtime.Object{wrapSecret(1, map[string]any{alias: nested(connectorKey, false)},
+			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"postgres off in every declaration", []runtime.Object{wrapSecret(1, map[string]any{alias: nested(connectorKey, false), "second": nested(connectorKey, false)},
+			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 1, false)}},
 		{"a bundle chart at the top level ignores its dependencies", []runtime.Object{
 			releaseSecret(t, targetNamespace, targetRelease, 1, dscChart, dscVersion, nil, chartDep{name: taChart, version: taVersion})},
 			[]Finding{{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: dscVersion, Detail: dscChart,
@@ -817,7 +826,7 @@ func TestReleaseConfigAccessorsMatchKeys(t *testing.T) {
 	}
 	for chart, path := range PostgresClusterKeys {
 		t.Run(chart, func(t *testing.T) {
-			payload, err := json.Marshal(map[string]any{configField: nested(path, false)})
+			payload, err := json.Marshal(map[string]any{"config": nested(path, false)})
 			if err != nil {
 				t.Fatal(err)
 			}

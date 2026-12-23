@@ -57,9 +57,6 @@ var PostgresClusterKeys = map[string][]string{
 	ChartTrustAnchor: {"managedPostgres", "enabled"},
 }
 
-// configField is the JSON field of a release's user-supplied values.
-const configField = "config"
-
 // releaseMeta declares the only fields read from a release payload. Manifests are skipped undecoded, and of the
 // values only the top-level entries are kept raw, for releaseConfigAt.
 type releaseMeta struct {
@@ -157,27 +154,39 @@ func postgresCluster(chart string, c releaseConfig) bool {
 	return !ok || read(c).or(true)
 }
 
-// bundleMatch is one bundle chart a release installs. valuesKey is empty for the release's own chart, else the key
-// of the wrapper's values the dependency reads; version is empty when unknown.
+// bundleMatch is one bundle chart a release installs. valuesKeys holds the key of the wrapper's values each
+// declaration reads, or one empty key for the release's own chart; version is empty when unknown.
 type bundleMatch struct {
-	chart, valuesKey, version string
+	chart, version string
+	valuesKeys     []string
 }
 
 // bundleCharts lists the bundle charts meta installs. A bundle chart at the top level is the only match. Otherwise
-// each bundle chart among the wrapper's direct dependencies matches once, by its first declaration, disabled or not.
+// each bundle chart among the wrapper's direct dependencies matches once, disabled or not: its first declaration
+// gives the version, and every declaration adds its values key.
 func bundleCharts(meta releaseMeta, charts []string) []bundleMatch {
 	md := meta.Chart.Metadata
 	if slices.Contains(charts, md.Name) {
-		return []bundleMatch{{chart: md.Name, version: md.Version}}
+		return []bundleMatch{{chart: md.Name, version: md.Version, valuesKeys: []string{""}}}
 	}
 	var matches []bundleMatch
 	for _, dep := range md.Dependencies {
-		if !slices.Contains(charts, dep.Name) || slices.ContainsFunc(matches, func(m bundleMatch) bool { return m.chart == dep.Name }) {
+		if !slices.Contains(charts, dep.Name) {
 			continue
 		}
-		matches = append(matches, bundleMatch{chart: dep.Name, valuesKey: cmp.Or(dep.Alias, dep.Name), version: lockedVersion(meta, dep.Name, dep.Version)})
+		key := cmp.Or(dep.Alias, dep.Name)
+		if i := slices.IndexFunc(matches, func(m bundleMatch) bool { return m.chart == dep.Name }); i >= 0 {
+			matches[i].valuesKeys = append(matches[i].valuesKeys, key)
+			continue
+		}
+		matches = append(matches, bundleMatch{chart: dep.Name, version: lockedVersion(meta, dep.Name, dep.Version), valuesKeys: []string{key}})
 	}
 	return matches
+}
+
+// postgresClusterAny reports whether any declaration of m renders the CR postgres; each one renders its own.
+func postgresClusterAny(m bundleMatch, config map[string]json.RawMessage) bool {
+	return slices.ContainsFunc(m.valuesKeys, func(key string) bool { return postgresCluster(m.chart, releaseConfigAt(config, key)) })
 }
 
 // lockedVersion is the version of dependency name in Chart.lock, else constraint when it pins an exact version,
@@ -272,7 +281,7 @@ func keepLatest(latest map[releaseKeyID]latestRelease, s *corev1.Secret, opts Sc
 			Revision:  meta.Version,
 			// The scan's Release is a release name, so an empty one never matches a stored release.
 			OwnRelease:      opts.Release != "" && meta.Name == opts.Release && s.Namespace == opts.Namespace,
-			PostgresCluster: postgresCluster(m.chart, releaseConfigAt(meta.Config, m.valuesKey)),
+			PostgresCluster: postgresClusterAny(m, meta.Config),
 			Sources:         []string{SourceHelm},
 		})
 	}
