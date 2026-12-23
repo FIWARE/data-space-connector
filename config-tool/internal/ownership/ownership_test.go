@@ -387,6 +387,30 @@ func TestCollisions(t *testing.T) {
 	}
 }
 
+// TestCollisionsSecretsDenied pins that a labels-only release is not called unmanaged when the release Secrets could
+// not be read: it may be a Helm release, so it collides as sameRelease and carries HelmUnread.
+func TestCollisionsSecretsDenied(t *testing.T) {
+	providerTarget := target(provider, provider, connector)
+	tests := []struct {
+		name    string
+		release cluster.Finding
+		want    Collision
+	}{
+		{"same names and chart", labelled(rel(provider, provider, connector)), CollisionSameRelease},
+		{"same names, other chart", labelled(rel(provider, provider, trustAnchor)), CollisionOtherChart},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			probe := releaseProbe(tc.release)
+			probe.Denied = []string{cluster.SecretsResource}
+			got := Collisions(scanOf(probe), providerTarget, true)
+			if len(got) != 1 || got[0].Kind != tc.want || !got[0].Release.HelmUnread {
+				t.Errorf("Collisions = %+v, want one %s with HelmUnread", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFreeTarget(t *testing.T) {
 	b := shipped(t)
 	long := strings.Repeat("n", profile.MaxNamespaceLength)

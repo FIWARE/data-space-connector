@@ -136,7 +136,7 @@ function lookupStatusText(
   const releases = scan.result?.probes.find((p) => p.id === ProbeId.Releases)
   if (releases && (releases.status === ProbeStatus.Denied || releases.status === ProbeStatus.Failed)) return releasesUnreadText(releases.reason)
   if (error !== undefined) return ownershipFailedText(error)
-  if (releases?.denied?.length) return releasesPartialText(releases.denied)
+  if (releases?.denied?.length) return releasesPartialText(releases.denied, (ownership?.otherReleases.length ?? 0) > 0)
   return ownership && ownership.otherReleases.length === 0 ? noneFoundText(context) : undefined
 }
 
@@ -172,7 +172,7 @@ export function Participants({ ownership, error }: { ownership?: Ownership; erro
           <p>{DETECTED_HEADING}</p>
           <ul aria-label={DETECTED_HEADING}>
             {releases.map((r) => (
-              <li key={`${r.namespace}/${r.name}`}>{releaseText(r)}</li>
+              <li key={`${r.namespace}/${r.name}/${r.chart}`}>{releaseText(r)}</li>
             ))}
           </ul>
         </>

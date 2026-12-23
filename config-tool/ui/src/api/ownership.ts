@@ -29,10 +29,15 @@ export const RECONFIGURABLE: readonly Collision[] = [Collision.SameRelease, Coll
 export const ReleaseSource = { Helm: 'helm', Labels: 'labels' } as const
 export type ReleaseSource = (typeof ReleaseSource)[keyof typeof ReleaseSource]
 
-/** Whether r was found by its labels only, i.e. applied without Helm (e.g. by Argo CD). */
-export function appliedWithoutHelm(r: { sources?: string[] }): boolean {
+/** Whether r was found by its labels only, whether or not the release Secrets were readable. */
+export function labelsOnly(r: { sources?: string[] }): boolean {
   const sources = r.sources ?? []
   return sources.includes(ReleaseSource.Labels) && !sources.includes(ReleaseSource.Helm)
+}
+
+/** Whether r was found by its labels only while the release Secrets were readable, i.e. applied without Helm. */
+export function appliedWithoutHelm(r: { sources?: string[]; helmUnread?: boolean }): boolean {
+  return labelsOnly(r) && !r.helmUnread
 }
 
 /** A release of a bundled chart, mirroring `ownership.Release`. */
@@ -44,6 +49,8 @@ export interface Release {
   state?: string
   /** How it was found, sorted `ReleaseSource` values. */
   sources?: ReleaseSource[]
+  /** The release Secrets could not be read, so a labels-only release may still be a Helm one. */
+  helmUnread?: boolean
 }
 
 /** Why one dependency may not be bundled, mirroring `ownership.Refusal`; only a verified one blocks `bundled`. */

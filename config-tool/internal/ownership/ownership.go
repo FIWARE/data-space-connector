@@ -38,6 +38,8 @@ type Release struct {
 	State     string `json:"state,omitempty"`
 	// Sources says how the release was found (cluster.SourceHelm, cluster.SourceLabels), sorted.
 	Sources []string `json:"sources,omitempty"`
+	// HelmUnread: the probe could not read Helm release Secrets, so a labels-only release may still be a Helm one.
+	HelmUnread bool `json:"helmUnread,omitempty"`
 	// postgresCluster is cluster.Finding.PostgresCluster; only collisions read it.
 	postgresCluster bool
 }
@@ -53,9 +55,10 @@ func (r Release) live() bool {
 	return !r.uninstalled() || slices.Contains(r.Sources, cluster.SourceLabels)
 }
 
-// unmanaged reports whether r was found by its labels only, so no Helm release Secret holds it (applied without Helm).
+// unmanaged reports whether r was found by its labels only while the release Secrets were readable, so no Helm release
+// holds it (applied without Helm).
 func (r Release) unmanaged() bool {
-	return slices.Contains(r.Sources, cluster.SourceLabels) && !slices.Contains(r.Sources, cluster.SourceHelm)
+	return !r.HelmUnread && slices.Contains(r.Sources, cluster.SourceLabels) && !slices.Contains(r.Sources, cluster.SourceHelm)
 }
 
 // Refusal is why one cluster-wide dependency must not be bundled by the target release.
@@ -153,6 +156,7 @@ func releases(scan *cluster.Result) []Release {
 	if !ok || probe.Status != cluster.StatusFound {
 		return nil
 	}
+	helmUnread := slices.Contains(probe.Denied, cluster.SecretsResource)
 	var out []Release
 	for _, f := range probe.Items {
 		if f.Kind != cluster.KindRelease {
@@ -160,7 +164,7 @@ func releases(scan *cluster.Result) []Release {
 		}
 		out = append(out, Release{
 			Name: f.Name, Namespace: f.Namespace, Chart: f.Detail, Version: f.Version, State: f.State,
-			Sources: f.Sources, postgresCluster: f.PostgresCluster,
+			Sources: f.Sources, HelmUnread: helmUnread, postgresCluster: f.PostgresCluster,
 		})
 	}
 	slices.SortFunc(out, func(a, b Release) int {

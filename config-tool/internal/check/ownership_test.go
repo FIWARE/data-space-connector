@@ -333,6 +333,8 @@ func TestReleaseCollision(t *testing.T) {
 		name        string
 		release     cluster.Finding
 		reconfigure bool
+		// secretsDenied: the probe could not read the release Secrets, so labels-only says nothing about Helm.
+		secretsDenied bool
 		// field is where the wanted finding points; empty when none is wanted.
 		field string
 		// mentions is text the wanted finding's message must hold; empty for no check.
@@ -353,11 +355,20 @@ func TestReleaseCollision(t *testing.T) {
 		{name: "other chart applied without Helm, reconfigure confirmed",
 			release: labelled(releaseOf(namespace, release, cluster.ChartTrustAnchor)), reconfigure: true,
 			field: model.FieldTargetReleaseName},
+		{name: "same names and chart by labels, secrets denied",
+			release: labelled(releaseOf(namespace, release, cluster.ChartConnector)), secretsDenied: true,
+			field: model.FieldTargetReleaseName, mentions: "the release you are reopening"},
+		{name: "same names and chart by labels, secrets denied, reconfigure confirmed",
+			release: labelled(releaseOf(namespace, release, cluster.ChartConnector)), secretsDenied: true, reconfigure: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profile.Profile{Target: clusterTarget(namespace, release, false)}
-			env := ownership.Env{Scan: scanWith([]cluster.Finding{tc.release}, nil), Reconfigure: tc.reconfigure}
+			scan := scanWith([]cluster.Finding{tc.release}, nil)
+			if tc.secretsDenied {
+				scan.Probes[0].Denied = []string{cluster.SecretsResource}
+			}
+			env := ownership.Env{Scan: scan, Reconfigure: tc.reconfigure}
 			findings, err := evaluate(t, b, p, render.Options{}, env)
 			if err != nil {
 				t.Fatal(err)
@@ -372,6 +383,9 @@ func TestReleaseCollision(t *testing.T) {
 			}
 			if want && !strings.Contains(got[0].Message, tc.mentions) {
 				t.Errorf("message %q does not mention %q", got[0].Message, tc.mentions)
+			}
+			if want && tc.secretsDenied && strings.Contains(got[0].Message, "without Helm") {
+				t.Errorf("message %q claims Helm was not used though the release Secrets were unread", got[0].Message)
 			}
 		})
 	}

@@ -26,7 +26,8 @@ const (
 	// participant given the same names.
 	CollisionSameRelease Collision = "sameRelease"
 	// CollisionUnmanaged: an installation of the target's namespace, name and chart applied without Helm (found by its
-	// labels only, e.g. Argo CD); typically the user's own connector whose values are regenerated.
+	// labels only, e.g. Argo CD); typically the user's own connector whose values are regenerated. Labels-only while
+	// the release Secrets were denied is CollisionSameRelease, since it may be a Helm release.
 	CollisionUnmanaged Collision = "unmanaged"
 	// CollisionUninstalled: a release of the target's namespace and name was uninstalled with its history kept;
 	// Helm refuses to install that name again until the history is purged.

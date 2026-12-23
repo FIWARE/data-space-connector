@@ -1,6 +1,6 @@
 /** Wording of Stage 1's other participants: the shared-cluster answer, the lookup, collisions and free names. */
-import { appliedWithoutHelm, type Release } from '../api/ownership'
-import type { ScanReason } from '../api/scan'
+import { appliedWithoutHelm, labelsOnly, type Release } from '../api/ownership'
+import { CONFIGMAPS_RESOURCE, DEPLOYMENTS_RESOURCE, SECRETS_RESOURCE, type ScanReason } from '../api/scan'
 import { reasonText } from './infrastructureText'
 
 export const SHARED_CLUSTER_LABEL = 'Another connector or Trust Anchor already runs in this cluster'
@@ -17,17 +17,29 @@ export function lookingText(context: string): string {
   return `Looking for connectors in ${context}…`
 }
 
-/** Appended to a release found by its labels only. */
+/** Appended to a release found by its labels only while the release Secrets were readable. */
 export const LABELS_ONLY_NOTE = 'found by labels (applied without Helm, e.g. Argo CD)'
+/** Appended to a release found by its labels only while the release Secrets could not be read. */
+export const LABELS_HELM_UNREAD_NOTE = 'found by labels (Helm releases could not be read)'
 
 /** A cluster without another connector or Trust Anchor release; names the lookup's blind spots (ADR 0053). */
 export function noneFoundText(context: string): string {
   return `No other connector or Trust Anchor found in ${context}. Connectors applied without Helm are found by their labels; one aliased under another chart with Keycloak off can still be missed.`
 }
 
-/** The releases probe could not read some lists (`denied`, e.g. secrets), so installations may be missing. */
-export function releasesPartialText(denied: readonly string[]): string {
-  return `Some objects could not be read: ${denied.join(', ')}; installations may be missing. Tick the box if another connector or Trust Anchor runs here.`
+/** How the releases probe's denied parts read in the partial hint; an unknown id is shown as is. */
+const DENIED_PART_TEXT: Readonly<Record<string, string>> = {
+  [SECRETS_RESOURCE]: 'Helm release Secrets',
+  [DEPLOYMENTS_RESOURCE]: 'Deployments',
+  [CONFIGMAPS_RESOURCE]: 'ConfigMaps',
+}
+
+/** The releases probe could not read some lists (`denied`), so installations may be missing; only asks for the box
+ *  when nothing was found, since a found release already counts as shared. */
+export function releasesPartialText(denied: readonly string[], found: boolean): string {
+  const parts = denied.map((d) => DENIED_PART_TEXT[d] ?? d).join(', ')
+  const ask = found ? '' : ' Tick the box if another connector or Trust Anchor runs here.'
+  return `Some objects could not be read: ${parts}; installations may be missing.${ask}`
 }
 
 /** The `releases` probe gave no answer, so only the checkbox tells. */
@@ -51,10 +63,10 @@ export function ownershipFailedText(error: string): string {
 }
 
 /** One detected release, e.g. "provider in provider — data-space-connector 10.16.0, deployed"; a labels-only one
- *  says so. */
+ *  says so, and claims no Helm only when the release Secrets were read. */
 export function releaseText(r: Release): string {
   const chart = r.version ? `${r.chart} ${r.version}` : r.chart
-  const found = appliedWithoutHelm(r) ? ` — ${LABELS_ONLY_NOTE}` : ''
+  const found = appliedWithoutHelm(r) ? ` — ${LABELS_ONLY_NOTE}` : labelsOnly(r) ? ` — ${LABELS_HELM_UNREAD_NOTE}` : ''
   return `${r.name} in ${r.namespace} — ${r.state ? `${chart}, ${r.state}` : chart}${found}`
 }
 

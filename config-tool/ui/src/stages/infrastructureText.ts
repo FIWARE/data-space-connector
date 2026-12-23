@@ -1,5 +1,5 @@
 /** The Infrastructure stage's copy (ADR 0036); every dependency, mode and question text is bundle data. */
-import { appliedWithoutHelm } from '../api/ownership'
+import { appliedWithoutHelm, labelsOnly } from '../api/ownership'
 import { Reason } from '../api/prerequisites'
 import { DEPLOYMENTS_RESOURCE, FindingKind, ProbeId, ProbeStatus, type ProbeResult, type ScanFinding, type ScanReason, type ScanResult } from '../api/scan'
 
@@ -259,13 +259,19 @@ export function unverifiedText(title: string): string {
 }
 
 /** The `otherRelease` reason line. */
-export function otherReleaseText(release: { name: string; namespace: string; sources?: string[] }): string {
-  const found = appliedWithoutHelm(release) ? ` It was ${OTHER_RELEASE_LABELS_NOTE}.` : ''
+export function otherReleaseText(release: { name: string; namespace: string; sources?: string[]; helmUnread?: boolean }): string {
+  const found = appliedWithoutHelm(release)
+    ? ` It was ${OTHER_RELEASE_LABELS_NOTE}.`
+    : labelsOnly(release)
+      ? ` It was ${OTHER_RELEASE_HELM_UNREAD_NOTE}.`
+      : ''
   return `${release.name} in ${release.namespace} already runs a connector or Trust Anchor in this cluster.${found}`
 }
 
 /** How a refusing release was found when no Helm release Secret holds it. */
 export const OTHER_RELEASE_LABELS_NOTE = 'found by its labels, applied without Helm (e.g. by Argo CD)'
+/** How a refusing release was found by its labels when the release Secrets could not be read. */
+export const OTHER_RELEASE_HELM_UNREAD_NOTE = 'found by its labels; Helm releases could not be read'
 
 /** The `foreignController` reason line of one controller; an unannotated one cannot be traced to a release. */
 export function foreignControllerText(title: string, controller: ScanFinding): string {
