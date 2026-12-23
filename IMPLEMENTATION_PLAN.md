@@ -106,6 +106,9 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
      last because it records the values file's sha.
    - On a failure, files this call created are removed and files it replaced get their previous bytes back
      (read during the check). The writer is injectable inside `export`, so tests fail it at any file.
+   - Everything that can fail is computed before the first write, including the session's next loaded slot
+     (`load.Load` of the values bytes plus its layer). After a successful write only infallible steps remain
+     (swap the slot, add the recent entry), so the disk and the session never disagree.
    - The report lists each file with its path, its kind (`values`/`profile`/`nextSteps`) and whether it was
      `created` or `replaced`.
 5. **Save's bytes.** The profile written is the profile as rendered (ADR 0051 §6, with seeded answers), shaped by
@@ -300,12 +303,14 @@ Flow of bundle mode in `handleGenerate`:
 3. Run the gate (422 on blocking).
 4. Run `st.generate(bundleProfilePath)`.
 5. Render `NEXT_STEPS.md` from the coalesced values and the request's scan.
-6. Re-check the sha after L3, as today.
+6. Re-check the sha after L3, as today. Then build the next loaded slot from `out.Bytes`, which are known before the
+   write: `load.Load` plus `loadedLayer`, as `repointLocked` does first today. A failure here is a 500 and writes
+   nothing (ADR 0052 §4).
 7. Run `export.WriteBundle`. `*BundleExistsError` gives 409 with `reason: bundle-exists` and `paths`;
    `*ValuesExistsError` gives the same 409 as step 2 (`output-exists`, or `errUnsavedExisting` without a profile
    path).
-8. Load the written values bytes into the loaded slot, as `repointLocked` does, and add the profile path to the
-   recent list (`s.addRecent`).
+8. Only after a successful `WriteBundle`: swap in the slot built in step 6 (layer, `written`, `generated`,
+   `resetRender`) and add the profile path to the recent list (`s.addRecent`). Neither step can fail.
 
 Values-only mode (`output`) is unchanged apart from using `export.BundleProfile`.
 
@@ -339,7 +344,8 @@ Tests (table-driven where shapes repeat):
 - **Save-as:** with `dir` other than the profile's directory, the old profile file is byte-unchanged,
   `profilePath` is the new one and the recent list holds it.
 - **Rollback:** a failure injected (through the export writer hook) on the profile write leaves `dir` as it was
-  and keeps the loaded slot.
+  and keeps the loaded slot. A failure of the step 6 load (made to fail through a small test hook around the slot
+  build) writes nothing: `dir` is unchanged, and the session keeps its profile path, loaded slot and recent list.
 - **Agreement** (extend `internal/cli/generate_agreement_test.go`): the server bundle and `dsc-config generate -p
   <saved profile> --output-dir <other dir>` write byte-identical `values.yaml`, `.dscprofile.yaml` and
   `NEXT_STEPS.md`. This runs on a fresh profile and on one with a loaded source; the server's request carries no
