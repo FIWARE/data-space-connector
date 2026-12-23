@@ -146,10 +146,12 @@ func listLabelled(ctx context.Context, c Clients, opts ScanOptions, l labelledLi
 		}
 		for _, item := range page.Items {
 			chart, version, ok := parseChartLabel(item.Labels[chartLabel])
-			if !ok {
+			instance := item.Labels[instanceLabel]
+			// The selector matches an empty instance too, which would report an installation without a name.
+			if !ok || instance == "" {
 				continue
 			}
-			key := releaseKeyID{item.Namespace, item.Labels[instanceLabel]}
+			key := releaseKeyID{item.Namespace, instance}
 			groups[key] = append(groups[key], labelled{
 				kind: l.kind, name: item.Name, chart: chart, version: version, appName: item.Labels[appNameLabel],
 			})

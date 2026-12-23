@@ -98,6 +98,14 @@ func labelProbeCases(t testing.TB) []probeCase {
 			want:  found(labelsFinding(targetNamespace, wrapRelease, dscChart, aliasVersion)),
 		},
 		{
+			name:  "labels: an object with an empty instance label names no installation",
+			probe: model.ProbeReleases,
+			world: world{metadata: []runtime.Object{
+				objectMeta(kindConfigMap, targetNamespace, "dsconfig", chartLabels(connectorLabel, "", dscChart)),
+			}},
+			want: notFound,
+		},
+		{
 			name:  "labels: a -realm ConfigMap whose name label is not the chart's is no fingerprint",
 			probe: model.ProbeReleases,
 			world: world{metadata: []runtime.Object{realmConfigMap(targetNamespace, wrapRelease, aliasLabel, "other")}},

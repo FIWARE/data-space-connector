@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 
+	metadatafake "k8s.io/client-go/metadata/fake"
+
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 )
 
@@ -27,7 +29,11 @@ func TestProbesOnlyGetAndList(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			clients, core, dyn := tc.world.fakes()
 			Scan(context.Background(), clients, scanOptions())
-			for _, a := range append(core.Actions(), dyn.Actions()...) {
+			meta, ok := clients.Metadata.(*metadatafake.FakeMetadataClient)
+			if !ok {
+				t.Fatalf("Metadata is %T, want the metadata fake", clients.Metadata)
+			}
+			for _, a := range slices.Concat(core.Actions(), dyn.Actions(), meta.Actions()) {
 				if verb := a.GetVerb(); verb != "get" && verb != "list" {
 					t.Errorf("action %s on %s", verb, a.GetResource())
 				}
