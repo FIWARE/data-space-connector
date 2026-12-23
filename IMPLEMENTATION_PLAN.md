@@ -12,7 +12,9 @@ new ADR records the departure from ADR 0041.
 
 - **One probe, two sources.** The probe id stays `releases` (`model.ProbeReleases`), so `model.DetectProbes`, bundle
   `detect:` entries, `ownership.releases()` and `names.go` keep reading one probe. Inside it run the *helm* source
-  (release Secrets, existing code) and the *labels* source (new). They are merged by `(namespace, release name)`.
+  (release Secrets, existing code) and the *labels* source (new). They are merged by the key
+  `(namespace, release name, bundle chart)`. This is the only merge key: one instance with evidence for both bundle
+  charts (a wrapper, Step 1) stays two findings.
   A source refused with 403 becomes a `Denied` part of the probe (`secrets`, `deployments.apps`, `configmaps`), as
   `probe_operators.go` already does with `DeploymentsResource`. The probe is `StatusDenied` only when every list was
   refused. A non-forbidden error in any source (a corrupt payload, a timeout) still fails the whole probe, as it does
@@ -26,13 +28,41 @@ new ADR records the departure from ADR 0041.
   `cluster.SourceLabels = "labels"`. An installation found both ways is one finding with both sources, and the
   helm finding's fields win (state, revision, `PostgresCluster`). A Helm-installed release normally shows both.
 - **Label-only findings:** `Name` = `app.kubernetes.io/instance`, `Namespace` = object namespace, `Detail` = bundle
-  chart, `Version` = chart version from `helm.sh/chart`, `State`/`Revision` empty, `PostgresCluster` = true
+  chart, `Version` = chart version from the evidence's `helm.sh/chart` (empty for a Trust Anchor found by
+  composition), `State`/`Revision` empty, `PostgresCluster` = true
   (unknown, the conservative value `postgresCluster` already uses), and `OwnRelease` from namespace + instance.
-- **Fingerprint for an aliased umbrella.** When the chart label is `<alias>-<semver>` with an alias that is not a
-  bundle chart, the installation is recognised by an object the bundle chart templates itself under a fixed name.
-  The object must also carry `app.kubernetes.io/name == <alias>`, which shows that the top chart rendered it. The
-  table is Go data in `internal/cluster` (next to `PostgresClusterKeys`), keyed by chart. A Go test checks every
-  entry against `charts/<chart>/templates/*.yaml`, so the table cannot drift from the chart.
+- **Fingerprint for an aliased connector.** When the chart label is `<alias>-<semver>` with an alias that is not a
+  bundle chart, a connector is recognised by an object that `data-space-connector`'s own templates render with
+  `dsc.labels`. Only those objects carry `helm.sh/chart`. The IdentityHub templates do not use `dsc.labels`, so
+  they are never in the table. The table is Go data in `internal/cluster` (next to `PostgresClusterKeys`). Each
+  entry is a kind plus either a literal name or a name suffix:
+  - ConfigMap with suffix `-realm` (`realm.yaml`, name `<keycloak.realm.name>-realm`). It is rendered by default
+    (`keycloak.enabled` and `keycloak.realm.import` default to `true`), so it is the entry that finds an aliased
+    connector applied with default values. A suffix is weak, so this entry also requires
+    `app.kubernetes.io/name == <alias>`.
+  - Deployments `status-list-server`, `status-list-redis`, `rainbow`, `dsconfig`, and ConfigMap `dsconfig`. These
+    are off by default. Their literal names are specific to this chart, so they do not need the name-label check.
+    The name label comes from `dsc.name`, which honours `nameOverride`, so with an override only these entries
+    match.
+  A Go test checks every entry against `charts/data-space-connector/templates/*.yaml`, so the table cannot drift from
+  the chart.
+- **Trust Anchor by composition.** `charts/trust-anchor/templates/` renders no Deployment and no ConfigMap: only a
+  Job, RBAC, NetworkPolicies and the unlabelled `postgresql` CR `postgres`. So no listed object ever carries
+  `helm.sh/chart: trust-anchor-<v>`. A Trust Anchor is therefore recognised by its `trusted-issuers-list` subchart
+  Deployment (`helm.sh/chart: trusted-issuers-list-<v>`, from `fiwareCommon.labels.standard`). This counts only when
+  the same (namespace, instance) has no connector evidence and no object of a connector-only subchart (the set
+  `connectorSubcharts`: `vcverifier`, `credentials-config-service`, `odrl-pap`, `apisix`, `vc-authentication`,
+  `odrl-authorization`, `keycloak`, `contract-management`, `tm-forum-api`, `scorpio-broker-aaio`, `fdsc-edc`).
+  The connector also ships a TIL, through `decentralizedIam.vcAuthentication`, but always next to `vcverifier`. Such
+  a finding has `Detail: trust-anchor` and an empty `Version`, because the TIL's chart version is not the Trust
+  Anchor's. A standalone `trusted-issuers-list` release is reported as a Trust Anchor. That errs on the
+  conservative side, and the ADR states it.
+- **Known blind spots (in ADR 0053, each pinned by a test row):** an aliased connector applied without Helm that has
+  Keycloak off or `realm.import: false`, and none of the off-by-default fingerprint components on, renders no
+  fingerprint; a Trust Anchor with `trusted-issuers-list.enabled: false`; an aliased connector with `nameOverride`
+  whose only fingerprint is the realm ConfigMap; wrapping deeper than one level that is installed with Helm (Step 1
+  reads direct dependencies only, and the labels source has the same limits as above). Stage 1 says so in the hint
+  that a labels-only lookup can miss such installations (Step 3).
 - **Part B reads `chart.metadata.dependencies[]`** (`name`, `alias`, `version`) and `chart.lock.dependencies[]`
   (resolved `name`, `version`) of the release JSON. `chart.dependencies` is not serialized by Helm. A wrapper with a
   bundle chart among its direct dependencies yields a finding of that bundle chart. A disabled dependency
@@ -90,17 +120,21 @@ Files: `config-tool/internal/cluster/connect.go`, `config-tool/internal/cluster/
   `LabelSelector: "helm.sh/chart,app.kubernetes.io/instance"` (existence) and paging via `opts.ReleasePageSize`. A
   `parseChartLabel("<name>-<semver>")` helper splits at the last `-` that begins a valid semver (`+` was replaced by
   `_` in the label, see `dsc.chart`). Named constants hold the label keys.
-- An object is evidence for bundle chart C at (namespace, instance) when:
-  1. its chart label name is C (`data-space-connector-10.24.6`, `trust-anchor-1.5.6`), or
-  2. its chart label name X is not a bundle chart, `app.kubernetes.io/name == X`, and `(kind, name)` is in
-     `chartFingerprints[C]`. The table lists fixed-name objects that C's own templates render with C's common labels.
-     For `data-space-connector`: Deployments `identityhub`, `rainbow`, `dsconfig`, `status-list-server`, and
-     ConfigMaps `dsconfig`, `identityhub-config`, `identityhub-logging`. For `trust-anchor`: whatever fixed-name
-     Deployment/ConfigMap its templates label with `trust-anchor.labels`. Verify this while writing the test, and
-     leave the table empty with a comment if there is none, because the chart-label rule then has to suffice.
-  Subchart objects (for example `contract-management-3.5.36`) are never evidence on their own.
-- One finding per (namespace, instance, chart). Several versions under one key: keep the highest semver.
-  `Sources: [labels]`, other fields as in the overview.
+- Group the listed objects by (namespace, instance). A group is evidence for a bundle chart by these rules, applied in
+  order:
+  1. **Chart label.** An object's chart label name is a bundle chart (`data-space-connector-10.24.6`,
+     `trust-anchor-1.5.6`). This is the plain Argo-applied connector, for example the default realm ConfigMap. No
+     trust-anchor template renders a listed kind today, so in practice this rule fires for the connector only. It
+     still holds for both charts.
+  2. **Connector fingerprint.** An object's chart label name X is not a bundle chart and `(kind, name)` matches
+     `connectorFingerprints` (overview): a literal entry by name alone, the `-realm` suffix entry only with
+     `app.kubernetes.io/name == X`. The finding's version comes from X's label.
+  3. **Trust Anchor composition.** No rule 1/2 connector evidence in the group, a Deployment whose chart label name
+     is `trusted-issuers-list`, and no object whose chart label name is in `connectorSubcharts`.
+  Subchart objects (for example `contract-management-3.5.36`) are never evidence on their own. They only veto
+  rule 3.
+- One finding per (namespace, instance, chart), the merge key. When one key has several versions, keep the highest
+  semver. `Sources: [labels]`, other fields as in the overview.
 - **Merge:** key `(namespace, name, chart)`. A helm finding absorbs a labels finding with the same key: append
   `labels` to `Sources` and keep everything else from helm. A helm finding of an *uninstalled* release with live
   label objects stays one finding, state `uninstalled` (Helm still holds the name). Sort as today.
@@ -114,9 +148,21 @@ Files: `config-tool/internal/cluster/connect.go`, `config-tool/internal/cluster/
   - **Argo-applied:** no release Secrets, a `contract-management` Deployment (subchart label only) plus a
     `dsconfig` ConfigMap labelled `data-space-connector-10.24.6`. Found, sources `[labels]`, name = instance,
     `PostgresCluster` true, state empty.
-  - **Aliased and applied:** labels `helm.sh/chart: dsc-10.10.3`, `app.kubernetes.io/name: dsc` on Deployment
-    `status-list-server`. Found as `data-space-connector` 10.10.3. The same labels on a non-fingerprint object are
-    not found.
+  - **Aliased and applied, default values:** labels `helm.sh/chart: dsc-10.10.3`, `app.kubernetes.io/name: dsc` on
+    ConfigMap `test-realm` (no other fingerprint). Found as `data-space-connector` 10.10.3. The same ConfigMap with
+    `app.kubernetes.io/name: other` is not found (the suffix needs the name label). The same labels on a
+    non-fingerprint object are not found.
+  - **Aliased with `nameOverride`:** Deployment `status-list-server` with `helm.sh/chart: dsc-10.10.3` and
+    `app.kubernetes.io/name: my-dsc` is found (a literal entry ignores the name label).
+  - **Blind spot, pinned:** an aliased connector with Keycloak off and no fingerprint component on gives no
+    finding. Its group holds only subchart Deployments (`contract-management-*`, `vcverifier-*`) and a
+    `dsc-10.10.3`-labelled ConfigMap that is not in the table. The test name says it is the documented ADR 0053 blind
+    spot, so a later fix flips the row on purpose.
+  - **Argo-applied Trust Anchor:** no release Secrets, Deployment `trusted-issuers-list` labelled
+    `trusted-issuers-list-0.20.1`, instance `trust-anchor`. Found as `Detail: trust-anchor`, `Version` empty, sources
+    `[labels]`. The same Deployment next to a `vcverifier-*` Deployment of the same instance gives no Trust Anchor
+    (it is a connector's TIL). The same Deployment next to a `data-space-connector-*` realm ConfigMap gives one
+    connector finding and no Trust Anchor.
   - **Both at once:** a release Secret and labelled objects of the same release. One finding, sources
     `[helm, labels]`, helm state and revision kept. A second installation found only by labels in another namespace
     is listed beside it.
@@ -126,9 +172,18 @@ Files: `config-tool/internal/cluster/connect.go`, `config-tool/internal/cluster/
   - `OwnRelease` set for a labels finding matching `opts.Release`/`opts.Namespace`, and paging of the metadata lists.
   - The no-values guarantee: the test asserts every request of the labels source is a metadata (`PartialObjectMetadata`)
     list.
-- `fingerprint_test.go`: for every `chartFingerprints` entry, `charts/<chart>/templates/` contains a template with
-  that `kind:` and literal `name:` that includes the chart's common labels helper (`dsc.labels` /
-  `trust-anchor.labels`). Locate the repo root the way existing tests reach `k3s/`/`charts/`.
+- `fingerprint_test.go` locates the repo root the way existing tests reach `k3s/`/`charts/`. It asserts:
+  - Every `connectorFingerprints` entry has a template in `charts/data-space-connector/templates/` with that
+    `kind:` and that includes `dsc.labels` in the object's `metadata.labels`. A literal entry has to match the
+    literal `name:`, and the suffix entry a `name:` that ends in it.
+  - `trusted-issuers-list` is a direct dependency in `charts/trust-anchor/Chart.yaml`.
+  - No `connectorSubcharts` entry is a dependency of `charts/trust-anchor/Chart.yaml`, so the veto never suppresses
+    a Trust Anchor through its own subcharts.
+  - The direct connector dependencies in `connectorSubcharts` (`keycloak`, `contract-management`, `tm-forum-api`,
+    `scorpio-broker-aaio`, `fdsc-edc`) appear in `charts/data-space-connector/Chart.yaml`. The nested ones come from
+    `decentralized-iam` 3.0.0 (`vc-authentication`, `odrl-authorization`, and their `vcverifier`,
+    `credentials-config-service`, `odrl-pap`, `apisix`) and cannot be checked offline, so the table carries a
+    comment naming that version.
 
 Acceptance: `go test ./internal/cluster/...`, `go vet ./...` and the existing `TestScanProbes`,
 `TestScanWithSecretsDenied` and `TestOwnRelease` pass, where needed with updated expectations for `sources`/`Denied`.
@@ -138,7 +193,8 @@ Carry the detection source through `internal/ownership` and the API to the UI. E
 and refuse `bundled` on such a cluster.
 
 Files: `config-tool/internal/ownership/ownership.go`, `config-tool/internal/ownership/names.go`,
-`config-tool/internal/ownership/ownership_test.go`, `config-tool/internal/ownership/effective_test.go` (if affected),
+`config-tool/internal/ownership/ownership_test.go`, `config-tool/internal/ownership/effective.go`,
+`config-tool/internal/ownership/effective_test.go` (if affected), `config-tool/internal/check/ownership.go` (+ its test),
 `config-tool/internal/server/ownership.go` (+ its test), `config-tool/ui/src/api/ownership.ts`,
 `config-tool/ui/src/api/scan.ts`, `config-tool/ui/src/stages/targetText.ts`, `config-tool/ui/src/stages/Participants.tsx`,
 `config-tool/ui/src/stages/InfrastructureOwnership*.tsx` (release list text only), the matching `*.test.ts(x)`,
@@ -149,18 +205,31 @@ Files: `config-tool/internal/ownership/ownership.go`, `config-tool/internal/owne
   pin this: a scan with only label findings (Argo case) gives `otherReleases` non-empty and a refusal with
   `ReasonOtherRelease` for every cluster-wide dependency with a bundled mode (`certManager`, postgres operator, ...).
   An aliased helm finding gives the same.
-- **Collisions:** a label-only release (no `helm` source) at the target's namespace and name *and chart* is a new
-  `CollisionUnmanaged` ("unmanaged"), not `sameRelease`. Helm refuses to install over objects without its
-  ownership metadata, so it cannot be confirmed as a reopen. Other collision kinds apply unchanged. `FreeTarget`
-  already treats every finding's name and namespace as taken. Add a test with a label-only finding.
+- **Collisions:** a label-only release (no `helm` source) at the target's namespace, name *and chart* is a new
+  `CollisionUnmanaged` ("unmanaged"), not `sameRelease`. It can be confirmed like `sameRelease`: the typical case is
+  a user regenerating values for their own Argo-deployed connector, which Argo applies with `helm template`, so no
+  Helm ownership check applies. The same *Reconfigure the existing release* flag (`ownership.Env.Reconfigure`)
+  covers both kinds. Update the `Reconfigure` doc and the `names.go` comment that says only `CollisionSameRelease`
+  can be confirmed. `check.releaseCollision` skips `CollisionUnmanaged` exactly as it skips `CollisionSameRelease`
+  when `env.Reconfigure` is set, so `generate` is not blocked. The unconfirmed message (`collisionText`) says that it
+  was applied without Helm, that *Reconfigure the existing release* confirms it is this installation, and that a
+  plain `helm install` over these objects fails unless they are adopted first. Other collision kinds apply
+  unchanged. `FreeTarget` already treats every finding's name and namespace as taken. Tests: a label-only finding
+  gives `unmanaged`, the `releaseCollision` error disappears with `Reconfigure` and stays without it, and a label-only
+  finding of the *other* chart is still `otherChart` and is not confirmable.
 - Server: `GET /api/ownership` (or wherever `OtherReleases` is served in `internal/server/ownership.go`) passes
   `sources` through. Test the JSON shape.
 - UI: `Release.sources?: string[]` and `ScanFinding.sources`. `releaseText` appends how it was found, for example
   "— found by labels (applied without Helm, e.g. Argo CD)" for labels-only, and nothing extra for helm. Take wording
   from `doc/config-tool/MOCKUPS.md` tone and keep constants in `targetText.ts`. `lookupStatusText` shows a hint when
   the releases probe has `Denied` parts ("Some objects could not be read: …; installations may be missing") instead of
-  `noneFoundText`. Add copy for `CollisionUnmanaged`. Vitest: an Argo-only ownership lists the release with the label
-  hint; a denied-part probe shows the partial hint; an unmanaged collision shows its text and offers no confirm.
+  `noneFoundText`. `noneFoundText` gains one sentence on the blind spots: connectors applied without Helm are found
+  by their labels, and an aliased one with Keycloak off can be missed (link to ADR 0053's list via the README). Add
+  copy for `CollisionUnmanaged`. In `Participants.tsx` the confirm button and the confirmed state (today
+  `c.kind === Collision.SameRelease`) cover `Collision.Unmanaged` too, through one `RECONFIGURABLE` set, and the
+  `open` filter uses it as well. Vitest: an Argo-only ownership lists the release with the label hint; a denied-part
+  probe shows the partial hint; an unmanaged collision shows its text, offers *Reconfigure the existing release*,
+  and leaves the open list once confirmed.
 
 Acceptance: `cd config-tool && go test ./... && go vet ./...` and `cd config-tool/ui && npm test && npx tsc --noEmit`
 (or the repo's `npm run lint`/typecheck script, if present) pass.
@@ -171,15 +240,21 @@ Record the decision and update every place that describes the Stage 1 lookup and
 Files: `doc/adr/0053-config-tool-installation-detection.md` (new), `doc/adr/README.md`,
 `doc/adr/0041-config-tool-cluster-wide-ownership.md`, `doc/adr/0038-config-tool-cluster-scan.md`,
 `doc/config-tool/USER_JOURNEY.md` (Stage 1 "As shipped" paragraph, line ~88), `config-tool/README.md` (probe table row
-~939, minimal `ClusterRole` ~955, Stage 1 ~1115), `AGENTS.md` (turn the US-4.7 line from *planned* to *shipped* and fix
-any detail the implementation changed).
+~939, minimal `ClusterRole` ~955, Stage 1 ~1115), `AGENTS.md` (turn the US-4.7 line from *planned* to *shipped*, state
+the merge key as `(namespace, release, chart)` (the plan-phase line says `(namespace, release)`), mention the Trust
+Anchor composition rule and the confirmable `unmanaged` collision, and fix any other detail the implementation
+changed).
 
 - ADR 0053, in the format of 0041/0038: the context (`sm-dev`, Argo CD, the repo's own `helm template` + apply deploy
-  path, aliasing via `dsc.chart`), the decision (two sources in one probe, metadata-only lists, fingerprint table,
-  `sources`, merge key, per-source `Denied`, label-only defaults, `CollisionUnmanaged`, direct dependencies only,
-  disabled dependencies counted), the consequences, and the alternatives rejected: a separate probe id (it would split
-  ownership's single input), typed lists (they pull ConfigMap data and pod specs), and keying on chart labels alone
-  (it misses aliases). Name ADR 0041's Helm-Secrets-only detection as superseded.
+  path, aliasing via `dsc.chart`), the decision (two sources in one probe, metadata-only lists, the connector
+  fingerprint table with the default-on realm ConfigMap, the Trust Anchor composition rule and its veto set,
+  `sources`, the merge key `(namespace, release name, bundle chart)`, per-source `Denied`, label-only defaults,
+  `CollisionUnmanaged` confirmable through *Reconfigure*, direct dependencies only, disabled dependencies counted),
+  the known blind spots listed in the overview, the consequences, and the alternatives rejected: a separate probe id
+  (it would split ownership's single input), typed lists (they pull ConfigMap data and pod specs), keying on chart
+  labels alone (it misses aliases), listing the `postgresql` CR for the Trust Anchor (it carries no labels), and an
+  unconfirmable unmanaged collision (it would block GitOps users who regenerate their own values). Name ADR 0041's
+  Helm-Secrets-only detection as superseded.
 - ADR 0041/0038: one "Superseded in part by ADR 0053" line each, plus 0038's `releases` table row (API calls,
   signatures, RBAC: `list` on `secrets`, `deployments`, `configmaps`).
 - README: the RBAC section adds `list` on `deployments` (already present) and `configmaps`, and says that the
