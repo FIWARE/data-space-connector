@@ -503,6 +503,20 @@ workload.
 | `tracing.samplerArg` | `"1.0"` | Sampler argument (e.g., `"0.1"` for 10% sampling). |
 | `tracing.resourceAttributes` | `{}` | Map of extra OTEL resource attributes added to every span. |
 | `tracing.propagators` | `"tracecontext,baggage"` | Context propagation formats (W3C Trace Context + Baggage by default). |
+| `tracing.apisix.collector.address` | `""` (auto-computed) | APISIX collector as `host:port`. The plugin exports OTLP/HTTP only, so it defaults to `<release>-opentelemetry-collector:4318`; set it for an external collector. |
+| `tracing.apisix.collector.requestTimeout` | `3` | Export timeout in seconds. |
+| `tracing.apisix.traceIdSource` | `"random"` | `random` or `x-request-id`. |
+| `tracing.apisix.resource` | `{}` | Resource attributes added to `service.name: apisix` and `tracing.resourceAttributes`. |
+| `tracing.apisix.batchSpanProcessor` | queue 1024, timeout 2, inactive 1, batch 16 | Batch span processor settings. |
+| `tracing.apisix.sampler` | `parent_base` with root `always_on` | Sampler in APISIX format (`name` + `options`). The plugin default is `always_off`. |
+
+### APISIX
+
+APISIX 3.x reads the `opentelemetry` plugin settings from Plugin Metadata, not from `pluginAttrs` in
+`config.yaml`. Without the metadata the plugin logs `plugin_metadata is required for opentelemetry plugin
+to working properly` and exports nothing. The `apisix-otel-rule` hook Job therefore PUTs
+`/apisix/admin/plugin_metadata/opentelemetry` and then the global rule with the sampler, both built from
+`tracing.apisix`. Remove any `pluginAttrs.opentelemetry` from your values: it has no effect.
 
 ### OpenTelemetry Collector Values
 

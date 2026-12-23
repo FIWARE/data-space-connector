@@ -45,6 +45,7 @@ decentralizedIam:
 
 marketplace:
   bizEcosystemLogicProxy:
+    workloadKind: Deployment
     # the portal reads the verifier's discovery document, see "Trusting a private CA" in
     # LOCAL_MARKETPLACE.md
     additionalEnvVars:

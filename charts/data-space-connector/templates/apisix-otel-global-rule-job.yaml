@@ -1,14 +1,30 @@
 {{- if and .Values.tracing.enabled .Values.decentralizedIam.enabled }}
 {{- /*
-Post-install/post-upgrade hook that registers an APISIX global rule
-enabling the built-in opentelemetry plugin on every route. The plugin's
-collector connection is configured separately via
-`decentralizedIam.odrlAuthorization.apisix.apisix.pluginAttrs.opentelemetry`
-in the APISIX subchart values.
+Post-install/post-upgrade hook that configures APISIX's built-in
+opentelemetry plugin through the Admin API, in two steps:
 
-APISIX stores global rules in etcd, so they survive pod restarts but not
-a full etcd wipe. The hook is idempotent (PUT creates or replaces).
+1. Plugin Metadata (`plugin_metadata/opentelemetry`): collector address,
+   resource, trace id source and batch settings. APISIX >= 3.x reads these
+   from Plugin Metadata only, not from `plugin_attr` in config.yaml, and
+   the plugin's rewrite phase returns without tracing when it is missing.
+2. A global rule enabling the plugin on every route, with the sampler. The
+   plugin's own default sampler is `always_off`, so the rule must set one.
+
+Both live in etcd, so they survive pod restarts but not a full etcd wipe.
+The hook is idempotent (PUT creates or replaces). The plugin exports
+OTLP/HTTP, so the collector address must point to the 4318 receiver.
 */ -}}
+{{- $apisixOtel := (.Values.tracing).apisix | default dict -}}
+{{- $collector := $apisixOtel.collector | default dict -}}
+{{- $collectorAddress := $collector.address | default (printf "%s-opentelemetry-collector:4318" .Release.Name) -}}
+{{- $resource := dict "service.name" "apisix" -}}
+{{- $_ := mergeOverwrite $resource (.Values.tracing.resourceAttributes | default dict) ($apisixOtel.resource | default dict) -}}
+{{- $metadata := dict
+      "trace_id_source" ($apisixOtel.traceIdSource | default "random")
+      "resource" $resource
+      "collector" (dict "address" $collectorAddress "request_timeout" ($collector.requestTimeout | default 3))
+      "batch_span_processor" ($apisixOtel.batchSpanProcessor | default dict) -}}
+{{- $rule := dict "plugins" (dict "opentelemetry" (dict "sampler" ($apisixOtel.sampler | default (dict "name" "always_on")))) -}}
 {{- $apisixAdmin := printf "%s-apisix-admin" .Release.Name -}}
 {{- $apisixCreds := (((.Values.decentralizedIam).odrlAuthorization).apisix).apisix | default dict -}}
 {{- $adminKey := (($apisixCreds).admin).credentials | default dict -}}
@@ -52,12 +68,26 @@ spec:
               done
               echo "APISIX admin API ready."
 
+              echo "Registering opentelemetry plugin metadata..."
+              HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+                -X PUT "$APISIX_ADMIN/apisix/admin/plugin_metadata/opentelemetry" \
+                -H "X-API-KEY: $API_KEY" \
+                -H "Content-Type: application/json" \
+                -d '{{ $metadata | toJson }}')
+
+              if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]; then
+                echo "Plugin metadata registered (HTTP $HTTP_CODE)."
+              else
+                echo "Failed to register plugin metadata (HTTP $HTTP_CODE)."
+                exit 1
+              fi
+
               echo "Registering opentelemetry global rule..."
               HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
                 -X PUT "$APISIX_ADMIN/apisix/admin/global_rules/otel-tracing" \
                 -H "X-API-KEY: $API_KEY" \
                 -H "Content-Type: application/json" \
-                -d '{"plugins":{"opentelemetry":{}}}')
+                -d '{{ $rule | toJson }}')
 
               if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]; then
                 echo "Global rule registered (HTTP $HTTP_CODE)."
