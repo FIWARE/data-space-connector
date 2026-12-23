@@ -52,6 +52,8 @@ const (
 	chartSecretsTableHead = "| Namespace | Secret | Keys | Rotation | Purpose |\n|---|---|---|---|---|"
 	codeFence             = "```"
 	shellFence            = codeFence + "sh"
+	// shellSafe are the bytes a shell word may hold unquoted.
+	shellSafe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@%+=:,./_-"
 )
 
 // reasons explain why a prerequisite is listed, by the prerequisites.Reason the scan gave.
@@ -97,7 +99,7 @@ func Render(in Input) ([]byte, error) {
 	return []byte(w.String()), nil
 }
 
-// writeSecrets writes section 2: the Secrets the user creates, then the class-A ones the chart creates.
+// writeSecrets writes the Secrets section: the Secrets the user creates, then the class-A ones the chart creates.
 func writeSecrets(w *strings.Builder, secrets []requirements.Secret) {
 	var user, chart []requirements.Secret
 	for _, s := range secrets {
@@ -127,7 +129,7 @@ func writeSecrets(w *strings.Builder, secrets []requirements.Secret) {
 	lines(w, "")
 }
 
-// writePrerequisites writes section 3, one subsection per missing prerequisite with its install commands.
+// writePrerequisites writes the prerequisites section, one subsection per missing prerequisite with its install commands.
 func writePrerequisites(w *strings.Builder, missing []prerequisites.Prerequisite) {
 	lines(w, titlePrereqs, "")
 	if len(missing) == 0 {
@@ -136,18 +138,43 @@ func writePrerequisites(w *strings.Builder, missing []prerequisites.Prerequisite
 	}
 	lines(w, introPrereqs, "")
 	for _, m := range missing {
-		lines(w, "### "+m.Title, "", reasons[m.Reason], "", shellFence)
+		lines(w, "### "+m.Title, "", reasonText(m.Reason), "", shellFence)
 		lines(w, m.Commands...)
 		lines(w, codeFence, "")
 	}
 }
 
-// installCommand is the helm command of section 4; unanswered parts stay placeholders.
+// installCommand is the helm command of the install section; unanswered parts stay placeholders, and the values
+// file name, which nothing validates, is shell-quoted.
 func installCommand(in Input) string {
 	t := in.Profile.Target
 	return strings.Join([]string{"helm", "upgrade", "--install", or(t.ReleaseName, placeholderRelease),
 		or(in.Bundle.ChartRef, placeholderChart), "--version", or(t.ChartVersion, placeholderChartVersion),
-		"-n", orNamespace(t.Namespace), "--create-namespace", "-f", baseOr(in.ValuesFile, placeholderValuesFile)}, " ")
+		"-n", orNamespace(t.Namespace), "--create-namespace", "-f", valuesArg(in.ValuesFile)}, " ")
+}
+
+// reasonText explains r; a Reason without its own text reads as ReasonUnknown, so it never renders empty.
+func reasonText(r prerequisites.Reason) string {
+	if text, ok := reasons[r]; ok {
+		return text
+	}
+	return reasons[prerequisites.ReasonUnknown]
+}
+
+// valuesArg is the -f argument: the values base name, shell-quoted, or the placeholder.
+func valuesArg(path string) string {
+	if path == "" {
+		return placeholderValuesFile
+	}
+	return shellQuote(filepath.Base(path))
+}
+
+// shellQuote leaves s as is when every byte is shell-safe, else single-quotes it with each ' written as '\”.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, shellSafe) == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // lines writes each of ls followed by a newline.

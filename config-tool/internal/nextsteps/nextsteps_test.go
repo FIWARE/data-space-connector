@@ -164,6 +164,12 @@ func TestInstallCommand(t *testing.T) {
 				" --create-namespace -f values.yaml"},
 		{"no chartRef", "", full, "values.yaml",
 			"helm upgrade --install provider <chart> --version 10.16.0 -n provider --create-namespace -f values.yaml"},
+		{"values file with a space", dscChartRef, full, "/out/my values.yaml",
+			"helm upgrade --install provider " + dscChartRef + " --version 10.16.0 -n provider --create-namespace -f 'my values.yaml'"},
+		{"values file with shell syntax", dscChartRef, full, "a;$(rm -rf x).yaml",
+			"helm upgrade --install provider " + dscChartRef + " --version 10.16.0 -n provider --create-namespace -f 'a;$(rm -rf x).yaml'"},
+		{"values file with a quote", dscChartRef, full, "it's.yaml",
+			"helm upgrade --install provider " + dscChartRef + ` --version 10.16.0 -n provider --create-namespace -f 'it'\''s.yaml'`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,6 +182,18 @@ func TestInstallCommand(t *testing.T) {
 				t.Errorf("output ends\n%s\nwant it to end\n%s", tail(got), want)
 			}
 		})
+	}
+}
+
+func TestReasonText(t *testing.T) {
+	for _, r := range []prerequisites.Reason{prerequisites.ReasonNotScanned, prerequisites.ReasonNotFound,
+		prerequisites.ReasonNoController, prerequisites.ReasonOwnRelease, prerequisites.ReasonUnknown} {
+		if reasons[r] == "" {
+			t.Errorf("reason %q has no text", r)
+		}
+	}
+	if got, want := reasonText("added-later"), reasons[prerequisites.ReasonUnknown]; got != want {
+		t.Errorf("reasonText of an unlisted Reason = %q, want %q", got, want)
 	}
 }
 
