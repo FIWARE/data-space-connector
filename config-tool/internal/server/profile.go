@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/export"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
@@ -70,8 +71,13 @@ type profileResponse struct {
 type recentResponse struct {
 	Entries    []recent.Entry `json:"entries"`
 	DefaultDir string         `json:"defaultDir"`
-	Notes      []string       `json:"notes"`
+	// DefaultName is Save's default profile name for the releaseName query parameter (ADR 0052 § 1).
+	DefaultName string   `json:"defaultName"`
+	Notes       []string `json:"notes"`
 }
+
+// queryReleaseName is the target release name GET /api/profile/recent derives defaultName from.
+const queryReleaseName = "releaseName"
 
 // handleSaveProfile writes the profile to the requested path (ADR 0025 §2, §3, §5).
 func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
@@ -197,8 +203,9 @@ func (s *Server) handleOpenProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRecentProfiles lists the recent profiles; a failing store is a note, never an error status.
-func (s *Server) handleRecentProfiles(w http.ResponseWriter, _ *http.Request) {
-	resp := recentResponse{Entries: []recent.Entry{}, Notes: []string{}}
+func (s *Server) handleRecentProfiles(w http.ResponseWriter, r *http.Request) {
+	resp := recentResponse{Entries: []recent.Entry{}, Notes: []string{},
+		DefaultName: export.DefaultProfileName(r.URL.Query().Get(queryReleaseName))}
 	if s.recent == nil {
 		resp.Notes = append(resp.Notes, noteNoRecent)
 	} else if entries, err := s.recent.List(); err != nil {

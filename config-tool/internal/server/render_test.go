@@ -78,13 +78,14 @@ type renderBody struct {
 			} `json:"changes"`
 		} `json:"groups"`
 	} `json:"diff"`
-	Derived    answerDiffBody        `json:"derived"`
-	Pins       []pinBody             `json:"pins"`
-	Findings   []check.Finding       `json:"findings"`
-	Secrets    []requirements.Secret `json:"secrets"`
-	Values     string                `json:"values"`
-	ValuesDiff []export.DiffLine     `json:"valuesDiff"`
-	Owned      []export.LineRange    `json:"owned"`
+	Derived     answerDiffBody        `json:"derived"`
+	Pins        []pinBody             `json:"pins"`
+	Findings    []check.Finding       `json:"findings"`
+	Secrets     []requirements.Secret `json:"secrets"`
+	Values      string                `json:"values"`
+	ValuesDiff  []export.DiffLine     `json:"valuesDiff"`
+	Owned       []export.LineRange    `json:"owned"`
+	BundleNames bundleNamesBody       `json:"bundleNames"`
 }
 
 // changes counts the diff's changes per status.
