@@ -69,6 +69,7 @@ func newBundleSetup(t *testing.T, content string, files, outFiles map[string]str
 	return s
 }
 
+// writeFiles writes each name/content pair into dir with the values file mode.
 func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {
@@ -271,8 +272,6 @@ func assertBundle(t *testing.T, paths [3]string) {
 	}
 }
 
-// TestGenerateBundleProfileShapedAsSave pins ADR 0052 § 5 on the CLI: a hand-edited profile is written into the
-// bundle as Save shapes it, at the shipped revisions.
 // TestGenerateBundleAfterSaveAs pins the hint of a second save-as into the same directory: its values file belongs
 // to the profile beside it, so generate refuses it, even with --overwrite, and names that profile.
 func TestGenerateBundleAfterSaveAs(t *testing.T) {
@@ -301,6 +300,8 @@ func TestGenerateBundleAfterSaveAs(t *testing.T) {
 	}
 }
 
+// TestGenerateBundleProfileShapedAsSave pins ADR 0052 § 5 on the CLI: a hand-edited profile is written into the
+// bundle as Save shapes it, at the shipped revisions.
 func TestGenerateBundleProfileShapedAsSave(t *testing.T) {
 	s := newBundleSetup(t, handEditedProfile, nil, nil, false)
 	if _, stderr, err := executeSplit(t, generateBundleArgs(s, false)...); err != nil {
