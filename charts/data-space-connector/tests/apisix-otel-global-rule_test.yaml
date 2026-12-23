@@ -115,3 +115,40 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'API_KEY="edd1c9f034335f136f87ad84b625c8f1"'
+
+  - it: should read the admin key from a Secret when credentials.secretName is set
+    set:
+      tracing.enabled: true
+      decentralizedIam.enabled: true
+      decentralizedIam.odrlAuthorization.apisix.apisix.admin.credentials.secretName: apisix-admin
+      decentralizedIam.odrlAuthorization.apisix.apisix.admin.credentials.secretAdminKey: adminKey
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0]
+          value:
+            name: API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: apisix-admin
+                key: adminKey
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'API_KEY="'
+
+  - it: should read the key named admin from the Secret by default
+    set:
+      tracing.enabled: true
+      decentralizedIam.enabled: true
+      decentralizedIam.odrlAuthorization.apisix.apisix.admin.credentials.secretName: apisix-admin
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.key
+          value: admin
+
+  - it: should not set env when no Secret is used
+    set:
+      tracing.enabled: true
+      decentralizedIam.enabled: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
