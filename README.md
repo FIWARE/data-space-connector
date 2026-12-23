@@ -643,6 +643,7 @@ specific flows and its deployment and integration with other frameworks:
 * [Marketplace Integration](./doc/MARKETPLACE_INTEGRATION.md)
 * [Central Marketplace](./doc/CENTRAL_MARKETPLACE.md)
 * [Contract Negotiation](./doc/CONTRACT_NEGOTIATION.md)
+* [Access policies on the TMForum APIs](./doc/ACCESS_POLICIES.md) — Let the TMForum APIs decide every read against the ODRL policy the entity carries, with the ODRL-PAP as decision point
 * [Service Interaction (M2M)](./doc/flows/service-interaction-m2m)
 * [Contract Management flows](./doc/flows/contract-management)
 * [Local Deployment](./doc/deployment-integration/local-deployment/LOCAL.md)

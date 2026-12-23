@@ -1,0 +1,135 @@
+# Access policies on the provider's TMForum APIs.
+#
+# Layered on top of k3s/provider.yaml by the `access-policy` maven profile:
+#   mvn clean deploy -Plocal,access-policy
+#
+# It switches the provider's TM Forum API to the tmforum-api build that carries the
+# per-entity access-policy filter and points that filter at the two components the
+# connector already runs: the ODRL-PAP as policy decision point, and the VCVerifier as
+# the issuer of the bearer tokens it validates. Nothing else of the local scenario
+# changes; see doc/ACCESS_POLICIES.md for the demo flows.
+
+tm-forum-api:
+  allInOne:
+    image:
+      # -- the release the filter is demonstrated on, which is also the appVersion of the
+      # `tm-forum-api` chart the umbrella depends on (the filter itself shipped in 3.1.0, 3.1.1
+      # adds the named http clients used below, 3.1.2 decides an order against the offering
+      # instead of the order, taiga #221). It is restated here because
+      # charts/data-space-connector/values.yaml pins both image tags to the last 2.x: 3.x is a
+      # major step for the api itself (selectable storage backends, reworked pagination), so a
+      # deployment opts into it rather than being moved by a chart bump.
+      tag: "3.1.2"
+  defaultConfig:
+    ## the backend is not named here: the chart's values already set `storageBackend: scorpio` and
+    ## `replaceOnUpdate: false`, so the api runs on `in-memory,scorpio` and keeps reading and
+    ## writing the broker this connector deploys. `in-memory` carries the three caches the filter
+    ## needs (`decisions`, `cursor-memo`, `policy-compositions`), which are eager beans.
+    # -- the name of the header Scorpio reports the total match count in. The filter refills a
+    # filtered page and derives X-Total-Count and the Link relations from that count, so without
+    # it every offering and category of a catalog is denied (see access-policy/README.md). The
+    # scorpio profile sets the same value; it is repeated here because it is what the filter needs.
+    countHeader: NGSILD-Results-Count
+    ## The filter itself. The chart renders one ACCESS_POLICY_* variable per key set here and
+    ## nothing at all while `enabled` is false.
+    accessPolicy:
+      # -- off, none of the feature's beans exist and the apis behave as before.
+      enabled: true
+      # -- `enforce` filters and refuses, `observe` only decides and logs. See the migration note
+      # in doc/ACCESS_POLICIES.md: a real deployment starts in `observe`.
+      mode: enforce
+      # -- decision for an entity that carries no policy. `allow` keeps every offering, catalog
+      # and specification of the other local scenarios visible, so only the entities the demo
+      # flows give a policy to are restricted.
+      defaultDecision: allow
+      # -- off, so only the top-level `accessPolicy` decides. The offerings of the other
+      # scenarios carry the connector's EDC policies in `productOfferingTerm[].accessPolicy`;
+      # read as visibility policies (the deprecated default) those `use`-only bodies would hide
+      # every offering of the dsp and marketplace flows from everyone.
+      legacyBindings: false
+      pdp:
+        # -- the ODRL-PAP of the same release. `/validate` is asked once per distinct policy
+        # body, action and subject; the verdicts are cached for `decision-ttl` (60s).
+        url: http://odrl-pap:8080
+        path: /validate
+        # -- more than the 2s default: the PAP compiles every policy body to rego and pushes it to
+        # its OPA before it answers, and a cold cluster is slower than a warm one.
+        timeout: 5s
+      jwt:
+        # -- the verifier's key set. The api requires https for it outside loopback - whoever can
+        # alter that path can substitute the signing keys - and the verifier serves https only on
+        # its ingress, so this is the public host and the fetch takes the proxy route below.
+        jwksUri: https://verifier.mp-operations.org/.well-known/jwks
+        # -- the `iss` the verifier puts into its tokens, which is its public host
+        # (`vcverifier.deployment.server.host`), byte for byte.
+        issuer: https://verifier.mp-operations.org
+        # -- the verifier puts the service a token was requested for into `aud`, and all three
+        # tokens of the demo flows are taken from `mp-data-service`, whose verifier service is
+        # `data-service`. Required while the feature is enabled: without it a token the same
+        # verifier minted for another of its services would be accepted here.
+        audience: data-service
+        # -- the claim identifying the caller. The verifier includes the presented credential
+        # whole (`jwtInclusion.fullInclusion`), so this is the credential's issuer: the DID of the
+        # participant whose keycloak issued it.
+        identityClaim: verifiableCredential.issuer
+      audit:
+        # -- one log line per decision, for the flows that show what was denied and why.
+        enabled: true
+        # -- `denied` adds a record per dropped entity to the one summary record of a list.
+        listDetail: denied
+    # The whole list replaces the umbrella's, so the four api settings and the nine OTEL
+    # variables of charts/data-space-connector/values.yaml are repeated verbatim before the three
+    # k3s-only ones. Keep them in sync when the umbrella's list changes.
+    additionalEnvVars:
+      - name: API_EXTENSION_ENABLED
+        value: "true"
+      - name: GENERAL_NGSILDORQUERYVALUE
+        value: ","
+      - name: GENERAL_NGSILDORQUERYKEY
+        value: ","
+      - name: GENERAL_ENCLOSEQUERY
+        value: "false"
+      - name: OTEL_SDK_DISABLED
+        value: "true"
+      - name: OTEL_SERVICE_NAME
+        value: "tm-forum-api"
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: ""
+      - name: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: "grpc"
+      - name: OTEL_TRACES_SAMPLER
+        value: "parentbased_traceidratio"
+      - name: OTEL_TRACES_SAMPLER_ARG
+        value: "1.0"
+      - name: OTEL_PROPAGATORS
+        value: "tracecontext,baggage"
+      - name: OTEL_METRICS_EXPORTER
+        value: "none"
+      - name: OTEL_LOGS_EXPORTER
+        value: "none"
+
+      # k3s only, and only because of the key set. `verifier.mp-operations.org` resolves to
+      # 127.0.0.1 inside a pod and its ingress certificate is signed by the cluster CA, which this
+      # chart cannot mount, so the fetch goes through the squid proxy and skips the peer check -
+      # the same exemption the consent-manager gets in k3s/consent-trust-anchor-components.yaml.
+      # A verifier with a publicly trusted certificate needs neither.
+      #
+      # Since 3.1.1 the fetch has an http client of its own, `jwks` (taiga #219), so this reaches
+      # nothing else: the hub notifications (`notifications`), the PAP (`pdp`) and the broker
+      # (`ngsi`, on port 9090, which squid refuses outright) keep their own settings and stay
+      # inside the cluster. Nothing is set on the default client, so none of them needs an opt-out.
+      - name: MICRONAUT_HTTP_SERVICES_JWKS_PROXY_TYPE
+        value: "HTTP"
+      - name: MICRONAUT_HTTP_SERVICES_JWKS_PROXY_ADDRESS
+        value: "squid-proxy.infra.svc.cluster.local:8888"
+      # -- a single `services.jwks.ssl` key replaces the default ssl block whole rather than
+      # merging into it, so everything this client needs has to stand here. It needs nothing else.
+      - name: MICRONAUT_HTTP_SERVICES_JWKS_SSL_INSECURE_TRUST_ALL_CERTIFICATES
+        value: "true"
+
+# The marketplace (BAE) is not part of this scenario. It holds the user's session and sends no
+# bearer token onward, so every call it makes is anonymous to the filter - the deployment
+# obligation doc/ACCESS_POLICIES.md describes - and it is the component of the local stack least
+# prepared for the api's 3.x line.
+marketplace:
+  enabled: false

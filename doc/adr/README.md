@@ -24,6 +24,7 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0017](0017-best-effort-stateless-event-delivery.md) | Deliver events best-effort from stateless publishers, and reconcile instead | Accepted | |
 | [0018](0018-no-event-payload-signature.md) | Do not sign the event payload; authenticate events at the transport | Accepted | |
 | [0019](0019-tmforum-postgres-opt-in.md) | Keep the broker-backed TMForum API as the pinned default, offer 3.x on PostgreSQL as a values-only opt-in | Accepted | |
+| [0020](0020-tmforum-access-policies-in-a-scenario-profile.md) | Integrate the TMForum access policies as a scenario profile, on a pinned 3.x image | Accepted | |
 
 ADRs 0002 and 0003 constrain the consent-facade's own API, so they are **mirrored** in
 [consent-facade](https://github.com/SEAMWARE/consent-facade) under `doc/adr/` with the same numbers. This repository holds the
@@ -37,4 +38,5 @@ Design document ADRs 0001-0005 (superseded, kept for history) and 0008 belong to
 and 0014 belong to [`../eventing/participant-setup.md`](../eventing/participant-setup.md), ADRs 0011 and 0015 to
 [`../eventing/specification.md`](../eventing/specification.md), ADRs 0012, 0017 and 0018 to
 [`../eventing/architecture.md`](../eventing/architecture.md) and ADR 0016 to
-[`../eventing/trust-anchor-setup.md`](../eventing/trust-anchor-setup.md).
+[`../eventing/trust-anchor-setup.md`](../eventing/trust-anchor-setup.md). ADR 0020 belongs to
+[`../ACCESS_POLICIES.md`](../ACCESS_POLICIES.md).

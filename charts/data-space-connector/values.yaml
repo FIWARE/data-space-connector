@@ -1431,9 +1431,11 @@ tm-forum-api:
   allInOne:
     enabled: false
     image:
-      # -- pinned to keep the broker-backed tmforum-api 2.x the default. 3.x needs its backend
-      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see
-      # https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md
+      # -- pinned to the last 2.x release, so a bump of the `tm-forum-api` dependency cannot move
+      # a deployment to tmforum-api 3.x unnoticed: 3.x is a major step for the api itself, with
+      # selectable storage backends and reworked pagination. Both scenarios that need it opt in by
+      # restating this tag - doc/TMFORUM_STORAGE.md (PostgreSQL) and doc/ACCESS_POLICIES.md
+      # (access policies).
       tag: "2.2.1"
 
   # -- distributed-tracing configuration for the tm-forum-api subchart.
@@ -1459,15 +1461,37 @@ tm-forum-api:
   ## configuration to be used by every api-deployment if nothing specific is provided.
   defaultConfig:
     image:
-      # -- pinned to keep the broker-backed tmforum-api 2.x the default. 3.x needs its backend
-      # named through `JAVA_TOOL_OPTIONS=-Dmicronaut.environments=<backend>`, see
-      # https://github.com/FIWARE/data-space-connector/blob/main/doc/TMFORUM_STORAGE.md
+      # -- pinned to the last 2.x release, for the reason given at `allInOne.image.tag`. A
+      # per-api deployment takes its tag from here and would otherwise fall back to the
+      # subchart's appVersion.
       tag: "2.2.1"
     # --  ngsi-ld broker connection information
     ngsiLd:
       # -- address of the broker
       url: http://data-service-scorpio:9090
+    # -- storage backend of the apis, `scorpio` (the broker above), `orion-ld` or `postgresql`.
+    # The subchart renders it as a micronaut environment and the api stores its entities there.
+    # `postgresql` needs an image of 3.x and the database settings of the subchart's
+    # `defaultConfig.postgresql`, see doc/TMFORUM_STORAGE.md.
+    storageBackend: scorpio
+    # -- naming `scorpio` activates the api's profile for it, which turns replace-on-update on;
+    # this chart deploys Scorpio 2.x, where an update appends rather than replaces, so it is
+    # turned back off here. A deployment on Scorpio 6 or newer sets it to `true`.
+    replaceOnUpdate: false
     contextUrl: https://raw.githubusercontent.com/SEAMWARE/fdsc-edc/refs/heads/main/schemas/odrl-context.jsonld
+    ## access-policy filter of tmforum-api 3.1+: the api decides every read of a governed TMForum
+    ## entity (ProductOffering, ProductSpecification, ServiceSpecification, Catalog, Category)
+    ## against the ODRL policy that entity carries. In this connector the ODRL-PAP is the decision
+    ## point and the VCVerifier the issuer of the tokens it validates; doc/ACCESS_POLICIES.md walks
+    ## the whole wiring and k3s/access-policy-provider.yaml is a working set of values. Needs an
+    ## image of 3.1.0 or newer - note the 2.x pin at `allInOne.image.tag` - and an odrl-pap of
+    ## appVersion 2.0.0 or newer, which understands the forwarded policies in its JSON mode.
+    accessPolicy:
+      # -- should the access-policy filter decide reads of the TMForum entities? While off, none
+      # of its beans exist and the apis behave as before. Switching it on also needs the pdp and
+      # jwt settings of the subchart's `defaultConfig.accessPolicy`; an enabled filter without
+      # them fails the api's startup rather than decide on half a configuration.
+      enabled: false
     additionalEnvVars:
       - name: API_EXTENSION_ENABLED
         value: "true"
@@ -1508,54 +1532,6 @@ tm-forum-api:
       # -- disable logs exporter (traces-only configuration).
       - name: OTEL_LOGS_EXPORTER
         value: "none"
-      ## -------------------------------------------------------------------
-      ## Example: tmforum-api 3.x on PostgreSQL (doc/TMFORUM_STORAGE.md)
-      ## Set both image tags (`defaultConfig.image.tag`, `allInOne.image.tag`) to "3.0.1" and
-      ## replace the list above with this one. An overlay replaces the list whole, so restate
-      ## every entry and keep OTEL_SDK_DISABLED at [4]: slots 1-3 drop the broker-only GENERAL_*
-      ## entries. Name the backend in JAVA_TOOL_OPTIONS (put any other JVM flags in the same
-      ## value), never in a second MICRONAUT_ENVIRONMENTS: the subchart renders its own, a
-      ## duplicate breaks server-side apply and `helm upgrade`, and it would override the cache
-      ## the chart selects, so `tm-forum-api.redis.enabled: true` keeps working unchanged.
-      ## -------------------------------------------------------------------
-      # - name: API_EXTENSION_ENABLED
-      #   value: "true"
-      # - name: JAVA_TOOL_OPTIONS
-      #   value: "-Dmicronaut.environments=postgresql"
-      # - name: POSTGRES_HOST
-      #   value: "<POSTGRES_HOST>"
-      # - name: POSTGRES_PORT
-      #   value: "5432"
-      # - name: OTEL_SDK_DISABLED
-      #   value: "true"
-      # - name: OTEL_SERVICE_NAME
-      #   value: "tm-forum-api"
-      # - name: OTEL_EXPORTER_OTLP_ENDPOINT
-      #   value: ""
-      # - name: OTEL_EXPORTER_OTLP_PROTOCOL
-      #   value: "grpc"
-      # - name: OTEL_TRACES_SAMPLER
-      #   value: "parentbased_traceidratio"
-      # - name: OTEL_TRACES_SAMPLER_ARG
-      #   value: "1.0"
-      # - name: OTEL_PROPAGATORS
-      #   value: "tracecontext,baggage"
-      # - name: OTEL_METRICS_EXPORTER
-      #   value: "none"
-      # - name: OTEL_LOGS_EXPORTER
-      #   value: "none"
-      # - name: POSTGRES_DB
-      #   value: "tmforum"
-      # - name: POSTGRES_USER
-      #   valueFrom:
-      #     secretKeyRef:
-      #       name: "<POSTGRES_CREDENTIALS_SECRET>"
-      #       key: username
-      # - name: POSTGRES_PASSWORD
-      #   valueFrom:
-      #     secretKeyRef:
-      #       name: "<POSTGRES_CREDENTIALS_SECRET>"
-      #       key: password
   # enable the api proxy
   apiProxy:
     enabled: true

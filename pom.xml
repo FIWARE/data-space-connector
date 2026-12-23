@@ -671,6 +671,19 @@
             </properties>
         </profile>
         <profile>
+            <!-- Access policies on the provider's TMForum APIs: the api decides every read of a
+                 product offering, specification, catalog or category against the ODRL policy the
+                 entity carries, with the ODRL-PAP as decision point. Like the other scenario
+                 profiles it only selects values files and is combined with `local`:
+                 `mvn clean deploy -Plocal,access-policy`. The consumer is the standard one; its
+                 employee's credential is what the demo flows authenticate with. See
+                 doc/ACCESS_POLICIES.md. -->
+            <id>access-policy</id>
+            <properties>
+                <deploy.provider.values>${main.basedir}/k3s/provider.yaml,${main.basedir}/k3s/access-policy-provider.yaml</deploy.provider.values>
+            </properties>
+        </profile>
+        <profile>
             <id>central</id>
             <properties>
                 <deploy.consumer.values>${main.basedir}/k3s/consumer.yaml,${main.basedir}/k3s/consumer-auth.yaml,${main.basedir}/k3s/consumer-tmf.yaml</deploy.consumer.values>

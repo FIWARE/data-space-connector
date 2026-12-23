@@ -18,6 +18,7 @@ specific flows and its deployment and integration with other frameworks.
   - [M2M Service Interaction](#m2m-service-interaction)
   - [Consent Management](#consent-management)
   - [Data Space Eventing](#data-space-eventing)
+  - [Access policies on the TMForum APIs](#access-policies-on-the-tmforum-apis)
 - [Deployment / Integration](#deployment--integration)
   - [Quick Start Guide](#quick-start-guide)
   - [Reference profiles](#reference-profiles)
@@ -88,6 +89,13 @@ wire contract are documented here:
 
 
 
+
+### Access policies on the TMForum APIs
+
+The TMForum APIs can decide every read of a product offering, specification, catalog or category
+against the ODRL policy the entity carries, with the connector's ODRL-PAP as decision point:
+* [Access policies](./ACCESS_POLICIES.md) - what is decided, how the scenario is wired, demo flows
+  on the local deployment, the policy vocabulary and what a deployment has to provide
 
 ## Deployment / Integration
 
@@ -167,7 +175,7 @@ The TMForum API stores its resources in Scorpio by default (tmforum-api 2.x, pin
 * [TMForum API storage backend](./TMFORUM_STORAGE.md) - the values for PostgreSQL, the render-time
   guard, the differences from 2.x and the local profiles
 * [ADR 0019](./adr/0019-tmforum-postgres-opt-in.md) - why 2.x stays the default and the backend is
-  named through `JAVA_TOOL_OPTIONS`
+  named in the values
 
 ### Observability
 

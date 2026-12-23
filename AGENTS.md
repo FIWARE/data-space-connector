@@ -274,6 +274,69 @@ ports 8080 API / 9090 management).
 - IT: `StandardStepDefinitions`' `@Before("not @consent and not @eidas")` wipes the provider TIL;
   every new tag must be excluded there. In-cluster, `*.127.0.0.1.nip.io` resolves to Traefik (coredns).
 
+## TMForum access policies (`access-policy` profile)
+Scenario profile; no chart template changes, and the only default-value change is the image pin.
+- `mvn clean deploy -Plocal,access-policy`; values in `k3s/access-policy-provider.yaml`, profile in
+  `pom.xml`, guide `doc/ACCESS_POLICIES.md`, ADR `doc/adr/0020`.
+- The feature is released in FIWARE/tmforum-api 3.1.0 (design under its `doc/access-policies/`). It
+  decides reads of `ProductOffering`, `ProductSpecification`, `ServiceSpecification`, `Catalog`,
+  `Category` against the entity's top-level `accessPolicy`, asking the ODRL-PAP at `POST /validate`
+  with action `read` or `use`.
+- The `tm-forum-api` dependency is 0.21.1 (appVersion 3.1.2), but
+  `charts/data-space-connector/values.yaml` pins `allInOne.image.tag` and `defaultConfig.image.tag`
+  to `2.2.1`: a dependency bump must not move every deployment onto the api's 3.x line. The
+  scenario restates `tm-forum-api.allInOne.image.tag: 3.1.2`; it is the only image override left.
+- The PAP needs appVersion >= 2.0.0 (before it, `odrl:read`/`odrl:use`/`odrl:assignee` are mapped
+  for gateway requests only, so JSON-mode evaluation of a forwarded policy denies everything).
+  `decentralized-iam` 3.0.3 bundles odrl-pap chart 2.11.9 with appVersion 2.0.1, so the scenario's
+  image pin is gone (taiga #218). 2.0.0 also made the permissions of one policy alternatives: a
+  policy with several of them now admits a request satisfying any one. Every policy this repo
+  creates has exactly one, and a PAP on an older database warns about the untranslated ones at
+  startup.
+- Configured through the subchart's own keys since chart 0.20.1 (taiga #218):
+  `defaultConfig.accessPolicy.*` renders one `ACCESS_POLICY_*` per key set and nothing while
+  `enabled` is false. The backend and `replaceOnUpdate` come from the umbrella's defaults since
+  0.21.0 (taiga #220). No `JAVA_TOOL_OPTIONS`, no hand-written `ACCESS_POLICY_*`: a duplicate env
+  name breaks the strategic-merge patch on upgrade.
+- At `use` the entity sent to the PDP is the **offering**, not the order or quote being written
+  (3.1.2, taiga #221). So a `use` rule may read the offering's fields or a credential claim, and a
+  rule on the order's own fields matches nothing. Up to 3.1.1 the order was sent and the API
+  refused up front every `use` rule it could not prove subject-only off the left operand's IRI,
+  which `ovc:leftOperand` (a JSON path) never is -- the whole policy was then dropped fail-closed
+  and vetoed the others, so the demo's region rule denied every caller at `use`.
+  `access-policy.pdp.matches-action` is ignored since 3.1.2 (WARN at boot); this repo never set it,
+  and `resource-constraints.*` now only shapes the decision cache key.
+- PDP answer contract: odrl-pap replies `{"allow": true|false, "explanation": [...]}` (explanation
+  only on a denial) and tmforum-api reads `allow` since 3.1.0 (2026-12-21). Builds before it read a
+  `permitted` field the PAP never sent, which made every decision `PDP_UNAVAILABLE` (404 on get,
+  503 on list) -- the symptom to expect if the image tag is ever moved back.
+- tmforum-api 3.x needs a storage backend named, which the umbrella's defaults now do
+  (`storageBackend: scorpio` + `replaceOnUpdate: false`, see the storage section), so the scenario
+  only restates the image tag. `in-memory` must stay in `MICRONAUT_ENVIRONMENTS` (the chart puts it
+  there): it declares the three caches the filter needs as eager beans.
+- `AccessPolicyConfigurationGuard` fails the startup on an enabled filter without
+  `jwt.jwks-uri`/`issuer`/`audience`, and on a plain-http jwks uri whose host is not loopback. In
+  k3s the key set is therefore fetched from the verifier's ingress through the squid proxy with
+  `MICRONAUT_HTTP_SERVICES_JWKS_PROXY_TYPE`/`_ADDRESS`/`_SSL_INSECURE_TRUST_ALL_CERTIFICATES`.
+  `aud` is the verifier service a token was requested for -- `data-service` for every demo flow.
+- Outgoing clients are named since 3.1.1 (taiga #219): `jwks` (the key set), `notifications` (hub
+  delivery), `pdp`, `ngsi`, `ngsihealth`, each under `micronaut.http.services.<id>.*`. Configure
+  the one that needs it, never `micronaut.http.client.*`: before 3.1.1 the key set and the hub
+  callbacks shared the default client, so the squid route and the trust-all flag hit both. One
+  `services.<id>.ssl.*` key replaces the default ssl block whole; `proxy-type: direct` opts a
+  named client out of a default-client proxy (`DirectProxyAddressListener`, not gated by
+  `access-policy.enabled`); `services.jwks.url`/`.urls`/`.path` fail the boot, the uri comes from
+  `access-policy.jwt.jwks-uri`.
+- `defaultConfig.additionalEnvVars` replaces the umbrella's list; the four api settings and nine
+  OTEL vars are repeated in the overlay before the three k3s-only ones and must be kept in sync.
+- Run with `legacy-bindings: false` (otherwise the EDC `productOfferingTerm[].accessPolicy` bodies
+  hide every DSP offering) and `default-decision: allow`. Marketplace is off: it forwards no token.
+- The caller's identity is `verifiableCredential.issuer`, so the DID of the keycloak that issued the
+  credential in the VCVerifier token. Demo identities, no TIL change needed: the consumer's
+  `user-credential` is a `UserCredential` (scope `default` at mp-data-service) ->
+  `did:web:fancy-marketplace.biz`; the provider's own `user-credential` is a `LegalPersonCredential`
+  (scope `legal`) -> `did:web:mp-operations.org`.
+
 ## fdsc-edc 2.x multi-dataspace (ticket-202)
 - fdsc-edc 2.x runs `controlplane-dcp` as EDC virtual participant contexts,
   with no legacy mode (no `fdsc.participants.*` means DSP returns 404).
@@ -293,19 +356,34 @@ ports 8080 API / 9090 management).
 - Upstream reference: SEAMWARE/fdsc-edc `docs/multi-dataspace.md`.
 
 ## TMForum storage backend (ticket-208)
-- Default: chart `tm-forum-api` image 2.x on Scorpio (`defaultConfig.ngsiLd.url`,
-  `GENERAL_NGSILD*` env). Opt-in: 3.x on PostgreSQL via values only -- the
-  subchart (0.19.7, appVersion 3.0.1) has no Postgres keys.
-- 3.x picks the backend by `MICRONAUT_ENVIRONMENTS` (`postgresql`|`scorpio`|`orion-ld`
-  + `in-memory`|`redis`); **none named = PostgreSQL**, and broker settings
-  without a named broker abort startup. The chart already renders
-  `MICRONAUT_ENVIRONMENTS=in-memory`; an `additionalEnvVars` entry comes later and wins.
-- Postgres env: `POSTGRES_HOST/PORT/DB/USER/PASSWORD`, `POSTGRES_POOL_*`; Flyway
-  creates schema `tmforum` (user must own the DB). Image tags:
-  `allInOne.image.tag` (k3s) and `defaultConfig.image.tag`.
+- Default: image 2.x on Scorpio. Opt-in: 3.x on PostgreSQL, values only; the
+  subchart grew the keys for it in 0.21.0 (taiga #220), so no workaround here.
+- `tm-forum-api.defaultConfig.storageBackend` (`scorpio`|`postgresql`|`orion-ld`)
+  is rendered into the `MICRONAUT_ENVIRONMENTS` the subchart owns, after the
+  cache env (`in-memory`|`redis`) and before `defaultConfig.environments`.
+  **No backend named = PostgreSQL**, and broker settings without a named broker
+  abort startup -- that is what `templates/tm-forum-api-validation.yaml` guards,
+  together with `additionalEnvVars` entries that repeat a rendered var
+  (`MICRONAUT_ENVIRONMENTS`, `GENERAL_REPLACE_ON_UPDATE`, a `JAVA_TOOL_OPTIONS`
+  naming an environment, `POSTGRES_*`/`TMFORUM_OUTBOX_*` on postgres). The guard
+  hard-codes the dependency's appVersion (`3.1.2`): bump both together.
+- The umbrella sets `storageBackend: scorpio` **and `replaceOnUpdate: false`**:
+  naming scorpio activates `application-scorpio.yaml`, present in the 2.x images
+  too, which turns replace-on-update on -- wrong for Scorpio 2.x.
+- `defaultConfig.postgresql`: `host`, `port`, `database`, `user`,
+  `existingSecret` + `userKey`/`passwordKey`, `pool.*`, `statementTimeout`,
+  `outboxLease`. Rendered only on the postgres backend; Flyway creates schema
+  `tmforum` (user must own the DB). On that backend the subchart drops the
+  broker client env (`MICRONAUT_HTTP_SERVICES_NGSI_*`) and the broker health
+  check; `GENERAL_REPLACE_ON_UPDATE` and `GENERAL_NGSILD*QUERY*` still render
+  and the app logs that it ignores them. Image tags: `allInOne.image.tag` (k3s) and
+  `defaultConfig.image.tag`, both pinned to `2.2.1`.
 - `additionalEnvVars` is a list: overlays replace it whole, so restate the OTEL
-  entries; `[4]` is `OTEL_SDK_DISABLED` and is referenced by index in docs.
-- Plan and fact list: `IMPLEMENTATION_PLAN.md`.
+  entries; `[4]` is `OTEL_SDK_DISABLED` and is referenced by index in docs. No
+  storage setting belongs in it any more.
+- Scenario: `k3s/tmf-postgres.yaml` (+ `-consumer.yaml`), profiles
+  `tmf-postgres`/`tmf-postgres-central`, guide `doc/TMFORUM_STORAGE.md`, ADR
+  `doc/adr/0019`.
 
 ## Important Files
 - `charts/data-space-connector/Chart.yaml` -- dependency graph (current
