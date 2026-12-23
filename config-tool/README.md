@@ -76,6 +76,12 @@ than the source is read under its own detected root too, since `source.root` des
 output leaves the profile untouched, and stdout
 never changes it. [Generating a values.yaml](#generating-a-valuesyaml) describes the file it writes.
 
+`dsc-config generate -p <name>.dscprofile.yaml --output-dir <dir> [--overwrite]` writes the
+[export bundle](#the-export-bundle) into the existing directory `<dir>`: the values file, the profile beside it and
+`NEXT_STEPS.md`, after the same gate, all or nothing. Stdout gets one `created <path>` or `replaced <path>` line per
+file. `--output-dir` excludes `-o`. `--overwrite` replaces a profile or `NEXT_STEPS.md` there that is not this
+profile's, and never another values file. It is refused without `-p` and `--output-dir`.
+
 `dsc-config generate --trial [--output-dir <dir>]` writes the three files of the
 [local trial](#try-it-locally).
 
@@ -311,11 +317,14 @@ to its values file.** Opening a profile reads `<profile dir>/<source.file>` unde
 root and restores the overrides layer. A changed file is restored with a note. A missing or
 unreadable one is reported on Review, and saving again drops the reference to it. `source.file`
 must be a plain base name, so a shared profile cannot make the tool read outside its own directory.
+*Generate* writes the profile beside its values in the [export bundle](#the-export-bundle), byte for byte what Save
+writes for the same state.
 
 **Save** (rail button, *Save profile* on Review, ⌘S / Ctrl+S) replaces the configuration's own
 profile in place, without a prompt, once it has one (opened or saved before). Otherwise it asks for a
 path, by default `<dir>/<releaseName or connector>.dscprofile.yaml` in the directory of the latest
-recent profile, else the home directory. `PUT /api/profile` takes `path`, `overwrite`, `profile`
+recent profile, else the home directory (`defaultName` and `defaultDir` of
+`GET /api/profile/recent?releaseName=`). `PUT /api/profile` takes `path`, `overwrite`, `profile`
 and the `sourceSha256` of the load report the UI holds:
 
 - Only an absolute path ending in `.dscprofile.yaml` is accepted. Without `overwrite` an existing
@@ -1705,7 +1714,8 @@ source:
     - {path: decentralizedIam.vcAuthentication.vcverifier.deployment.verifier.tirAddress, sha256: <hex>}
 ```
 
-Only generate writes `generated`; a save carries it over and a new load drops it. `source` is repointed only when the
+Only generate writes `generated`; a save carries it over and a new load drops it. The
+[export bundle](#the-export-bundle) always writes the profile. Writing the values file alone repoints `source` only when the
 output is the profile's source, or the profile has none and the output sits in its directory. Any other output, and
 stdout, leave the profile alone with a note naming the source that stays. The profile written is the profile as
 rendered, seeded answers included, so its `profile.Hash` equals the header's.
@@ -1714,20 +1724,74 @@ rendered, seeded answers included, so its `profile.Hash` equals the header's.
 profile's source: its markers count, its records and answers do not, so it retires nothing. Details under
 [Running](#running).
 
-**GUI.** Review's *Generate values.yaml* is enabled once the gate ran on the current answers and nothing blocks. The
-path defaults to the loaded file, else `values.yaml` next to the profile; an unsaved profile is saved first, and
-overwriting the loaded file asks first. The *YAML* pane shows the file with owned lines highlighted and its diff
-against what was loaded.
+**GUI.** Review's *Generate* writes the [export bundle](#the-export-bundle). It is enabled once the gate ran on the
+current answers, nothing blocks, a folder is given and the render has named the files. The folder defaults to the
+profile's, else the directory of the latest recent profile; the panel lists the three file names. Overwriting the
+loaded file asks first. The *YAML* pane shows the values file with owned lines highlighted and its diff against what
+was loaded.
 
 | Endpoint | Does |
 |---|---|
-| `POST /api/render` | also returns `values` (the bytes generate writes onto a new path or the loaded file), `valuesDiff` against the loaded file and the `owned` line ranges |
-| `POST /api/generate` | the render body plus an absolute `output` and `profilePath`; runs the gate and writes atomically |
+| `POST /api/render` | also returns `values` (the bytes generate writes onto a new path or the loaded file), `valuesDiff` against the loaded file, the `owned` line ranges and `bundleNames` (`values`, `profile`, `nextSteps`) |
+| `POST /api/generate` | the render body plus `profilePath` and exactly one absolute target: `output` writes the values file alone, `dir` the export bundle; `overwrite` replaces a foreign profile or `NEXT_STEPS.md` in `dir`. Runs the gate and writes atomically |
 
 `POST /api/generate` answers `{path, retired, findings, profileUpdated, sourceSha256, profile, note}`; with
-`profileUpdated` the UI adopts the returned profile and load. A blocking gate gives 422 with the findings. 409 refuses
-an existing file that is not the loaded source (`reason: output-exists`, the UI offers *Open…*), any existing file
-while the profile is unsaved, a loaded file changed on disk, and a loaded file of another chart.
+`profileUpdated` the UI adopts the returned profile and load. A bundle write always has `profileUpdated` and adds
+`files` (one `{kind, path, action}` per file, `action` `created` or `replaced`) and `profilePath`, the session's
+profile from now on. A blocking gate gives 422 with the findings. 409 refuses an existing file that is not the loaded
+source (`reason: output-exists`, the UI offers *Open…*), any existing values file while the profile is unsaved, a
+loaded file changed on disk, and a loaded file of another chart. In bundle mode, 409 `reason: bundle-exists` with
+`paths` lists a foreign profile or `NEXT_STEPS.md`, and the UI's *Replace* retries with `overwrite: true`.
+
+### The export bundle
+
+*Generate* in the GUI and `generate -p <profile> --output-dir <dir>` write three files into one existing directory
+([ADR 0052](../doc/adr/0052-config-tool-export-bundle.md)). `export.BundleNames` names them, so both front ends agree:
+
+| File | Name |
+|---|---|
+| values | the base name of the profile's `source.file`, else `values.yaml` |
+| profile | the base name of the session's profile, else `<releaseName or connector>.dscprofile.yaml` |
+| next steps | `NEXT_STEPS.md`, whose first line `<!-- dsc-config:next-steps <profile name> -->` names its profile |
+
+**The profile always sits beside its values.** It is written every time, byte for byte what Save writes for the same
+state (`profile.Prepare`), with `source` naming the values file beside it as
+[above](#generating-a-valuesyaml). A directory other than the profile's own is a *save-as*: the old profile and its
+values stay as they are. In the GUI the new profile becomes the one in use and enters the recent list; the CLI leaves
+the `-p` profile unchanged and names the new one on stderr. An unsaved GUI session needs no Save first; the bundle's
+profile becomes its profile.
+
+**Existing files.**
+
+| In the directory | Handling |
+|---|---|
+| the loaded source | replaced; the GUI asks first |
+| the session's own profile | replaced without a prompt, as Save does |
+| the bundle's own `NEXT_STEPS.md` | replaced without a prompt |
+| another values file | refused (`output-exists`); `overwrite` does not lift it |
+| another profile, or a foreign `NEXT_STEPS.md` | refused (`bundle-exists`) until `overwrite` / `--overwrite` |
+
+A `NEXT_STEPS.md` is the bundle's own when its marker names this bundle's profile and that profile is the session's or
+does not exist yet, so regenerating into the same directory never prompts. **Hand edits to `NEXT_STEPS.md` are lost
+on the next Generate**; edit the profile instead. In an unsaved session (GUI only) nothing in the directory counts as
+the session's: an existing values file is refused even with `overwrite` (save the profile beside the loaded file
+first, or choose another folder), and any existing profile or `NEXT_STEPS.md` is `bundle-exists`.
+
+**All or nothing.** Every target is checked before the first write, and an existing values file again just before
+it. The files are written atomically in the order `NEXT_STEPS.md`, values, profile, since the profile records the
+values file's SHA-256. A failure removes the files the call created and restores the ones it replaced, and the
+session stays as it was. The report lists each file with its kind and `created` or `replaced`.
+
+**`NEXT_STEPS.md`** (core `internal/nextsteps`, first cut; [US-7.3](../doc/config-tool/USER_STORIES.md#epic-7--output-and-handover)
+extends it) is deterministic Markdown with no timestamp, no absolute path and never a secret value:
+
+1. a header naming the tool version, the model bundle and the profile;
+2. the Secrets to create, with namespace, name, keys and purpose, and separately the ones the chart creates;
+3. the missing cluster prerequisites with their install commands. Without a scan (always so in the CLI) each
+   dependency in mode `cluster` is listed as *verify it is installed*;
+4. `helm upgrade --install <release> <chartRef> --version <chartVersion> -n <namespace> --create-namespace -f <values
+   file>`, to run from the bundle's directory. `chartRef` is bundle data; unanswered parts stay placeholders such as
+   `<namespace>`.
 
 ## Try it locally
 

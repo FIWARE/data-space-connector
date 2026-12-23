@@ -319,11 +319,17 @@ pom.xml                       # drives local-deploy + integration tests
   Non-rule findings (L1/L3/gate) take consequence+doc from `internal/check/explain.go`. `Finding.Path`/`PathLine` keep
   the raw values path; `overrides.Attribute` maps it to an answer via `Tree.Owner`, else `overrides.<path>` (an Expert
   key). The UI reuses `focusField`; `features.*` focuses Stage 5, `overrides.*` opens Expert at the line.
-- US-7.1 (#149, planned, ADR 0051): core `internal/export` = `overrides.Compose` + header (bundle version, profile
+- US-7.1 (#149, shipped, ADR 0051): core `internal/export` = `overrides.Compose` + header (bundle version, profile
   hash) + `# dsc-config:owned` markers on each run of sibling units (never on a parent), written via `roundtrip`
   (new `SetMarker`/`DeleteMarker`). New and existing files share one path. Compose retires owned keys the render no
   longer writes; unknown/recognized/hand keys are never touched. CLI `generate -o` and `POST /api/generate` must be
   byte-identical (agreement test); `POST /api/render` returns `values`/`valuesDiff`.
+- US-7.2 (#150, planned, ADR 0052): *Generate* writes the export bundle into one directory: values (source base name,
+  else `values.yaml`), the profile beside it (always repointed; another directory is a save-as the session adopts) and
+  `NEXT_STEPS.md` (core `internal/nextsteps`, first cut; US-7.3 extends it; bundle `chartRef:`). `export.WriteBundle` is
+  all-or-nothing with rollback; a foreign profile/NEXT_STEPS.md gives 409 `bundle-exists` until `overwrite`, and a foreign
+  values file stays `output-exists`. One `profile.Prepare` + `export.BundleProfile`, so the profile equals Save's bytes.
+  CLI `generate -p --output-dir [--overwrite]`; `-o` stays values only.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every

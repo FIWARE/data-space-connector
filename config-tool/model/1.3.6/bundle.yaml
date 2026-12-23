@@ -4,7 +4,9 @@
 # a chart switch (ADR 0030) and the public hosts of the trust anchor.
 chart: trust-anchor
 version: 1.3.6
-revision: 12
+revision: 13
+# The published chart, for the install command of NEXT_STEPS.md (ADR 0052 §6).
+chartRef: oci://quay.io/fiware/helm-charts/trust-anchor
 topLevelKeys: [nameOverride, postgres-operator, managedPostgres, trusted-issuers-list, consentManagement, consent-facade, consent-manager]
 # The leaves no hand override may set, because they hold secret material (ADR 0047 §8); set them through a Secret
 # reference. secretKeyPatterns match a leaf's final key (`*` any run of characters); secretPaths are path globs (`*`

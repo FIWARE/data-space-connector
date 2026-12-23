@@ -17,6 +17,8 @@ import (
 const (
 	chart       = "data-space-connector"
 	trustAnchor = "trust-anchor"
+	// chartRef is the published reference of chart.
+	chartRef = "oci://quay.io/fiware/helm-charts/" + chart
 )
 
 func bundleFile(chart, version string) *fstest.MapFile {
@@ -107,6 +109,16 @@ func TestVersions(t *testing.T) {
 		{name: "revision missing", fs: fstest.MapFS{"10.16.0/bundle.yaml": {Data: []byte("chart: " + chart + "\nversion: 10.16.0\n")}}, wantErr: "revision is missing"},
 		{name: "revision zero", fs: fstest.MapFS{"10.16.0/bundle.yaml": {Data: []byte("chart: " + chart + "\nversion: 10.16.0\nrevision: 0\n")}}, wantErr: "revision is missing"},
 		{name: "not YAML", fs: fstest.MapFS{"10.16.0/bundle.yaml": {Data: []byte("chart: [")}}, wantErr: "10.16.0/bundle.yaml"},
+		{
+			name: "chartRef kept",
+			fs:   fstest.MapFS{"10.16.0/bundle.yaml": {Data: []byte("chart: " + chart + "\nversion: 10.16.0\nrevision: 1\nchartRef: " + chartRef + "\n")}},
+			want: []Bundle{{Chart: chart, Version: "10.16.0", Revision: 1, ChartRef: chartRef, Latest: true}},
+		},
+		{
+			name:    "chartRef of another chart",
+			fs:      fstest.MapFS{"10.16.0/bundle.yaml": {Data: []byte("chart: " + chart + "\nversion: 10.16.0\nrevision: 1\nchartRef: " + chartRef + "-x\n")}},
+			wantErr: "does not end in /" + chart,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -159,6 +171,20 @@ func TestEmbeddedBundles(t *testing.T) {
 	}
 	if len(got) == 0 || !got[0].Latest || got[0].Chart != chart {
 		t.Errorf("embedded bundles = %+v, want a latest %s bundle first", got, chart)
+	}
+}
+
+// TestEmbeddedChartRefs requires every shipped bundle to name its chart's published reference, which the install
+// command of NEXT_STEPS.md uses (ADR 0052 §6).
+func TestEmbeddedChartRefs(t *testing.T) {
+	got, err := Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range got {
+		if !strings.HasPrefix(b.ChartRef, "oci://") || !strings.HasSuffix(b.ChartRef, "/"+b.Chart) {
+			t.Errorf("%s %s: chartRef = %q, want an oci:// reference ending in /%s", b.Chart, b.Version, b.ChartRef, b.Chart)
+		}
 	}
 }
 

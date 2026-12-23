@@ -46,6 +46,8 @@ type renderResponse struct {
 	Values     string             `json:"values"`
 	ValuesDiff []export.DiffLine  `json:"valuesDiff"`
 	Owned      []export.LineRange `json:"owned"`
+	// BundleNames are the files POST /api/generate {dir} writes for this profile (ADR 0052 § 1).
+	BundleNames bundleNamesBody `json:"bundleNames"`
 }
 
 // answerLabel names an answer id for the UI with its bundle label and stage; Label is "" for an id the bundle
@@ -255,7 +257,8 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	s.lastRender, s.lastRenderSHA, s.lastProfile = tree, req.SourceSHA256, p
 	writeJSON(w, renderResponse{Tree: tree, Diff: diff, Derived: newAnswerDiffBody(*b, derived), Pins: newPinBodies(*b, pins),
 		Findings: findings, Secrets: secrets, Values: string(out.Bytes),
-		ValuesDiff: nonNil(export.Diff(layer.Loaded(), out.Bytes)), Owned: nonNil(export.OwnedRanges(out.Bytes))})
+		ValuesDiff: nonNil(export.Diff(layer.Loaded(), out.Bytes)), Owned: nonNil(export.OwnedRanges(out.Bytes)),
+		BundleNames: newBundleNames(req.ProfilePath, pr.p)})
 }
 
 // preparedRender is a render request's profile, prepared as a save prepares it, and its bundles.

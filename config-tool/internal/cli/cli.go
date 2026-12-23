@@ -21,6 +21,7 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/helmrender"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/load"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/nextsteps"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/overrides"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/ownership"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
@@ -44,6 +45,7 @@ const (
 	flagNoBrowser  = "no-browser"
 	flagTrial      = "trial"
 	flagOutputDir  = "output-dir"
+	flagOverwrite  = "overwrite"
 	flagChartDir   = "chart-dir"
 	// quickStartURL is the Quick Start guide that installs the trial releases.
 	quickStartURL = "https://github.com/FIWARE/data-space-connector/blob/main/doc/deployment-integration/local-deployment/LOCAL.MD"
@@ -59,6 +61,10 @@ const (
 	profileUpdated = "%s updated: its source is now %s"
 	sourceStays    = "%s not updated: its source stays %s"
 	noSourceStays  = "%s not updated: it keeps no source, as %s is not in its directory"
+	// writtenLine reports one file of an export bundle: its action, then its path.
+	writtenLine = "%s %s\n"
+	// savedAs reports a bundle written outside the profile's directory (ADR 0052 § 2).
+	savedAs = "%s unchanged: the new profile beside its values is %s; generate with --" + flagProfile + " %[2]s from now on"
 	// firstStageNumber is the number the wizard shows for the first stage of model's stage order.
 	firstStageNumber = 1
 )
@@ -68,6 +74,13 @@ var (
 	errBlockingFindings = errors.New("error findings block generate")
 	// errOutputIsProfile refuses an output that is a profile file, which generate would overwrite with values.
 	errOutputIsProfile = errors.New("the output must not be a profile file (" + profile.FileSuffix + ")")
+	// errForeignValues refuses a bundle onto a values file that is not the profile's source (ADR 0052 § 3).
+	errForeignValues = errors.New("a values file exists there that is not the profile's source; " +
+		"write it with -o, or choose another --" + flagOutputDir)
+	// errBesideProfile refuses a bundle onto the values file of the profile beside it, as a save-as leaves it.
+	errBesideProfile = errors.New("a values file exists there that belongs to the profile beside it")
+	// errOverwriteNeedsBundle refuses --overwrite outside bundle mode, which is the only mode it applies to.
+	errOverwriteNeedsBundle = errors.New("--" + flagOverwrite + " needs --" + flagProfile + " and --" + flagOutputDir)
 )
 
 // GUIOptions are the root command's settings for the GUI.
@@ -114,17 +127,28 @@ func NewRootCommand(runGUI GUIRunner) *cobra.Command {
 
 func newGenerateCommand(chartDir *string) *cobra.Command {
 	var profilePath, outputPath, outputDir string
-	var withTrial bool
+	var withTrial, overwrite bool
 	cmd := &cobra.Command{
 		Use:   "generate",
-		Short: "Write the values.yaml of a profile, or the local trial's three, without the GUI",
+		Short: "Write the values.yaml or the export bundle of a profile, or the local trial's three, without the GUI",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if withTrial {
 				return generateTrial(cmd.OutOrStdout(), cmd.ErrOrStderr(), outputDir)
 			}
-			err := generateProfile(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), profilePath, outputPath, bundles.FS,
-				chartFinder(*chartDir))
+			// The default "." is --trial's; a bundle needs the directory named.
+			bundle := cmd.Flags().Changed(flagOutputDir)
+			if overwrite && !bundle {
+				return fmt.Errorf("generate: %w", errOverwriteNeedsBundle)
+			}
+			var err error
+			if bundle {
+				err = generateBundle(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), profilePath, outputDir, overwrite,
+					bundles.FS, chartFinder(*chartDir))
+			} else {
+				err = generateProfile(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), profilePath, outputPath, bundles.FS,
+					chartFinder(*chartDir))
+			}
 			if err != nil {
 				return fmt.Errorf("generate: %w", err)
 			}
@@ -132,13 +156,17 @@ func newGenerateCommand(chartDir *string) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&profilePath, flagProfile, "p", "", "profile (.dscprofile.yaml) holding the answers")
-	cmd.Flags().StringVarP(&outputPath, flagOutput, "o", stdoutPath, "file to write the values.yaml to, "+stdoutPath+" for stdout")
+	cmd.Flags().StringVarP(&outputPath, flagOutput, "o", stdoutPath, "file to write only the values.yaml to, "+stdoutPath+" for stdout")
 	cmd.Flags().BoolVar(&withTrial, flagTrial, false, "write the local trial's trust-anchor, provider and consumer values files")
-	cmd.Flags().StringVar(&outputDir, flagOutputDir, ".", "directory to write the --"+flagTrial+" values files to")
+	cmd.Flags().StringVar(&outputDir, flagOutputDir, ".", "existing directory to write the export bundle of --"+flagProfile+
+		" (values, profile, "+nextsteps.FileName+") or the --"+flagTrial+" values files to")
+	cmd.Flags().BoolVar(&overwrite, flagOverwrite, false, "with --"+flagOutputDir+": replace a profile or "+
+		nextsteps.FileName+" there that is not this profile's; never another values file")
 	cmd.MarkFlagsOneRequired(flagProfile, flagTrial)
 	cmd.MarkFlagsMutuallyExclusive(flagTrial, flagProfile)
 	cmd.MarkFlagsMutuallyExclusive(flagTrial, flagOutput)
-	cmd.MarkFlagsMutuallyExclusive(flagProfile, flagOutputDir)
+	cmd.MarkFlagsMutuallyExclusive(flagOutput, flagOutputDir)
+	cmd.MarkFlagsMutuallyExclusive(flagTrial, flagOverwrite)
 	return cmd
 }
 
@@ -236,27 +264,114 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	if output == stdoutPath {
 		return nil
 	}
-	return recordWrite(stderr, path, in, output, out.Source)
+	return recordWrite(stderr, path, in, output, out)
 }
 
-// recordWrite points the profile at path, as saved (see prepared), at src, the evidence of writing output, when
+// recordWrite points the profile at path, as saved (see prepared), at out.Source, the evidence of writing output, when
 // prepare decided the repoint (ADR 0051 § 6). Either way one stderr line says what happened to the profile.
-func recordWrite(stderr io.Writer, path string, in prepared, output string, src profile.Source) error {
+func recordWrite(stderr io.Writer, path string, in prepared, output string, out export.Output) error {
 	p := in.saved
 	switch {
 	case in.repoint:
-		src.File = filepath.Base(output)
-		p.Source = &src
+		p = export.BundleProfile(in.bundles, p, out, output)
 		if err := profile.WriteFile(path, p, true); err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, profileUpdated+"\n", path, src.File)
+		fmt.Fprintf(stderr, profileUpdated+"\n", path, p.Source.File)
 	case p.Source != nil:
 		fmt.Fprintf(stderr, sourceStays+"\n", path, p.Source.File)
 	default:
 		fmt.Fprintf(stderr, noSourceStays+"\n", path, output)
 	}
 	return nil
+}
+
+// generateBundle writes the export bundle of the profile at path into dir (ADR 0052): NEXT_STEPS.md, the values file
+// and the profile beside it, all or nothing, after the gate generateProfile runs. overwrite replaces a foreign profile
+// or NEXT_STEPS.md, never a values file other than the profile's source.
+func generateBundle(ctx context.Context, stdout, stderr io.Writer, path, dir string, overwrite bool, models fs.FS,
+	chartDir func(string) string) error {
+	// Validated first, so a profile Open refuses writes nothing whatever dir holds.
+	p, _, _, err := loadProfile(path, models)
+	if err != nil {
+		return err
+	}
+	valuesName, profileName := export.BundleNames(path, p)
+	valuesPath, profilePath := filepath.Join(dir, valuesName), filepath.Join(dir, profileName)
+	nextPath := filepath.Join(dir, nextsteps.FileName)
+	valuesExists, err := export.Existing(valuesPath)
+	if err != nil {
+		return err
+	}
+	if valuesExists && !export.IsSource(path, p, valuesPath) {
+		return foreignValuesError(valuesPath, profilePath)
+	}
+	profileExists, err := export.Existing(profilePath)
+	if err != nil {
+		return err
+	}
+	ownProfile := export.SameFile(path, profilePath)
+	ownNext, err := export.OwnNextSteps(nextPath, profileName, ownProfile || !profileExists)
+	if err != nil {
+		return err
+	}
+	in, res, err := gateProfile(ctx, stderr, path, outputFile{path: valuesPath, exists: valuesExists}, models, chartDir)
+	if err != nil {
+		return err
+	}
+	printFindings(stderr, in.Input, res)
+	if res.Blocking {
+		return fmt.Errorf("%s: %w", path, errBlockingFindings)
+	}
+	out, err := export.Generate(export.NewInput(in.Bundle, in.Options.Catalogue, in.saved, profilePath, in.Tree, in.Layer))
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	values, err := validate.Coalesced(in.Chart, out.Bytes, in.Layer.Root())
+	if err != nil {
+		return fmt.Errorf("%s: %w", valuesPath, err)
+	}
+	// No scan: the CLI never scans, so every dependency in mode cluster is listed as to verify.
+	next, err := nextsteps.Render(nextsteps.Input{Bundle: in.Bundle, Catalogue: in.Options.Catalogue, Profile: in.Profile,
+		ProfileName: profilePath, ValuesFile: valuesPath, Values: values, ToolVersion: version.Version})
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	prof, err := profile.Marshal(export.BundleProfile(in.bundles, in.saved, out, valuesPath))
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	written, err := export.WriteBundle([]export.BundleFile{
+		{Kind: export.KindNextSteps, Path: nextPath, Data: next, Replace: ownNext},
+		{Kind: export.KindValues, Path: valuesPath, Data: out.Bytes, Replace: valuesExists},
+		{Kind: export.KindProfile, Path: profilePath, Data: prof, Replace: ownProfile},
+	}, overwrite)
+	var foreignValues *export.ValuesExistsError
+	var foreign *export.BundleExistsError
+	switch {
+	case errors.As(err, &foreignValues):
+		return foreignValuesError(foreignValues.Path, profilePath)
+	case errors.As(err, &foreign):
+		return fmt.Errorf("%w; --%s replaces them", err, flagOverwrite)
+	case err != nil:
+		return err
+	}
+	for _, w := range written {
+		fmt.Fprintf(stdout, writtenLine, w.Action, w.Path)
+	}
+	if !ownProfile {
+		fmt.Fprintf(stderr, savedAs+"\n", path, profilePath)
+	}
+	return nil
+}
+
+// foreignValuesError refuses a bundle onto valuesPath, which is not the source of the profile at -p. When it is the
+// source of the bundle's profile at profilePath, as after a save-as, the hint is to generate from that profile.
+func foreignValuesError(valuesPath, profilePath string) error {
+	if p, err := profile.ReadFile(profilePath); err == nil && export.IsSource(profilePath, p, valuesPath) {
+		return fmt.Errorf("%s: %w; generate with --%s %s", valuesPath, errBesideProfile, flagProfile, profilePath)
+	}
+	return fmt.Errorf("%s: %w", valuesPath, errForeignValues)
 }
 
 // gateProfile runs every layer of the gate over the profile at path, written to target (see prepare); prepare's
@@ -386,6 +501,7 @@ type rendering struct {
 type prepared struct {
 	gate.Input
 	saved   profile.Profile
+	bundles []model.Bundle
 	repoint bool
 }
 
@@ -405,7 +521,7 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 	if err != nil {
 		return prepared{}, err
 	}
-	p = p.ShippedRevisions(shipped)
+	p = profile.Prepare(shipped, p)
 	cat, err := p.FeatureCatalogue(shipped)
 	if err != nil {
 		return prepared{}, fmt.Errorf("%s: %w", path, err)
@@ -463,7 +579,7 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 		return prepared{}, fmt.Errorf("%s: %w", path, err)
 	}
 	in := gate.Input{Bundle: b, Profile: p, Options: opts, Tree: tree, Layer: layer, Chart: chart}
-	return prepared{Input: in, saved: saved, repoint: repoint}, nil
+	return prepared{Input: in, saved: saved, bundles: shipped, repoint: repoint}, nil
 }
 
 // renderOutput is L1 and L2 of the profile at path, as POST /api/render reports them.

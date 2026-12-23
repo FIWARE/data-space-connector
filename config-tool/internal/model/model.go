@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/Masterminds/semver/v3"
 	"gopkg.in/yaml.v3"
@@ -30,6 +31,9 @@ type Bundle struct {
 	Version string `yaml:"version"`
 	// Revision counts changes to the bundle within one chart version; a profile records it (ADR 0025 §6).
 	Revision int `yaml:"revision"`
+	// ChartRef is the chart's published reference for helm install, ending in /<chart>; optional, so NEXT_STEPS.md
+	// falls back to a placeholder without it (ADR 0052 §6).
+	ChartRef string `yaml:"chartRef"`
 	// TopLevelKeys are the chart's top-level values keys; a load finds the chart's values by them
 	// when another chart wraps them under a key of its own.
 	TopLevelKeys []string `yaml:"topLevelKeys"`
@@ -317,6 +321,9 @@ func readBundle(fsys fs.FS, file string) (versioned, error) {
 	}
 	if b.Revision < 1 {
 		return versioned{}, fmt.Errorf("%s: revision is missing or not positive", file)
+	}
+	if b.ChartRef != "" && !strings.HasSuffix(b.ChartRef, "/"+b.Chart) {
+		return versioned{}, fmt.Errorf("%s: chartRef %q does not end in /%s", file, b.ChartRef, b.Chart)
 	}
 	if dir := path.Dir(file); b.Version != dir {
 		return versioned{}, fmt.Errorf("%s: version %q does not match its directory %q", file, b.Version, dir)

@@ -12,8 +12,6 @@ import type { LoadReport } from './load'
 export const PROFILE_SUFFIX = '.dscprofile.yaml'
 /** How every profile path field explains what it takes. */
 export const PATH_HINT = `An absolute path ending in ${PROFILE_SUFFIX}.`
-/** Profile name when no release name is answered yet. */
-export const DEFAULT_PROFILE_NAME = 'connector'
 /** The server answers 409 when the path exists and `overwrite` is false. */
 export const HTTP_CONFLICT = 409
 /** `profile.FormatVersion`; the server sets it anyway. */
@@ -71,10 +69,12 @@ export interface RecentEntry {
   role?: string
 }
 
-/** Answer of GET /api/profile/recent; `defaultDir` is where a new profile goes by default. */
+/** Answer of GET /api/profile/recent; `defaultDir` and `defaultName` are where a new profile goes by default. */
 export interface RecentProfiles {
   entries: RecentEntry[]
   defaultDir: string
+  /** The server's profile name for the requested release name (ADR 0052 § 1); the UI derives none itself. */
+  defaultName: string
   notes: string[]
 }
 
@@ -142,9 +142,10 @@ export function openProfile(path: string, signal?: AbortSignal): Promise<Profile
   return api<ProfileResponse>('/profile/open', { method: 'POST', body: JSON.stringify({ path }), signal })
 }
 
-/** GET /api/profile/recent. */
-export function fetchRecent(signal?: AbortSignal): Promise<RecentProfiles> {
-  return api<RecentProfiles>('/profile/recent', { signal })
+/** GET /api/profile/recent; `releaseName` names the release `defaultName` is derived from. */
+export function fetchRecent(signal?: AbortSignal, releaseName?: string): Promise<RecentProfiles> {
+  const query = releaseName ? `?${new URLSearchParams({ releaseName })}` : ''
+  return api<RecentProfiles>(`/profile/recent${query}`, { signal })
 }
 
 /** `dir` joined with `name`, using the separator `dir` already uses, so a Windows directory stays one. */
@@ -166,9 +167,9 @@ export function dirName(path: string): string {
   return dir === '' || DRIVE.test(dir) ? path.slice(0, end + 1) : dir
 }
 
-/** Where a first save goes by default: `<dir>/<releaseName | connector>.dscprofile.yaml`. */
-export function defaultProfilePath(dir: string, releaseName: string): string {
-  return joinPath(dir, `${releaseName || DEFAULT_PROFILE_NAME}${PROFILE_SUFFIX}`)
+/** Where a first save goes by default: `name`, the server's default name, in `dir`. */
+export function defaultProfilePath(dir: string, name: string): string {
+  return joinPath(dir, name)
 }
 
 /** The file name without directory and suffix, as the recent list and the title bar name a profile. */

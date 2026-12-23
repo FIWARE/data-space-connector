@@ -17,12 +17,15 @@ interface ErrorBody {
   message?: string
   reason?: string
   path?: string
+  paths?: string[]
 }
 
-/** The stable code and path some refusals carry beside their message. */
+/** The stable code and path(s) some refusals carry beside their message. */
 export interface ErrorDetail {
   reason?: string
   path?: string
+  /** Every existing file a bundle-exists 409 would replace. */
+  paths?: string[]
 }
 
 /** Any non-2xx answer; `status` is the HTTP status. */
@@ -70,7 +73,7 @@ async function errorFrom(response: Response): Promise<ApiError> {
     case HTTP_NOT_IMPLEMENTED:
       return new NotImplementedError(message, body.ticket)
     default:
-      return new ApiError(response.status, message, { reason: body.reason, path: body.path })
+      return new ApiError(response.status, message, { reason: body.reason, path: body.path, paths: body.paths })
   }
 }
 

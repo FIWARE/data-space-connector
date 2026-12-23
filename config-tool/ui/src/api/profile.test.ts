@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { emptyAnswers, TargetType } from '../state/answers'
 import { initialState, reducer, type AppState } from '../state/reducer'
 import { FOUNDATIONS, mockApi, REPORT, type SaveBody } from '../test/api'
-import { defaultProfilePath, fromProfile, profileName, saveProfile, sinceSaved, toProfile } from './profile'
+import { defaultProfilePath, fetchRecent, fromProfile, profileName, saveProfile, sinceSaved, toProfile } from './profile'
 
 const PATH = '/home/me/provider.dscprofile.yaml'
 const NOW = Date.parse('2026-11-19T12:00:00Z')
@@ -54,12 +54,20 @@ describe('api/profile', () => {
   })
 
   it.each([
-    ['/home/me', 'provider', '/home/me/provider.dscprofile.yaml'],
-    ['/home/me/', '', '/home/me/connector.dscprofile.yaml'],
-    ['C:\\Users\\me', 'p', 'C:\\Users\\me\\p.dscprofile.yaml'],
-    ['', 'p', 'p.dscprofile.yaml'],
-  ])('puts a new profile in %j for release %j at %s', (dir, release, expected) => {
-    expect(defaultProfilePath(dir, release)).toBe(expected)
+    ['/home/me', 'provider.dscprofile.yaml', '/home/me/provider.dscprofile.yaml'],
+    ['/home/me/', 'connector.dscprofile.yaml', '/home/me/connector.dscprofile.yaml'],
+    ['C:\\Users\\me', 'p.dscprofile.yaml', 'C:\\Users\\me\\p.dscprofile.yaml'],
+    ['', 'p.dscprofile.yaml', 'p.dscprofile.yaml'],
+  ])('puts a new profile in %j named %j at %s', (dir, name, expected) => {
+    expect(defaultProfilePath(dir, name)).toBe(expected)
+  })
+
+  it.each([
+    ['provider', 'provider.dscprofile.yaml'],
+    ['', 'connector.dscprofile.yaml'],
+  ])('asks the server for the default name of release %j', async (release, name) => {
+    mockApi()
+    expect((await fetchRecent(undefined, release)).defaultName).toBe(name)
   })
 
   it.each([

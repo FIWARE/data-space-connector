@@ -116,7 +116,6 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<DialogState>()
   const [busy, setBusy] = useState(false)
   const [written, setWritten] = useState<Written>()
-  const after = useRef<(path: string) => void>()
   const recorded = useRef<{ path: string; from: Pick<AppState, 'answers' | 'open'> }>()
   const saved = written && written.answers === state.answers && written.open === state.open && written.loaded === state.loaded ? written.name : undefined
 
@@ -126,11 +125,8 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       const response = await saveProfile(state, path, overwrite)
       dispatch({ type: 'profileSaved', path: response.path, profile: response.profile, notes: response.notes })
       setWritten({ name: profileName(response.path), answers: state.answers, open: state.open, loaded: state.loaded })
-      // Notes keep the dialog open, so `then` waits for Done: it may open a dialog of its own.
+      // Notes keep the dialog open until Done.
       if (inDialog && response.notes.length > 0) return { path: response.path, notes: response.notes }
-      const then = after.current
-      after.current = undefined
-      then?.(response.path)
       return undefined
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === HTTP_CONFLICT && !overwrite) return { path, confirmReplace: true }
@@ -147,20 +143,20 @@ export function SaveProvider({ children }: { children: ReactNode }) {
 
   const disabledReason = state.trial ? TRIAL_SAVE_DISABLED : undefined
 
-  async function save(then?: (path: string) => void) {
+  async function save() {
     if (busy || dialog || disabledReason) return
-    after.current = then
     // A known path is this configuration's own profile, so it is replaced without asking.
     if (state.profilePath) return run(state.profilePath, true, false)
     setBusy(true)
-    let dir = ''
+    let path = ''
     try {
-      dir = (await fetchRecent()).defaultDir
+      const recent = await fetchRecent(undefined, state.answers.target.releaseName)
+      path = defaultProfilePath(recent.defaultDir, recent.defaultName)
     } catch {
-      // Without a default directory the field holds only the file name; the user types the rest.
+      // Without the server's default the field stays empty; the user types the path.
     }
     setBusy(false)
-    setDialog({ path: defaultProfilePath(dir, state.answers.target.releaseName) })
+    setDialog({ path })
   }
 
   // A recorded write is adopted on the render that shows its dispatch, so `loaded` is the one it produced.
@@ -188,7 +184,6 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     <SaveContext.Provider
       value={{
         save: () => void save(),
-        saveThen: (then) => void save(then),
         recordSaved: (path, from) => (recorded.current = { path, from }),
         busy,
         saved,
@@ -203,13 +198,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
           source={state.loaded?.source}
           onPath={(path) => setDialog({ path })}
           onSubmit={() => void run(dialog.path, dialog.confirmReplace ?? false, true)}
-          onClose={() => {
-            // Done on the notes of a save runs what waited for it; closing the path form drops it.
-            const then = dialog.notes ? after.current : undefined
-            after.current = undefined
-            setDialog(undefined)
-            then?.(dialog.path)
-          }}
+          onClose={() => setDialog(undefined)}
         />
       )}
     </SaveContext.Provider>

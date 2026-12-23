@@ -190,7 +190,9 @@
 #            otherwise); those two have none
 chart: data-space-connector
 version: 10.16.0
-revision: 46
+revision: 47
+# The published chart, for the install command of NEXT_STEPS.md (ADR 0052 §6).
+chartRef: oci://quay.io/fiware/helm-charts/data-space-connector
 topLevelKeys: [
   nameOverride, fullnameOverride, imagePullSecrets, issuance, decentralizedIam, scorpio, elsi,
   keycloak, tm-forum-api, statusListServer, rainbow, contract-management, did, eventingRouteValidation,

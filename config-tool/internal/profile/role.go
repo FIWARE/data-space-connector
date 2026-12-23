@@ -273,22 +273,6 @@ func (p Profile) RevisionNotes(bundles []model.Bundle) []string {
 	return notes
 }
 
-// ShippedRevisions returns p with each recorded bundle (model, catalogue) at its shipped revision, as a save stores
-// it (ADR 0025 § 5), so the CLI hashes the profile the GUI would save. A reference to no shipped bundle stays.
-func (p Profile) ShippedRevisions(bundles []model.Bundle) Profile {
-	if b := findBundle(bundles, p.Model.Chart, p.Model.Version); b != nil {
-		p.Model.Revision = b.Revision
-	}
-	if p.Catalogue != nil {
-		c := *p.Catalogue
-		if b := findBundle(bundles, c.Chart, c.Version); b != nil {
-			c.Revision = b.Revision
-		}
-		p.Catalogue = &c
-	}
-	return p
-}
-
 // validateRole checks catalogue, role and features against the recorded role catalogue.
 func (p Profile) validateRole(bundles []model.Bundle) []FieldError {
 	var errs []FieldError

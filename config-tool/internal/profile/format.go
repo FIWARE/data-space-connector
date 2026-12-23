@@ -2,7 +2,6 @@ package profile
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -143,14 +142,7 @@ type SecretRef struct {
 
 // Marshal encodes p deterministically: header, FormatVersion, `open` sorted, empty maps as {}.
 func Marshal(p Profile) ([]byte, error) {
-	p.Format = FormatVersion
-	p.Open = slices.SortedFunc(slices.Values(p.Open), func(a, b OpenQuestion) int { return cmp.Compare(a.Field, b.Field) })
-	if p.Answers == nil {
-		p.Answers = map[string]any{}
-	}
-	if p.Secrets == nil {
-		p.Secrets = map[string]SecretRef{}
-	}
+	p = Normalize(p)
 	var buf bytes.Buffer
 	buf.WriteString(Header)
 	enc := yaml.NewEncoder(&buf)
