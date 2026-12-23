@@ -379,15 +379,19 @@ Three panes ([mockup](MOCKUPS.md#s7--review-and-generate)):
 - **YAML** — the generated file, with a diff against what was loaded, keys the tool owns
   highlighted, and the rest shown as untouched.
 
-Generating writes three things:
+Generating writes the export bundle into one folder, all or nothing
+([ADR 0052](../adr/0052-config-tool-export-bundle.md); shipped behaviour:
+[The export bundle](../../config-tool/README.md#the-export-bundle)):
 
 1. `values.yaml` — with a provenance header and `# dsc-config:` markers on owned blocks, written onto a new file or
    merged into the loaded one ([ADR 0051](../adr/0051-config-tool-values-export.md); shipped behaviour:
    [Generating a values.yaml](../../config-tool/README.md#generating-a-valuesyaml));
-2. `.dscprofile.yaml` — the answer set, so the next session starts where this one ended;
-3. `NEXT_STEPS.md` — the manual steps the tool cannot do: the Secrets still to create and what
-   they must contain, the DNS records, the registration to request from the Operator, and the
-   `helm upgrade --install` command line for this configuration;
+2. `.dscprofile.yaml` — the answer set, so the next session starts where this one ended, always beside its values
+   file ([ADR 0052 § 2](../adr/0052-config-tool-export-bundle.md#2-the-profile-always-sits-beside-its-values));
+3. `NEXT_STEPS.md` — the manual steps the tool cannot do: the Secrets still to create and what they must contain,
+   the DNS records, the registration to request from the Operator, and the `helm upgrade --install` command line for
+   this configuration (a first cut ships with
+   [ADR 0052 § 6](../adr/0052-config-tool-export-bundle.md#6-next_stepsmd-first-cut); US-7.3 completes it);
 4. `sealed-secrets.yaml`, when any Secret is in `sealed` mode — encrypted for this cluster's
    controller and safe to commit.
 
