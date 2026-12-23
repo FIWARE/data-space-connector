@@ -102,6 +102,17 @@ pom.xml                       # drives local-deploy + integration tests
   (`go test ./...` + `npm test`), `make cross` (5 targets, CGO_ENABLED=0).
   CI: `.github/workflows/config-tool.yaml`.
 
+## Testing Strategy
+- Unit (chart): helm-unittest suites in `charts/*/tests/*_test.yaml`; `helm unittest charts/<chart>`.
+- Unit (config tool): Go `*_test.go` beside the code, table-driven; `cd config-tool && go test ./...`. UI: vitest
+  `*.test.ts(x)` beside the component; `cd config-tool/ui && npm test`. Cluster code is tested with client-go fakes
+  only (`internal/cluster/scan_test.go`: `world.fakes()`, `releaseSecret`, `deployment`, `forbidden` reactors);
+  `live_test.go` (build tag `livecluster`, env `DSC_SCAN_CONTEXT`) needs a real cluster and is human-run.
+- Integration: k3s + Maven under `it/` (slow, human-run). The config tool has no cluster integration tests.
+- End-to-end: the `it/` Cucumber features against a deployed k3s; none for the config tool.
+- Fixtures to reuse: `config-tool/ui/src/test/api.ts` (UI API fakes), `config-tool/internal/cluster/scan_test.go`
+  helpers, `k3s/*.yaml` as acceptance corpus for render tests.
+
 ## Key Conventions
 - Every `values.yaml` key carries a `# --` comment (helm-docs format) so
   the values table in `README.md` regenerates cleanly. Keep new values
@@ -330,6 +341,12 @@ pom.xml                       # drives local-deploy + integration tests
   all-or-nothing with rollback; a foreign profile/NEXT_STEPS.md gives 409 `bundle-exists` until `overwrite`, and a foreign
   values file stays `output-exists`. One `profile.Prepare` + `export.BundleProfile`, so the profile equals Save's bytes.
   CLI `generate -p --output-dir [--overwrite]`; `-o` stays values only.
+- US-4.7 (#222, planned, ADR 0053): the `releases` probe has two sources merged per (namespace, release): Helm
+  release Secrets (now also matching a bundle chart among `chart.metadata.dependencies`, i.e. aliased under a wrapper)
+  and labels (metadata-only lists via `Clients.Metadata`, `helm.sh/chart` + `app.kubernetes.io/instance`, plus a
+  fingerprint table for an aliased umbrella). `Finding.Sources` = `helm`/`labels`; a denied source is a `Denied` part,
+  never a failed probe. Label-only installs have no state/revision and `PostgresCluster` true (unknown). Argo CD and
+  the repo's own default deploy path (helm template + apply) write no release Secret.
 
 ## Documentation
 - Docs are link-checked by `.github/scripts/check-links.sh` (lychee in Docker, `lychee.toml`, offline): every
