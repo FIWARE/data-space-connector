@@ -5,6 +5,8 @@
 **Applies to:** the configuration tool (`dsc-config`), `FIWARE/data-space-connector`
 **Context doc:** [`../config-tool/FEATURE_MODEL.md`](../config-tool/FEATURE_MODEL.md) ("An operator is cluster-wide")
 **Amends:** [ADR 0038](0038-config-tool-cluster-scan.md) (§ 3, § 5)
+**Superseded in part by:** [ADR 0053](0053-config-tool-installation-detection.md) (releases are no longer found by Helm
+release Secrets only; adds the `unmanaged` collision)
 
 ## Context
 

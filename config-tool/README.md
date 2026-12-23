@@ -936,7 +936,7 @@ dependency's mode and marks the card *pre-selected by detection in `<context>`*;
 | `ingressClasses` | IngressClasses, the default one, the controller | summary only |
 | `storageClasses` | StorageClasses, the default one, the provisioner | summary only |
 | `otel` | the `opentelemetry.io` CRDs that are served, the OpenTelemetry operator Deployment | `otelOperator` mode |
-| `releases` | Helm release Secrets (`owner=helm`) of `data-space-connector` and `trust-anchor` | [cluster-wide ownership](#cluster-wide-ownership), Stage 1 collisions |
+| `releases` | Helm release Secrets (`owner=helm`) of `data-space-connector` and `trust-anchor`, also as a direct dependency of a wrapper chart; the labels of Deployments and ConfigMaps, for installations applied without Helm ([ADR 0053](../doc/adr/0053-config-tool-installation-detection.md)) | [cluster-wide ownership](#cluster-wide-ownership), Stage 1 collisions |
 
 A served API group is `found`. The controller Deployment adds namespace, version and its
 `meta.helm.sh/release-{name,namespace}` annotations: a controller of the target release pre-selects `bundled`, one of
@@ -949,10 +949,14 @@ hold this: `TestProbesOnlyGetAndList` (every fake-clientset action is `get` or `
 `TestScanThroughConnectIsReadOnlyAndPrivate` (a full scan against an `httptest` API server sees only `GET`) and
 `TestNoWriteCallsInPackage` (an AST check refuses `Create`/`Update`/`Patch`/`Delete`/`Apply`/`Watch` in the package).
 Release payloads are decoded in memory, page by page, into name, namespace, revision, status, chart name and
-version and the one `postgres` CR switch of [ADR 0041](../doc/adr/0041-config-tool-cluster-wide-ownership.md) only; they are never kept, returned or logged. Errors are categories (`unreachable`, `unauthorized`,
+version (of the chart, or of a bundle chart among a wrapper's direct dependencies) and the one `postgres` CR switch of
+[ADR 0041](../doc/adr/0041-config-tool-cluster-wide-ownership.md) only; they are never kept, returned or logged. The
+labels source lists Deployments and ConfigMaps through the metadata client (`PartialObjectMetadataList`), so it never
+downloads ConfigMap data or a pod spec. Errors are categories (`unreachable`, `unauthorized`,
 `forbidden`, `timeout`, `failed`) with fixed texts, never client-go's error text.
 
-**Minimal `ClusterRole`.** Discovery and `/version` need no extra rights. This role lets every probe but `releases` run:
+**Minimal `ClusterRole`.** Discovery and `/version` need no extra rights. This role lets every probe run, and
+`releases` finds installations by their labels:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -963,6 +967,9 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["list"]
   - apiGroups: ["cert-manager.io"]
     resources: ["clusterissuers", "issuers"]
     verbs: ["get", "list"]
@@ -974,10 +981,14 @@ rules:
     verbs: ["get", "list"]
 ```
 
-With it, `releases` reports `denied`. To see releases, add `list` on `secrets` (`apiGroups: [""]`). **That grants every
+The ConfigMap list is metadata-only: the tool reads names and labels, never data. RBAC cannot express that, so the
+permission itself would allow reading the data. With this role, `releases` lists `secrets` among its `denied` parts and
+reports label-found installations without Helm state, revision or the `postgres` switch (counted as rendering it). To
+read Helm releases, add `list` on `secrets` (`apiGroups: [""]`). **That grants every
 Secret in every namespace**, every Helm release's rendered values and passwords included, because RBAC cannot narrow a
 list by label; the tool reads only the metadata above, but the permission is the holder's. Releases stored with
-`HELM_DRIVER=configmap` or `sql` are never seen.
+`HELM_DRIVER=configmap` or `sql` are seen only through their labels. Each refused list (`secrets`, `deployments.apps`,
+`configmaps`) is a `denied` part of the probe; `releases` is `denied` only when all three are.
 
 **`detect:` in the bundle.** A dependency maps a probe to its modes:
 
@@ -1083,7 +1094,7 @@ these reasons, unless the dependency's probe saw a controller of the target rele
 
 | Reason | When |
 |---|---|
-| `otherRelease` | the `releases` probe found another `data-space-connector` or `trust-anchor` release that is not `uninstalled` |
+| `otherRelease` | the `releases` probe found another live `data-space-connector` or `trust-anchor` installation: not `uninstalled`, or its labelled objects are still there |
 | `foreignController` | the dependency's probe saw a controller of another release, or one without Helm annotations |
 | `declared` | the user ticked *Another connector or Trust Anchor already runs in this cluster* (`target.sharedCluster`) |
 
@@ -1113,8 +1124,8 @@ suggestions only to a settled scan: a File target, a cluster target that cannot 
 target that is `done`, `unreachable` or `failed`; an older response than the latest request is dropped.
 
 **Stage 1.** *Look for connectors in this cluster* calls `GET /api/cluster/scan` with `release` and `namespace` both
-empty (one empty without the other stays 400) and uses only its `releases` probe. It lists the releases already there
-and offers a free namespace and release name (*Use these*), seeded from the role id or the chart name when a field is
+empty (one empty without the other stays 400) and uses only its `releases` probe. It lists the releases already there,
+each with how it was found (`sources`: `helm`, `labels` or both), and offers a free namespace and release name (*Use these*), seeded from the role id or the chart name when a field is
 empty, then `<value>-2`, `<value>-3`, …. A release name is free only when no connector or Trust Anchor uses it in any
 namespace, because the subcharts name cluster-scoped objects after the release. A namespace is taken by a release of
 the same chart, or of the other chart when both render the Zalando CR `postgres` (the probe reads that one switch
@@ -1126,10 +1137,11 @@ collision:
 | `otherNamespace` | a release of the target's name lives in another namespace |
 | `namespaceTaken` | the target namespace holds another release of the same chart, or of the other chart while both render `postgres` |
 | `otherChart` | a release of the target's namespace and name is of the other chart |
-| `sameRelease` | a release of the target's namespace, name and chart: reopened, or a second participant with the same names |
+| `sameRelease` | a release of the target's namespace, name and chart: reopened, or a second participant with the same names; also a labels-only installation while the release Secrets could not be read (`helmUnread`) |
+| `unmanaged` | an installation of the target's namespace, name and chart found by its labels only while the release Secrets were read: applied without Helm (e.g. Argo CD); a plain `helm install` over its objects fails unless they are adopted first |
 | `uninstalled` | a release of the target's namespace and name was uninstalled with its history kept (`--keep-history`); Helm refuses that name there until the history is purged |
 
-Only `sameRelease` can be confirmed, with *Reconfigure the existing release `<name>`*. The confirmation is session
+Only `sameRelease` and `unmanaged` can be confirmed, with *Reconfigure the existing release `<name>`*. The confirmation is session
 state, dropped with the scan when the target changes, and reaches the rule as `reconfigure` on `POST /api/render`.
 The tool never rewrites the target by itself.
 

@@ -4,6 +4,8 @@
 **Date:** 2026-11-30
 **Applies to:** the configuration tool (`dsc-config`), `FIWARE/data-space-connector`
 **Context doc:** [`../config-tool/FEATURE_MODEL.md`](../config-tool/FEATURE_MODEL.md)
+**Superseded in part by:** [ADR 0053](0053-config-tool-installation-detection.md) (the `releases` probe also reads
+object labels and aliased charts)
 
 ## Context
 
@@ -102,7 +104,9 @@ whose annotations match them is `OwnRelease`.
   included, and every other Secret the role can see; RBAC cannot narrow a list by label. The minimal `ClusterRole`
   (below) therefore leaves `secrets` out, so `releases` reports `denied` while every other probe works. An optional
   second role adds `list secrets` with that cost spelled out. Releases stored with `HELM_DRIVER=configmap` or `sql`
-  are not seen either way, and the finding line says so.
+  are not seen either way, and the finding line says so. (Since [ADR 0053](0053-config-tool-installation-detection.md)
+  the probe also reads object labels, so with the minimal role plus `list configmaps` it lists `secrets` as a denied
+  part and still finds installations.)
 - **Releases reported:** only charts the tool has bundles for (`model.Charts`): `data-space-connector` and
   `trust-anchor`.
 - **Errors** are categories: `unreachable`, `unauthorized`, `forbidden`, `timeout`, `failed`, each with a fixed message
@@ -200,7 +204,7 @@ at cluster scope.
 | `ingressClasses` | `list ingressclasses.networking.k8s.io/v1`, cluster | annotation `ingressclass.kubernetes.io/is-default-class` | names, default, `spec.controller` | `list` on `ingressclasses` |
 | `storageClasses` | `list storageclasses.storage.k8s.io/v1`, cluster | annotations `storageclass.kubernetes.io/is-default-class` and the beta `storageclass.beta.kubernetes.io/is-default-class` | names, default, `provisioner` | `list` on `storageclasses` |
 | `otel` | discovery `GET /apis/opentelemetry.io/v1beta1` and `/apis/opentelemetry.io/v1alpha1` | group `opentelemetry.io`, resources `opentelemetrycollectors` (v1beta1), `instrumentations`, `opampbridges`, `targetallocators` (v1alpha1) | served resources | none |
-| `releases` | `list secrets/v1`, all namespaces, `labelSelector=owner=helm`, paged | label `owner=helm`, type `helm.sh/release.v1`, key `data.release`; charts `data-space-connector`, `trust-anchor` | name, namespace, chart, chart version, status, revision | `list` on `secrets` (optional role) |
+| `releases` | `list secrets/v1`, all namespaces, `labelSelector=owner=helm`, paged; metadata-only `list deployments.apps/v1` and `list configmaps/v1`, all namespaces, `labelSelector=helm.sh/chart,app.kubernetes.io/instance`, paged ([ADR 0053](0053-config-tool-installation-detection.md)) | label `owner=helm`, type `helm.sh/release.v1`, key `data.release`, top-level chart or a direct dependency `data-space-connector`, `trust-anchor`; labels `helm.sh/chart`, `app.kubernetes.io/{instance,name}`, the connector fingerprint table and the Trust Anchor composition rule | name, namespace, chart, chart version, status, revision, sources | `list` on `deployments`, `configmaps`; `list` on `secrets` (optional role) |
 
 **Upstream signatures, verified** with `helm template` of the versions the umbrella `Chart.yaml` pins:
 
@@ -245,7 +249,8 @@ rules:
 ```
 
 Only `get` and `list` (the scan itself only lists), no `watch`, nothing on `secrets`. Bind it with a
-`ClusterRoleBinding` to the user or group of the kube context.
+`ClusterRoleBinding` to the user or group of the kube context. [ADR 0053](0053-config-tool-installation-detection.md)
+adds `list` on `configmaps` (metadata-only) for the labels source of `releases`.
 
 **Optional, for the `releases` probe:**
 
@@ -287,7 +292,8 @@ with or without this role.
 - **Pre-selecting on the CRD alone.** CRDs outlive an uninstall, and a CRD says nothing about ownership: reopening a
   release that bundles an operator would pre-select `cluster` and the next upgrade would remove it.
 - **Finding releases by the `helm.sh/chart` label of their objects.** No object of either chart is rendered in every
-  configuration.
+  configuration. [ADR 0053](0053-config-tool-installation-detection.md) adds it as a second source beside the Secrets,
+  with its blind spots listed.
 - **Helm SDK `action.List`.** It decodes whole releases, values and manifests included, into memory and the result.
 - **Checking permissions first with `SelfSubjectAccessReview`/`SelfSubjectRulesReview`.** Both are `create` calls,
   which the read-only transport refuses; a `denied` probe says the same.
