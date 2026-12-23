@@ -14,7 +14,8 @@ new ADR records the departure from ADR 0041.
   `detect:` entries, `ownership.releases()` and `names.go` keep reading one probe. Inside it run the *helm* source
   (release Secrets, existing code) and the *labels* source (new). They are merged by the key
   `(namespace, release name, bundle chart)`. This is the only merge key: one instance with evidence for both bundle
-  charts (a wrapper, Step 1) stays two findings.
+  charts (a wrapper, Step 1) stays two findings. The US-4.7 line in `AGENTS.md` still reads "merged per
+  (namespace, release)" until Step 4 corrects it. Where the two disagree, this plan wins.
   A source refused with 403 becomes a `Denied` part of the probe (`secrets`, `deployments.apps`, `configmaps`), as
   `probe_operators.go` already does with `DeploymentsResource`. The probe is `StatusDenied` only when every list was
   refused. A non-forbidden error in any source (a corrupt payload, a timeout) still fails the whole probe, as it does
