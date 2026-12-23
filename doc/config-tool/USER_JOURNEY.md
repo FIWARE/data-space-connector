@@ -94,6 +94,15 @@ user may instead confirm *Reconfigure the existing release `<name>`*, which last
 cluster, or when the releases cannot be listed, the checkbox *Another connector or Trust Anchor already runs in this
 cluster* gives Stage 4 the same answer by hand.
 
+**As shipped (US-4.7, [ADR 0053](../adr/0053-config-tool-installation-detection.md)).** The lookup no longer reads
+Helm release Secrets only. It also finds installations by the labels of their Deployments and ConfigMaps (metadata
+only, never data), so a connector or Trust Anchor applied by Argo CD or by `helm template` plus `kubectl apply` is
+listed too, marked *found by labels (applied without Helm, e.g. Argo CD)*. A connector aliased under a wrapper chart is
+found through the wrapper's release or a fingerprint of the connector's own objects. An installation of the target's
+namespace, name and chart applied without Helm can be confirmed with *Reconfigure* as well; the error says that a plain
+`helm install` over its objects fails unless they are adopted first. When some lists cannot be read, the hint names
+them. When nothing is found, it says that an aliased connector with Keycloak off can still be missed.
+
 ## Stage 2 — Role
 
 A card per role, with the component matrix from

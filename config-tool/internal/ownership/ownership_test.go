@@ -147,6 +147,17 @@ func TestRefusals(t *testing.T) {
 			scanOf(releaseProbe(rel("trust-anchor", "trust-anchor", trustAnchor))), all(unverified(ReasonOtherRelease))},
 		{"uninstalled release ignored", providerTarget, scanOf(releaseProbe(cluster.Finding{
 			Kind: cluster.KindRelease, Name: consumer, Namespace: consumer, Detail: connector, State: statusUninstalled})), nil},
+		{"connector applied without Helm (Argo CD), no CRDs", providerTarget,
+			scanOf(append(eachOperator(cluster.StatusNotFound), releaseProbe(labelled(other)))...),
+			all(verified(ReasonOtherRelease))},
+		{"Trust Anchor applied without Helm, operators not reported", providerTarget,
+			scanOf(releaseProbe(labelled(rel("trust-anchor", "trust-anchor", trustAnchor)))), all(unverified(ReasonOtherRelease))},
+		{"connector aliased under a Helm wrapper, no CRDs", providerTarget,
+			scanOf(append(eachOperator(cluster.StatusNotFound), releaseProbe(helmFound(other)))...),
+			all(verified(ReasonOtherRelease))},
+		{"uninstalled release whose objects are still applied", providerTarget,
+			scanOf(append(eachOperator(cluster.StatusNotFound), releaseProbe(bothWays(uninstalled(consumer, consumer, connector))))...),
+			all(verified(ReasonOtherRelease))},
 		{"controller of another release", providerTarget,
 			scanOf(releaseProbe(), probe(certManager, cluster.StatusFound, byOperators)),
 			map[string]judged{certManager: verified(ReasonForeignController)}},
@@ -347,6 +358,18 @@ func TestCollisions(t *testing.T) {
 			[]cluster.Finding{uninstalled(provider, provider, trustAnchor)}, []Collision{CollisionUninstalled}},
 		{"uninstalled release, name elsewhere", providerTarget, true, []cluster.Finding{uninstalled("elsewhere", provider, connector)}, nil},
 		{"uninstalled release in the namespace", providerTarget, true, []cluster.Finding{uninstalled(provider, "other", connector)}, nil},
+		{"same names and chart, applied without Helm", providerTarget, true,
+			[]cluster.Finding{labelled(rel(provider, provider, connector))}, []Collision{CollisionUnmanaged}},
+		{"same names and chart, found both ways", providerTarget, true,
+			[]cluster.Finding{bothWays(rel(provider, provider, connector))}, []Collision{CollisionSameRelease}},
+		{"same names, other chart, applied without Helm", providerTarget, true,
+			[]cluster.Finding{labelled(rel(provider, provider, trustAnchor))}, []Collision{CollisionOtherChart}},
+		{"name taken elsewhere, applied without Helm", providerTarget, true,
+			[]cluster.Finding{labelled(rel("elsewhere", provider, connector))}, []Collision{CollisionOtherNamespace}},
+		{"uninstalled with the same names, objects still applied", providerTarget, true,
+			[]cluster.Finding{bothWays(uninstalled(provider, provider, connector))}, []Collision{CollisionUninstalled}},
+		{"uninstalled in the namespace, objects still applied", providerTarget, true,
+			[]cluster.Finding{bothWays(uninstalled(provider, "other", connector))}, []Collision{CollisionNamespaceTaken}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -361,6 +384,30 @@ func TestCollisions(t *testing.T) {
 	}
 	if got := Collisions(nil, providerTarget, true); got != nil {
 		t.Errorf("Collisions without a scan = %v, want none", got)
+	}
+}
+
+// TestCollisionsSecretsDenied pins that a labels-only release is not called unmanaged when the release Secrets could
+// not be read: it may be a Helm release, so it collides as sameRelease and carries HelmUnread.
+func TestCollisionsSecretsDenied(t *testing.T) {
+	providerTarget := target(provider, provider, connector)
+	tests := []struct {
+		name    string
+		release cluster.Finding
+		want    Collision
+	}{
+		{"same names and chart", labelled(rel(provider, provider, connector)), CollisionSameRelease},
+		{"same names, other chart", labelled(rel(provider, provider, trustAnchor)), CollisionOtherChart},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			probe := releaseProbe(tc.release)
+			probe.Denied = []string{cluster.SecretsResource}
+			got := Collisions(scanOf(probe), providerTarget, true)
+			if len(got) != 1 || got[0].Kind != tc.want || !got[0].Release.HelmUnread {
+				t.Errorf("Collisions = %+v, want one %s with HelmUnread", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -405,6 +452,10 @@ func TestFreeTarget(t *testing.T) {
 		{"no role seeded from the chart", roled(""), true, nil, Suggestion{connector, connector}, true},
 		{"uninstalled release holds its name", typed(provider, provider), true,
 			[]cluster.Finding{uninstalled(provider, provider, connector)}, Suggestion{provider, provider + "-2"}, true},
+		{"applied without Helm takes its namespace and name", typed(provider, provider), true,
+			[]cluster.Finding{labelled(rel(provider, provider, connector))}, Suggestion{provider + "-2", provider + "-2"}, true},
+		{"uninstalled but still applied takes its namespace", typed(provider, "p2"), true,
+			[]cluster.Finding{bothWays(uninstalled(provider, "other", connector))}, Suggestion{provider + "-2", "p2"}, true},
 		{"uninstalled release frees name elsewhere and namespace", typed(provider, provider), true,
 			[]cluster.Finding{uninstalled("elsewhere", provider, connector), uninstalled(provider, "other", connector)},
 			Suggestion{}, false},
@@ -434,14 +485,33 @@ func uninstalled(namespace, name, chart string) cluster.Finding {
 	return f
 }
 
+// labelled is f found by its labels only: applied without Helm, so it has no state.
+func labelled(f cluster.Finding) cluster.Finding {
+	f.State, f.Sources = "", []string{cluster.SourceLabels}
+	return f
+}
+
+// helmFound is f found by its release Secret only, as for a connector aliased under a wrapper chart.
+func helmFound(f cluster.Finding) cluster.Finding {
+	f.Sources = []string{cluster.SourceHelm}
+	return f
+}
+
+// bothWays is f found by its release Secret and by its labels.
+func bothWays(f cluster.Finding) cluster.Finding {
+	f.Sources = []string{cluster.SourceHelm, cluster.SourceLabels}
+	return f
+}
+
 func TestOtherReleases(t *testing.T) {
 	scan := scanOf(releaseProbe(rel(provider, provider, connector), rel(consumer, consumer, connector),
-		rel("a", "trust-anchor", trustAnchor), uninstalled("b", "gone", connector)))
+		labelled(rel("a", "trust-anchor", trustAnchor)), uninstalled("b", "gone", connector),
+		bothWays(uninstalled("c", "kept", connector))))
 	got := OtherReleases(scan, target(provider, provider, connector))
-	want := []string{"a/trust-anchor", "consumer/consumer"}
+	want := []string{"a/trust-anchor:labels", "c/kept:helm,labels", "consumer/consumer:"}
 	var names []string
 	for _, r := range got {
-		names = append(names, r.Namespace+"/"+r.Name)
+		names = append(names, r.Namespace+"/"+r.Name+":"+strings.Join(r.Sources, ","))
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("OtherReleases = %v, want %v", names, want)

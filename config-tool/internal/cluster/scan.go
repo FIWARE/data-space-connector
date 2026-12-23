@@ -21,6 +21,8 @@ const (
 	defaultScanTimeout = 20 * time.Second
 	// defaultReleasePageSize caps the release Secrets held at once; each carries a full release payload.
 	defaultReleasePageSize = 20
+	// defaultMetadataPageSize is kubectl's chunk size; an object's metadata is small, and the label lists are long.
+	defaultMetadataPageSize = 500
 )
 
 // Status is the outcome of one probe.
@@ -45,6 +47,12 @@ const (
 	KindRelease       = "release"
 )
 
+// Sources of a release finding: a Helm release Secret, or the labels of the objects an installation applied.
+const (
+	SourceHelm   = "helm"
+	SourceLabels = "labels"
+)
+
 // Issuer readiness, from the Ready condition. Empty means the issuer reports no Ready condition.
 const (
 	StateReady    = "ready"
@@ -65,7 +73,7 @@ type ProbeResult struct {
 	Status Status `json:"status"`
 	// Reason is the category of a denied or failed probe.
 	Reason Category `json:"reason,omitempty"`
-	// Denied lists the resources a found probe could not read, as resource.group.
+	// Denied lists the resources a found or not-found probe could not read, as resource.group.
 	Denied []string  `json:"denied,omitempty"`
 	Items  []Finding `json:"items,omitempty"`
 }
@@ -86,12 +94,15 @@ type Finding struct {
 	ReleaseNamespace string `json:"releaseNamespace,omitempty"`
 	// PostgresCluster marks a release whose values render the Zalando CR postgres (PostgresClusterKeys).
 	PostgresCluster bool `json:"postgresCluster,omitempty"`
-	// Detail is the IngressClass controller, the StorageClass provisioner or the release's chart.
+	// Detail is the IngressClass controller, the StorageClass provisioner or the release's bundle chart, also when a
+	// wrapper chart pulls it in under an alias.
 	Detail string `json:"detail,omitempty"`
 	// State is an issuer's readiness or a release's Helm status.
 	State string `json:"state,omitempty"`
 	// Revision is a release's Helm revision.
 	Revision int `json:"revision,omitempty"`
+	// Sources says how a release was found (SourceHelm, SourceLabels), sorted.
+	Sources []string `json:"sources,omitempty"`
 }
 
 // IsOwnController reports whether f is a controller of the scan's target release.
@@ -150,12 +161,15 @@ type ScanOptions struct {
 	ReachTimeout    time.Duration
 	ScanTimeout     time.Duration
 	ReleasePageSize int64
+	// MetadataPageSize pages the labels source's metadata lists.
+	MetadataPageSize int64
 }
 
 func (o ScanOptions) withDefaults() ScanOptions {
 	o.ReachTimeout = cmp.Or(o.ReachTimeout, defaultReachTimeout)
 	o.ScanTimeout = cmp.Or(o.ScanTimeout, defaultScanTimeout)
 	o.ReleasePageSize = cmp.Or(o.ReleasePageSize, defaultReleasePageSize)
+	o.MetadataPageSize = cmp.Or(o.MetadataPageSize, defaultMetadataPageSize)
 	return o
 }
 

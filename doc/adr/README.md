@@ -42,10 +42,10 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0035](0035-config-tool-proxy-and-private-ca.md) | Declare the egress proxy and the private CA once, fanned out through keyed list elements, per-element targets and gated targets, withholding a mechanism that would collide | Proposed | |
 | [0036](0036-config-tool-infrastructure-modes.md) | Model Stage 4 dependencies as three modes compiled into mode-gated synthetic foundations, with one ingresses table and replacing TLS Secret names | Proposed | |
 | [0037](0037-config-tool-databases.md) | Ask PostgreSQL and MongoDB per component through a components table, keep a shared database apart by one role and schema per component, and confirm PostGIS for Scorpio outside `bundled` | Proposed | |
-| [0038](0038-config-tool-cluster-scan.md) | Scan the cluster read-only, map findings to modes as bundle data, and mark detected pre-selections | Accepted | |
+| [0038](0038-config-tool-cluster-scan.md) | Scan the cluster read-only, map findings to modes as bundle data, and mark detected pre-selections | Accepted, superseded in part by 0053 | |
 | [0039](0039-config-tool-prerequisite-recommendations.md) | Recommend the install command of a missing prerequisite from a structured bundle spec, checked against the doc, and never run it | Accepted | |
 | [0040](0040-config-tool-external-dependencies.md) | Point Vault, the OTLP collector and Keycloak at external services by endpoint and Secret name only, and report what still names the in-cluster component | Accepted | |
-| [0041](0041-config-tool-cluster-wide-ownership.md) | Refuse bundling a cluster-wide operator beside another participant, block only a verified refusal, and suggest a namespace and release name that are free cluster-wide | Accepted | |
+| [0041](0041-config-tool-cluster-wide-ownership.md) | Refuse bundling a cluster-wide operator beside another participant, block only a verified refusal, and suggest a namespace and release name that are free cluster-wide | Accepted, superseded in part by 0053 | |
 | [0042](0042-config-tool-feature-catalogue.md) | Features write declared leaves, share Stage 5's state, defer to mode targets, and name only keys their chart declares | Accepted | |
 | [0043](0043-config-tool-feature-resolution.md) | Resolve feature toggles over requires and conflicts in a pure core, ask before turning off or overriding the file, and send unmet needs to Stage 4 | Accepted | |
 | [0044](0044-config-tool-feature-configuration.md) | Configure each enabled feature on its own Stage 6 page, render only what is on, and write no key for an unanswered question | Accepted | |
@@ -57,6 +57,7 @@ Short records of decisions that are expensive to reverse or easy to re-litigate.
 | [0050](0050-config-tool-actionable-findings.md) | Every finding names its field, what breaks and where the guide explains it | Accepted | |
 | [0051](0051-config-tool-values-export.md) | The generated values.yaml is the composed file plus a header and markers, and retires only runs the profile recorded | Accepted | |
 | [0052](0052-config-tool-export-bundle.md) | Generate writes an export bundle: the values file, its profile and NEXT_STEPS.md, all-or-nothing | Accepted | |
+| [0053](0053-config-tool-installation-detection.md) | Find connector and Trust Anchor installations by Helm release Secrets and by object labels, aliased charts included | Accepted | |
 
 ADRs 0002 and 0003 constrain the consent-facade's own API, so they are **mirrored** in
 [consent-facade](https://github.com/SEAMWARE/consent-facade) under `doc/adr/` with the same numbers. This repository holds the
@@ -71,4 +72,4 @@ and 0014 belong to [`../eventing/participant-setup.md`](../eventing/participant-
 [`../eventing/specification.md`](../eventing/specification.md), ADRs 0012, 0017 and 0018 to
 [`../eventing/architecture.md`](../eventing/architecture.md) and ADR 0016 to
 [`../eventing/trust-anchor-setup.md`](../eventing/trust-anchor-setup.md).
-ADRs 0019 to 0052 belong to [`../config-tool/`](../config-tool/README.md).
+ADRs 0019 to 0053 belong to [`../config-tool/`](../config-tool/README.md).

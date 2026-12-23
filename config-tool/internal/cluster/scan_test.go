@@ -32,6 +32,7 @@ import (
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	metadatafake "k8s.io/client-go/metadata/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
@@ -40,6 +41,7 @@ import (
 const (
 	targetRelease   = "dsc"
 	targetNamespace = "provider"
+	helmDeployed    = "deployed"
 	dscChart        = "data-space-connector"
 	taChart         = "trust-anchor"
 	// shortTimeout is the scan deadline of the timeout tests; scanMargin what Scan may take beyond it.
@@ -63,6 +65,9 @@ type world struct {
 	react func(*fake.Clientset)
 	// reactDynamic adds reactors to the dynamic fake before the scan.
 	reactDynamic func(*dynamicfake.FakeDynamicClient)
+	// metadata are the objects the metadata fake lists (objectMeta); reactMetadata adds reactors to it.
+	metadata      []runtime.Object
+	reactMetadata func(*metadatafake.FakeMetadataClient)
 }
 
 // fakes builds the clients of w. Discovery shares the core fake, so its actions are recorded there.
@@ -86,7 +91,40 @@ func (w world) fakes() (Clients, *fake.Clientset, *dynamicfake.FakeDynamicClient
 	if w.reactDynamic != nil {
 		w.reactDynamic(dyn)
 	}
-	return Clients{Core: core, Dynamic: dyn, Discovery: disc}, core, dyn
+	meta := metadatafake.NewSimpleMetadataClient(metadataScheme(), w.metadata...)
+	if w.reactMetadata != nil {
+		w.reactMetadata(meta)
+	}
+	return Clients{Core: core, Dynamic: dyn, Discovery: disc, Metadata: meta}, core, dyn
+}
+
+// metadataScheme registers PartialObjectMetadata, so the metadata fake can hold objectMeta objects; their TypeMeta
+// picks the resource.
+func metadataScheme() *runtime.Scheme {
+	scheme := metadatafake.NewTestScheme()
+	scheme.AddKnownTypes(metav1.SchemeGroupVersion, &metav1.PartialObjectMetadata{}, &metav1.PartialObjectMetadataList{})
+	return scheme
+}
+
+// objectMeta is the metadata of a Deployment or ConfigMap as the labels source lists it.
+func objectMeta(kind, ns, name string, labels map[string]string) *metav1.PartialObjectMetadata {
+	apiVersion := "v1"
+	if kind == kindDeployment {
+		apiVersion = "apps/v1"
+	}
+	return &metav1.PartialObjectMetadata{
+		TypeMeta:   metav1.TypeMeta{APIVersion: apiVersion, Kind: kind},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels},
+	}
+}
+
+// chartLabels are the labels a chart's helpers set: chart is the chart label, appName the name label (none when empty).
+func chartLabels(chart, instance, appName string) map[string]string {
+	l := map[string]string{chartLabel: chart, instanceLabel: instance}
+	if appName != "" {
+		l[appNameLabel] = appName
+	}
+	return l
 }
 
 func scanOptions() ScanOptions {
@@ -163,13 +201,40 @@ func storageClass(name, provisioner, defaultAnnotation string) *storagev1.Storag
 	return sc
 }
 
-// releaseSecret encodes a Helm release Secret as Helm 3 does; values become the release's config.
-func releaseSecret(t testing.TB, ns, name string, revision int, chart, chartVersion string, values map[string]any) *corev1.Secret {
+// chartDep is a dependency of a release's chart; a non-empty locked adds its Chart.lock entry.
+type chartDep struct {
+	name, alias, version, locked string
+}
+
+// releaseSecret encodes a Helm release Secret as Helm 3 does; values become the release's config, deps the chart's
+// dependencies.
+func releaseSecret(t testing.TB, ns, name string, revision int, chart, chartVersion string, values map[string]any, deps ...chartDep) *corev1.Secret {
 	t.Helper()
+	return statusReleaseSecret(t, ns, name, revision, helmDeployed, chart, chartVersion, values, deps...)
+}
+
+// statusReleaseSecret is releaseSecret with the Helm status status.
+func statusReleaseSecret(t testing.TB, ns, name string, revision int, status, chart, chartVersion string, values map[string]any, deps ...chartDep) *corev1.Secret {
+	t.Helper()
+	metadata := map[string]any{"name": chart, "version": chartVersion}
+	chartJSON := map[string]any{"metadata": metadata}
+	var declared, locked []map[string]any
+	for _, d := range deps {
+		declared = append(declared, map[string]any{"name": d.name, "alias": d.alias, "version": d.version, "condition": d.name + ".enabled"})
+		if d.locked != "" {
+			locked = append(locked, map[string]any{"name": d.name, "version": d.locked, "repository": "oci://example"})
+		}
+	}
+	if declared != nil {
+		metadata["dependencies"] = declared
+	}
+	if locked != nil {
+		chartJSON["lock"] = map[string]any{"digest": "sha256:0", "dependencies": locked}
+	}
 	payload, err := json.Marshal(map[string]any{
 		"name": name, "namespace": ns, "version": revision,
-		"info":   map[string]any{"status": "deployed"},
-		"chart":  map[string]any{"metadata": map[string]any{"name": chart, "version": chartVersion}},
+		"info":   map[string]any{"status": status},
+		"chart":  chartJSON,
 		"config": values,
 	})
 	if err != nil {
@@ -199,6 +264,7 @@ func rawReleaseSecret(ns, name string, revision int, data []byte) *corev1.Secret
 }
 
 var (
+	helmSources       = []string{SourceHelm}
 	certManagerServed = map[string][]string{certManagerGroupVersion: {"certificates", issuersResource, clusterIssuersResource}}
 	controllerFinding = Finding{Kind: KindController, Name: "cert-manager", Namespace: "cert-manager", Version: "v1.21.3"}
 	otelServed        = map[string][]string{otelGroupVersions[1].groupVersion: {"instrumentations"}}
@@ -219,7 +285,7 @@ func probeCases(t testing.TB) []probeCase {
 			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: resource}, "", fmt.Errorf("user \"alice\""))
 		}
 	}
-	return []probeCase{
+	cases := []probeCase{
 		{
 			name:  "cert-manager not served",
 			probe: model.ProbeCertManager,
@@ -434,9 +500,9 @@ func probeCases(t testing.TB) []probeCase {
 			}},
 			want: ProbeResult{ID: model.ProbeReleases, Status: StatusFound, Items: []Finding{
 				{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: "10.16.0", Detail: dscChart, State: "deployed",
-					Revision: 3, OwnRelease: true, PostgresCluster: true},
+					Revision: 3, OwnRelease: true, PostgresCluster: true, Sources: helmSources},
 				{Kind: KindRelease, Name: "ta", Namespace: "trust", Version: "1.3.6", Detail: taChart, State: "deployed", Revision: 1,
-					PostgresCluster: true},
+					PostgresCluster: true, Sources: helmSources},
 			}},
 		},
 		{
@@ -445,7 +511,7 @@ func probeCases(t testing.TB) []probeCase {
 			world: world{core: []runtime.Object{releaseSecret(t, "elsewhere", targetRelease, 1, dscChart, "10.16.0", nil)}},
 			want: ProbeResult{ID: model.ProbeReleases, Status: StatusFound, Items: []Finding{
 				{Kind: KindRelease, Name: targetRelease, Namespace: "elsewhere", Version: "10.16.0", Detail: dscChart, State: "deployed",
-					Revision: 1, PostgresCluster: true},
+					Revision: 1, PostgresCluster: true, Sources: helmSources},
 			}},
 		},
 		{
@@ -460,13 +526,8 @@ func probeCases(t testing.TB) []probeCase {
 			world: world{core: []runtime.Object{rawReleaseSecret(targetNamespace, targetRelease, 1, []byte("not base64!"))}},
 			want:  ProbeResult{ID: model.ProbeReleases, Status: StatusFailed, Reason: Failed},
 		},
-		{
-			name:  "releases denied",
-			probe: model.ProbeReleases,
-			world: world{react: func(c *fake.Clientset) { c.PrependReactor("list", "secrets", forbidden("secrets")) }},
-			want:  ProbeResult{ID: model.ProbeReleases, Status: StatusDenied, Reason: Forbidden},
-		},
 	}
+	return append(cases, labelProbeCases(t)...)
 }
 
 func probeByID(t *testing.T, r Result, id string) ProbeResult {
@@ -594,6 +655,12 @@ func TestScanWithSecretsDenied(t *testing.T) {
 				return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", fmt.Errorf("denied"))
 			})
 		},
+		// The releases probe is denied only when its labels lists are refused too.
+		reactMetadata: func(c *metadatafake.FakeMetadataClient) {
+			c.PrependReactor("list", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(a.GetResource().GroupResource(), "", fmt.Errorf("denied"))
+			})
+		},
 	}
 	clients, _, _ := w.fakes()
 	var reported []string
@@ -655,9 +722,9 @@ func TestReleasesArePaged(t *testing.T) {
 	p := probeByID(t, Scan(context.Background(), clients, ScanOptions{ReleaseCharts: releaseCharts, ReleasePageSize: pageSize}), model.ProbeReleases)
 	want := []Finding{
 		{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: "10.16.0", Detail: dscChart, State: "deployed",
-			Revision: 2, PostgresCluster: true},
+			Revision: 2, PostgresCluster: true, Sources: helmSources},
 		{Kind: KindRelease, Name: "ta", Namespace: "trust", Version: "1.3.6", Detail: taChart, State: "deployed", Revision: 5,
-			PostgresCluster: true},
+			PostgresCluster: true, Sources: helmSources},
 	}
 	if p.Status != StatusFound || !reflect.DeepEqual(p.Items, want) {
 		t.Errorf("releases %+v, want %+v", p, want)
@@ -717,6 +784,86 @@ func TestReleasePostgresCluster(t *testing.T) {
 	}
 }
 
+// TestReleaseWrapper covers a bundle chart pulled in as a direct, possibly aliased, dependency of a wrapper chart.
+func TestReleaseWrapper(t *testing.T) {
+	const (
+		wrapperChart = "my-wrapper"
+		wrapper      = "wrap"
+		alias        = "dsc"
+		dscVersion   = "10.16.0"
+		taVersion    = "1.3.6"
+	)
+	connectorKey := PostgresClusterKeys[dscChart]
+	aliased := chartDep{name: dscChart, alias: alias, version: dscVersion, locked: dscVersion}
+	wrapSecret := func(revision int, values map[string]any, deps ...chartDep) *corev1.Secret {
+		return releaseSecret(t, targetNamespace, wrapper, revision, wrapperChart, "0.1.0", values, deps...)
+	}
+	found := func(chart, version string, revision int, postgres bool) Finding {
+		return Finding{Kind: KindRelease, Name: wrapper, Namespace: targetNamespace, Version: version, Detail: chart,
+			State: "deployed", Revision: revision, PostgresCluster: postgres, Sources: helmSources}
+	}
+	tests := []struct {
+		name    string
+		secrets []runtime.Object
+		want    []Finding
+	}{
+		{"aliased, locked", []runtime.Object{wrapSecret(1, nil, aliased)},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"lock wins over the constraint", []runtime.Object{wrapSecret(1, nil, chartDep{name: dscChart, alias: alias, version: "^10.0.0", locked: dscVersion})},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"aliased, exact version, no lock", []runtime.Object{wrapSecret(1, nil, chartDep{name: dscChart, alias: alias, version: dscVersion})},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"aliased, range, no lock", []runtime.Object{wrapSecret(1, nil, chartDep{name: dscChart, alias: alias, version: "~10.16.0"})},
+			[]Finding{found(dscChart, "", 1, true)}},
+		{"postgres off below the alias", []runtime.Object{wrapSecret(1, map[string]any{alias: nested(connectorKey, false)}, aliased)},
+			[]Finding{found(dscChart, dscVersion, 1, false)}},
+		{"postgres off below the chart name, no alias", []runtime.Object{wrapSecret(1, map[string]any{dscChart: nested(connectorKey, false)},
+			chartDep{name: dscChart, version: dscVersion})},
+			[]Finding{found(dscChart, dscVersion, 1, false)}},
+		{"postgres off at the wrapper's root is not the connector's", []runtime.Object{wrapSecret(1, nested(connectorKey, false), aliased)},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"a string at the alias", []runtime.Object{wrapSecret(1, map[string]any{alias: "odd"}, aliased)},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"unrelated dependency", []runtime.Object{wrapSecret(1, nil, chartDep{name: "postgresql", version: "16.0.0", locked: "16.0.0"})}, nil},
+		{"both bundle charts", []runtime.Object{wrapSecret(1, nil, aliased, chartDep{name: taChart, alias: "ta", version: taVersion, locked: taVersion})},
+			[]Finding{found(dscChart, dscVersion, 1, true), found(taChart, taVersion, 1, true)}},
+		{"the first declaration of a bundle chart gives the version", []runtime.Object{wrapSecret(1, nil,
+			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"postgres off in the second declaration, on in the first", []runtime.Object{wrapSecret(1, map[string]any{"second": nested(connectorKey, false)},
+			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"postgres off in the first declaration, on in the second", []runtime.Object{wrapSecret(1, map[string]any{alias: nested(connectorKey, false)},
+			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 1, true)}},
+		{"postgres off in every declaration", []runtime.Object{wrapSecret(1, map[string]any{alias: nested(connectorKey, false), "second": nested(connectorKey, false)},
+			aliased, chartDep{name: dscChart, alias: "second", version: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 1, false)}},
+		{"a bundle chart at the top level ignores its dependencies", []runtime.Object{
+			releaseSecret(t, targetNamespace, targetRelease, 1, dscChart, dscVersion, nil, chartDep{name: taChart, version: taVersion})},
+			[]Finding{{Kind: KindRelease, Name: targetRelease, Namespace: targetNamespace, Version: dscVersion, Detail: dscChart,
+				State: "deployed", Revision: 1, OwnRelease: true, PostgresCluster: true, Sources: helmSources}}},
+		{"superseded wrapper revisions are skipped", []runtime.Object{
+			wrapSecret(2, nil, aliased), wrapSecret(1, nil, chartDep{name: dscChart, alias: alias, version: "10.15.0", locked: "10.15.0"})},
+			[]Finding{found(dscChart, dscVersion, 2, true)}},
+		{"the latest wrapper revision dropped the connector", []runtime.Object{
+			wrapSecret(1, nil, aliased), wrapSecret(2, nil, chartDep{name: "postgresql", version: "16.0.0"})}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			clients, _, _ := world{core: tc.secrets}.fakes()
+			p := probeByID(t, Scan(context.Background(), clients, scanOptions()), model.ProbeReleases)
+			wantStatus := StatusFound
+			if tc.want == nil {
+				wantStatus = StatusNotFound
+			}
+			if p.Status != wantStatus || !reflect.DeepEqual(p.Items, tc.want) {
+				t.Errorf("releases %+v, want %s %+v", p, wantStatus, tc.want)
+			}
+		})
+	}
+}
+
 // TestReleaseConfigAccessorsMatchKeys keeps the typed releaseConfig branches in sync with PostgresClusterKeys.
 func TestReleaseConfigAccessorsMatchKeys(t *testing.T) {
 	if got, want := slices.Sorted(maps.Keys(releaseConfigAccessors)), slices.Sorted(maps.Keys(PostgresClusterKeys)); !slices.Equal(got, want) {
@@ -724,7 +871,7 @@ func TestReleaseConfigAccessorsMatchKeys(t *testing.T) {
 	}
 	for chart, path := range PostgresClusterKeys {
 		t.Run(chart, func(t *testing.T) {
-			payload, err := json.Marshal(map[string]any{configField: nested(path, false)})
+			payload, err := json.Marshal(map[string]any{"config": nested(path, false)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -732,7 +879,7 @@ func TestReleaseConfigAccessorsMatchKeys(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := releaseConfigAccessors[chart](meta.Config); !got.set || got.value {
+			if got := releaseConfigAccessors[chart](releaseConfigAt(meta.Config, "")); !got.set || got.value {
 				t.Errorf("accessor reads %+v at %v, want a set false", got, path)
 			}
 		})
