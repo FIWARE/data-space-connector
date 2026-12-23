@@ -29,6 +29,8 @@ OTLP/HTTP, so the collector address must point to the 4318 receiver.
 {{- $apisixCreds := (((.Values.decentralizedIam).odrlAuthorization).apisix).apisix | default dict -}}
 {{- $adminKey := (($apisixCreds).admin).credentials | default dict -}}
 {{- $apiKey := $adminKey.admin | default "edd1c9f034335f136f87ad84b625c8f1" -}}
+{{- /* With apisix.admin.credentials.secretName the key is read from that Secret and never rendered. */ -}}
+{{- $keySecret := $adminKey.secretName | default "" -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -56,10 +58,20 @@ spec:
         - name: register-rule
           image: bitnami/kubectl:latest
           command: ["/bin/bash", "-c"]
+          {{- if $keySecret }}
+          env:
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $keySecret | quote }}
+                  key: {{ $adminKey.secretAdminKey | default "admin" | quote }}
+          {{- end }}
           args:
             - |
               APISIX_ADMIN="http://{{ $apisixAdmin }}:9180"
+              {{- if not $keySecret }}
               API_KEY="{{ $apiKey }}"
+              {{- end }}
 
               echo "Waiting for APISIX admin API..."
               until curl -sf -o /dev/null "$APISIX_ADMIN/apisix/admin/routes" \
