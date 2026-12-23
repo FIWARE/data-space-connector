@@ -80,7 +80,8 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
      `NEXT_STEPS.md` is ever the bundle's own (see below). So generating again into the same directory (the normal iterate-and-regenerate
      loop) never prompts. The file is generated; hand edits to it are replaced, and the README says so.
    - **Another existing values file:** refused with 409 `output-exists` plus *Open*, as today. `overwrite` does not
-     lift this.
+     lift this. The front ends check it early, and `export.WriteBundle` checks it again just before writing, so a
+     values file that appears during the gate is still refused.
    - **An existing profile that is not the session's, or a foreign `NEXT_STEPS.md`** (no marker, or a marker naming
      another profile): refused with 409 `bundle-exists`, which lists every such path. A confirmed retry with
      `overwrite: true` replaces them; the CLI uses `--overwrite`. This reuses Save's `overwrite`/409 contract.
@@ -185,8 +186,11 @@ Details:
     ownership test (marker on the first line, naming `profileName`, and `profileOwn`); both front ends use it to set
     `Replace`. `profileOwn` is true when there is a session profile path and the profile target is that profile or
     does not exist; with no session profile path it is false.
+  - An existing values file without `Replace` is refused with `*ValuesExistsError{Path}`, whatever `overwrite`
+    says (ADR 0052 §3). The front ends check this earlier too, but the gate and L3 run in between, so `WriteBundle`
+    is the guard that holds. The error unwraps to `fs.ErrExist`.
   - Any other existing file is refused with `*BundleExistsError{Paths}`, which unwraps to `fs.ErrExist`, unless
-    `overwrite` is set. A values file is never covered by `overwrite`; the caller decides that before calling.
+    `overwrite` is set.
   - `Written{Kind, Path, Action}` uses `ActionCreated`/`ActionReplaced`.
   - A failure rolls back: created files are removed, and replaced files are restored atomically from the bytes read
     during the check. The per-file write goes through an unexported package variable (default `atomicfile.Write`),
@@ -200,6 +204,8 @@ Table-driven tests:
 - all new, all replaced, a mix;
 - an existing foreign profile or `NEXT_STEPS.md` refused without `overwrite` (the error lists every path) and
   written with it;
+- an existing values file without `Replace` refused with `*ValuesExistsError`, both without and with `overwrite`,
+  and nothing written;
 - `OwnNextSteps`: marker naming the profile (own), no marker, a marker naming another profile, a marker on a later
   line, a marker beside a foreign profile, and a marker naming a missing profile with no session profile path
   (`profileOwn` false; all foreign);
@@ -237,7 +243,7 @@ Flow of `generateBundle`:
 3. Run the gate. Blocking findings write nothing.
 4. Run `export.Generate` with the bundle profile path, so the header names the bundle's profile.
 5. Build `NEXT_STEPS.md` with no scan; the CLI never scans.
-6. Write everything with `export.WriteBundle`.
+6. Write everything with `export.WriteBundle`. A `*ValuesExistsError` gives the step 2 error.
 7. Print one line per written file (`created`/`replaced` plus the path), as `--trial` does. For a save-as, add one
    stderr line saying the profile at `-p` is unchanged and the new one sits beside its values.
 
@@ -284,7 +290,9 @@ Flow of bundle mode in `handleGenerate`:
 4. Run `st.generate(bundleProfilePath)`.
 5. Render `NEXT_STEPS.md` from the coalesced values and the request's scan.
 6. Re-check the sha after L3, as today.
-7. Run `export.WriteBundle`. `*BundleExistsError` gives 409 with `reason: bundle-exists` and `paths`.
+7. Run `export.WriteBundle`. `*BundleExistsError` gives 409 with `reason: bundle-exists` and `paths`;
+   `*ValuesExistsError` gives the same 409 as step 2 (`output-exists`, or `errUnsavedExisting` without a profile
+   path).
 8. Load the written values bytes into the loaded slot, as `repointLocked` does, and add the profile path to the
    recent list (`s.addRecent`).
 
