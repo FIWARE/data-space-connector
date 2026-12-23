@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/FIWARE/data-space-connector/config-tool/internal/model"
+	"github.com/FIWARE/data-space-connector/config-tool/internal/nextsteps"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/profile"
 	"github.com/FIWARE/data-space-connector/config-tool/internal/roundtrip"
 	bundles "github.com/FIWARE/data-space-connector/config-tool/model"
@@ -157,5 +158,80 @@ func TestGenerateAgreesAfterReopen(t *testing.T) {
 	}
 	if !strings.Contains(values, keptYLine) {
 		t.Errorf("%s missing:\n%s", keptYPath, values)
+	}
+}
+
+// bundleFiles are the names of the bundle written for agreementProfile with values file valuesFile.
+func bundleFiles(valuesFile string) []string {
+	return []string{valuesFile, agreementProfile, nextsteps.FileName}
+}
+
+// TestBundleAgreesWithServer pins ADR 0052's agreement: POST /api/generate {dir} without a scan and dsc-config
+// generate -p --output-dir write byte-identical bundles, and the bundle's profile is what Save writes for it.
+func TestBundleAgreesWithServer(t *testing.T) {
+	bs, err := model.Versions(bundles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := os.ReadFile(providerFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		profile profile.Profile
+		source  []byte
+		// raw, when set, is written as the profile file instead of saving profile through PUT /api/profile.
+		raw string
+	}{
+		{name: "fresh", profile: agreementProfileFor(t, bs)},
+		{name: "hand-written source", profile: keptProfile(t), source: provider},
+		{name: "hand-edited profile", raw: handEditedProfile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newAgreementSession(t)
+			dir := t.TempDir()
+			path := filepath.Join(dir, agreementProfile)
+			var ignored map[string]any
+			if tc.raw != "" {
+				if err := os.WriteFile(path, []byte(tc.raw), profile.FileMode); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				p := tc.profile
+				var sha string
+				if tc.source != nil {
+					if err := os.WriteFile(filepath.Join(dir, agreementValues), tc.source, roundtrip.ValuesFileMode); err != nil {
+						t.Fatal(err)
+					}
+					sha = s.load(tc.source, p)
+				}
+				s.sendJSON(http.MethodPut, "/api/profile", map[string]any{"path": path, "profile": p, "sourceSha256": sha}, &ignored)
+			}
+			opened, sha := s.open(path)
+			opened.Source = nil
+
+			serverDir, cliDir := t.TempDir(), t.TempDir()
+			s.sendJSON(http.MethodPost, "/api/generate",
+				map[string]any{"profile": opened, "sourceSha256": sha, "profilePath": path, "dir": serverDir}, &ignored)
+			if _, stderr, err := executeSplit(t, "generate", "-p", path, "--"+flagOutputDir, cliDir); err != nil {
+				t.Fatalf("generate: %v; stderr %q", err, stderr)
+			}
+			for _, name := range bundleFiles(agreementValues) {
+				fromServer, fromCLI := readFile(t, filepath.Join(serverDir, name)), readFile(t, filepath.Join(cliDir, name))
+				if fromServer != fromCLI {
+					t.Errorf("CLI and server %s differ:\ncli\n%s\nserver\n%s", name, fromCLI, fromServer)
+				}
+			}
+
+			cliProfile := filepath.Join(cliDir, agreementProfile)
+			reopened, reSHA := s.open(cliProfile)
+			resaved := filepath.Join(t.TempDir(), agreementProfile)
+			s.sendJSON(http.MethodPut, "/api/profile",
+				map[string]any{"path": resaved, "profile": reopened, "sourceSha256": reSHA}, &ignored)
+			if want, got := readFile(t, cliProfile), readFile(t, resaved); got != want {
+				t.Errorf("Save writes the CLI bundle's profile differently:\ncli\n%s\nsave\n%s", want, got)
+			}
+		})
 	}
 }
