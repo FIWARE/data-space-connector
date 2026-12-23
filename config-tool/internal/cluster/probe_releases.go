@@ -11,8 +11,8 @@ import (
 	"io"
 	"slices"
 	"strconv"
-	"strings"
 
+	"github.com/Masterminds/semver/v3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -57,11 +57,8 @@ var PostgresClusterKeys = map[string][]string{
 	ChartTrustAnchor: {"managedPostgres", "enabled"},
 }
 
-// configField is the JSON field of a release's user-supplied values.
-const configField = "config"
-
-// releaseMeta declares the only fields read from a release payload; manifests and every value but the
-// PostgresClusterKeys are skipped undecoded.
+// releaseMeta declares the only fields read from a release payload. Manifests are skipped undecoded, and of the
+// values only the top-level entries are kept raw, for releaseConfigAt.
 type releaseMeta struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
@@ -71,11 +68,23 @@ type releaseMeta struct {
 	} `json:"info"`
 	Chart struct {
 		Metadata struct {
-			Name    string `json:"name"`
-			Version string `json:"version"`
+			Name         string `json:"name"`
+			Version      string `json:"version"`
+			Dependencies []struct {
+				Name    string `json:"name"`
+				Alias   string `json:"alias"`
+				Version string `json:"version"`
+			} `json:"dependencies"`
 		} `json:"metadata"`
+		// Lock is Chart.lock; Helm serializes no resolved subcharts, so it is the only source of their versions.
+		Lock *struct {
+			Dependencies []struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"dependencies"`
+		} `json:"lock"`
 	} `json:"chart"`
-	Config releaseConfig `json:"config"`
+	Config map[string]json.RawMessage `json:"config"`
 }
 
 // releaseConfig mirrors PostgresClusterKeys, one branch per chart; releaseConfigAccessors reads them.
@@ -123,18 +132,86 @@ var releaseConfigAccessors = map[string]func(releaseConfig) optionalBool{
 	ChartTrustAnchor: func(c releaseConfig) optionalBool { return c.ManagedPostgres.Enabled },
 }
 
+// releaseConfigAt decodes the postgres switches of the values below valuesKey, or of all values when it is empty.
+// A user value of an unexpected type leaves its switch unset, so the chart default applies.
+func releaseConfigAt(config map[string]json.RawMessage, valuesKey string) releaseConfig {
+	var c releaseConfig
+	raw, err := json.Marshal(config)
+	if valuesKey != "" {
+		raw, err = config[valuesKey], nil
+	}
+	if err != nil || raw == nil {
+		return c
+	}
+	// Unmarshal fills what it can around a type error, and raw came out of the decoder, so it is valid JSON.
+	_ = json.Unmarshal(raw, &c)
+	return c
+}
+
 // postgresCluster reports whether a release of chart with config renders the CR postgres; true when unknown.
 func postgresCluster(chart string, c releaseConfig) bool {
 	read, ok := releaseConfigAccessors[chart]
 	return !ok || read(c).or(true)
 }
 
+// bundleMatch is one bundle chart a release installs. valuesKeys holds the key of the wrapper's values each
+// declaration reads, or one empty key for the release's own chart; version is empty when unknown.
+type bundleMatch struct {
+	chart, version string
+	valuesKeys     []string
+}
+
+// bundleCharts lists the bundle charts meta installs. A bundle chart at the top level is the only match. Otherwise
+// each bundle chart among the wrapper's direct dependencies matches once, disabled or not: its first declaration
+// gives the version, and every declaration adds its values key.
+func bundleCharts(meta releaseMeta, charts []string) []bundleMatch {
+	md := meta.Chart.Metadata
+	if slices.Contains(charts, md.Name) {
+		return []bundleMatch{{chart: md.Name, version: md.Version, valuesKeys: []string{""}}}
+	}
+	var matches []bundleMatch
+	for _, dep := range md.Dependencies {
+		if !slices.Contains(charts, dep.Name) {
+			continue
+		}
+		key := cmp.Or(dep.Alias, dep.Name)
+		if i := slices.IndexFunc(matches, func(m bundleMatch) bool { return m.chart == dep.Name }); i >= 0 {
+			matches[i].valuesKeys = append(matches[i].valuesKeys, key)
+			continue
+		}
+		matches = append(matches, bundleMatch{chart: dep.Name, version: lockedVersion(meta, dep.Name, dep.Version), valuesKeys: []string{key}})
+	}
+	return matches
+}
+
+// postgresClusterAny reports whether any declaration of m renders the CR postgres; each one renders its own.
+func postgresClusterAny(m bundleMatch, config map[string]json.RawMessage) bool {
+	return slices.ContainsFunc(m.valuesKeys, func(key string) bool { return postgresCluster(m.chart, releaseConfigAt(config, key)) })
+}
+
+// lockedVersion is the version of dependency name in Chart.lock, else constraint when it pins an exact version,
+// else empty: a range says nothing about what was installed.
+func lockedVersion(meta releaseMeta, name, constraint string) string {
+	if lock := meta.Chart.Lock; lock != nil {
+		for _, d := range lock.Dependencies {
+			if d.Name == name {
+				return d.Version
+			}
+		}
+	}
+	if _, err := semver.StrictNewVersion(constraint); err == nil {
+		return constraint
+	}
+	return ""
+}
+
 type releaseKeyID struct{ namespace, name string }
 
-// latestRelease is the highest revision seen of one release; finding is nil for a foreign chart.
+// latestRelease is the highest revision seen of one release, with one finding per bundle chart it installs; a
+// release of a foreign chart that wraps none has none.
 type latestRelease struct {
 	revision int
-	finding  *Finding
+	findings []Finding
 }
 
 // probeReleases reports the latest revision of every release of opts.ReleaseCharts. It reads the
@@ -159,13 +236,13 @@ func probeReleases(ctx context.Context, c Clients, opts ScanOptions) ProbeResult
 	}
 	result := ProbeResult{Status: StatusNotFound}
 	for _, r := range latest {
-		if r.finding != nil {
-			result.Status = StatusFound
-			result.Items = append(result.Items, *r.finding)
-		}
+		result.Items = append(result.Items, r.findings...)
+	}
+	if len(result.Items) > 0 {
+		result.Status = StatusFound
 	}
 	slices.SortFunc(result.Items, func(a, b Finding) int {
-		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Detail, b.Detail))
 	})
 	return result
 }
@@ -189,23 +266,24 @@ func keepLatest(latest map[releaseKeyID]latestRelease, s *corev1.Secret, opts Sc
 		return nil
 	}
 	entry := latestRelease{revision: meta.Version}
-	if chart := meta.Chart.Metadata.Name; slices.Contains(opts.ReleaseCharts, chart) {
-		status := meta.Info.Status
-		if !slices.Contains(helmStatuses, status) {
-			status = unknownReleaseStatus
-		}
-		entry.finding = &Finding{
+	status := meta.Info.Status
+	if !slices.Contains(helmStatuses, status) {
+		status = unknownReleaseStatus
+	}
+	for _, m := range bundleCharts(meta, opts.ReleaseCharts) {
+		entry.findings = append(entry.findings, Finding{
 			Kind:      KindRelease,
 			Name:      meta.Name,
 			Namespace: s.Namespace,
-			Version:   meta.Chart.Metadata.Version,
-			Detail:    chart,
+			Version:   m.version,
+			Detail:    m.chart,
 			State:     status,
 			Revision:  meta.Version,
 			// The scan's Release is a release name, so an empty one never matches a stored release.
 			OwnRelease:      opts.Release != "" && meta.Name == opts.Release && s.Namespace == opts.Namespace,
-			PostgresCluster: postgresCluster(chart, meta.Config),
-		}
+			PostgresCluster: postgresClusterAny(m, meta.Config),
+			Sources:         []string{SourceHelm},
+		})
 	}
 	latest[key] = entry
 	return nil
@@ -230,19 +308,16 @@ func decodeRelease(data []byte, limit int64) (releaseMeta, error) {
 		r = gz
 	}
 	var meta releaseMeta
+	// User values are kept raw here and decoded by releaseConfigAt, which tolerates their types.
 	err = json.NewDecoder(&cappedReader{r: r, left: limit}).Decode(&meta)
-	var typeErr *json.UnmarshalTypeError
 	switch {
 	case err == nil:
+		return meta, nil
 	case errors.Is(err, errReleaseTooLarge):
 		return releaseMeta{}, err
-	// A user-supplied value of an unexpected type on the way to a read key is no corrupt release; the decoder
-	// still fills everything else.
-	case errors.As(err, &typeErr) && strings.HasPrefix(typeErr.Field, configField+"."):
 	default:
 		return releaseMeta{}, errReleaseCorrupt
 	}
-	return meta, nil
 }
 
 // cappedReader fails once more than left bytes are read, instead of truncating silently.
