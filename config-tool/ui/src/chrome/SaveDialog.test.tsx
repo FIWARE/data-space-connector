@@ -7,12 +7,13 @@ import { emptyAnswers, TargetType } from '../state/answers'
 import { initialState, type AppState } from '../state/reducer'
 import { StageId } from '../state/stageIds'
 import { StoreProvider } from '../state/store'
-import { DEFAULT_DIR, mockApi, REPORT, refusedProfile, type SaveBody } from '../test/api'
+import { DEFAULT_DIR, mockApi, REPORT, refusedProfile, type ProfileFakes, type SaveBody } from '../test/api'
 import { Chrome } from './Chrome'
 import { SAVE_PATH_LABEL } from './SaveDialog'
 
 const HTTP_CONFLICT = 409
 const HTTP_UNPROCESSABLE = 422
+const HTTP_INTERNAL = 500
 const KNOWN_PATH = '/srv/dsc/provider.dscprofile.yaml'
 const NOTE = 'overrides will not be restored on reopen: provider.yaml is not next to the profile'
 const ENTERED: AppState = { ...initialState, entered: true, visited: [initialState.stage] }
@@ -23,9 +24,10 @@ function echo(notes: string[] = []): Save {
   return (body) => ({ path: body.path, profile: body.profile, notes })
 }
 
-function renderChrome(save: Save, state: AppState = ENTERED) {
+function renderChrome(save: Save, state: AppState = ENTERED, recent?: ProfileFakes['recent']) {
   const saves: SaveBody[] = []
   mockApi(undefined, undefined, undefined, {
+    ...(recent && { recent }),
     save: (body) => {
       saves.push(body)
       return save(body)
@@ -43,13 +45,23 @@ const railSave = () => within(screen.getByRole('navigation', { name: 'Stages' })
 const dialog = () => screen.findByRole('dialog', { name: 'Save profile' })
 
 describe('SaveDialog', () => {
-  it.each([
-    ['', `${DEFAULT_DIR}/connector.dscprofile.yaml`],
-    ['provider', `${DEFAULT_DIR}/provider.dscprofile.yaml`],
-  ])('proposes a path in the default directory for release %j', async (releaseName, expected) => {
-    renderChrome(echo(), { ...ENTERED, answers: { infrastructure: {}, values: {}, features: {}, target: { ...emptyAnswers().target, releaseName } } })
+  it.each(['', 'provider'])('proposes the server\'s default name for release %j, on Target before any render', async (releaseName) => {
+    const asked: (string | null)[] = []
+    const recent: ProfileFakes['recent'] = (params) => {
+      asked.push(params.get('releaseName'))
+      return { entries: [], defaultDir: DEFAULT_DIR, defaultName: 'chosen-by-server.dscprofile.yaml', notes: [] }
+    }
+    renderChrome(echo(), { ...ENTERED, answers: { infrastructure: {}, values: {}, features: {}, target: { ...emptyAnswers().target, releaseName } } }, recent)
+    expect(ENTERED.stage).toBe(StageId.Target)
     await userEvent.click(railSave())
-    expect(within(await dialog()).getByLabelText(SAVE_PATH_LABEL)).toHaveValue(expected)
+    expect(within(await dialog()).getByLabelText(SAVE_PATH_LABEL)).toHaveValue(`${DEFAULT_DIR}/chosen-by-server.dscprofile.yaml`)
+    expect(asked).toEqual([releaseName || null])
+  })
+
+  it('leaves the path empty when the recent list fails', async () => {
+    renderChrome(echo(), ENTERED, () => HTTP_INTERNAL)
+    await userEvent.click(railSave())
+    expect(within(await dialog()).getByLabelText(SAVE_PATH_LABEL)).toHaveValue('')
   })
 
   it('saves with Ctrl+S, closes and names the profile in the title', async () => {

@@ -106,20 +106,22 @@ function SeverityGroup({ heading, findings, features }: { heading: string; findi
 }
 
 /** Why Generate is disabled, or undefined when it may run. */
-function generateBlockedBy(result: ValidationResult | undefined, running: boolean, stale: boolean, generating: boolean): string | undefined {
+function generateBlockedBy(result: ValidationResult | undefined, running: boolean, stale: boolean, generating: boolean, notReady?: string): string | undefined {
   if (generating) return GENERATE_RUNNING
+  if (notReady) return notReady
   if (running || !result) return GENERATE_UNVALIDATED
   if (stale) return GENERATE_STALE
   if (result.blocking) return GENERATE_BLOCKED
   return undefined
 }
 
-/** The pane and the Generate action; Generate is disabled while unvalidated, stale, blocked or `generating` (US-7.1). */
-export function ReviewValidation({ onGenerate, generating = false }: { onGenerate: () => void; generating?: boolean }) {
+/** The pane and the Generate action; Generate is disabled while unvalidated, stale, blocked, `generating` or `notReady`
+ *  (the caller's reason, US-7.1). */
+export function ReviewValidation({ onGenerate, generating = false, notReady }: { onGenerate: () => void; generating?: boolean; notReady?: string }) {
   const { result, error, running, waiting, stale, again } = useValidation()
   const features = useCatalogueFeatures()
   const notes = (result?.layers ?? []).map(layerNote).filter((note): note is string => note !== undefined)
-  const blockedBy = generateBlockedBy(waiting ? undefined : result, running, stale, generating)
+  const blockedBy = generateBlockedBy(waiting ? undefined : result, running, stale, generating, notReady)
   return (
     <div className="panel" aria-busy={running}>
       <h3>{VALIDATION_HEADING}</h3>

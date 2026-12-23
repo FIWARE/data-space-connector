@@ -153,14 +153,15 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     // A known path is this configuration's own profile, so it is replaced without asking.
     if (state.profilePath) return run(state.profilePath, true, false)
     setBusy(true)
-    let dir = ''
+    let path = ''
     try {
-      dir = (await fetchRecent()).defaultDir
+      const recent = await fetchRecent(undefined, state.answers.target.releaseName)
+      path = defaultProfilePath(recent.defaultDir, recent.defaultName)
     } catch {
-      // Without a default directory the field holds only the file name; the user types the rest.
+      // Without the server's default the field stays empty; the user types the path.
     }
     setBusy(false)
-    setDialog({ path: defaultProfilePath(dir, state.answers.target.releaseName) })
+    setDialog({ path })
   }
 
   // A recorded write is adopted on the render that shows its dispatch, so `loaded` is the one it produced.

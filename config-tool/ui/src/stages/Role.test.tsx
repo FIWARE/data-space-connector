@@ -335,7 +335,7 @@ describe('Role: profiles', () => {
 
     cleanup()
     mockApi(undefined, TWO_CHARTS, undefined, {
-      recent: () => ({ entries: [{ path, name: 'provider', chartVersion: '', savedAt: new Date().toISOString() }], defaultDir: DEFAULT_DIR, notes: [] }),
+      recent: () => ({ entries: [{ path, name: 'provider', chartVersion: '', savedAt: new Date().toISOString() }], defaultDir: DEFAULT_DIR, defaultName: 'connector.dscprofile.yaml', notes: [] }),
       open: (opened) => ({ path: opened, profile: saved, notes: [] }),
     })
     render(<App />)

@@ -21,8 +21,10 @@ export const VALIDATION_STALE = 'Answers changed since this result. Validate aga
 export const VALIDATION_FAILED = 'Validation failed'
 /** Shown when every layer that ran found nothing. */
 export const NO_FINDINGS = 'No findings.'
-/** The Generate action, which US-7.1 wires. */
-export const GENERATE_LABEL = 'Generate values.yaml'
+/** The Generate action, which writes the export bundle (ADR 0052). */
+export const GENERATE_LABEL = 'Generate'
+/** What Generate writes, in the mockup's words. */
+export const GENERATE_HINT = 'Generate writes values.yaml + .dscprofile.yaml + NEXT_STEPS.md into one folder.'
 /** Why Generate is disabled while an error blocks it. */
 export const GENERATE_BLOCKED = 'Fix the errors first.'
 /** Why Generate is disabled before a validation result. */
@@ -30,13 +32,31 @@ export const GENERATE_UNVALIDATED = 'Validate first.'
 /** Why Generate is disabled while the result is older than the answers. */
 export const GENERATE_STALE = 'Answers changed: validate again.'
 /** Why Generate is disabled while a write runs. */
-export const GENERATE_RUNNING = 'Writing values.yaml…'
+export const GENERATE_RUNNING = 'Writing the bundle…'
+/** Why Generate is disabled until the render has named the bundle's files. */
+export const GENERATE_UNNAMED = 'Waiting for the file names.'
 
-/** Label of the output path field. */
-export const OUTPUT_LABEL = 'Write values.yaml to'
-/** What the output path defaults to and what saving first means. */
-export const OUTPUT_HINT =
-  'Defaults to the loaded file, else values.yaml next to the profile. An unsaved profile is saved first, so the written file has a profile to belong to.'
+/** Label of the bundle directory field. */
+export const OUTPUT_LABEL = 'Write the bundle into'
+/** What the directory defaults to and what happens to an unsaved profile. */
+export const OUTPUT_HINT = 'Defaults to the profile’s folder. An unsaved profile needs no Save first: the bundle writes it.'
+/** Heading of the file names the bundle will use. */
+export const BUNDLE_FILES_LABEL = 'Files'
+/** Why a different folder moves the session to a new profile, keeping each profile next to its values file. */
+export function otherDirText(profilePath: string): string {
+  return (
+    'The profile is written beside the values in this folder and becomes the one in use. ' +
+    `${profilePath} and its values file stay as they are.`
+  )
+}
+/** Why an unsaved session cannot replace the values file it loaded: the browser uploads bytes, never the file's folder. */
+export const UNSAVED_LOADED_HINT = 'To replace the values file you loaded, save the profile beside it first; otherwise choose a folder without a values.yaml.'
+/** Title of the question before replacing a foreign profile or NEXT_STEPS.md. */
+export const BUNDLE_EXISTS_TITLE = 'Replace existing files?'
+/** The button that retries with those files replaced. */
+export const BUNDLE_EXISTS_CONFIRM = 'Replace'
+/** What replacing those files means. */
+export const BUNDLE_EXISTS_TEXT = 'These files exist and were not written by this profile. Replacing them loses their content:'
 /** Title of the question before writing onto the loaded file. */
 export const OVERWRITE_TITLE = 'Overwrite the loaded file?'
 /** The button that writes onto the loaded file. */
@@ -56,19 +76,16 @@ export function conflictText(profilePath: string): string {
 export const OPEN_OTHER = 'Open…'
 /** Label of the file input behind OPEN_OTHER. */
 export const OPEN_OTHER_INPUT = 'Values file to open'
-/** Shown once the profile points at the written file. */
-export const PROFILE_REPOINTED = 'The profile now names it as its source.'
+/** Heading of the files a bundle write wrote. */
+export const WRITTEN_HEADING = 'Wrote the bundle'
+/** How a written file's action reads in the outcome list. */
+export const FILE_ACTION: Record<'created' | 'replaced', string> = { created: 'Created', replaced: 'Replaced' }
 /** Heading of the keys a write deleted. */
 export const RETIRED_HEADING = 'Removed, because no answer writes them any more'
 
 /** What writing onto the loaded file does to it. */
 export function overwriteText(path: string): string {
   return `${path} is the file you loaded. Generating rewrites the keys dsc-config owns in it and keeps every other key and comment as it is.`
-}
-
-/** The success line of a write. */
-export function writtenText(path: string): string {
-  return `Wrote ${path}.`
 }
 
 /** Heading of the cleared answers an open kept in the file. */
