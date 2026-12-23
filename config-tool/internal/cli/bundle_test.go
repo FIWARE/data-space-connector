@@ -273,6 +273,34 @@ func assertBundle(t *testing.T, paths [3]string) {
 
 // TestGenerateBundleProfileShapedAsSave pins ADR 0052 § 5 on the CLI: a hand-edited profile is written into the
 // bundle as Save shapes it, at the shipped revisions.
+// TestGenerateBundleAfterSaveAs pins the hint of a second save-as into the same directory: its values file belongs
+// to the profile beside it, so generate refuses it, even with --overwrite, and names that profile.
+func TestGenerateBundleAfterSaveAs(t *testing.T) {
+	s := newBundleSetup(t, validProfile, nil, nil, false)
+	if _, stderr, err := executeSplit(t, generateBundleArgs(s, false)...); err != nil {
+		t.Fatalf("first generate: %v; stderr %q", err, stderr)
+	}
+	newProfile := filepath.Join(s.out, bundleProfileName)
+	for _, overwrite := range []bool{false, true} {
+		t.Run(fmt.Sprintf("overwrite=%t", overwrite), func(t *testing.T) {
+			before := snapshot(t, s.out)
+			_, stderr, err := executeSplit(t, generateBundleArgs(s, overwrite)...)
+			if !errors.Is(err, errBesideProfile) {
+				t.Fatalf("error = %v, want %v; stderr %q", err, errBesideProfile, stderr)
+			}
+			if hint := "--" + flagProfile + " " + newProfile; !strings.Contains(err.Error(), hint) {
+				t.Errorf("error %q does not suggest %q", err, hint)
+			}
+			if after := snapshot(t, s.out); !maps.Equal(after, before) {
+				t.Errorf("a refused bundle changed %s:\nbefore %q\nafter  %q", s.out, before, after)
+			}
+		})
+	}
+	if _, stderr, err := executeSplit(t, "generate", "-p", newProfile, "--"+flagOutputDir, s.out); err != nil {
+		t.Fatalf("generate from the new profile: %v; stderr %q", err, stderr)
+	}
+}
+
 func TestGenerateBundleProfileShapedAsSave(t *testing.T) {
 	s := newBundleSetup(t, handEditedProfile, nil, nil, false)
 	if _, stderr, err := executeSplit(t, generateBundleArgs(s, false)...); err != nil {

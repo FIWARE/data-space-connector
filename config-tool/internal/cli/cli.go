@@ -64,7 +64,7 @@ const (
 	// writtenLine reports one file of an export bundle: its action, then its path.
 	writtenLine = "%s %s\n"
 	// savedAs reports a bundle written outside the profile's directory (ADR 0052 § 2).
-	savedAs = "%s unchanged: the profile now in use is %s, beside its values"
+	savedAs = "%s unchanged: the new profile beside its values is %s; generate with --" + flagProfile + " %[2]s from now on"
 	// firstStageNumber is the number the wizard shows for the first stage of model's stage order.
 	firstStageNumber = 1
 )
@@ -77,6 +77,8 @@ var (
 	// errForeignValues refuses a bundle onto a values file that is not the profile's source (ADR 0052 § 3).
 	errForeignValues = errors.New("a values file exists there that is not the profile's source; " +
 		"write it with -o, or choose another --" + flagOutputDir)
+	// errBesideProfile refuses a bundle onto the values file of the profile beside it, as a save-as leaves it.
+	errBesideProfile = errors.New("a values file exists there that belongs to the profile beside it")
 	// errOverwriteNeedsBundle refuses --overwrite outside bundle mode, which is the only mode it applies to.
 	errOverwriteNeedsBundle = errors.New("--" + flagOverwrite + " needs --" + flagProfile + " and --" + flagOutputDir)
 )
@@ -302,7 +304,7 @@ func generateBundle(ctx context.Context, stdout, stderr io.Writer, path, dir str
 		return err
 	}
 	if valuesExists && !export.IsSource(path, p, valuesPath) {
-		return fmt.Errorf("%s: %w", valuesPath, errForeignValues)
+		return foreignValuesError(valuesPath, profilePath)
 	}
 	profileExists, err := export.Existing(profilePath)
 	if err != nil {
@@ -348,7 +350,7 @@ func generateBundle(ctx context.Context, stdout, stderr io.Writer, path, dir str
 	var foreign *export.BundleExistsError
 	switch {
 	case errors.As(err, &foreignValues):
-		return fmt.Errorf("%s: %w", foreignValues.Path, errForeignValues)
+		return foreignValuesError(foreignValues.Path, profilePath)
 	case errors.As(err, &foreign):
 		return fmt.Errorf("%w; --%s replaces them", err, flagOverwrite)
 	case err != nil:
@@ -361,6 +363,15 @@ func generateBundle(ctx context.Context, stdout, stderr io.Writer, path, dir str
 		fmt.Fprintf(stderr, savedAs+"\n", path, profilePath)
 	}
 	return nil
+}
+
+// foreignValuesError refuses a bundle onto valuesPath, which is not the source of the profile at -p. When it is the
+// source of the bundle's profile at profilePath, as after a save-as, the hint is to generate from that profile.
+func foreignValuesError(valuesPath, profilePath string) error {
+	if p, err := profile.ReadFile(profilePath); err == nil && export.IsSource(profilePath, p, valuesPath) {
+		return fmt.Errorf("%s: %w; generate with --%s %s", valuesPath, errBesideProfile, flagProfile, profilePath)
+	}
+	return fmt.Errorf("%s: %w", valuesPath, errForeignValues)
 }
 
 // gateProfile runs every layer of the gate over the profile at path, written to target (see prepare); prepare's
