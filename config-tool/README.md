@@ -1756,9 +1756,10 @@ loaded file changed on disk, and a loaded file of another chart. In bundle mode,
 
 **The profile always sits beside its values.** It is written every time, byte for byte what Save writes for the same
 state (`profile.Prepare`), with `source` naming the values file beside it as
-[above](#generating-a-valuesyaml). A directory other than the profile's own is a *save-as*: the new profile there
-becomes the one in use and enters the recent list, and the old profile and its values stay as they are. An unsaved
-session needs no Save first; the bundle's profile becomes its profile.
+[above](#generating-a-valuesyaml). A directory other than the profile's own is a *save-as*: the old profile and its
+values stay as they are. In the GUI the new profile becomes the one in use and enters the recent list; the CLI leaves
+the `-p` profile unchanged and names the new one on stderr. An unsaved GUI session needs no Save first; the bundle's
+profile becomes its profile.
 
 **Existing files.**
 
