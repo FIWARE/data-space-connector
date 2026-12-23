@@ -328,7 +328,7 @@ pom.xml                       # drives local-deploy + integration tests
   else `values.yaml`), the profile beside it (always repointed; another directory is a save-as the session adopts) and
   `NEXT_STEPS.md` (core `internal/nextsteps`, first cut; US-7.3 extends it; bundle `chartRef:`). `export.WriteBundle` is
   all-or-nothing with rollback; a foreign profile/NEXT_STEPS.md gives 409 `bundle-exists` until `overwrite`, and a foreign
-  values file stays `output-exists`. One `profile.Normalize` + `export.BundleProfile`, so the profile equals Save's bytes.
+  values file stays `output-exists`. One `profile.Prepare` + `export.BundleProfile`, so the profile equals Save's bytes.
   CLI `generate -p --output-dir [--overwrite]`; `-o` stays values only.
 
 ## Documentation
