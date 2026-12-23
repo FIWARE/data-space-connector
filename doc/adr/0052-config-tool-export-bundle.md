@@ -122,7 +122,8 @@ The profile written is the profile as rendered (ADR 0051 § 6, with seeded answe
 `profile.Prepare(bundles, p)`. It is all of Save's shaping, moved out of the server's `prepareProfile`:
 
 - `format`;
-- `model` re-derived from `target.chartVersion`;
+- `model` (`saveModel`): the bundle of `target.chartVersion`, else the held model of the same chart, else the
+  chart's latest bundle, with the shipped revision (none for an unshipped version, which `Validate` refuses);
 - `catalogue`: nil without a role, or when it equals the model;
 - `secrets` reset to `{}`;
 - `open` sorted, and nil `answers` filled.
