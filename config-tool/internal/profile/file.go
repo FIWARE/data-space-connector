@@ -10,8 +10,8 @@ import (
 	"github.com/FIWARE/data-space-connector/config-tool/internal/atomicfile"
 )
 
-// fileMode is the mode of a new profile; it holds no secrets, so it is world-readable.
-const fileMode fs.FileMode = 0o644
+// FileMode is the mode of a new profile; it holds no secrets, so it is world-readable.
+const FileMode fs.FileMode = 0o644
 
 // ErrSuffix is returned for a path that does not end in FileSuffix.
 var ErrSuffix = errors.New("profile path must end in " + FileSuffix)
@@ -42,7 +42,7 @@ func WriteFile(path string, p Profile, overwrite bool) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(path, data, fileMode, overwrite)
+	return atomicfile.Write(path, data, FileMode, overwrite)
 }
 
 func checkSuffix(path string) error {

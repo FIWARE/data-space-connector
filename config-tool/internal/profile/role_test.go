@@ -42,7 +42,7 @@ func shippedBundles(t *testing.T) []model.Bundle {
 	return b
 }
 
-// dscProfile is a provider-less profile on the shipped DSC bundle, normalised as saveModel leaves it.
+// dscProfile is a provider-less profile on the shipped DSC bundle, shaped as Prepare leaves it.
 func dscProfile() Profile {
 	return Profile{
 		Format: FormatVersion,

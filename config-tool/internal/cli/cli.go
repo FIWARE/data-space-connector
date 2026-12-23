@@ -236,21 +236,20 @@ func generateProfile(ctx context.Context, stdout, stderr io.Writer, path, output
 	if output == stdoutPath {
 		return nil
 	}
-	return recordWrite(stderr, path, in, output, out.Source)
+	return recordWrite(stderr, path, in, output, out)
 }
 
-// recordWrite points the profile at path, as saved (see prepared), at src, the evidence of writing output, when
+// recordWrite points the profile at path, as saved (see prepared), at out.Source, the evidence of writing output, when
 // prepare decided the repoint (ADR 0051 § 6). Either way one stderr line says what happened to the profile.
-func recordWrite(stderr io.Writer, path string, in prepared, output string, src profile.Source) error {
+func recordWrite(stderr io.Writer, path string, in prepared, output string, out export.Output) error {
 	p := in.saved
 	switch {
 	case in.repoint:
-		src.File = filepath.Base(output)
-		p.Source = &src
+		p = export.BundleProfile(in.bundles, p, out, output)
 		if err := profile.WriteFile(path, p, true); err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, profileUpdated+"\n", path, src.File)
+		fmt.Fprintf(stderr, profileUpdated+"\n", path, p.Source.File)
 	case p.Source != nil:
 		fmt.Fprintf(stderr, sourceStays+"\n", path, p.Source.File)
 	default:
@@ -386,6 +385,7 @@ type rendering struct {
 type prepared struct {
 	gate.Input
 	saved   profile.Profile
+	bundles []model.Bundle
 	repoint bool
 }
 
@@ -405,7 +405,7 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 	if err != nil {
 		return prepared{}, err
 	}
-	p = p.ShippedRevisions(shipped)
+	p = profile.Prepare(shipped, p)
 	cat, err := p.FeatureCatalogue(shipped)
 	if err != nil {
 		return prepared{}, fmt.Errorf("%s: %w", path, err)
@@ -463,7 +463,7 @@ func prepare(stderr io.Writer, path string, target outputFile, models fs.FS) (pr
 		return prepared{}, fmt.Errorf("%s: %w", path, err)
 	}
 	in := gate.Input{Bundle: b, Profile: p, Options: opts, Tree: tree, Layer: layer, Chart: chart}
-	return prepared{Input: in, saved: saved, repoint: repoint}, nil
+	return prepared{Input: in, saved: saved, bundles: shipped, repoint: repoint}, nil
 }
 
 // renderOutput is L1 and L2 of the profile at path, as POST /api/render reports them.
