@@ -58,9 +58,13 @@ profile) and under ADR 0025 § *Out of scope* (the export bundle is now settled)
      `<!-- dsc-config:next-steps <profile base name> -->` (a named constant), which says the file is generated and
      names the profile it belongs to.
 
-   One core helper, `export.BundleNames`, computes these names. The CLI calls it, and the server returns its result
-   to the UI (`bundleNames` in `POST /api/render`), so the rule exists only in Go and the front ends cannot differ. `sealed-secrets.yaml` (US-8.6) joins
-   the bundle later through the same file list.
+   One core helper, `export.BundleNames`, computes these names, and `export.DefaultProfileName(releaseName)` holds
+   the default profile name it falls back to. The CLI calls `BundleNames` with the profile it read. The server calls
+   it with the *prepared* profile, whose `source` comes from the loaded slot (the UI never sends `source`), and
+   returns the result to the UI (`bundleNames` in `POST /api/render`). The Save dialog gets its default name from
+   `GET /api/profile/recent?releaseName=` (`defaultName`), because Save can run before any render. So the rule
+   exists only in Go and the front ends cannot differ. `sealed-secrets.yaml` (US-8.6) joins the bundle later
+   through the same file list.
 2. **The profile always sits beside its values.** In bundle mode the profile is always written, with `source`
    naming the values file beside it: base name, root, the sha256 of the written bytes, `written`, `generated`.
    - When `D` is the profile's own directory, this is the ADR 0051 §6 repoint.
@@ -176,9 +180,12 @@ Details:
   `prepareProfile` does today except `source` and `Validate`. `prepareProfile` calls it, then sets `source` from the
   slot and validates as now. The CLI's `prepare` calls it in place of `ShippedRevisions`, whose only caller that is
   (it is deleted if none remains), so the CLI hashes and writes the profile Save would write.
-- `export.BundleNames(sessionProfile string, p profile.Profile) (values, prof string)` implements ADR 0052 §1. Save's
-  default profile name (`<releaseName or connector>.dscprofile.yaml`) moves into it, so it lives only in Go: the CLI
-  calls it, and the server hands its result to the UI (Steps 5 and 6).
+- `export.BundleNames(sessionProfile string, p profile.Profile) (values, prof string)` implements ADR 0052 §1; the
+  values name comes from `p.Source`, so callers pass a profile whose `source` is set (the CLI's read profile, the
+  server's prepared one). Save's default profile name (`<releaseName or connector>.dscprofile.yaml`) moves into
+  `export.DefaultProfileName(releaseName string) string`, which `BundleNames` uses, so it lives only in Go: the CLI
+  calls it, and the server hands its result to the UI (Steps 5 and 6). Table tests cover a source not named
+  `values.yaml`, no source, a session profile path, and a release name with and without a value.
 - `type BundleFile struct{ Kind, Path string; Data []byte; Replace bool }` and
   `func WriteBundle(files []BundleFile, overwrite bool) ([]Written, error)` implement ADR 0052 §3–§4.
   - `Replace` marks a file the session owns (the loaded source, the own profile, the own `NEXT_STEPS.md`).
@@ -269,19 +276,23 @@ Table-driven tests:
 ### Step 5: Server `POST /api/generate` bundle mode, Save identity and agreement tests
 Files:
 - `config-tool/internal/server/generate.go` and `generate_test.go`, a new `bundle_test.go`;
-- `config-tool/internal/server/profile.go` (recent list helper reuse);
+- `config-tool/internal/server/profile.go` (recent list helper reuse, `defaultName` in `GET /api/profile/recent`);
 - `config-tool/internal/cli/generate_agreement_test.go`.
 
 Request and response:
 - `generateRequest` gains `dir` (absolute) and `overwrite`. Exactly one of `output` and `dir` is required, else 422.
 - `renderResponse` gains `bundleNames: {values, profile, nextSteps}` from `export.BundleNames(req.ProfilePath,
-  req.Profile)`, so the UI shows and uses the server's names and has no naming rule of its own.
+  pr.p)`: the *prepared* profile, never `req.Profile`. The UI's `toProfile` sends no `source`, and only
+  `prepareProfile` fills it from the loaded slot, so `req.Profile` would always give `values.yaml`. The UI shows and
+  uses the server's names and has no naming rule of its own.
+- `recentResponse` (`GET /api/profile/recent`) gains `defaultName` = `export.DefaultProfileName` of the optional
+  query parameter `releaseName`. The Save dialog already calls this endpoint when it opens, so it needs no render.
 - `generateResponse` gains `files: [{kind, path, action}]` and `profilePath`, which is the profile now in session
   and differs from the request's path on a save-as. The bundle always returns `profileUpdated: true` with the
   profile and `sourceSha256`, plus a `note` on a save-as saying the old profile and its values are unchanged.
 
 Flow of bundle mode in `handleGenerate`:
-1. Compute the names (`export.BundleNames`).
+1. Compute the names with `export.BundleNames(req.ProfilePath, st.saved)` (the prepared profile, as in render).
 2. Check the paths. An existing values file that is not the loaded source gets 409 `output-exists`; with no
    profile path (unsaved session) any existing values file gets 409 `errUnsavedExisting` (ADR 0052 §3). A source
    that changed on disk gets 409, as today. The foreign-layer check stays. Set `Replace` on the own profile and,
@@ -319,7 +330,12 @@ Tests (table-driven where shapes repeat):
   - an unsaved session with only a `NEXT_STEPS.md` whose marker names the default profile (which does not exist)
     gets `bundle-exists` for it, and a retry with `overwrite: true` writes.
 - **Bundle names:** `POST /api/render`'s `bundleNames` for a saved profile, an unsaved one with and without a
-  `target.releaseName`, and a loaded source; they equal the names `POST /api/generate {dir}` writes.
+  `target.releaseName`, and a loaded source whose file is not named `values.yaml` (e.g. a session that opened a
+  profile with source `provider.yaml`: `bundleNames.values` is `provider.yaml`, while the request's `profile`
+  carries no `source`, as the UI sends it). They equal the names `POST /api/generate {dir}` writes, and the
+  loaded-source case replaces `provider.yaml` in the profile's directory rather than writing a new `values.yaml`.
+- **Default name:** `GET /api/profile/recent` returns `defaultName` `connector.dscprofile.yaml` without
+  `releaseName` and `<releaseName>.dscprofile.yaml` with it.
 - **Save-as:** with `dir` other than the profile's directory, the old profile file is byte-unchanged,
   `profilePath` is the new one and the recent list holds it.
 - **Rollback:** a failure injected (through the export writer hook) on the profile write leaves `dir` as it was
@@ -335,16 +351,20 @@ Tests (table-driven where shapes repeat):
 ### Step 6: UI — Review *Generate* writes the bundle
 Files: `config-tool/ui/src/stages/ReviewGenerate.tsx` and its test, `ui/src/api/generate.ts` and its test (types for
 `dir`, `overwrite`, `files`, `profilePath`, reason `bundle-exists`), `ui/src/api/render.ts` (`bundleNames`),
-`ui/src/api/profile.ts` and `ui/src/chrome/SaveDialog.tsx` (default name), `ui/src/stages/validationText.ts` (UI copy), and
+`ui/src/api/profile.ts` (`fetchRecent` gains an optional `releaseName`, `RecentProfiles` gains `defaultName`) and its test,
+`ui/src/chrome/SaveDialog.tsx` and its test (default name), `ui/src/stages/validationText.ts` (UI copy), and
 the save context (`ui/src/chrome/saveContext.ts`) so that a save-as adopts the new profile path. Wording follows
 `doc/config-tool/MOCKUPS.md#s7--review-and-generate` (*Export bundle writes values.yaml + .dscprofile.yaml +
 NEXT_STEPS.md into one folder*).
 - The button label becomes *Generate* with the hint from the mockup, and the path field becomes a directory field.
   It defaults to the directory of the profile, else the recent default directory. (The UI never knows the loaded
   file's directory: the browser uploads bytes only.) Below it, the three file names the bundle will use are shown,
-  taken from the latest render's `bundleNames`; the UI computes no names. The Save dialog's default file name uses
-  the same `bundleNames.profile`, so the TS `DEFAULT_PROFILE_NAME` rule in `ui/src/api/profile.ts` goes away and
-  `defaultProfilePath` takes the name as given.
+  taken from the Review render's `bundleNames` (Generate is disabled while that render is stale, so the names match
+  what is written); the UI computes no names. The Save dialog lives in the chrome and can open on any stage, before
+  any render, so it does not read a render: the `fetchRecent()` call it already makes passes
+  `state.answers.target.releaseName` and takes `defaultName` from the answer. The TS `DEFAULT_PROFILE_NAME` rule in
+  `ui/src/api/profile.ts` goes away and `defaultProfilePath` takes the name as given. If `fetchRecent` fails, the
+  field stays empty for the user to type, as the directory already does.
 - When the session has a profile and the chosen directory is not its directory, a note (UI copy) says the profile
   is written beside the values in the new directory and becomes the one in use, and that the old profile and its
   values file stay as they are. This is the README invariant *keep the profile next to its values file*.
@@ -361,8 +381,9 @@ NEXT_STEPS.md into one folder*).
   today.
 - Each new component or helper carries a one-line JSDoc.
 
-Tests (vitest): the directory default (with and without a profile path); the names shown and the Save dialog
-default are the render's `bundleNames`, verbatim; the different-directory
+Tests (vitest): the directory default (with and without a profile path); the names shown are the render's
+`bundleNames`, verbatim; the Save dialog's default is `fetchRecent`'s `defaultName`, verbatim, requested with the
+current `releaseName`, on Stage 0 with no render; the different-directory
 note, and no note for an unsaved session; the unsaved profile is written without a Save prompt; the unsaved
 `errUnsavedExisting` 409 shows its message without *Replace*; success lists three files and adopts `profilePath`;
 a regenerate that reports `NEXT_STEPS.md` as replaced shows no confirm; the `bundle-exists` confirm and retry;
