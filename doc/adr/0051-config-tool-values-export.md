@@ -213,6 +213,10 @@ bytes.
   header's `ProfileHash` is still that of the profile as rendered, so it differs from `profile.Hash` of the profile file
   on disk whenever § 8 seeded an answer. The two are equal only when this section writes the profile.
 
+*Update (#150):* the repoint rule above now holds for values-only mode (`-o`, `output`) only. In bundle mode
+([ADR 0052 § 2](0052-config-tool-export-bundle.md#2-the-profile-always-sits-beside-its-values)) the profile is always
+written beside its values; into another directory that is a save-as.
+
 ### 7. Unanswered questions emit no key of their own
 
 A question with no given answer and no active default writes no key. Every emitted leaf's provenance is one of:

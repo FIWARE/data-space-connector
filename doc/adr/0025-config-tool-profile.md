@@ -22,6 +22,9 @@ The same ticket adds a per-field *open question* marker. Three constraints shape
 Out of scope: `NEXT_STEPS.md` and the export bundle (US-7.3), real secret fingerprints (Epic 8),
 migration between bundle versions (US-9.3).
 
+*Update (#150):* the export bundle and a first cut of `NEXT_STEPS.md` are settled by
+[ADR 0052](0052-config-tool-export-bundle.md); US-7.3 extends `NEXT_STEPS.md`.
+
 ## Decision
 
 ### 1. Format
