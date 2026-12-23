@@ -84,7 +84,7 @@ func TestCommands(t *testing.T) {
 		{
 			name:       "generate help documents its flags",
 			args:       []string{"generate", "--help"},
-			wantOutput: []string{"-p, --profile", "-o, --output", "--" + flagTrial, "--" + flagOutputDir},
+			wantOutput: []string{"-p, --profile", "-o, --output", "--" + flagTrial, "--" + flagOutputDir, "--" + flagOverwrite},
 		},
 		{
 			name: "generate writes the values file",
@@ -453,7 +453,11 @@ func TestGenerateTrialRefusesFlags(t *testing.T) {
 	}{
 		{"trial with profile", []string{"--" + flagTrial, "--" + flagProfile, "x.dscprofile.yaml"}, []string{flagTrial, flagProfile}},
 		{"trial with output", []string{"--" + flagTrial, "--" + flagOutput, "values.yaml"}, []string{flagTrial, flagOutput}},
-		{"profile with output dir", []string{"--" + flagProfile, "x.dscprofile.yaml", "--" + flagOutputDir, "."}, []string{flagProfile, flagOutputDir}},
+		{"output with output dir", []string{"--" + flagProfile, "x.dscprofile.yaml", "--" + flagOutput, "values.yaml", "--" + flagOutputDir, "."},
+			[]string{flagOutput, flagOutputDir}},
+		{"trial with overwrite", []string{"--" + flagTrial, "--" + flagOverwrite}, []string{flagTrial, flagOverwrite}},
+		{"overwrite without output dir", []string{"--" + flagProfile, "x.dscprofile.yaml", "--" + flagOverwrite},
+			[]string{flagOverwrite, flagProfile, flagOutputDir}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
