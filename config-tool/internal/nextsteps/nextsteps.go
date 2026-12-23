@@ -169,7 +169,8 @@ func valuesArg(path string) string {
 	return shellQuote(filepath.Base(path))
 }
 
-// shellQuote leaves s as is when every byte is shell-safe, else single-quotes it with each ' written as '\”.
+// shellQuote leaves s as is when every byte is shell-safe, else single-quotes it,
+// closing and reopening the quotes around an escaped \' for each embedded quote.
 func shellQuote(s string) string {
 	if s != "" && strings.Trim(s, shellSafe) == "" {
 		return s
