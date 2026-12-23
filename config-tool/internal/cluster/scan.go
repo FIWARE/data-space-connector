@@ -71,7 +71,7 @@ type ProbeResult struct {
 	Status Status `json:"status"`
 	// Reason is the category of a denied or failed probe.
 	Reason Category `json:"reason,omitempty"`
-	// Denied lists the resources a found probe could not read, as resource.group.
+	// Denied lists the resources a found or not-found probe could not read, as resource.group.
 	Denied []string  `json:"denied,omitempty"`
 	Items  []Finding `json:"items,omitempty"`
 }

@@ -68,8 +68,8 @@ const sentinelPassword = "s3ntinel-db-password"
 
 // request is one call the canned API server received.
 type request struct {
-	method, path string
-	watch        bool
+	method, path, selector, accept string
+	watch                          bool
 }
 
 // cannedServer serves discovery and list JSON for the scan and records every request.
@@ -84,7 +84,8 @@ func newCannedServer(t *testing.T, routes map[string]any) *cannedServer {
 	s := &cannedServer{apiServer: &apiServer{}}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		s.requests = append(s.requests, request{r.Method, r.URL.Path, r.URL.Query().Get("watch") == "true"})
+		s.requests = append(s.requests, request{r.Method, r.URL.Path, r.URL.Query().Get("labelSelector"), r.Header.Get("Accept"),
+			r.URL.Query().Get("watch") == "true"})
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		key := r.URL.Path
@@ -134,18 +135,29 @@ func resourceList(groupVersion string, resources ...string) map[string]any {
 	return map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": rs}
 }
 
+// metadataAccept is in the media type the metadata client asks for; a full object is never requested.
+const metadataAccept = "as=PartialObjectMetadataList"
+
+// statusForbidden is a canned 403 for listing resource.
+func statusForbidden(resource string) statusResponse {
+	return statusResponse{http.StatusForbidden, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,` +
+		`"message":"` + resource + ` is forbidden: User \"alice\" cannot list resource \"` + resource + `\""}`}
+}
+
 func TestScanThroughConnectIsReadOnlyAndPrivate(t *testing.T) {
-	forbiddenSecrets := statusResponse{http.StatusForbidden, `{"kind":"Status","apiVersion":"v1","status":"Failure",` +
-		`"reason":"Forbidden","code":403,"message":"secrets is forbidden: User \"alice\" cannot list resource \"secrets\""}`}
 	release := releaseSecret(t, targetNamespace, targetRelease, 1, dscChart, "10.16.0",
 		map[string]any{"postgres": map[string]any{"password": sentinelPassword}})
+	dsconfig := objectMeta(kindConfigMap, targetNamespace, "dsconfig", chartLabels(connectorLabel, targetRelease, dscChart))
+	labelled := list("meta.k8s.io/v1", "PartialObjectMetadataList", dsconfig)
+	none := list("meta.k8s.io/v1", "PartialObjectMetadataList")
 	tests := []struct {
-		name         string
-		secrets      any
-		wantReleases Status
+		name                          string
+		secrets, deployments, cfgMaps any
+		wantReleases                  Status
 	}{
-		{"release secrets readable", list("v1", "SecretList", release), StatusFound},
-		{"release secrets forbidden", forbiddenSecrets, StatusDenied},
+		{"release secrets readable", list("v1", "SecretList", release), none, labelled, StatusFound},
+		{"release secrets forbidden, labels found", statusForbidden("secrets"), none, labelled, StatusFound},
+		{"every list forbidden", statusForbidden("secrets"), statusForbidden("deployments"), statusForbidden("configmaps"), StatusDenied},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -154,12 +166,14 @@ func TestScanThroughConnectIsReadOnlyAndPrivate(t *testing.T) {
 				"/apis/" + certManagerGroupVersion: resourceList(certManagerGroupVersion, clusterIssuersResource, issuersResource),
 				"/apis/apps/v1/deployments?" + certManagerSelector: list("apps/v1", "DeploymentList",
 					certManagerController(owned(targetRelease, targetNamespace))),
-				"/apis/apps/v1/deployments":                 list("apps/v1", "DeploymentList"),
-				"/apis/cert-manager.io/v1/clusterissuers":   list(certManagerGroupVersion, "ClusterIssuerList", issuer("ClusterIssuer", "", "letsencrypt", "True")),
-				"/apis/cert-manager.io/v1/issuers":          list(certManagerGroupVersion, "IssuerList"),
-				"/apis/networking.k8s.io/v1/ingressclasses": list("networking.k8s.io/v1", "IngressClassList", ingressClass("nginx", "k8s.io/ingress-nginx", true)),
-				"/apis/storage.k8s.io/v1/storageclasses":    list("storage.k8s.io/v1", "StorageClassList", storageClass("local-path", "rancher.io/local-path", "true")),
-				"/api/v1/secrets":                           tc.secrets,
+				"/apis/apps/v1/deployments?" + labelsSelector: tc.deployments,
+				"/api/v1/configmaps?" + labelsSelector:        tc.cfgMaps,
+				"/apis/apps/v1/deployments":                   list("apps/v1", "DeploymentList"),
+				"/apis/cert-manager.io/v1/clusterissuers":     list(certManagerGroupVersion, "ClusterIssuerList", issuer("ClusterIssuer", "", "letsencrypt", "True")),
+				"/apis/cert-manager.io/v1/issuers":            list(certManagerGroupVersion, "IssuerList"),
+				"/apis/networking.k8s.io/v1/ingressclasses":   list("networking.k8s.io/v1", "IngressClassList", ingressClass("nginx", "k8s.io/ingress-nginx", true)),
+				"/apis/storage.k8s.io/v1/storageclasses":      list("storage.k8s.io/v1", "StorageClassList", storageClass("local-path", "rancher.io/local-path", "true")),
+				"/api/v1/secrets":                             tc.secrets,
 			})
 			dir := t.TempDir()
 			s.kubeconfig(t, dir, map[string]string{"config": clusterWithCAData + contextDSC + goodUser})
@@ -185,10 +199,21 @@ func TestScanThroughConnectIsReadOnlyAndPrivate(t *testing.T) {
 			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			labelsRequests := 0
 			for _, r := range s.requests {
 				if r.method != http.MethodGet || r.watch {
 					t.Errorf("request %s %s (watch=%t)", r.method, r.path, r.watch)
 				}
+				// The labels source must never download a ConfigMap's data or a Deployment's spec.
+				if r.selector == labelsSelector || r.path == "/api/v1/configmaps" {
+					labelsRequests++
+					if !strings.Contains(r.accept, metadataAccept) {
+						t.Errorf("request %s?%s accepts %q, want metadata only", r.path, r.selector, r.accept)
+					}
+				}
+			}
+			if labelsRequests != len(labelledLists) {
+				t.Errorf("%d labels-source requests, want %d", labelsRequests, len(labelledLists))
 			}
 			out, err := json.Marshal(result)
 			if err != nil {
