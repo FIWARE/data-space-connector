@@ -74,6 +74,9 @@ func labelProbeCases(t testing.TB) []probeCase {
 		return ProbeResult{ID: model.ProbeReleases, Status: StatusFound, Items: items}
 	}
 	notFound := ProbeResult{ID: model.ProbeReleases, Status: StatusNotFound}
+	// deepWrapper's chart depends on a wrapper that depends on the connector; the decoder reads direct dependencies only.
+	deepWrapper := releaseSecret(t, targetNamespace, wrapRelease, 1, "outer-wrapper", "0.1.0", nil,
+		chartDep{name: "my-wrapper", version: "0.1.0", locked: "0.1.0"})
 	return []probeCase{
 		{
 			name:  "labels: Argo-applied connector",
@@ -108,9 +111,10 @@ func labelProbeCases(t testing.TB) []probeCase {
 			want: notFound,
 		},
 		{
-			name:  "labels: a -realm ConfigMap whose name label is not the chart's is no fingerprint",
+			// The -realm suffix needs the name label to equal the chart's, which nameOverride changes.
+			name:  "labels: ADR 0053 blind spot, aliased connector with nameOverride and only its realm ConfigMap is missed",
 			probe: model.ProbeReleases,
-			world: world{metadata: []runtime.Object{realmConfigMap(targetNamespace, wrapRelease, aliasLabel, "other")}},
+			world: world{metadata: []runtime.Object{realmConfigMap(targetNamespace, wrapRelease, aliasLabel, "my-dsc")}},
 			want:  notFound,
 		},
 		{
@@ -143,6 +147,36 @@ func labelProbeCases(t testing.TB) []probeCase {
 				subchartDeployment(targetNamespace, wrapRelease, "contract-management", "contract-management-3.5.36"),
 				subchartDeployment(targetNamespace, wrapRelease, "vcverifier", "vcverifier-4.0.0"),
 				objectMeta(kindConfigMap, targetNamespace, "wrap-extra", chartLabels(aliasLabel, wrapRelease, aliasName)),
+			}},
+			want: notFound,
+		},
+		{
+			name:  "labels: ADR 0053 blind spot, connector wrapped two levels deep with Helm and no fingerprint is missed",
+			probe: model.ProbeReleases,
+			world: world{
+				core: []runtime.Object{deepWrapper},
+				metadata: []runtime.Object{
+					subchartDeployment(targetNamespace, wrapRelease, "contract-management", "contract-management-3.5.36"),
+				},
+			},
+			want: notFound,
+		},
+		{
+			name:  "labels: a connector wrapped two levels deep with Helm is found by its realm ConfigMap",
+			probe: model.ProbeReleases,
+			world: world{
+				core:     []runtime.Object{deepWrapper},
+				metadata: []runtime.Object{realmConfigMap(targetNamespace, wrapRelease, aliasLabel, aliasName)},
+			},
+			want: found(labelsFinding(targetNamespace, wrapRelease, dscChart, aliasVersion)),
+		},
+		{
+			// Without its TIL a Trust Anchor renders no listed object of a known chart.
+			name:  "labels: ADR 0053 blind spot, Trust Anchor with trusted-issuers-list disabled is missed",
+			probe: model.ProbeReleases,
+			world: world{metadata: []runtime.Object{
+				subchartDeployment(taNamespace, taInstance, "postgres-operator", "postgres-operator-1.15.1"),
+				subchartDeployment(taNamespace, taInstance, "consent-manager", "dsc-consent-manager-0.1.1"),
 			}},
 			want: notFound,
 		},

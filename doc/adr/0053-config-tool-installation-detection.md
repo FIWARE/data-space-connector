@@ -129,8 +129,8 @@ some lists were denied, the hint names them in plain words (Helm release Secrets
 
 ### Known blind spots
 
-The first is pinned by a test row in `internal/cluster/probe_labels_test.go`, so a later fix flips it on purpose. The
-others follow from the rules above; the test consolidation of US-4.7 pins them as well.
+The first four are each pinned by a test row named *ADR 0053 blind spot* in `internal/cluster/probe_labels_test.go`,
+so a later fix flips its row on purpose.
 
 - An aliased connector applied without Helm, with Keycloak off or `keycloak.realm.import: false` and none of the
   off-by-default fingerprint components on, renders no fingerprint.
