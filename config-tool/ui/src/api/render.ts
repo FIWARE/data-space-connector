@@ -203,6 +203,15 @@ export interface RenderResult {
   valuesDiff: DiffLine[]
   /** The lines of `values` that lie in a marker run. */
   owned: LineRange[]
+  /** The file names Generate writes into the bundle directory (ADR 0052 § 1); the UI derives none itself. */
+  bundleNames: BundleNames
+}
+
+/** The export bundle's file names, mirroring the server's `bundleNamesBody`. */
+export interface BundleNames {
+  values: string
+  profile: string
+  nextSteps: string
 }
 
 /** The session's cluster view a render checks the cluster rules against (ADR 0041); both parts are optional. */

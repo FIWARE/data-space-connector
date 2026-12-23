@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { DiffLine, RenderResult } from '../api/render'
-import { NO_VALUES } from '../test/api'
+import { BUNDLE_NAMES, NO_VALUES } from '../test/api'
 import { ReviewYaml } from './ReviewYaml'
 import { YAML_EMPTY, YAML_HEADING, YAML_UNCHANGED, YAML_VIEWS } from './validationText'
 
@@ -23,7 +23,7 @@ const UNCHANGED: DiffLine[] = VALUES.trimEnd().split('\n').map((text, i) => equa
 function result(valuesDiff: DiffLine[]): RenderResult {
   return {
     tree: { leaves: [] }, diff: { groups: [] }, derived: { rederived: [], pinned: [] }, pins: [], findings: [], secrets: [],
-    values: VALUES, valuesDiff, owned: [{ start: 2, end: OWNED_LINE }],
+    values: VALUES, valuesDiff, owned: [{ start: 2, end: OWNED_LINE }], bundleNames: BUNDLE_NAMES,
   }
 }
 

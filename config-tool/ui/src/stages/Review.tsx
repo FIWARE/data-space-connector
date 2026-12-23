@@ -22,7 +22,7 @@ import { TirCheckSummary } from './TirCheck'
 import { TrialReview } from './TrialReview'
 import { useHandGuard } from './useHandGuard'
 import { HELD_HEADING, heldAnswersText } from './validationText'
-import { useReviewRender } from './useReviewRender'
+import { useReviewRender, type ReviewRender } from './useReviewRender'
 
 function isStageId(id: string): id is StageId {
   return id in STAGE_LABELS
@@ -221,9 +221,8 @@ function Answers({ report }: { report: LoadReport }) {
 }
 
 /** The sections read from one render of the answers: findings, hand-set answers, retired elements, Secrets, the overrides layer, then the file. */
-function Rendered() {
+function Rendered({ rendered: { result, error } }: { rendered: ReviewRender }) {
   const { state } = useStore()
-  const { result, error } = useReviewRender()
   return (
     <>
       <Findings findings={result?.findings ?? []} />
@@ -236,7 +235,7 @@ function Rendered() {
   )
 }
 
-function Report({ report, file, generate }: { report: LoadReport; file?: File; generate: GenerateControl }) {
+function Report({ report, file, generate, rendered }: { report: LoadReport; file?: File; generate: GenerateControl; rendered: ReviewRender }) {
   const version =
     report.chartVersionFrom === VersionSource.Header ? 'from the file’s dsc-config header' : `latest bundle, because ${report.chartVersionNote ?? 'the header names none'}`
   return (
@@ -250,7 +249,7 @@ function Report({ report, file, generate }: { report: LoadReport; file?: File; g
       <ProfileNotes />
       <HeldAnswers />
       <OpenQuestions />
-      <Rendered />
+      <Rendered rendered={rendered} />
       <DeliberateChoices />
       <FeatureConfiguration />
       <RoleChanges />
@@ -276,7 +275,7 @@ function Report({ report, file, generate }: { report: LoadReport; file?: File; g
         <h3>Carried over untouched</h3>
         <Overrides report={report} />
       </div>
-      <ReviewGenerate control={generate} />
+      <ReviewGenerate control={generate} names={rendered.result?.bundleNames} namesFailed={rendered.error !== undefined} />
       <Actions />
     </section>
   )
@@ -287,6 +286,8 @@ function Report({ report, file, generate }: { report: LoadReport; file?: File; g
 export function Review() {
   const { state } = useStore()
   const generate = useGenerate()
+  // One render feeds the sections and Generate's file names, so they always agree.
+  const rendered = useReviewRender(0, !state.trial)
   if (state.trial) {
     return (
       <TrialReview trial={state.trial}>
@@ -295,20 +296,20 @@ export function Review() {
     )
   }
   return state.loaded ? (
-    <Report report={state.loaded} file={state.loadedFile} generate={generate} />
+    <Report report={state.loaded} file={state.loadedFile} generate={generate} rendered={rendered} />
   ) : (
     <section>
       <h1>{STAGE_LABELS[StageId.Review]}</h1>
-      <p className="lede">Check the answers and the file they render, then generate values.yaml.</p>
+      <p className="lede">Check the answers and the file they render, then generate the export bundle.</p>
       <ProfileNotes />
       <HeldAnswers />
       <OpenQuestions />
-      <Rendered />
+      <Rendered rendered={rendered} />
       <DeliberateChoices />
       <FeatureConfiguration />
       <RoleChanges />
       <TirCheckSummary />
-      <ReviewGenerate control={generate} />
+      <ReviewGenerate control={generate} names={rendered.result?.bundleNames} namesFailed={rendered.error !== undefined} />
       <Actions />
     </section>
   )

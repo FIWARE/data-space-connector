@@ -13,6 +13,7 @@ const CARDS = ['New configuration', 'Open values.yaml', 'Open profile', 'Try it 
 const HTTP_PAYLOAD_TOO_LARGE = 413
 const HTTP_UNPROCESSABLE = 422
 const HTTP_INTERNAL = 500
+const DEFAULT_NAME = 'connector.dscprofile.yaml'
 
 function pick(name = 'provider.yaml') {
   return userEvent.upload(screen.getByLabelText(OPEN_INPUT_LABEL), new File(['a: 1\n'], name, { type: 'application/yaml' }))
@@ -110,7 +111,7 @@ const OPENED: Profile = {
 
 function mockProfiles(open: (path: string) => Profile | number = () => OPENED) {
   return mockApi(undefined, undefined, undefined, {
-    recent: () => ({ entries: RECENT, defaultDir: DEFAULT_DIR, notes: [] }),
+    recent: () => ({ entries: RECENT, defaultDir: DEFAULT_DIR, defaultName: DEFAULT_NAME, notes: [] }),
     open: (path) => {
       const answer = open(path)
       return typeof answer === 'number' ? answer : { path, profile: answer, notes: [] }
@@ -172,7 +173,7 @@ describe('Start: profiles', () => {
     ['a corrupt store', 'the recent list cannot be read: yaml: line 1: did not find expected key'],
     ['no config directory', 'the recent list is not available: no user config directory (set DSC_CONFIG_HOME)'],
   ])('shows why the Recent list is missing with %s', async (_, note) => {
-    mockApi(undefined, undefined, undefined, { recent: () => ({ entries: [], defaultDir: DEFAULT_DIR, notes: [note] }) })
+    mockApi(undefined, undefined, undefined, { recent: () => ({ entries: [], defaultDir: DEFAULT_DIR, defaultName: DEFAULT_NAME, notes: [note] }) })
     render(<App />)
     expect(await screen.findByText(note)).toHaveClass('hint')
     expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull()
@@ -186,7 +187,7 @@ describe('Start: profiles', () => {
     await userEvent.click(screen.getByRole('button', { name: /Open profile/ }))
     const field = screen.getByLabelText(PROFILE_PATH_LABEL)
     expect(field).toHaveValue('')
-    resolve({ entries: [], defaultDir: DEFAULT_DIR, notes: [] })
+    resolve({ entries: [], defaultDir: DEFAULT_DIR, defaultName: DEFAULT_NAME, notes: [] })
     await waitFor(() => expect(field).toHaveValue(`${DEFAULT_DIR}/`))
   })
 
@@ -198,7 +199,7 @@ describe('Start: profiles', () => {
     await userEvent.click(screen.getByRole('button', { name: /Open profile/ }))
     const field = screen.getByLabelText(PROFILE_PATH_LABEL)
     await userEvent.type(field, '/srv/x.dscprofile.yaml')
-    resolve({ entries: RECENT, defaultDir: DEFAULT_DIR, notes: [] })
+    resolve({ entries: RECENT, defaultDir: DEFAULT_DIR, defaultName: DEFAULT_NAME, notes: [] })
     await screen.findByRole('region', { name: 'Recent' })
     expect(field).toHaveValue('/srv/x.dscprofile.yaml')
   })

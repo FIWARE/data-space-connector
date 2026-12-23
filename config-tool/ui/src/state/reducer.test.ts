@@ -202,8 +202,8 @@ describe('reducer: generate', () => {
   const FRESH = { ...REPORT, source: 'values.yaml', sha256: WRITTEN_SHA }
   const HELD = ['identity.did.enabled']
   const loaded = { ...reducer(BUSY, { type: 'fileLoaded', report: REPORT, file: FILE }), profilePath: PROFILE_PATH, heldAnswers: HELD }
-  const generated = (report?: typeof REPORT, heldAnswers?: string[]) =>
-    reducer(loaded, { type: 'valuesGenerated', profile: WRITTEN, sourceSha256: WRITTEN_SHA, report, heldAnswers })
+  const generated = (report?: typeof REPORT, heldAnswers?: string[], path = PROFILE_PATH) =>
+    reducer(loaded, { type: 'valuesGenerated', path, profile: WRITTEN, sourceSha256: WRITTEN_SHA, report, heldAnswers })
 
   it.each<[string, AppState, AppState['loaded'], readonly string[] | undefined]>([
     ['takes the reopened report and its held answers', generated(FRESH, []), FRESH, []],
@@ -214,6 +214,11 @@ describe('reducer: generate', () => {
     expect(next.heldAnswers).toEqual(wantHeld)
     expect(next).toMatchObject({ loadedFile: undefined, overridesRevision: loaded.overridesRevision + 1, profileModel: WRITTEN.model, profilePath: PROFILE_PATH })
     expect(next.answers).toBe(loaded.answers)
+  })
+
+  it('adopts the profile a save-as into another directory wrote', () => {
+    const elsewhere = '/elsewhere/provider.dscprofile.yaml'
+    expect(generated(FRESH, [], elsewhere).profilePath).toBe(elsewhere)
   })
 })
 

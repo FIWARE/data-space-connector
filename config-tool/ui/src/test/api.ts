@@ -107,7 +107,8 @@ export type ProfileAnswer<T> = T | number
 
 /** The profile routes' fakes; by default the list is empty, save echoes and open finds nothing. */
 export interface ProfileFakes {
-  recent?: () => ProfileAnswer<RecentProfiles> | Promise<ProfileAnswer<RecentProfiles>>
+  /** GET /api/profile/recent; `params` carries the optional `releaseName`. */
+  recent?: (params: URLSearchParams) => ProfileAnswer<RecentProfiles> | Promise<ProfileAnswer<RecentProfiles>>
   save?: (body: SaveBody) => ProfileAnswer<ProfileResponse>
   open?: (path: string) => ProfileAnswer<ProfileResponse> | Promise<ProfileAnswer<ProfileResponse>>
 }
@@ -118,7 +119,7 @@ export function refusedProfile(path: string, status: number): string {
 }
 
 const PROFILE_DEFAULTS: Required<ProfileFakes> = {
-  recent: () => ({ entries: [], defaultDir: DEFAULT_DIR, notes: [] }),
+  recent: (params) => ({ entries: [], defaultDir: DEFAULT_DIR, defaultName: `${params.get('releaseName') || 'connector'}.dscprofile.yaml`, notes: [] }),
   save: (body) => ({ path: body.path, profile: body.profile, notes: [] }),
   open: () => HTTP_NOT_FOUND,
 }
@@ -540,17 +541,34 @@ export interface FoundationFakes {
   validate?: (text: string, params: URLSearchParams) => FoundationAnswer<ValidateResult>
   /** POST /api/validate/layers; a promise holds the answer back. */
   validateLayers?: (body: RenderBody) => FoundationAnswer<ValidationResult> | Promise<FoundationAnswer<ValidationResult>>
-  /** POST /api/generate; by default it writes `output` and leaves the profile alone. */
+  /** POST /api/generate; by default it writes the bundle `bundleWritten` describes. */
   generate?: (body: GenerateBody) => FoundationAnswer<GenerateResult> | Refused | Promise<FoundationAnswer<GenerateResult>>
 }
 
 /** The body POST /api/generate receives. */
 export interface GenerateBody extends RenderBody {
-  output: string
+  dir: string
+  overwrite?: boolean
 }
 
-/** The note of a generate that left the profile alone. */
-export const GENERATE_NOTE = 'connector.dscprofile.yaml not updated: its source stays values.yaml'
+/** A bundle write of BUNDLE_NAMES into `body.dir`, every file created; the profile written is the one sent. */
+export function bundleWritten(body: GenerateBody): GenerateResult {
+  const at = (name: string) => `${body.dir}/${name}`
+  return {
+    path: at(BUNDLE_NAMES.values),
+    retired: [],
+    findings: [],
+    profileUpdated: true,
+    sourceSha256: 'b'.repeat(64),
+    profile: { ...body.profile, source: { file: BUNDLE_NAMES.values, root: '', sha256: 'b'.repeat(64) } },
+    files: [
+      { kind: 'nextSteps', path: at(BUNDLE_NAMES.nextSteps), action: 'created' },
+      { kind: 'values', path: at(BUNDLE_NAMES.values), action: 'created' },
+      { kind: 'profile', path: at(BUNDLE_NAMES.profile), action: 'created' },
+    ],
+    profilePath: at(BUNDLE_NAMES.profile),
+  }
+}
 
 /** A gate run where every layer ran and nothing was found. */
 export const VALIDATION_PASSED: ValidationResult = {
@@ -704,8 +722,11 @@ export const DOMAIN_WARNING: Finding = {
   doc: 'doc/deployment-integration/roles/PREREQUISITES.md#public-names-have-to-resolve-inside-the-cluster',
 }
 
+/** The bundle names every render fake answers: an unsaved profile of release `provider`, nothing loaded. */
+export const BUNDLE_NAMES: RenderResult['bundleNames'] = { values: 'values.yaml', profile: 'provider.dscprofile.yaml', nextSteps: 'NEXT_STEPS.md' }
+
 /** The generated-file part of a render fake that loaded nothing and generates nothing. */
-export const NO_VALUES: Pick<RenderResult, 'values' | 'valuesDiff' | 'owned'> = { values: '', valuesDiff: [], owned: [] }
+export const NO_VALUES: Pick<RenderResult, 'values' | 'valuesDiff' | 'owned' | 'bundleNames'> = { values: '', valuesDiff: [], owned: [], bundleNames: BUNDLE_NAMES }
 
 /** A render fake that answers `findings` once the base domain is given, and no diff. */
 export function renderWithFindings(findings: Finding[]): (body: RenderBody) => RenderResult {
@@ -753,7 +774,7 @@ function foundationDefaults(): Required<FoundationFakes> {
     saveExpert: () => ({ ...EMPTY_EXPERT, hand: [], removed: [], rerendered: [] }),
     validate: () => ({ schemaVersion: '10.24.6', errors: [] }),
     validateLayers: () => VALIDATION_PASSED,
-    generate: (body) => ({ path: body.output, retired: [], findings: [], profileUpdated: false, note: GENERATE_NOTE }),
+    generate: bundleWritten,
     render: (body) => {
       const leaves = renderLeaves(body.profile)
       const groups = diffLeaves(last, leaves)
@@ -1354,7 +1375,7 @@ export function mockApi(
       return typeof answer === 'number' ? json({ error: refusedUpload(name, answer) }, answer) : json(answer)
     }
     const answer = <T,>(path: string, value: ProfileAnswer<T>) => (typeof value === 'number' ? json({ error: refusedProfile(path, value) }, value) : json(value))
-    if (url.pathname === '/api/profile/recent') return answer('recent', await fakes.recent())
+    if (url.pathname === '/api/profile/recent') return answer('recent', await fakes.recent(url.searchParams))
     if (url.pathname === '/api/profile' && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body)) as SaveBody
       return answer(body.path, fakes.save(body))
