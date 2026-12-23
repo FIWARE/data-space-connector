@@ -22,6 +22,7 @@ import {
   GENERATE_FAILED,
   GENERATE_LABEL,
   GENERATE_NO_DIR,
+  GENERATE_UNNAMED_FAILED,
   HELD_HEADING,
   OPEN_OTHER,
   otherDirText,
@@ -83,12 +84,14 @@ const regenerating: Generate = (body) => {
   }
 }
 
-/** Mounts Review with a render that names NAMES (`recent` replaces the fake recent list); returns every save and write the server received. */
+/** Mounts Review with a render that names NAMES (`recent` replaces the fake recent list, `renderStatus` fails the render);
+ *  returns every save and write the server received. */
 function renderGenerate(
   generate?: Generate,
   more: Partial<AppState> = {},
   open?: (path: string) => ProfileResponse | number,
   recent?: (params: URLSearchParams) => RecentProfiles | number,
+  renderStatus?: number,
 ) {
   const saves: SaveBody[] = []
   const writes: GenerateBody[] = []
@@ -108,7 +111,7 @@ function renderGenerate(
     {},
     {},
     {
-      render: (body) => ({ ...rendered(body), bundleNames: NAMES }),
+      render: (body) => renderStatus ?? { ...rendered(body), bundleNames: NAMES },
       generate: (body) => {
         writes.push(body)
         return (generate ?? bundleWritten)(body)
@@ -176,6 +179,15 @@ describe('ReviewGenerate', () => {
     await typeDir(OTHER_DIR)
     await clickGenerate()
     await waitFor(() => expect(writes).toMatchObject([{ dir: OTHER_DIR }]))
+  })
+
+  it('says the file names could not be computed when the render fails', async () => {
+    const { writes } = renderGenerate(undefined, { profilePath: PROFILE_PATH }, undefined, undefined, HTTP_SERVER_ERROR)
+    const generate = screen.getByRole('button', { name: GENERATE_LABEL })
+    await waitFor(() => expect(generate).toHaveAttribute('title', GENERATE_UNNAMED_FAILED))
+    expect(generate).toBeDisabled()
+    expect(screen.queryByRole('list', { name: BUNDLE_FILES_LABEL })).toBeNull()
+    expect(writes).toEqual([])
   })
 
   it('writes an unsaved profile with the bundle, without asking for a Save first', async () => {

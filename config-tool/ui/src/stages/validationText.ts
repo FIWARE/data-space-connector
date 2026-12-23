@@ -35,6 +35,8 @@ export const GENERATE_STALE = 'Answers changed: validate again.'
 export const GENERATE_RUNNING = 'Writing the bundle…'
 /** Why Generate is disabled until the render has named the bundle's files. */
 export const GENERATE_UNNAMED = 'Waiting for the file names.'
+/** Why Generate is disabled when the render that names the bundle's files failed. */
+export const GENERATE_UNNAMED_FAILED = 'The file names could not be computed: the render failed.'
 /** Why Generate is disabled while the folder field is empty. */
 export const GENERATE_NO_DIR = 'Choose a folder.'
 

@@ -21,6 +21,7 @@ import {
   GENERATE_HINT,
   GENERATE_NO_DIR,
   GENERATE_UNNAMED,
+  GENERATE_UNNAMED_FAILED,
   OPEN_OTHER,
   OPEN_OTHER_INPUT,
   otherDirText,
@@ -132,8 +133,8 @@ function useDefaultDir(wanted: boolean): string {
 }
 
 /** The validation pane with Generate wired: the bundle directory, the names it writes, the questions and the outcome.
- *  `names` come from the Review render; Generate waits for them, so what is shown is what is written. */
-export function ReviewGenerate({ control, names }: { control: GenerateControl; names?: BundleNames }) {
+ *  `names` come from the Review render; Generate waits for them, so what is shown is what is written. `namesFailed` says that render failed. */
+export function ReviewGenerate({ control, names, namesFailed }: { control: GenerateControl; names?: BundleNames; namesFailed?: boolean }) {
   const { state } = useStore()
   const { write, busy, outcome, existing, dismissExisting, typed, setTyped } = control
   const [confirm, setConfirm] = useState<string>()
@@ -142,7 +143,7 @@ export function ReviewGenerate({ control, names }: { control: GenerateControl; n
   const recentDir = useDefaultDir(!profilePath)
   const dir = typed ?? (profilePath ? dirName(profilePath) : recentDir)
   const otherDir = !!profilePath && dir !== '' && !samePath(dir, dirName(profilePath))
-  const notReady = dir.trim() === '' ? GENERATE_NO_DIR : names ? undefined : GENERATE_UNNAMED
+  const notReady = dir.trim() === '' ? GENERATE_NO_DIR : names ? undefined : namesFailed ? GENERATE_UNNAMED_FAILED : GENERATE_UNNAMED
 
   function generate() {
     if (names && isLoadedSource(joinPath(dir, names.values), profilePath, loadedSource)) setConfirm(dir)

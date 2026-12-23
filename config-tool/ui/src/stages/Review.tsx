@@ -275,7 +275,7 @@ function Report({ report, file, generate, rendered }: { report: LoadReport; file
         <h3>Carried over untouched</h3>
         <Overrides report={report} />
       </div>
-      <ReviewGenerate control={generate} names={rendered.result?.bundleNames} />
+      <ReviewGenerate control={generate} names={rendered.result?.bundleNames} namesFailed={rendered.error !== undefined} />
       <Actions />
     </section>
   )
@@ -309,7 +309,7 @@ export function Review() {
       <FeatureConfiguration />
       <RoleChanges />
       <TirCheckSummary />
-      <ReviewGenerate control={generate} names={rendered.result?.bundleNames} />
+      <ReviewGenerate control={generate} names={rendered.result?.bundleNames} namesFailed={rendered.error !== undefined} />
       <Actions />
     </section>
   )
