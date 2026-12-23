@@ -12,7 +12,7 @@ import (
 // Collision says how an existing release collides with the target.
 type Collision string
 
-// The collision kinds; only CollisionSameRelease can be confirmed as reconfiguring.
+// The collision kinds; only CollisionSameRelease and CollisionUnmanaged can be confirmed as reconfiguring.
 const (
 	// CollisionOtherNamespace: a release of the target's name lives in another namespace; release-named
 	// cluster-scoped objects collide.
@@ -25,10 +25,18 @@ const (
 	// CollisionSameRelease: a release of the target's namespace, name and chart; it is reopened or a second
 	// participant given the same names.
 	CollisionSameRelease Collision = "sameRelease"
+	// CollisionUnmanaged: an installation of the target's namespace, name and chart applied without Helm (found by its
+	// labels only, e.g. Argo CD); typically the user's own connector whose values are regenerated.
+	CollisionUnmanaged Collision = "unmanaged"
 	// CollisionUninstalled: a release of the target's namespace and name was uninstalled with its history kept;
 	// Helm refuses to install that name again until the history is purged.
 	CollisionUninstalled Collision = "uninstalled"
 )
+
+// Reconfigurable reports whether c is confirmed away by Env.Reconfigure: the target reopens that installation.
+func (c Collision) Reconfigurable() bool {
+	return c == CollisionSameRelease || c == CollisionUnmanaged
+}
 
 // TargetCollision is one existing release that collides with the target.
 type TargetCollision struct {
@@ -65,11 +73,13 @@ func Collisions(scan *cluster.Result, t profile.Target, postgresCluster bool) []
 func collision(r Release, t profile.Target, postgresCluster bool) (Collision, bool) {
 	sameNamespace, sameName := r.Namespace == t.Namespace, r.Name == t.ReleaseName
 	switch {
-	case r.uninstalled():
-		// Its objects are gone; only the history in its namespace holds the name.
-		if sameNamespace && sameName {
-			return CollisionUninstalled, true
-		}
+	case r.uninstalled() && sameNamespace && sameName:
+		// Helm's history in its namespace holds the name, whether or not its objects are still around.
+		return CollisionUninstalled, true
+	case !r.live():
+		// Its objects are gone; only the history in its own namespace holds the name.
+	case sameNamespace && sameName && r.Chart == t.Chart && r.unmanaged():
+		return CollisionUnmanaged, true
 	case sameNamespace && sameName && r.Chart == t.Chart:
 		return CollisionSameRelease, true
 	case sameNamespace && sameName:
@@ -104,7 +114,7 @@ func FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result, postgre
 	}
 	namespace, ns := free(cmp.Or(p.Target.Namespace, seed), profile.MaxNamespaceLength, func(v string) bool {
 		for _, r := range existing {
-			if r.Namespace == v && !r.uninstalled() && namespaceClash(r, chart, postgresCluster) {
+			if r.Namespace == v && r.live() && namespaceClash(r, chart, postgresCluster) {
 				return true
 			}
 		}
@@ -112,7 +122,7 @@ func FreeTarget(b model.Bundle, p profile.Profile, scan *cluster.Result, postgre
 	})
 	name, nameOK := free(cmp.Or(p.Target.ReleaseName, seed), profile.MaxReleaseNameLength, func(v string) bool {
 		for _, r := range existing {
-			if r.Name == v && (!r.uninstalled() || r.Namespace == namespace) {
+			if r.Name == v && (r.live() || r.Namespace == namespace) {
 				return true
 			}
 		}

@@ -55,6 +55,8 @@ export interface ScanFinding {
   /** An issuer's readiness or a release's Helm status. */
   state?: string
   revision?: number
+  /** How a release was found, sorted `helm` / `labels`. */
+  sources?: string[]
 }
 
 /** One probe's outcome, mirroring `cluster.ProbeResult`; `denied` lists the parts a found probe could not read. */

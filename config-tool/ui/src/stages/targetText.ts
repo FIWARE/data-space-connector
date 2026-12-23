@@ -1,5 +1,5 @@
 /** Wording of Stage 1's other participants: the shared-cluster answer, the lookup, collisions and free names. */
-import type { Release } from '../api/ownership'
+import { appliedWithoutHelm, type Release } from '../api/ownership'
 import type { ScanReason } from '../api/scan'
 import { reasonText } from './infrastructureText'
 
@@ -17,9 +17,17 @@ export function lookingText(context: string): string {
   return `Looking for connectors in ${context}…`
 }
 
-/** A cluster without another connector or Trust Anchor release. */
+/** Appended to a release found by its labels only. */
+export const LABELS_ONLY_NOTE = 'found by labels (applied without Helm, e.g. Argo CD)'
+
+/** A cluster without another connector or Trust Anchor release; names the lookup's blind spots (ADR 0053). */
 export function noneFoundText(context: string): string {
-  return `No other connector or Trust Anchor found in ${context}.`
+  return `No other connector or Trust Anchor found in ${context}. Connectors applied without Helm are found by their labels; one aliased under another chart with Keycloak off can still be missed.`
+}
+
+/** The releases probe could not read some lists (`denied`, e.g. secrets), so installations may be missing. */
+export function releasesPartialText(denied: readonly string[]): string {
+  return `Some objects could not be read: ${denied.join(', ')}; installations may be missing. Tick the box if another connector or Trust Anchor runs here.`
 }
 
 /** The `releases` probe gave no answer, so only the checkbox tells. */
@@ -42,10 +50,12 @@ export function ownershipFailedText(error: string): string {
   return `Could not judge the releases found: ${error}. Correct the namespace or release name, or look again.`
 }
 
-/** One detected release, e.g. "provider in provider — data-space-connector 10.16.0, deployed". */
+/** One detected release, e.g. "provider in provider — data-space-connector 10.16.0, deployed"; a labels-only one
+ *  says so. */
 export function releaseText(r: Release): string {
   const chart = r.version ? `${r.chart} ${r.version}` : r.chart
-  return `${r.name} in ${r.namespace} — ${r.state ? `${chart}, ${r.state}` : chart}`
+  const found = appliedWithoutHelm(r) ? ` — ${LABELS_ONLY_NOTE}` : ''
+  return `${r.name} in ${r.namespace} — ${r.state ? `${chart}, ${r.state}` : chart}${found}`
 }
 
 /** The target's release name is taken in another namespace; cluster-scoped objects are named after it. */
@@ -68,17 +78,22 @@ export function sameReleaseText(r: Release): string {
   return `${r.name} already exists in ${r.namespace}. Confirm that you reconfigure it, or install this participant under free names.`
 }
 
+/** An installation of the target's chart, namespace and name applied without Helm: likely the user's own, e.g. Argo CD. */
+export function unmanagedText(r: Release): string {
+  return `${r.name} already exists in ${r.namespace} and was applied without Helm (e.g. by Argo CD). Confirm that you reconfigure it, or install this participant under free names; a plain helm install over its objects fails unless they are adopted first.`
+}
+
 /** A release of the target's namespace and name was uninstalled with its history kept; Helm still holds the name. */
 export function uninstalledText(r: Release): string {
   return `${r.name} in ${r.namespace} was uninstalled with its history kept, and Helm refuses to install that name there again. Use free names, or purge the history with helm uninstall ${r.name} -n ${r.namespace}.`
 }
 
-/** The confirmation offered for the same release. */
+/** The confirmation offered for the same release or unmanaged installation. */
 export function reconfigureLabel(name: string): string {
   return `Reconfigure the existing release ${name}`
 }
 
-/** The confirmed same release. */
+/** The confirmed same release or unmanaged installation. */
 export function reconfiguringText(name: string): string {
   return `Reconfiguring the existing release ${name}.`
 }

@@ -53,6 +53,9 @@ var collisionText = map[ownership.Collision]string{
 	ownership.CollisionOtherChart:     "it has this namespace and release name but is of the other chart",
 	ownership.CollisionSameRelease: "it has this namespace, release name and chart; confirm *Reconfigure the existing " +
 		"release* on Stage 1 if this is the release you are reopening",
+	ownership.CollisionUnmanaged: "it has this namespace, release name and chart but was applied without Helm (e.g. by " +
+		"Argo CD); confirm *Reconfigure the existing release* on Stage 1 if this is the installation you are reopening, " +
+		"since a plain `helm install` over its objects fails unless they are adopted first",
 	ownership.CollisionUninstalled: "it was uninstalled with its history kept, and Helm refuses to reuse its name in " +
 		"this namespace until you purge it with `helm uninstall %s -n %s`",
 }
@@ -130,12 +133,12 @@ func collisionField(kind ownership.Collision) string {
 	return model.FieldTargetReleaseName
 }
 
-// releaseCollision returns one finding per scanned release that collides with the target, except the same release
-// while env confirms reconfiguring it.
+// releaseCollision returns one finding per scanned release that collides with the target, except the same release or
+// unmanaged installation while env confirms reconfiguring it.
 func releaseCollision(b model.Bundle, r model.CheckRule, p profile.Profile, env ownership.Env, v render.Values) ([]Finding, error) {
 	var out []Finding
 	for _, c := range ownership.Collisions(env.Scan, p.Target, ownership.PostgresCluster(b.Chart, v)) {
-		if c.Kind == ownership.CollisionSameRelease && env.Reconfigure {
+		if c.Kind.Reconfigurable() && env.Reconfigure {
 			continue
 		}
 		msg, err := r.RenderMessage(map[string]string{

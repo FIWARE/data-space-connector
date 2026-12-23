@@ -137,6 +137,44 @@ func TestOwnershipEndpoint(t *testing.T) {
 	}
 }
 
+// TestOwnershipSources pins that how a release was found reaches the UI on both lists: an installation applied
+// without Helm at the target's names is an unmanaged collision, and both carry its sources.
+func TestOwnershipSources(t *testing.T) {
+	p := domainProfile(renderDomain)
+	argo := releaseFinding(p.Target.ReleaseName, p.Target.Namespace, cluster.ChartConnector, true)
+	argo.State, argo.Sources = "", []string{cluster.SourceLabels}
+	other := releaseFinding(otherRelease, otherRelease, cluster.ChartConnector, true)
+	other.Sources = []string{cluster.SourceHelm, cluster.SourceLabels}
+	ps := newProfileSession(t)
+	status, raw := ps.post(pathOwnership, map[string]any{"profile": p, "scan": releasesScan(argo, other)})
+	if status != http.StatusOK {
+		t.Fatalf("ownership status = %d: %s", status, raw)
+	}
+	var got struct {
+		OtherReleases []struct {
+			Name    string   `json:"name"`
+			Sources []string `json:"sources"`
+		} `json:"otherReleases"`
+		Collisions []struct {
+			Kind    string `json:"kind"`
+			Release struct {
+				Sources []string `json:"sources"`
+			} `json:"release"`
+		} `json:"collisions"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.OtherReleases) != 1 || got.OtherReleases[0].Name != otherRelease ||
+		!slices.Equal(got.OtherReleases[0].Sources, other.Sources) {
+		t.Errorf("otherReleases = %+v, want %s found by %v", got.OtherReleases, otherRelease, other.Sources)
+	}
+	if len(got.Collisions) != 1 || got.Collisions[0].Kind != string(ownership.CollisionUnmanaged) ||
+		!slices.Equal(got.Collisions[0].Release.Sources, argo.Sources) {
+		t.Errorf("collisions = %+v, want one unmanaged found by %v", got.Collisions, argo.Sources)
+	}
+}
+
 // TestOwnershipLoadedBundled pins that an owner switch of the loaded file counts as a loaded bundled: a stored
 // refused choice is listed and cleared, never kept (k3s/operators.yaml turns every operator but OTel on).
 func TestOwnershipLoadedBundled(t *testing.T) {
