@@ -45,6 +45,12 @@ const (
 	KindRelease       = "release"
 )
 
+// Sources of a release finding: a Helm release Secret, or the labels of the objects an installation applied.
+const (
+	SourceHelm   = "helm"
+	SourceLabels = "labels"
+)
+
 // Issuer readiness, from the Ready condition. Empty means the issuer reports no Ready condition.
 const (
 	StateReady    = "ready"
@@ -86,12 +92,15 @@ type Finding struct {
 	ReleaseNamespace string `json:"releaseNamespace,omitempty"`
 	// PostgresCluster marks a release whose values render the Zalando CR postgres (PostgresClusterKeys).
 	PostgresCluster bool `json:"postgresCluster,omitempty"`
-	// Detail is the IngressClass controller, the StorageClass provisioner or the release's chart.
+	// Detail is the IngressClass controller, the StorageClass provisioner or the release's bundle chart, also when a
+	// wrapper chart pulls it in under an alias.
 	Detail string `json:"detail,omitempty"`
 	// State is an issuer's readiness or a release's Helm status.
 	State string `json:"state,omitempty"`
 	// Revision is a release's Helm revision.
 	Revision int `json:"revision,omitempty"`
+	// Sources says how a release was found (SourceHelm, SourceLabels), sorted.
+	Sources []string `json:"sources,omitempty"`
 }
 
 // IsOwnController reports whether f is a controller of the scan's target release.
